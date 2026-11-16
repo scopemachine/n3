@@ -6,7 +6,7 @@ experiments' outputs (15 Nov 2026); `tools/data.py` reads them. Plain arrays, no
 
 | File | Content |
 | --- | --- |
-| `cores.npz` | The developed imagery core (E0, seed 0) with its digits head, and the sound core of fold 0 (E1b, trained natively on the filled log-mel input). Float32, as trained |
+| `cores.npz` | The developed imagery core (E0, seed 0) with its digits, Latin and shapes heads, and the sound core of fold 0 (E1b, trained natively on the filled log-mel input). Float32, as trained |
 | `images.npz` | 14 × 14 unsigned bytes. Digits: a random 10,000 of the training pool and all 1,000 test digits. Latin capitals, shapes, Greek lowercase, counting (1–6 dots): a random 5,000 items each |
 | `sound.npz` | 3,000 spoken digits (FSDD, 6 speakers) as filled log-mel images, 14 × 14 unsigned bytes, with labels and speakers |
 

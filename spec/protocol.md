@@ -76,8 +76,9 @@ The health-byte scale and the flags are a proposal (the brief left the quantisat
 ## 6. Calibration update (kind 3)
 
 What a receiver needs to standardise a sender's codes: per unit, its usual code and spread (`arithmetic.md`,
-section 7b), two bytes per unit. A node sends it when its code changes (a new core installed) and may repeat it
-at any time, for example when a newcomer starts listening.
+section 7b), two bytes per unit. A node sends it when its code changes (a new core installed; after
+protected adaptation it carries the receivers' shim, `arithmetic.md`, section 7b) and may repeat it at any time,
+for example when a newcomer starts listening.
 
 The update is cut into **fragments**, each a message on its own, so that every fragment fits a 250-byte radio
 packet and a receiver needs no reassembly buffer:

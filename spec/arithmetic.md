@@ -130,8 +130,16 @@ offset = clamp(−((gain × m + 8) >> 4), −32768, 32767)                     (
 ```
 
 A node standardises its own codes with the same table (section 9). Every sender table in a bundle is derived this
-way; a receiver's table may then fold in an affine shim (`gain' = round(a × gain)`, `offset' = round(a × offset +
-1024 × b)`), which is why bundles store tables and not calibrations for the senders a receiver listens to.
+way. On the host, a receiver's table may then fold in an affine shim (`gain' = round(a × gain)`, `offset' =
+round(a × offset + 1024 × b)`), which is why bundles store tables and not calibrations for the senders a receiver
+listens to.
+
+**A shim as a calibration.** After a node adapts, its affine shim z' = a × z + b (per unit, fitted on its canaries)
+is folded into the calibration it publishes, on the host: in code steps, `mean' = mean − b × s / a`,
+`s' = s / a`, published again with the export rule of section 8. A unit with `a ≤ 1/16` keeps its mean and gets
+e = 255 (it is muted: a calibration cannot reverse a unit). Receivers then pick the shim up from the node's
+calibration update (`protocol.md`, section 6) with no rule of their own, and the node's own checks (section 9) see
+its messages in the old convention too.
 
 ## 8. Export rules (host side)
 

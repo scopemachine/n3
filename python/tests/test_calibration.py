@@ -99,3 +99,43 @@ def test_a_fragment_past_the_senders_units_is_refused():
     table = SenderTable(5, 0, np.zeros(10, np.uint16), np.zeros(10, np.int16))
     with pytest.raises(ValueError):
         apply_fragment(table, 1, 8, np.zeros(3, np.uint8), np.zeros(3, np.uint8))
+
+
+# --- an affine shim travels as a calibration ------------------------------------------------------------------
+
+def affine(a, b, cut):
+    from n3.shim import Shim
+    return Shim("affine", (a[:cut], b[:cut]), (a[cut:], b[cut:]))
+
+
+def test_an_affine_shim_folded_into_the_calibration_standardises_like_the_shimmed_table():
+    from n3.calibration import fold_shim
+    from n3.shim import shim_table
+    rng = np.random.default_rng(2)
+    p = Published(rng.integers(40, 200, 252).astype(np.uint8), rng.integers(112, 160, 252).astype(np.uint8))
+    shim = affine(rng.uniform(0.8, 1.25, 252), rng.uniform(-0.3, 0.3, 252), 216)
+    codes = np.tile(np.arange(16, dtype=np.uint8)[:, None], (1, 252))
+    table = SenderTable(1, 0, *table_of(p))
+    shimmed = standardise(shim_table(table, shim), codes)
+    folded = standardise(SenderTable(1, 0, *table_of(fold_shim(p, shim))), codes)
+    inside = np.abs(shimmed) < 500                                   # away from the ±511 clamp
+    assert (np.abs(folded - shimmed)[inside] <= 0.03 * np.abs(shimmed[inside]) + 4).all()
+
+
+def test_the_identity_shim_changes_nothing():
+    from n3.calibration import fold_shim
+    rng = np.random.default_rng(3)
+    p = Published(rng.integers(0, 256, 40).astype(np.uint8), rng.integers(0, 256, 40).astype(np.uint8))
+    folded = fold_shim(p, affine(np.ones(40), np.zeros(40), 30))
+    assert np.array_equal(folded.mean, p.mean) and np.array_equal(folded.spread, p.spread)
+
+
+def test_a_fold_stays_within_the_bytes():
+    from n3.calibration import fold_shim
+    p = Published(np.array([8, 200, 100], np.uint8), np.array([128, 128, 250], np.uint8))
+    folded = fold_shim(p, affine(np.array([1.0, 1.0, -2.0]), np.array([5.0, -5.0, 0.0]), 2))
+    assert folded.mean.tolist()[:2] == [0, 255]                      # a mean pushed out of range is clamped
+    assert folded.spread[2] == 255                                    # a reversed unit is not representable: muted
+    from n3.shim import Shim
+    with pytest.raises(ValueError):
+        fold_shim(p, Shim("shared+wide", None, None))

@@ -106,3 +106,30 @@ def assemble_node(node, experience_u8, head, sender_id, node_type, *, theta=DEFA
         novelty=fitted, alarms=tuple(replace(alarm, shift=s, levels=l) for s, l in zip(shifts, ((), levels, ()))),
         peers=listener, projections=projections, shadow=shadow,
         canaries=record_canaries(node.core, integer_head, canary_inputs) if canary_inputs is not None else None)
+
+
+# --- after adaptation ----------------------------------------------------------------------------------------------
+
+def adapted_node(node, trunk):
+    """The node with an adapted float core: quantised with the old activation scales, so its ports, calibration and
+    heads keep their meaning and the old core can serve as its exact shadow (arithmetic.md, section 14)."""
+    core, _ = quantise_core(trunk, np.zeros((1,) + node.core.input_shape[:2], np.uint8), act_scales=node.act_scales)
+    return Node(core, node.ports, node.calibrations, node.act_scales)
+
+
+def fit_adaptation_shim(old, new, anchors_u8):
+    """The affine shim receivers fold into their table for this node (n3.shim.shim_table): it turns the adapted
+    core's standardised messages into the old core's, fitted on a few anchors both cores have seen (the canaries)."""
+    from n3.shim import fit_shim
+    table = sender_table(0, PEER_GROUP, old.calibrations)
+    cut = old.ports[0].count
+    z_old, z_new = (standardise(table, node_codes(n, anchors_u8)) / Z_ONE for n in (old, new))
+    return fit_shim("affine", (z_new[:, :cut], z_new[:, cut:]), (z_old[:, :cut], z_old[:, cut:]))
+
+
+def adaptation_calibration(old, new, anchors_u8):
+    """What an adapted node publishes: its old calibration with the receivers' shim folded in (protocol.md,
+    section 6). Receivers then need nothing but the calibration update; the node's own checks see its messages in
+    the old convention too."""
+    from n3.calibration import fold_shim
+    return fold_shim(publish(old.calibrations), fit_adaptation_shim(old, new, anchors_u8))

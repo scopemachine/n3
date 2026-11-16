@@ -17,8 +17,15 @@ def _trunk(cores, prefix):
 
 def imagery_core():
     """(float trunk, digits head (w, b))."""
+    trunk, heads = imagery_core_and_heads()
+    return trunk, heads["digits"]
+
+
+def imagery_core_and_heads():
+    """(float trunk, {task: head (w, b)}) for the development tasks digits, latin and shapes."""
     cores = _load("cores")
-    return _trunk(cores, "imagery"), (cores["imagery_digits_head_w"], cores["imagery_digits_head_b"])
+    return _trunk(cores, "imagery"), {task: (cores[f"imagery_{task}_head_w"], cores[f"imagery_{task}_head_b"])
+                                      for task in ("digits", "latin", "shapes")}
 
 
 def sound_core():

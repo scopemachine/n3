@@ -22,12 +22,12 @@ def to_u8(x):
 
 
 def cores():
-    """The developed imagery core (seed 0) with its digits head, and the sound core of fold 0 (float32)."""
+    """The developed imagery core (seed 0) with its three development heads, and the sound core of fold 0 (float32)."""
     trunk = np.load(EVIDENCE / "e0" / "developed" / "trunk_seed0.npy", allow_pickle=True)   # our own output: trusted
     heads = np.load(EVIDENCE / "e0" / "developed" / "heads_seed0.npy", allow_pickle=True).item()
     out = {f"imagery_conv{i + 1}_{k}": np.asarray(layer[k], np.float32) for i, layer in enumerate(trunk) for k in ("w", "b")}
-    out.update(imagery_digits_head_w=np.asarray(heads["digits"]["w"], np.float32),
-               imagery_digits_head_b=np.asarray(heads["digits"]["b"], np.float32))
+    for task in ("digits", "latin", "shapes"):
+        out.update({f"imagery_{task}_head_{k}": np.asarray(heads[task][k], np.float32) for k in ("w", "b")})
     with np.load(EVIDENCE / "e1b" / "cores" / "fold0_native.npz", allow_pickle=False) as f:
         out.update({f"sound_{name}": f[name].astype(np.float32) for name in ("conv1_w", "conv1_b", "conv2_w", "conv2_b")})
     return out

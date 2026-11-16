@@ -20,7 +20,9 @@ float cores with v0 messages; it is used as is and still has to be re-measured o
 | Cross-modal projection | CCA, 10 dimensions, regularisation 1e-3 | E3 | int8: fitted on integer-pipeline messages at export |
 | Alarm rule | window 20, 3 sd, hold 50, calibrate on 500 | E3 (fixed in advance) | parameters **float**; the usual level and threshold are int8 (calibrated on the device, or preset from integer-pipeline scores) |
 | Canary drift threshold | 26 / 255 (0.103) | E1c tuning | **float** |
-| Shim after adaptation | affine, 5 anchors, ridge grid 0.01–100 | E2c | **float** (fitting is host side) |
+| Shim after adaptation | affine, 5 anchors, ridge grid 0.01–100 | E2c | **float** (fitting is host side); on the integer pipeline it brings a receiver to 98–100% of a refit (`out/adapt_check.md`); it travels folded into the node's calibration update |
+| Protected adaptation | self-distillation strength 1, temperature 2; lr 3e-4, 1,000 steps of 128, AdamW (weight decay 1e-4); all layers or conv2 | E1b, E1c | **float** (host side); reproduced on fold 0: old-head loss 0.8 points (E1c 1.6), 59.3 without protection (E1c 56.3) |
+| Adapted core's activation scales | the old core's, for life | design (arithmetic.md, section 14) | int8: old heads lose the same on the integer pipeline as in float (0.8 / 0.9 points) |
 | Newcomer shim | shared + wide, 20 anchors | E2c addendum | **float** (host side; not on devices yet) |
 | Quarantine | leave the blamed sender out, move to the level without it, restart the window | E7b (2 of 5 seeds) | **float**, provisional |
 | Node-card health byte | level × 32 / usual level | proposed with the spec | – |

@@ -10,11 +10,11 @@ C99 runtime, Rust `no_std` crate). In code the name is `n3`.
 spec/        arithmetic.md, protocol.md, bundle.md, defaults.md, vectors/
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 python/n3/   quant, core, message, calibration, node, receiver, bundle, head, policy, rhythm, alarm, monitor,
-             liveness, maintain, shim, recorder, runtime, conformance
+             liveness, maintain, adapt, shim, recorder, runtime, conformance
 python/tests/
 c/           include/n3.h, src/, tests/, Makefile
-tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
-             make_fixtures.py
+tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, adapt_check.py,
+             make_vectors.py, make_fixtures.py
 out/         logs and generated files (not versioned)
 ```
 
@@ -29,6 +29,7 @@ podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only 
 tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
 tools/run.sh c_tests make -C c test
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
+tools/run.sh adapt_check python tools/adapt_check.py           # protected adaptation against E1c (about 1 min)
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
 ```
 

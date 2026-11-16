@@ -1,0 +1,62 @@
+{
+ "format": 2,
+ "kind": "node",
+ "settings": {
+  "mute": 2
+ },
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-11-16",
+  "arithmetic": "spec/arithmetic.md draft 2",
+  "pipeline": "int8",
+  "core": "developed trunk seed 0, weights disturbed by 0.2 sd (canary drift 46/255); shadow: the developed core",
+  "partner": "experiments outputs/e1b/cores/fold0_native.npz on sound_filled.npz",
+  "alarm_rule": "window 20, hold 10, 3 sd, calibrate 100"
+ },
+ "bundles": {
+  "node.n3b": "f104df7cbebbae630f7f9f2ae33d79402313f3f4f90b0fbf2925c6704c5453da"
+ },
+ "files": {
+  "inputs": {
+   "dtype": "u1",
+   "shape": [
+    360,
+    14,
+    14
+   ],
+   "sha256": "6c0545dd3397af29adfe128ef896cff42a27c6e85920d67df5cb8731a2d8321f"
+  },
+  "ops": {
+   "dtype": "u1",
+   "shape": [
+    360
+   ],
+   "sha256": "26f0ae93a11eb536f3e8fcc7b9a98d1fc5f0fdcc5ace610c1f728b06998cec44"
+  },
+  "heard": {
+   "dtype": "u1",
+   "shape": [
+    360,
+    3,
+    140
+   ],
+   "sha256": "282e253caddd86fd3e3eaf8293099c5b49cc4b583ef1bc50299379b42edf4cbe"
+  },
+  "out": {
+   "dtype": "u1",
+   "shape": [
+    360,
+    140
+   ],
+   "sha256": "f627a9797617954dd026ed456f6b4934562e4c1791c40de38b675aa865024655"
+  },
+  "report": {
+   "dtype": "u1",
+   "shape": [
+    360,
+    36
+   ],
+   "sha256": "abc10d37204e85ebc641a77ec82c0c9e96796b215d6b536fff6d2bc619bd7235"
+  }
+ }
+}

@@ -1,32 +1,59 @@
-"""Write the slice's golden vectors from the developed imagery core (seed 0) and MNIST digits.
+"""Write the golden vector sets from the experiments' cores and data.
 
-    tools/run.sh make_vectors python tools/make_vectors.py      # writes out/vectors/slice_v1; copy it to spec/vectors/
+    tools/run.sh make_vectors python tools/make_vectors.py      # writes out/vectors/; copy the sets to spec/vectors/
 
-Two imagery senders run the same node bundle: sender 1 sees the digit, sender 2 sees it shifted one pixel with
-sensor noise. The receiver averages them and reads the digit. 64 events: 56 test digits, then edge inputs (black,
-white, checkerboard, noise); senders drop out in a fixed pattern so every pooling case occurs.
+  slice_v1     two imagery senders (the developed core, seed 0) and a receiver reading the digit
+  node_v1      360 ticks of one imagery node with two peers and a sound partner: scenes that stay and change,
+               lost and broken messages, a brightened camera from tick 200, a peer muted at 250, a canary check and
+               a rollback at 300-301. The node starts on an adapted (perturbed) core; its shadow is the developed one.
+  liveness_v1  heartbeats of four senders on two links over a jittery link: one sender dies, one link has an outage
 """
 import datetime
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
+from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
-from n3.conformance import run_slice, write_vectors
-from n3.node import build_node, node_codes
+from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_ROLLBACK, liveness_events, run_liveness, run_node, run_slice,
+                            slots, write_vectors)
+from n3.core import load_trunk, quantise_core
+from n3.maintain import canary_drift
+from n3.message import NODE_IMAGERY, NODE_SOUND
+from n3.node import assemble_node, build_node, node_codes, node_messages
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
+from n3.runtime import to_bundle
 
 EVIDENCE = Path(os.environ.get("N3_EVIDENCE_DIR", "/work/evidence"))
-OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors" / "slice_v1"
+OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors"
 EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS = 2000, 5000, 56, 0.1, (1, 2)
+TICKS, PEERS, PARTNER, PAIRS = 360, (2, 3), 9, 3000
+STILL, FAULT_AT, MUTE_AT, CANARY_AT, BRIGHTER, LOST = (110, 165), 200, 250, 300, 0.3, 0.1
+NODE_ALARM = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)      # the rule on a short stream
 
 
-def second_view(x_u8, rng):
+def to_u8(x):
+    return np.rint(np.clip(x, 0, 1) * 255).astype(np.uint8)
+
+
+def second_view(x_u8, rng, noise=NOISE):
     """The same scene through another camera: one pixel to the right, with sensor noise."""
     shifted = np.pad(x_u8, ((0, 0), (0, 0), (1, 0)))[:, :, :-1] / 255.0
-    return np.rint(255 * np.clip(shifted + NOISE * rng.standard_normal(shifted.shape), 0, 1)).astype(np.uint8)
+    return to_u8(shifted + noise * rng.standard_normal(shifted.shape))
 
+
+def provenance(**more):
+    return {"generator": "tools/make_vectors.py", "date": datetime.date.today().isoformat(),
+            "arithmetic": "spec/arithmetic.md draft 2", "pipeline": "int8", **more}
+
+
+def developed_trunk():
+    return list(np.load(EVIDENCE / "e0" / "developed" / "trunk_seed0.npy", allow_pickle=True))
+
+
+# --- slice ---------------------------------------------------------------------------------------------------
 
 def edge_inputs(rng):
     checker = (255 * (np.indices((14, 14)).sum(0) % 2)).astype(np.uint8)
@@ -34,35 +61,123 @@ def edge_inputs(rng):
                     + [rng.integers(0, 256, (14, 14)).astype(np.uint8) for _ in range(4)])
 
 
-def main():
+def slice_set(t):
     rng = np.random.default_rng(0)
-    t = np.load(EVIDENCE / "tasks.npz")
-    to_u8 = lambda x: np.rint(np.clip(x, 0, 1) * 255).astype(np.uint8)  # noqa: E731
     pick = rng.choice(len(t["digits_X"]), EXPERIENCE + TRAIN, replace=False)
     experience, x_train, y_train = to_u8(t["digits_X"][pick[:EXPERIENCE]]), to_u8(t["digits_X"][pick[EXPERIENCE:]]), t["digits_Y"][pick[EXPERIENCE:]]
-    trunk = list(np.load(EVIDENCE / "e0" / "developed" / "trunk_seed0.npy", allow_pickle=True))
-    node = build_node(trunk, experience)
+    node = build_node(developed_trunk(), experience)
     tables = tuple(sender_table(s, 0, node.calibrations) for s in SENDERS)
     blank = Receiver(tables, np.zeros((252, 10), np.int8), np.zeros(10, np.int32))
     codes = {1: node_codes(node, x_train), 2: node_codes(node, second_view(x_train, rng))}
     receiver = Receiver(tables, *quantise_readout(*fit_readout(pool(blank, codes), y_train, 10)))
-
     first = np.concatenate([to_u8(t["digits_Xte"][:DIGITS]), edge_inputs(rng)])
-    inputs = np.stack([first, second_view(first, rng)], 1)
-    present = np.ones((len(inputs), 2), bool)
-    present[3::8, 1], present[5::8, 0] = False, False
-    present[7::16] = False
-    node_bundle, receiver_bundle = write_bundle(core=node.core, ports=node.ports), write_bundle(receiver=receiver)
-    write_vectors(OUT, node_bundle, receiver_bundle, inputs, present, SENDERS, provenance={
-        "generator": "tools/make_vectors.py", "date": datetime.date.today().isoformat(), "arithmetic": "spec/arithmetic.md draft 1",
-        "core": "experiments outputs/e0/developed/trunk_seed0.npy", "inputs": "tasks.npz digits_Xte[:56] + 8 edge inputs",
-        "activation scale": "maximum over 2,000 training digits", "pipeline": "int8"})
-    out = run_slice(node_bundle, receiver_bundle, inputs, present, SENDERS)
-    both = present.all(1)[:DIGITS]
-    print(f"wrote {OUT}: node bundle {len(node_bundle):,} B, receiver bundle {len(receiver_bundle):,} B, {len(inputs)} events")
-    print(f"digits right: {np.mean(out['decisions'][:DIGITS] == t['digits_yte'][:DIGITS]) * 100:.1f}% of {DIGITS} "
-          f"({np.mean(out['decisions'][:DIGITS][both] == t['digits_yte'][:DIGITS][both]) * 100:.1f}% with both senders present)")
+    given = {"inputs": np.stack([first, second_view(first, rng)], 1), "present": np.ones((len(first), 2), bool)}
+    given["present"][3::8, 1], given["present"][5::8, 0] = False, False
+    given["present"][7::16] = False
+    bundles = {"node.n3b": write_bundle(core=node.core, ports=node.ports), "receiver.n3b": write_bundle(receiver=receiver)}
+    settings = {"senders": list(SENDERS)}
+    write_vectors(OUT / "slice_v1", "slice", given, settings, bundles, provenance(
+        core="experiments outputs/e0/developed/trunk_seed0.npy", inputs="tasks.npz digits_Xte[:56] + 8 edge inputs",
+        activation_scale="maximum over 2,000 training digits"))
+    right = run_slice(bundles, given, settings)["decisions"][:DIGITS] == t["digits_yte"][:DIGITS]
+    print(f"slice_v1: {len(first)} events, node bundle {len(bundles['node.n3b']):,} B, receiver bundle "
+          f"{len(bundles['receiver.n3b']):,} B, digits right {right.mean() * 100:.1f}%", flush=True)
+
+
+# --- node ------------------------------------------------------------------------------------------------------
+
+def adapted_core(trunk, node, head, canaries, experience, rng):
+    """The developed core with its weights disturbed just enough for the canaries to notice."""
+    for strength in (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.2):
+        moved = [{"w": layer["w"] + strength * layer["w"].std() * rng.standard_normal(layer["w"].shape), "b": layer["b"]}
+                 for layer in trunk]
+        core = quantise_core(moved, experience, act_scales=node.act_scales)[0]
+        drift = canary_drift(core, head, canaries)
+        print(f"  disturbance {strength} sd: canary drift {drift}/255", flush=True)
+        if drift > canaries.threshold:
+            return core, strength, drift
+    raise RuntimeError("no disturbance moved the canaries")
+
+
+def node_set(t):
+    rng = np.random.default_rng(1)
+    sound = np.load(EVIDENCE / "e1b" / "sound_filled.npz")
+    held_out = sound["speakers"] == sorted(set(sound["speakers"]))[0]
+    clips, clip_digit = to_u8(sound["X"]), sound["y"]
+    pick = rng.choice(len(t["digits_X"]), PAIRS, replace=False)
+    images, image_digit = to_u8(t["digits_X"][pick]), t["digits_Y"][pick]
+
+    def clip_for(digits, pool_mask):
+        return np.array([rng.choice(np.flatnonzero(pool_mask & (clip_digit == d))) for d in digits])
+    trunk = developed_trunk()
+    heads = np.load(EVIDENCE / "e0" / "developed" / "heads_seed0.npy", allow_pickle=True).item()
+    node = build_node(trunk, images[:EXPERIENCE])
+    partner = build_node(load_trunk(EVIDENCE / "e1b" / "cores" / "fold0_native.npz"), clips[~held_out])
+    views = np.stack([second_view(images[:EXPERIENCE], rng, 0.05) for _ in PEERS], 1)
+    parts = assemble_node(node, images[:EXPERIENCE], (np.asarray(heads["digits"]["w"]), np.asarray(heads["digits"]["b"])), 1,
+                          NODE_IMAGERY, peers=[(p, node) for p in PEERS], peer_views=views,
+                          partner=(PARTNER, partner, images, clips[clip_for(image_digit, ~held_out)]), alarm=NODE_ALARM,
+                          preset_peer_levels=True, canary_inputs=to_u8(t["digits_Xte"][500:505]), versions=(2, 1))
+    core, strength, drift = adapted_core(trunk, node, parts.head, parts.canaries, images[:EXPERIENCE], rng)
+    parts = replace(parts, core=core, shadow=node.core)
+
+    scene = np.repeat(np.arange(TICKS), rng.integers(1, 7, TICKS))[:TICKS]          # each scene stays 1 to 6 ticks
+    scene[STILL[0]:STILL[1]] = scene[STILL[0]]
+    digits, shown = t["digits_yte"][scene], to_u8(t["digits_Xte"][scene])
+    own = to_u8(shown / 255.0 + 0.02 * rng.standard_normal(shown.shape))
+    own[STILL[0]:STILL[1]] = shown[STILL[0]]                                          # a perfectly still stretch
+    own[FAULT_AT:] = to_u8(own[FAULT_AT:] / 255.0 + BRIGHTER)                         # the camera turns brighter
+    heard = [node_messages(node, second_view(shown, rng, 0.05), p, NODE_IMAGERY) for p in PEERS]
+    heard.append(node_messages(partner, clips[clip_for(digits, held_out)], PARTNER, NODE_SOUND))
+    heard = np.stack([slots(m) for m in heard], 1)
+    heard[rng.random(heard.shape[:2]) < LOST, 0] = 0                                  # lost messages
+    heard[50, 0, 0] = 60                                                              # cut short
+    heard[51, 0, 6] = 2                                                               # not a ports message
+    heard[52, 0, 1] = 77                                                              # from a stranger
+    heard[53, 1] = heard[53, 0]                                                       # the same sender twice
+    ops = np.zeros(TICKS, np.uint8)
+    ops[MUTE_AT], ops[CANARY_AT], ops[CANARY_AT + 1], ops[CANARY_AT + 20] = OP_MUTE, OP_CANARIES, OP_ROLLBACK, OP_CANARIES
+    bundles, given, settings = {"node.n3b": to_bundle(parts)}, {"inputs": own, "ops": ops, "heard": heard}, {"mute": PEERS[0]}
+    write_vectors(OUT / "node_v1", "node", given, settings, bundles, provenance(
+        core=f"developed trunk seed 0, weights disturbed by {strength} sd (canary drift {drift}/255); shadow: the developed core",
+        partner="experiments outputs/e1b/cores/fold0_native.npz on sound_filled.npz", alarm_rule="window 20, hold 10, 3 sd, calibrate 100"))
+
+    out = run_node(bundles, given, settings)
+    lengths, report = out["out"][:, 0], out["report"]
+    fired, flags = report[:, 4], report[:, 31]
+    ticks = {name: np.flatnonzero(fired & bit).tolist() for name, bit in (("novelty", 1), ("peer deviation", 2), ("cross-modal", 4))}
+    print(f"node_v1: bundle {len(bundles['node.n3b']):,} B; sent {np.sum(lengths == 138)} ports messages, "
+          f"{np.sum(lengths == 24)} heartbeats, silent on {np.sum(lengths == 0)} ticks; alarms fired at ticks {ticks}", flush=True)
+    # The adapted core disagrees with its peers from the start; the brighter camera (tick 200) must show in novelty.
+    assert {0, 24, 138} == set(lengths.tolist()) and all(ticks.values()) and min(ticks["novelty"]) >= FAULT_AT
+    assert flags[CANARY_AT] & 8 and flags[CANARY_AT + 1] & 16 and not flags[CANARY_AT + 20] & 8
+    assert (report[:, 3] == 0).any() and (report[:, 3] == 3).any()
+
+
+# --- liveness --------------------------------------------------------------------------------------------------
+
+def liveness_set():
+    rng = np.random.default_rng(2)
+    links, period, start, duration = [0, 0, 0, 1], 2000, 2 ** 32 - 50_000, 160_000     # the clock wraps on the way
+    events = [(t, NO_SENDER, 0) for t in range(0, duration, 1000)]
+    for sender, link in enumerate(links):
+        for sent in range(100 * sender, duration, period):
+            dead = sender == 3 and sent > 60_000
+            outage = link == 0 and 100_000 <= sent < 130_000
+            if not (dead or outage or rng.random() < 0.01):
+                events.append((sent + 10 + int(0.2 * period * rng.lognormal(0.0, 1.0)), sender, 20))
+    events = liveness_events([((start + t) % 2 ** 32, s, p) for t, s, p in sorted(events)])
+    settings = {"links": links}
+    write_vectors(OUT / "liveness_v1", "liveness", {"events": events}, settings, provenance=provenance(
+        simulation="heartbeats every 2 s, delay 10 ms + 0.2 x period x LogNormal(0, 1), 1% lost; sender 3 dies at 60 s; "
+                   "link 0 is down from 100 to 130 s"))
+    state = run_liveness({}, {"events": events}, settings)["state"]
+    print(f"liveness_v1: {len(events)} events; suspected at some time {state[:, 0].max():04b}, link alarms {np.bitwise_or.reduce(state[:, 1]):04b}", flush=True)
+    assert np.bitwise_or.reduce(state[:, 0]) == 0b1111 and np.bitwise_or.reduce(state[:, 1]) == 0b0111
 
 
 if __name__ == "__main__":
-    main()
+    tasks = np.load(EVIDENCE / "tasks.npz")
+    slice_set(tasks)
+    node_set(tasks)
+    liveness_set()

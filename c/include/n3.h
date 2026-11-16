@@ -32,6 +32,11 @@ extern "C" {
 #define N3_MAX_SEGMENTS 4
 #define N3_MAX_SENDERS 16
 #define N3_MAX_GROUPS 4
+#define N3_MAX_UNITS 256   /* units of one node's message */
+#define N3_MAX_WIDE 64     /* wide-field units */
+#define N3_MAX_CLASSES 32  /* classes of a node's own head */
+#define N3_MAX_DIMS 16     /* novelty directions, projection dimensions */
+#define N3_MAX_WINDOW 32   /* alarm window */
 
 /* Registries (spec/protocol.md, section 2). */
 #define N3_NODE_IMAGERY 1
@@ -47,6 +52,15 @@ extern "C" {
 #define N3_TAG_CORE 1
 #define N3_TAG_PORTS 2
 #define N3_TAG_RECEIVER 3
+#define N3_TAG_HEAD 4
+#define N3_TAG_POLICY 5
+#define N3_TAG_SELF 6
+#define N3_TAG_NOVELTY 7
+#define N3_TAG_PROJECTIONS 8
+#define N3_TAG_PEERS 9
+#define N3_TAG_ALARMS 10
+#define N3_TAG_CANARIES 11
+#define N3_TAG_SHADOW 12
 
 /* --- bundle --------------------------------------------------------------------------------------------- */
 
@@ -139,13 +153,20 @@ typedef struct {
     const int8_t *weights;
 } n3_receiver_t;
 
-/* One round of listening: who was heard, and how many senders of each group. */
+/* One round of listening: who was heard, how many senders of each group, and who is left out (a bit per
+ * sender, by position in the bundle; set `muted` after n3_receiver_begin to quarantine senders). */
 typedef struct {
-    uint32_t heard;
+    uint32_t heard, muted;
     uint8_t present[N3_MAX_GROUPS];
 } n3_round_t;
 
 int n3_receiver_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len);
+
+/* The peers a node listens to (tag N3_TAG_PEERS): a receiver without a readout. */
+int n3_listener_open(n3_receiver_t *listener, const uint8_t *bundle, size_t len, uint16_t tag);
+
+/* Turns the sums of a round into features in place: the first half of n3_receiver_decide. */
+void n3_receiver_means(const n3_receiver_t *receiver, const n3_round_t *round, int32_t *features);
 
 /* arithmetic.md, section 7: one code to z, in 1/64 of the unit's usual spread. */
 int32_t n3_standardise(uint8_t code, uint16_t gain, int16_t offset);
@@ -154,12 +175,164 @@ int32_t n3_standardise(uint8_t code, uint16_t gain, int16_t offset);
 void n3_receiver_begin(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features);
 
 /* Adds one sender's message. N3_ERR_MESSAGE if malformed; N3_ERR_IGNORED if it is not a ports message, comes
- * from an unknown sender, repeats a sender already heard this round, or does not have that sender's units. */
+ * from an unknown or muted sender, repeats a sender already heard this round, or does not have that sender's
+ * units. */
 int n3_receiver_hear(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const uint8_t *message,
                      size_t len);
 
 /* Turns the sums into features (in place), fills n_classes logits and returns the decision (>= 0). */
 int n3_receiver_decide(const n3_receiver_t *receiver, const n3_round_t *round, int32_t *features, int32_t *logits);
+
+/* --- head (arithmetic.md, section 10) -------------------------------------------------------------------------- */
+
+typedef struct {
+    uint8_t n_classes, prob_shift;
+    uint16_t units, prob_mult;
+    const int32_t *bias;
+    const int8_t *weights;
+} n3_head_t;
+
+int n3_head_open(n3_head_t *head, const uint8_t *bundle, size_t len);
+
+/* Returns the class. Fills the confidence and, unless NULL, n_classes probabilities, both in 1/255. */
+int n3_head_read(const n3_head_t *head, const uint8_t *columnar, uint8_t *probabilities, uint8_t *confidence);
+
+/* --- the alarm rule (arithmetic.md, section 13) ------------------------------------------------------------------ */
+
+typedef struct {
+    uint8_t shift, window, hold, k_sd, n_levels;
+    uint16_t calibrate;
+    const uint32_t *levels; /* n_levels pairs: usual, threshold */
+} n3_alarm_params_t;
+
+typedef struct {
+    uint16_t values[N3_MAX_WINDOW];
+    uint8_t count, next, calibrated, armed;
+    uint16_t streak, seen;
+    uint32_t sum, run, usual, threshold;
+    uint64_t s1, s2;
+} n3_alarm_t;
+
+/* Starts afresh at a preset level (0 <= level < n_levels), or calibrating (any other level). */
+void n3_alarm_rebase(n3_alarm_t *alarm, const n3_alarm_params_t *params, int level);
+int n3_alarm_update(n3_alarm_t *alarm, const n3_alarm_params_t *params, uint32_t score); /* 1 if it fires */
+int n3_alarm_active(const n3_alarm_t *alarm);
+uint8_t n3_alarm_health(const n3_alarm_t *alarm);
+
+/* --- the node's own checks (arithmetic.md, section 12) ----------------------------------------------------------- */
+
+typedef struct {
+    uint8_t dims;
+    uint16_t units;
+    const int16_t *mean;
+    const int8_t *basis;
+} n3_novelty_t;
+
+typedef struct {
+    uint8_t dims;
+    int8_t shift;
+    uint16_t units;
+    int32_t mult;
+    const int16_t *mean;
+    const int8_t *matrix;
+} n3_projection_t;
+
+uint32_t n3_novelty(const n3_novelty_t *novelty, const int16_t *z);
+void n3_project(const n3_projection_t *projection, const int16_t *z, int32_t *projected);
+
+/* --- liveness (arithmetic.md, section 15) -------------------------------------------------------------------------- */
+
+typedef struct {
+    uint32_t last, mean; /* ms; gap in 1/16 ms */
+    uint16_t period_ms;
+    uint8_t gaps, heard, link;
+} n3_liveness_t;
+
+void n3_liveness_init(n3_liveness_t *senders, size_t count, const uint8_t *links);
+/* A message arrived at `now` (ms); period_tenths is the card's heartbeat period, or 0 if it brought none. */
+void n3_liveness_heard(n3_liveness_t *sender, uint32_t now, uint8_t period_tenths);
+int n3_liveness_suspected(const n3_liveness_t *sender, uint32_t now);
+int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t index, uint32_t now);
+
+/* --- a node and its tick (arithmetic.md, section 16) --------------------------------------------------------------- */
+
+#define N3_CARD_BYTES 16
+#define N3_HEARTBEAT_BYTES (N3_HEADER_BYTES + N3_CARD_BYTES)
+#define N3_FLAG_NOVELTY 1
+#define N3_FLAG_PEER 2
+#define N3_FLAG_CROSS 4
+#define N3_FLAG_CANARY 8
+#define N3_FLAG_SHADOW 16
+#define N3_FLAG_CALIBRATING 32
+#define N3_ALARM_NOVELTY 0
+#define N3_ALARM_PEER 1
+#define N3_ALARM_CROSS 2
+#define N3_VALID_PEER 1
+#define N3_VALID_CROSS 2
+
+typedef struct {
+    uint8_t count, n_classes, threshold;
+    uint32_t input_bytes;
+    const uint8_t *inputs, *recorded;
+} n3_canaries_t;
+
+/* A node as its bundle describes it: constant. */
+typedef struct {
+    n3_core_t core, shadow;
+    n3_ports_t ports;
+    n3_head_t head;
+    n3_novelty_t novelty;
+    n3_projection_t own, partner;
+    n3_receiver_t peers;
+    n3_canaries_t canaries;
+    n3_alarm_params_t alarms[3];
+    const uint16_t *gain;
+    const int16_t *offset;
+    uint32_t change_threshold, scratch_bytes;
+    uint16_t units, core_version, shadow_version;
+    uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
+    uint8_t has_shadow, has_peers, has_projections, has_canaries;
+} n3_node_t;
+
+/* A node's memory between ticks (about 3.5 KB). */
+typedef struct {
+    uint32_t ticks, muted;
+    uint16_t sequence, messages_sent;
+    uint8_t silent, started, class_sent, on_shadow, canary_drift, canary_alarm;
+    n3_alarm_t alarms[3];
+    int16_t z[N3_MAX_UNITS], z_sent[N3_MAX_UNITS], partner_z[N3_MAX_UNITS];
+    uint8_t codes[N3_MAX_UNITS];
+    int32_t features[2 * N3_MAX_UNITS];
+} n3_node_state_t;
+
+/* What one tick did. */
+typedef struct {
+    uint8_t cls, confidence;
+    uint8_t sent;  /* 0, N3_KIND_PORTS or N3_KIND_HEARTBEAT */
+    uint8_t valid; /* N3_VALID_*: which listening scores have a value this tick */
+    uint8_t fired; /* a bit per alarm (1 << N3_ALARM_*) that fired this tick */
+    uint32_t novelty, peer_deviation, cross_distance;
+    uint8_t card[N3_CARD_BYTES];
+} n3_report_t;
+
+int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len);
+void n3_node_start(const n3_node_t *node, n3_node_state_t *state);
+
+/* One tick: `input` is the sensor frame; `heard` the messages that arrived since the last tick (any bytes: they
+ * are checked). `scratch` holds node->scratch_bytes. A transmission, if any, is written to `out` (at most
+ * n3_message_size bytes) and *written is its length, else 0. */
+int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input, const uint8_t *const *heard,
+                 const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
+                 size_t out_len, size_t *written, n3_report_t *report);
+
+void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t card[N3_CARD_BYTES]);
+
+/* Maintenance. The canary check returns the drift (0-255) and sets or clears the canary alarm; rollback switches
+ * to the shadow core; mute quarantines a sender the node listens to. N3_ERR_MISSING if the node has no canaries,
+ * no shadow core or no such sender. */
+int n3_node_check_canaries(const n3_node_t *node, n3_node_state_t *state, uint8_t *scratch, size_t scratch_len);
+int n3_node_rollback(const n3_node_t *node, n3_node_state_t *state);
+int n3_node_mute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id);
 
 #ifdef __cplusplus
 }

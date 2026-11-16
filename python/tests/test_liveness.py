@@ -1,0 +1,69 @@
+"""arithmetic.md section 15: phi accrual on a learnt rhythm, and suspicions grouped by link."""
+from n3.liveness import Liveness
+
+PERIOD = 2000
+
+
+def beating(liveness, index, beats, start=0, period=PERIOD, card=None):
+    for k in range(beats):
+        liveness.heard(index, start + k * period, card)
+    return start + (beats - 1) * period
+
+
+def test_a_sender_is_suspected_after_7_6_of_its_mean_gaps():
+    live = Liveness([0])
+    last = beating(live, 0, 11)                              # 10 gaps of 2 s: the mean is 32,000 sixteenths of a ms
+    assert live.senders[0].mean == 16 * PERIOD and live.senders[0].gaps == 10
+    assert not live.suspected(0, last + 15289) and live.suspected(0, last + 15290)     # 1957 / 256 * 2000 = 15,289.06
+
+
+def test_the_card_period_stands_in_until_ten_gaps_are_known():
+    live = Liveness([0, 0])
+    live.heard(0, 1000, 20)                                  # one heartbeat, period 2.0 s
+    live.heard(1, 1000)                                      # a ports message: no period known yet
+    assert live.suspected(0, 1000 + 15290) and not live.suspected(0, 1000 + 15000)
+    assert not live.suspected(1, 10 ** 6)
+
+
+def test_nobody_is_suspected_before_being_heard():
+    assert not Liveness([0]).suspected(0, 10 ** 9)
+
+
+def test_the_mean_follows_the_rhythm_with_truncating_steps():
+    live = Liveness([0])
+    live.heard(0, 0)
+    live.heard(0, 100)
+    live.heard(0, 300)                                       # gaps 100, 200: mean 1600, then 1600 + 1600 / 2
+    assert live.senders[0].mean == 2400
+    live.heard(0, 350)                                       # gap 50: 2400 + trunc(-1600 / 3) = 2400 - 533
+    assert live.senders[0].mean == 1867
+
+
+def test_time_may_wrap():
+    live = Liveness([0])
+    start = 2 ** 32 - 5 * PERIOD
+    last = beating(live, 0, 11, start=start)                 # the arrivals cross the wrap
+    assert live.senders[0].mean == 16 * PERIOD
+    assert not live.suspected(0, (last + 15000) % 2 ** 32) and live.suspected(0, (last + 15300) % 2 ** 32)
+
+
+def test_an_outage_reads_as_the_link_and_a_single_silence_does_not():
+    live = Liveness([0, 0, 0, 1])
+    last = max(beating(live, i, 12, card=20) for i in range(4))
+    later = last + 20000
+    assert all(live.suspected(i, later) and live.link_alarm(i, later) for i in range(3))     # link 0 went quiet together
+    assert live.suspected(3, later) and not live.link_alarm(3, later)                        # alone on its link
+    alone = Liveness([0, 0, 0])
+    beating(alone, 0, 12, card=20)
+    for i in (1, 2):
+        beating(alone, i, 22, card=20)                       # the others keep beating
+    now = 21 * PERIOD + 100
+    assert alone.suspected(0, now) and not alone.link_alarm(0, now)
+
+
+def test_senders_not_heard_for_two_minutes_do_not_vote():
+    live = Liveness([0, 0])
+    beating(live, 0, 12, card=20)
+    beating(live, 1, 12, start=200_000, card=20)
+    now = 200_000 + 11 * PERIOD + 20000
+    assert live.suspected(1, now) and not live.link_alarm(1, now)       # sender 0 was last heard over 120 s ago

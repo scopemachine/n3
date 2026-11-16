@@ -1,0 +1,74 @@
+/* Liveness against spec/vectors/liveness_v1, and the suspicion threshold by hand.
+ *
+ *   test_liveness <vectors root>
+ */
+#include "check.h"
+#include "n3.h"
+
+#define SET "liveness_v1"
+#define EVENTS 384
+#define SENDERS 4
+#define NO_SENDER 255
+
+static uint8_t events[EVENTS][8], expected[EVENTS][2];
+static const uint8_t links[SENDERS] = {0, 0, 0, 1};
+
+static void test_liveness_reproduces_the_golden_trace(void)
+{
+    n3_liveness_t senders[SENDERS];
+    int e, i;
+
+    n3_liveness_init(senders, SENDERS, links);
+    for (e = 0; e < EVENTS; e++) {
+        const uint32_t now = (uint32_t)events[e][0] | ((uint32_t)events[e][1] << 8) | ((uint32_t)events[e][2] << 16) |
+                             ((uint32_t)events[e][3] << 24);
+        uint8_t suspected = 0, link = 0;
+        if (events[e][4] != NO_SENDER) {
+            n3_liveness_heard(&senders[events[e][4]], now, events[e][5]);
+        }
+        for (i = 0; i < SENDERS; i++) {
+            suspected |= (uint8_t)(n3_liveness_suspected(&senders[i], now) << i);
+            link |= (uint8_t)(n3_liveness_link_alarm(senders, SENDERS, (size_t)i, now) << i);
+        }
+        CHECK(suspected == expected[e][0] && link == expected[e][1]);
+    }
+}
+
+static void test_the_threshold_by_hand(void)
+{
+    n3_liveness_t sender;
+    const uint8_t link = 0;
+    uint32_t now = 0xFFFFF000u; /* the clock wraps during the beats */
+    int i;
+
+    n3_liveness_init(&sender, 1, &link);
+    CHECK(!n3_liveness_suspected(&sender, 123456));        /* never heard */
+    n3_liveness_heard(&sender, now, 0);
+    CHECK(!n3_liveness_suspected(&sender, now + 1000000)); /* no rhythm known yet */
+    for (i = 0; i < 10; i++) {
+        now += 2000;
+        n3_liveness_heard(&sender, now, 0);
+    }
+    CHECK(sender.mean == 32000 && sender.gaps == 10);
+    CHECK(!n3_liveness_suspected(&sender, now + 15289) && n3_liveness_suspected(&sender, now + 15290));
+    n3_liveness_init(&sender, 1, &link);
+    n3_liveness_heard(&sender, 0, 20); /* one heartbeat: its card's period stands in */
+    CHECK(!n3_liveness_suspected(&sender, 15289) && n3_liveness_suspected(&sender, 15290));
+    n3_liveness_heard(&sender, 100, 0);
+    n3_liveness_heard(&sender, 300, 0);
+    n3_liveness_heard(&sender, 350, 0); /* gaps 100, 200, 50: 1600, 2400, then 2400 - 533 */
+    CHECK(sender.mean == 1867);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s <vectors root>\n", argv[0]);
+        return 2;
+    }
+    load_file(argv[1], SET, "events.bin", events, sizeof events);
+    load_file(argv[1], SET, "state.bin", expected, sizeof expected);
+    test_liveness_reproduces_the_golden_trace();
+    test_the_threshold_by_hand();
+    return report("test_liveness");
+}

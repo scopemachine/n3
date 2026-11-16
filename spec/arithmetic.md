@@ -200,6 +200,9 @@ v[k] = clamp(mbqm(Σ over j of (z[j] − mean[j]) × matrix[j][k], mult, shift),
 The node projects its own z with its own projection, and its partner's z (group 1 of the listening rule, when
 present) with the partner-side projection it keeps. `distance = Σ over k of (v_own[k] − v_partner[k])²`; k ≤ 16.
 
+Every `mean` lies within ±511 (the range of z) and a projection's `shift` is at most 6, so no sum above leaves
+int32; a runtime rejects a bundle that breaks either.
+
 Export: novelty `mean = round(64 × μ)`, `basis = round(127 × direction)`. Projection (CCA, 10 dimensions,
 regularisation 1e-3 × mean variance, on standardised messages): `scale = max|P| / 127`, `matrix = round(P / scale)`,
 `(mult, shift)` for the real factor `4 × scale`.

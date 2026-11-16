@@ -5,19 +5,19 @@
 #define Z_LIMIT 511
 #define SECTION_BYTES 2u
 
-int n3_receiver_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len)
+int n3_listener_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len, uint16_t tag)
 {
     n3_cursor_t c;
     const uint8_t *head;
     uint32_t features = 0;
     uint8_t s, g;
-    int status = n3_open_section(&c, bundle, len, N3_TAG_RECEIVER);
+    int status = n3_open_section(&c, bundle, len, tag);
 
     if (status != N3_OK) {
         return status;
     }
     head = n3_take(&c, 4, 4);
-    if (head == NULL || head[0] == 0 || head[1] == 0 || head[2] == 0) {
+    if (head == NULL || head[0] == 0 || head[1] == 0) {
         return N3_ERR_BUNDLE;
     }
     if (head[0] > N3_MAX_SENDERS || head[1] > N3_MAX_GROUPS) {
@@ -54,10 +54,7 @@ int n3_receiver_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len)
         }
         receiver->group_units[sender->group] = sender->units;
     }
-    for (g = 0; g < receiver->n_groups; g++) {
-        if (receiver->group_units[g] == 0) {
-            return N3_ERR_BUNDLE;
-        }
+    for (g = 0; g < receiver->n_groups; g++) { /* a group may be empty: it has no units */
         receiver->group_start[g] = (uint16_t)features;
         features += receiver->group_units[g];
     }
@@ -68,6 +65,12 @@ int n3_receiver_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len)
     receiver->bias = (const int32_t *)(const void *)n3_take(&c, 4u * receiver->n_classes, 4);
     receiver->weights = (const int8_t *)n3_take(&c, (size_t)features * receiver->n_classes, 4);
     return receiver->bias != NULL && receiver->weights != NULL ? N3_OK : N3_ERR_BUNDLE;
+}
+
+int n3_receiver_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len)
+{
+    const int status = n3_listener_open(receiver, bundle, len, N3_TAG_RECEIVER);
+    return status == N3_OK && receiver->n_classes == 0 ? N3_ERR_BUNDLE : status;
 }
 
 int32_t n3_standardise(uint8_t code, uint16_t gain, int16_t offset)
@@ -81,6 +84,7 @@ void n3_receiver_begin(const n3_receiver_t *receiver, n3_round_t *round, int32_t
     uint16_t j;
     uint8_t g;
     round->heard = 0;
+    round->muted = 0;
     for (g = 0; g < N3_MAX_GROUPS; g++) {
         round->present[g] = 0;
     }
@@ -135,7 +139,7 @@ int n3_receiver_hear(const n3_receiver_t *receiver, n3_round_t *round, int32_t *
         return N3_ERR_MESSAGE;
     }
     sender = find_sender(receiver, header.sender_id, &index);
-    if (header.kind != N3_KIND_PORTS || sender == NULL || (round->heard & ((uint32_t)1 << index)) ||
+    if (header.kind != N3_KIND_PORTS || sender == NULL || ((round->heard | round->muted) & ((uint32_t)1 << index)) ||
         walk_codes(message, len, sender, NULL) != sender->units) {
         return N3_ERR_IGNORED;
     }
@@ -153,17 +157,24 @@ static int32_t rounded_mean(int32_t sum, int32_t n)
     return (numerator % denominator != 0 && numerator < 0) ? quotient - 1 : quotient;
 }
 
-int n3_receiver_decide(const n3_receiver_t *receiver, const n3_round_t *round, int32_t *features, int32_t *logits)
+void n3_receiver_means(const n3_receiver_t *receiver, const n3_round_t *round, int32_t *features)
 {
     uint16_t j;
-    uint8_t g, c, best = 0;
-
+    uint8_t g;
     for (g = 0; g < receiver->n_groups; g++) {
         int32_t *group = features + receiver->group_start[g];
         for (j = 0; j < receiver->group_units[g]; j++) {
             group[j] = round->present[g] ? rounded_mean(group[j], round->present[g]) : 0;
         }
     }
+}
+
+int n3_receiver_decide(const n3_receiver_t *receiver, const n3_round_t *round, int32_t *features, int32_t *logits)
+{
+    uint16_t j;
+    uint8_t c, best = 0;
+
+    n3_receiver_means(receiver, round, features);
     for (c = 0; c < receiver->n_classes; c++) {
         logits[c] = receiver->bias[c];
     }

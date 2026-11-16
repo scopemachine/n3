@@ -111,7 +111,8 @@ def _read_ports(r):
 # --- listeners: a receiver, or the peers a node listens to ---------------------------------------------------
 
 def _write_table(table):
-    return _array(table.gain, "u2", 2) + _array(table.offset, "i2")
+    """Gain then offset; together they are a multiple of 4 bytes, and both callers put 4 bytes before them."""
+    return _array(table.gain, "u2", 2) + _array(table.offset, "i2", 2)
 
 
 def _read_table(r, sender_id, group, units):

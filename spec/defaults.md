@@ -1,0 +1,29 @@
+# n³ defaults and where they come from
+
+Every default carries its source and the pipeline it was fitted on. **float**: measured in the experiments, on
+float cores with v0 messages; it is used as is and still has to be re-measured on the integer pipeline.
+**int8**: fitted on, or by construction computed from, the integer pipeline of `arithmetic.md`.
+
+| Parameter | Value | Source | Pipeline |
+| --- | --- | --- | --- |
+| Message format | int4 per port, no CRC, 138 bytes | E2, E2c | int8: accuracy re-measured (`out/accuracy_slice.md`), −0.3 to +0.6 points against float + v0 |
+| Activation scale | maximum over the node's experience | milestone 2 (as good as the 99.99th percentile) | int8 |
+| Calibration clip | 99.9th percentile | E2 | int8: fitted on the node's integer port values at export |
+| Spread floor | 0.01 × median std | brief 3.4 | int8: same |
+| Send threshold θ | 0.85, with the surprise trigger | E2b part 1 | **float** |
+| Heartbeat after | 20 silent ticks | E2b | **float** |
+| Liveness Φ | 3.32 (factor 1957 / 256), minimum history 10 | E2b part 2 | **float**; the device's running mean replaces E2b's last-100-gaps window and was not compared on E2b's links |
+| Link grouping | half of the link's recently heard senders quiet > 3 periods, horizon 120 s | E2b addendum | **float** |
+| Receiver pooling | mean over the senders present | E2b part 3, E6 | int8: the rule is exact in integers |
+| Novelty | 10 directions | E3 follow-up | int8: basis fitted on integer-pipeline messages at export |
+| Cross-modal projection | CCA, 10 dimensions, regularisation 1e-3 | E3 | int8: fitted on integer-pipeline messages at export |
+| Alarm rule | window 20, 3 sd, hold 50, calibrate on 500 | E3 (fixed in advance) | parameters **float**; the usual level and threshold are int8 (calibrated on the device, or preset from integer-pipeline scores) |
+| Canary drift threshold | 26 / 255 (0.103) | E1c tuning | **float** |
+| Shim after adaptation | affine, 5 anchors, ridge grid 0.01–100 | E2c | **float** (fitting is host side) |
+| Newcomer shim | shared + wide, 20 anchors | E2c addendum | **float** (host side; not on devices yet) |
+| Quarantine | leave the blamed sender out, move to the level without it, restart the window | E7b (2 of 5 seeds) | **float**, provisional |
+| Node-card health byte | level × 32 / usual level | proposed with the spec | – |
+
+Not re-measured yet on the integer pipeline: θ, the heartbeat count, Φ and link grouping, the alarm parameters'
+false-alarm and delay figures, the canary threshold. The golden vectors use a shorter alarm rule (window 20,
+hold 10, calibrate 100) to keep the stream small; that is a test setting, not a default.

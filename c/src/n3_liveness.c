@@ -1,0 +1,66 @@
+/* Liveness: phi accrual on each sender's learnt rhythm, grouped by link (spec/arithmetic.md, section 15). */
+#include "n3_internal.h"
+
+#define FACTOR_Q8 1957u /* 3.32 * ln 10 * 256 */
+#define WINDOW 100
+#define MIN_HISTORY 10
+#define QUIET_PERIODS 3u
+#define HORIZON_MS 120000u
+#define GAP_CAP (((uint32_t)1 << 27) - 1)
+
+void n3_liveness_init(n3_liveness_t *senders, size_t count, const uint8_t *links)
+{
+    size_t i;
+    for (i = 0; i < count; i++) {
+        senders[i].last = senders[i].mean = 0;
+        senders[i].period_ms = 0;
+        senders[i].gaps = senders[i].heard = 0;
+        senders[i].link = links[i];
+    }
+}
+
+void n3_liveness_heard(n3_liveness_t *sender, uint32_t now, uint8_t period_tenths)
+{
+    if (sender->heard) {
+        const uint32_t elapsed = now - sender->last; /* wraps as the clock does */
+        const int64_t delta = 16 * (int64_t)(elapsed < GAP_CAP ? elapsed : GAP_CAP) - sender->mean;
+        if (sender->gaps < WINDOW) {
+            sender->gaps++;
+        }
+        sender->mean = (uint32_t)(sender->mean + delta / sender->gaps);
+    }
+    sender->heard = 1;
+    sender->last = now;
+    if (period_tenths != 0) {
+        sender->period_ms = (uint16_t)(100u * period_tenths);
+    }
+}
+
+int n3_liveness_suspected(const n3_liveness_t *sender, uint32_t now)
+{
+    const uint32_t base = sender->gaps >= MIN_HISTORY ? sender->mean : 16u * sender->period_ms;
+    return sender->heard && base > 0 && (uint64_t)(now - sender->last) * 4096u > (uint64_t)FACTOR_Q8 * base;
+}
+
+int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t index, uint32_t now)
+{
+    uint32_t recent = 0, quiet = 0;
+    size_t i;
+
+    if (!n3_liveness_suspected(&senders[index], now)) {
+        return 0;
+    }
+    for (i = 0; i < count; i++) {
+        const n3_liveness_t *other = &senders[i];
+        const uint32_t elapsed = now - other->last;
+        if (i == index || other->link != senders[index].link || !other->heard || elapsed > HORIZON_MS) {
+            continue;
+        }
+        recent++;
+        {
+            const uint32_t period = other->period_ms ? other->period_ms : other->mean / 16u;
+            quiet += period > 0 && elapsed > QUIET_PERIODS * period;
+        }
+    }
+    return recent > 0 && 2u * quiet >= recent;
+}

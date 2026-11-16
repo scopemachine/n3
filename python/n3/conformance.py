@@ -1,68 +1,138 @@
-"""Golden vectors for the vertical slice: the whole chain from input bytes to the receiver's decision.
+"""Golden vectors: each set is a folder with bundles, raw little-endian arrays and a manifest
+(spec/vectors/README.md). The reference computes every output from the bundles and the given arrays alone, so a
+runtime that reproduces the files has matched it at every step.
 
-A vector set is a folder with two bundles, raw little-endian arrays and a manifest (spec/vectors/README.md).
-run_slice computes every stage from the bundles and the inputs alone, going through the message bytes, so a
-runtime that reproduces the files has matched the reference at every step.
+  slice     input bytes -> ports -> message bytes -> receiver decision
+  node      a node's ticks: what it sends, what its checks say, its node card
+  liveness  arrivals -> who is suspected, and whether it looks like the link
 """
 import hashlib
 import json
+import struct
 from pathlib import Path
 
 import numpy as np
 
 from n3.bundle import read_bundle
 from n3.core import run_core
+from n3.liveness import Liveness
 from n3.message import KIND_PORTS, NODE_IMAGERY, Header, build_message, encode_codes, parse_message
 from n3.receiver import decide, pool
+from n3.runtime import REPORT_BYTES, NodeRuntime, from_bundle
 
-FILES = {"inputs": "u1", "present": "u1", "columnar": "u1", "wide": "<i4", "messages": "u1",
-         "features": "<i2", "logits": "<i4", "decisions": "u1"}
-SEQUENCE_START, TRACE_STEP = 65530, 257        # the sequence number wraps and both trace id bytes get used
-NODE_BUNDLE, RECEIVER_BUNDLE, MANIFEST = "node.n3b", "receiver.n3b", "manifest.json"
+MANIFEST = "manifest.json"
+SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
+SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
+OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE = 0, 1, 2, 3
+NO_SENDER = 255
+_EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender index or NO_SENDER, card period or 0
 
 
-def _header(sender_id, event):
-    return Header(sender_id, NODE_IMAGERY, (SEQUENCE_START + event) % 65536, 0, KIND_PORTS, (event * TRACE_STEP) % 65536)
+# --- slice ---------------------------------------------------------------------------------------------------
 
-
-def run_slice(node_bundle, receiver_bundle, inputs, present, sender_ids):
-    """inputs: (events, senders, h, w) unsigned bytes; present: (events, senders) bool. Every sender runs the node
-    bundle on its own input; the receiver hears the senders present. Returns stage name -> array."""
-    node, receiver = read_bundle(node_bundle), read_bundle(receiver_bundle).receiver
+def run_slice(bundles, given, settings):
+    """inputs: (events, senders, h, w); present: (events, senders). Every sender runs the node bundle on its own
+    input; the receiver hears the senders present."""
+    node, receiver = read_bundle(bundles["node.n3b"]), read_bundle(bundles["receiver.n3b"]).receiver
+    inputs, present, sender_ids = given["inputs"], given["present"].astype(bool), settings["senders"]
     columnar, wide, messages, heard = [], [], [], {}
     for k, sender_id in enumerate(sender_ids):
         units = run_core(node.core, inputs[:, k])
         codes = [encode_codes(port, u) for port, u in zip(node.ports, units)]
-        sent = [build_message(_header(sender_id, e), [(p.port_id, c[e]) for p, c in zip(node.ports, codes)])
-                for e in range(len(inputs))]
+        sent = [build_message(Header(sender_id, NODE_IMAGERY, (SEQUENCE_START + e) % 65536, 0, KIND_PORTS, (e * TRACE_STEP) % 65536),
+                              [(p.port_id, c[e]) for p, c in zip(node.ports, codes)]) for e in range(len(inputs))]
         parsed = [parse_message(m)[1] for m in sent]
         heard[sender_id] = np.stack([np.concatenate([ports[p.port_id] for p in node.ports]) for ports in parsed])
-        columnar.append(units[0]); wide.append(units[1]); messages.append(np.frombuffer(b"".join(sent), np.uint8).reshape(len(sent), -1))
+        columnar.append(units[0])
+        wide.append(units[1])
+        messages.append(np.frombuffer(b"".join(sent), np.uint8).reshape(len(sent), -1))
     features = pool(receiver, heard, {s: present[:, k] for k, s in enumerate(sender_ids)})
     decisions, logits = decide(receiver, features)
     return {"columnar": np.stack(columnar, 1), "wide": np.stack(wide, 1), "messages": np.stack(messages, 1),
             "features": features, "logits": logits, "decisions": decisions}
 
 
-def _as_bytes(name, array):
-    dtype = np.dtype(FILES[name])
-    if np.asarray(array).min() < np.iinfo(dtype).min or np.asarray(array).max() > np.iinfo(dtype).max:
-        raise OverflowError(f"{name} does not fit {dtype}")
+# --- node ------------------------------------------------------------------------------------------------------
+
+def slots(messages):
+    """Messages (bytes, at most SLOT_BYTES − 1 each; b"" = none) -> an array of slots."""
+    out = np.zeros((len(messages), SLOT_BYTES), np.uint8)
+    for k, m in enumerate(messages):
+        out[k, 0] = len(m)
+        out[k, 1:1 + len(m)] = np.frombuffer(m, np.uint8)
+    return out
+
+
+def run_node(bundles, given, settings):
+    """inputs: (events, h, w); ops: (events,) what happens before each tick (OP_*); heard: (events, k, SLOT_BYTES)
+    the messages that arrive for each tick. Outputs: the transmission slot and the packed report of each tick."""
+    runtime = NodeRuntime(from_bundle(bundles["node.n3b"]))
+    out, report = [], []
+    for x, op, arrived in zip(given["inputs"], given["ops"], given["heard"]):
+        if op == OP_CANARIES:
+            runtime.check_canaries()
+        elif op == OP_ROLLBACK:
+            runtime.rollback()
+        elif op == OP_MUTE:
+            runtime.mute(settings["mute"])
+        result = runtime.step(x, [bytes(slot[1:1 + slot[0]]) for slot in arrived if slot[0]])
+        out.append(result.out)
+        report.append(np.frombuffer(result.pack(), np.uint8))
+    return {"out": slots(out), "report": np.stack(report)}
+
+
+# --- liveness --------------------------------------------------------------------------------------------------
+
+def liveness_events(events):
+    """[(time ms, sender index or NO_SENDER, card period in tenths or 0)] -> the events array."""
+    return np.frombuffer(b"".join(_EVENT.pack(*e) for e in events), np.uint8).reshape(len(events), _EVENT.size)
+
+
+def run_liveness(bundles, given, settings):
+    """After each event: a bit per sender for "suspected" and for "link alarm"."""
+    liveness, state = Liveness(settings["links"]), []
+    for row in given["events"]:
+        now, sender, period = _EVENT.unpack(row.tobytes())
+        if sender != NO_SENDER:
+            liveness.heard(sender, now, period or None)
+        senders = range(len(settings["links"]))
+        state.append([sum(liveness.suspected(i, now) << i for i in senders), sum(liveness.link_alarm(i, now) << i for i in senders)])
+    return {"state": np.array(state)}
+
+
+# --- writing and checking ----------------------------------------------------------------------------------------
+
+# kind -> (run, dtypes of the given arrays, dtypes of the outputs)
+KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
+                   {"columnar": "u1", "wide": "<i4", "messages": "u1", "features": "<i2", "logits": "<i4", "decisions": "u1"}),
+         "node": (run_node, {"inputs": "u1", "ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
+         "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"})}
+assert REPORT_BYTES % 4 == 0
+
+
+def _as_bytes(array, dtype):
+    dtype, array = np.dtype(dtype), np.asarray(array)
+    if array.size and (array.min() < np.iinfo(dtype).min or array.max() > np.iinfo(dtype).max):
+        raise OverflowError(f"values do not fit {dtype}")
     return np.ascontiguousarray(array, dtype).tobytes()
 
 
-def write_vectors(folder, node_bundle, receiver_bundle, inputs, present, sender_ids, provenance):
-    folder = Path(folder)
+def _sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def write_vectors(folder, kind, given, settings=None, bundles=None, provenance=None):
+    run, given_types, output_types = KINDS[kind]
+    folder, bundles, settings = Path(folder), bundles or {}, settings or {}
     folder.mkdir(parents=True, exist_ok=True)
-    arrays = {"inputs": inputs, "present": present, **run_slice(node_bundle, receiver_bundle, inputs, present, sender_ids)}
-    blobs = {NODE_BUNDLE: node_bundle, RECEIVER_BUNDLE: receiver_bundle}
-    manifest = {"format": 1, "events": len(inputs), "senders": list(sender_ids), "provenance": provenance, "files": {},
-                "bundles": {name: hashlib.sha256(data).hexdigest() for name, data in blobs.items()}}
-    for name in FILES:
-        blobs[f"{name}.bin"] = _as_bytes(name, arrays[name])
-        manifest["files"][name] = {"dtype": FILES[name], "shape": list(np.shape(arrays[name])),
-                                   "sha256": hashlib.sha256(blobs[f"{name}.bin"]).hexdigest()}
-    for name, data in blobs.items():
+    arrays = {**{name: np.asarray(given[name]) for name in given_types}, **run(bundles, given, settings)}
+    manifest = {"format": 2, "kind": kind, "settings": settings, "provenance": provenance or {},
+                "bundles": {name: _sha(data) for name, data in bundles.items()}, "files": {}}
+    for name, dtype in {**given_types, **output_types}.items():
+        data = _as_bytes(arrays[name], dtype)
+        (folder / f"{name}.bin").write_bytes(data)
+        manifest["files"][name] = {"dtype": dtype, "shape": list(arrays[name].shape), "sha256": _sha(data)}
+    for name, data in bundles.items():
         (folder / name).write_bytes(data)
     (folder / MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n")
 
@@ -71,15 +141,16 @@ def check_vectors(folder):
     """Names of the files that are damaged or that the reference no longer reproduces ([] = all good)."""
     folder = Path(folder)
     manifest = json.loads((folder / MANIFEST).read_text())
+    run, given_types, output_types = KINDS[manifest["kind"]]
     stored, wrong = {}, []
     for name, info in manifest["files"].items():
         data = (folder / f"{name}.bin").read_bytes()
-        if hashlib.sha256(data).hexdigest() != info["sha256"]:
+        if _sha(data) != info["sha256"]:
             wrong.append(name)
         stored[name] = np.frombuffer(data, info["dtype"]).reshape(info["shape"])
-    node, receiver = (folder / NODE_BUNDLE).read_bytes(), (folder / RECEIVER_BUNDLE).read_bytes()
-    wrong += [name for name, data in ((NODE_BUNDLE, node), (RECEIVER_BUNDLE, receiver))
-              if hashlib.sha256(data).hexdigest() != manifest["bundles"][name]]
-    fresh = run_slice(node, receiver, stored["inputs"], stored["present"].astype(bool), manifest["senders"])
-    wrong += [name for name, array in fresh.items() if name not in wrong and _as_bytes(name, array) != stored[name].tobytes()]
+    bundles = {name: (folder / name).read_bytes() for name in manifest["bundles"]}
+    wrong += [name for name, data in bundles.items() if _sha(data) != manifest["bundles"][name]]
+    fresh = run(bundles, {name: stored[name] for name in given_types}, manifest["settings"])
+    wrong += [name for name, dtype in output_types.items()
+              if name not in wrong and _as_bytes(fresh[name], dtype) != stored[name].tobytes()]
     return wrong

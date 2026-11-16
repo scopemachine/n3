@@ -1,0 +1,38 @@
+{
+ "format": 2,
+ "kind": "liveness",
+ "settings": {
+  "links": [
+   0,
+   0,
+   0,
+   1
+  ]
+ },
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-11-16",
+  "arithmetic": "spec/arithmetic.md draft 2",
+  "pipeline": "int8",
+  "simulation": "heartbeats every 2 s, delay 10 ms + 0.2 x period x LogNormal(0, 1), 1% lost; sender 3 dies at 60 s; link 0 is down from 100 to 130 s"
+ },
+ "bundles": {},
+ "files": {
+  "events": {
+   "dtype": "u1",
+   "shape": [
+    384,
+    8
+   ],
+   "sha256": "e6d195bb14b7f49c344c0f945285bdc99fd429d6abb86bb3b792a3d3ef75f183"
+  },
+  "state": {
+   "dtype": "u1",
+   "shape": [
+    384,
+    2
+   ],
+   "sha256": "d468ed319fd0e29dfc56df2e458ba079971eac7f526a5f005610cac7b901de97"
+  }
+ }
+}

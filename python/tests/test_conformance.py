@@ -6,13 +6,16 @@ import numpy as np
 import pytest
 
 from n3.bundle import write_bundle
-from n3.conformance import FILES, check_vectors, run_slice, write_vectors
+from n3.conformance import (KINDS, NO_SENDER, OP_CANARIES, OP_MUTE, OP_ROLLBACK, check_vectors, liveness_events, run_liveness,
+                            run_node, run_slice, slots, write_vectors)
 from n3.node import build_node
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
 from n3.node import node_codes
+from n3.runtime import to_bundle
+from tests.helpers import PEERS, demo, heard_for
 from tests.test_core import random_trunk, smooth_images
 
-COMMITTED = Path(__file__).resolve().parents[2] / "spec" / "vectors" / "slice_v1"
+COMMITTED = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 
 
 def small_case(n=12):
@@ -26,13 +29,13 @@ def small_case(n=12):
     inputs = np.stack([smooth_images(n, seed=5), smooth_images(n, seed=6)], 1)
     present = np.ones((n, 2), bool)
     present[1], present[2], present[3] = (True, False), (False, True), (False, False)
-    return write_bundle(core=node.core, ports=node.ports), write_bundle(receiver=receiver), inputs, present
+    return ({"node.n3b": write_bundle(core=node.core, ports=node.ports), "receiver.n3b": write_bundle(receiver=receiver)},
+            {"inputs": inputs, "present": present}, {"senders": [1, 2]})
 
 
 def test_run_slice_gives_every_stage_in_its_wire_type():
-    node, receiver, inputs, present = small_case()
-    out = run_slice(node, receiver, inputs, present, sender_ids=(1, 2))
-    assert set(out) == set(FILES) - {"inputs", "present"}
+    out = run_slice(*small_case())
+    assert set(out) == set(KINDS["slice"][2])
     assert out["columnar"].shape == (12, 2, 216) and out["wide"].shape == (12, 2, 36) and out["messages"].shape == (12, 2, 138)
     assert out["features"].shape == (12, 252) and out["logits"].shape == (12, 3) and out["decisions"].shape == (12,)
     assert not out["features"][3].any()                                  # nobody present: the usual level
@@ -40,18 +43,48 @@ def test_run_slice_gives_every_stage_in_its_wire_type():
 
 
 def test_written_vectors_check_clean_and_any_changed_byte_is_caught(tmp_path):
-    node, receiver, inputs, present = small_case()
-    write_vectors(tmp_path, node, receiver, inputs, present, sender_ids=(1, 2), provenance={"source": "test"})
+    bundles, given, settings = small_case()
+    write_vectors(tmp_path, "slice", given, settings, bundles, provenance={"source": "test"})
     assert check_vectors(tmp_path) == []
     manifest = json.loads((tmp_path / "manifest.json").read_text())
-    assert manifest["events"] == 12 and manifest["files"]["wide"]["dtype"] == "<i4"
+    assert manifest["kind"] == "slice" and manifest["files"]["wide"]["dtype"] == "<i4" and manifest["files"]["inputs"]["shape"][0] == 12
     logits = bytearray((tmp_path / "logits.bin").read_bytes())
     logits[0] ^= 1
     (tmp_path / "logits.bin").write_bytes(bytes(logits))
     assert check_vectors(tmp_path) == ["logits"]
 
 
-def test_the_committed_slice_vectors_still_hold():
-    if not COMMITTED.exists():
-        pytest.skip("spec/vectors/slice_v1 not generated yet")
-    assert check_vectors(COMMITTED) == []
+def node_case(n=40):
+    scenes = np.repeat(smooth_images(n // 4, seed=30), 4, 0)
+    ops = np.zeros(n, np.uint8)
+    ops[10], ops[20], ops[30] = OP_MUTE, OP_CANARIES, OP_ROLLBACK
+    heard = np.stack([slots(messages) for messages in heard_for(scenes)])
+    heard[5:8, 0, 0] = 0                                                 # a peer drops out for three ticks
+    return {"node.n3b": to_bundle(demo()[0])}, {"inputs": scenes, "ops": ops, "heard": heard}, {"mute": PEERS[0]}
+
+
+def test_the_node_set_records_every_tick(tmp_path):
+    bundles, given, settings = node_case()
+    out = run_node(bundles, given, settings)
+    assert out["out"].shape == (40, 140) and out["report"].shape == (40, 36)
+    assert set(out["out"][:, 0]) <= {0, 24, 138} and out["out"][0, 0] == 138
+    flags = out["report"][:, 20 + 11]                                    # the card follows 20 bytes of scores
+    assert not flags[19] & 8 and flags[20] & 8 and not flags[29] & 16 and flags[30] & 16      # canary alarm; shadow core
+    write_vectors(tmp_path, "node", given, settings, bundles)
+    assert check_vectors(tmp_path) == []
+
+
+def test_the_liveness_set_records_suspicions_and_link_alarms(tmp_path):
+    beats = [(t * 2000 + 10 * i, i, 20) for t in range(15) for i in range(3)]
+    events = liveness_events(beats + [(28000 + 2000 * k, 2, 0) for k in range(1, 12)] + [(52000, NO_SENDER, 0)])
+    state = run_liveness({}, {"events": events}, {"links": [0, 0, 1]})["state"]
+    assert state[:45].tolist() == [[0, 0]] * 45 and state[-1].tolist() == [0b011, 0b011]
+    write_vectors(tmp_path, "liveness", {"events": events}, {"links": [0, 0, 1]})
+    assert check_vectors(tmp_path) == []
+
+
+@pytest.mark.parametrize("name", ["slice_v1", "node_v1", "liveness_v1"])
+def test_the_committed_vectors_still_hold(name):
+    if not (COMMITTED / name).exists():
+        pytest.skip(f"spec/vectors/{name} not generated yet")
+    assert check_vectors(COMMITTED / name) == []

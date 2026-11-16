@@ -1,0 +1,93 @@
+{
+ "format": 2,
+ "kind": "slice",
+ "settings": {
+  "senders": [
+   1,
+   2
+  ]
+ },
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-11-16",
+  "arithmetic": "spec/arithmetic.md draft 2",
+  "pipeline": "int8",
+  "core": "experiments outputs/e0/developed/trunk_seed0.npy",
+  "inputs": "tasks.npz digits_Xte[:56] + 8 edge inputs",
+  "activation_scale": "maximum over 2,000 training digits"
+ },
+ "bundles": {
+  "node.n3b": "3444f188f95fcfaf493185a4d8a03d562d775b37371c5fa88cd066106841d1bb",
+  "receiver.n3b": "a3d01e9fbfc41838d435b5c54a26252e5b25a6d0712e3b67453e39cbd42c34f5"
+ },
+ "files": {
+  "inputs": {
+   "dtype": "u1",
+   "shape": [
+    64,
+    2,
+    14,
+    14
+   ],
+   "sha256": "2021404c01cfeea76accc29cdd06a5a005e901fccb1f13267f895278c3adf579"
+  },
+  "present": {
+   "dtype": "u1",
+   "shape": [
+    64,
+    2
+   ],
+   "sha256": "40a30b982b0cfa92f616df8f0b3ff132e86df6b8079fccfdcec3e68a59a1756b"
+  },
+  "columnar": {
+   "dtype": "u1",
+   "shape": [
+    64,
+    2,
+    216
+   ],
+   "sha256": "6515b2275bff52398af5187c3a94c847c0bdaf0493e95a7f09e48eef5bce8fcb"
+  },
+  "wide": {
+   "dtype": "<i4",
+   "shape": [
+    64,
+    2,
+    36
+   ],
+   "sha256": "8a695eed607bd36ffe0b77e9d385931c8e03813953f010487a02ed7c0f7340e7"
+  },
+  "messages": {
+   "dtype": "u1",
+   "shape": [
+    64,
+    2,
+    138
+   ],
+   "sha256": "9776bcb0fb274289cd8f476584bda351629affd17f6a094f3aba34643e9a61b5"
+  },
+  "features": {
+   "dtype": "<i2",
+   "shape": [
+    64,
+    252
+   ],
+   "sha256": "d120a86a83f65de203bdc9b2d5c378fb39b66407f6733cd973219629170836a1"
+  },
+  "logits": {
+   "dtype": "<i4",
+   "shape": [
+    64,
+    10
+   ],
+   "sha256": "9a78d51ecd358af4c92dee605c7b2c93f94a93ecbfc6c1e69f90dca8e246dfbb"
+  },
+  "decisions": {
+   "dtype": "u1",
+   "shape": [
+    64
+   ],
+   "sha256": "7c5403851e66d980837ab0b1031bd56a92fd673cca1d75318220a69535906953"
+  }
+ }
+}

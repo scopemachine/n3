@@ -7,22 +7,26 @@ C99 runtime, Rust `no_std` crate). In code the name is `n3`.
 ## Layout
 
 ```
-spec/        arithmetic.md, protocol.md, bundle.md, vectors/
-python/n3/   quant, core, message, node, receiver, bundle, conformance
+spec/        arithmetic.md, protocol.md, bundle.md, defaults.md, vectors/
+python/n3/   quant, core, message, node, receiver, bundle, head, policy, rhythm_machine, alarm, monitor,
+             liveness, maintain, shim, recorder, runtime, conformance
 python/tests/
-tools/       run.sh (podman, no network), accuracy_slice.py, make_vectors.py
+c/           include/n3.h, src/, tests/, Makefile
+tools/       run.sh (podman, no network), Containerfile, accuracy_slice.py, make_vectors.py
 out/         logs and generated files (not versioned)
 ```
 
 ## Running
 
-Everything runs in the podman image of the experiments (`localhost/neuronodal-env`), without network; nothing
-is installed on the host.
+Everything runs in a podman image (`localhost/n3-env`: the experiments' image plus gcc and make), without
+network; nothing is installed on the host.
 
 ```
+podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only step that downloads
 tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
+tools/run.sh c_tests make -C c test
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # needs the evidence folder (N3_EVIDENCE)
-tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/slice_v1 to spec/vectors/
+tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
 ```
 
 ## Rules

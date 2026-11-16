@@ -1,14 +1,22 @@
 """A node as it is exported: the integer core, its port codes and the calibration it publishes, all fitted on
 the node's own unlabelled experience running through the integer pipeline."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
+from n3.alarm import AlarmParams, fit_level, score_shift
 from n3.core import Core, port_segments, quantise_core, real_ports, run_core
+from n3.head import quantise_head
+from n3.maintain import record_canaries
 from n3.message import (KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, Header, build_message, encode_codes, fit_calibration,
                         fit_port_code)
+from n3.monitor import fit_novelty, fit_projections, novelty, project, squared_distance
+from n3.policy import DEFAULT_HEARTBEAT_TICKS, DEFAULT_THETA, Policy, change_threshold
+from n3.receiver import Z_ONE, Receiver, pool, sender_table, standardise
+from n3.runtime import PARTNER_GROUP, PEER_GROUP, NodeParts
 
 _PORT_IDS = {"columnar": PORT_COLUMNAR, "wide": PORT_WIDE}
+_SAMPLE = 300       # events used to find a score's typical size
 
 
 @dataclass(frozen=True)
@@ -42,3 +50,57 @@ def node_messages(node, x_u8, sender_id, node_type, first_sequence=0, trace_ids=
     return [build_message(Header(sender_id, node_type, (first_sequence + k) % 65536, confidence, KIND_PORTS, trace % 65536),
                           [(p.port_id, row[a:b]) for p, a, b in zip(node.ports, bounds[:-1], bounds[1:])])
             for k, (row, trace) in enumerate(zip(codes, trace_ids))]
+
+
+# --- a complete node: everything its bundle holds, fitted on the integer pipeline ------------------------------
+
+def _typical(scores):
+    return int(np.median(scores))
+
+
+def assemble_node(node, experience_u8, head, sender_id, node_type, *, theta=DEFAULT_THETA,
+                  heartbeat_ticks=DEFAULT_HEARTBEAT_TICKS, period_tenths=20, versions=(1, 0), peers=(), peer_views=None,
+                  partner=None, alarm=AlarmParams(), preset_peer_levels=False, canary_inputs=None, shadow=None):
+    """The parts of a node's bundle (n3.runtime.NodeParts).
+
+    head: float (w, b) on the real columnar values. peers: [(sender id, Node)] of the node's own kind;
+    peer_views: their inputs (n, peers, h, w) for the scenes of `experience_u8`, to scale the peer-deviation alarm
+    and, with preset_peer_levels, to fit its level with everyone in and with each single peer left out.
+    partner: (sender id, Node, own inputs, partner inputs) of co-occurring events, for the cross-modal projection.
+    alarm: the rule's parameters; each score gets its own shift (and levels)."""
+    table = sender_table(sender_id, PEER_GROUP, node.calibrations)
+    z = standardise(table, node_codes(node, experience_u8))
+    fitted = fit_novelty(z / Z_ONE)
+    shifts = [score_shift(_typical([novelty(fitted, row) for row in z[:_SAMPLE]]))] * 3
+    levels, tables, projections = (), [], None
+    if peers:
+        tables = [sender_table(peer_id, PEER_GROUP, peer.calibrations) for peer_id, peer in peers]
+    if partner is not None:
+        partner_id, partner_node, own_inputs, partner_inputs = partner
+        tables.append(sender_table(partner_id, PARTNER_GROUP, partner_node.calibrations))
+        z_own = standardise(table, node_codes(node, own_inputs))
+        z_partner = standardise(tables[-1], node_codes(partner_node, partner_inputs))
+        projections = fit_projections(z_own / Z_ONE, z_partner / Z_ONE)
+        shifts[2] = score_shift(_typical([squared_distance(project(projections[0], a), project(projections[1], b))
+                                          for a, b in zip(z_own[:_SAMPLE], z_partner[:_SAMPLE])]))
+    listener = None
+    if tables:
+        units = sum({t.group: len(t.gain) for t in tables}.values())
+        listener = Receiver(tuple(tables), np.zeros((units, 0), np.int8), np.zeros(0, np.int32))
+    if peers and peer_views is not None:
+        codes = {peer_id: node_codes(peer, peer_views[:, k]) for k, (peer_id, peer) in enumerate(peers)}
+
+        def deviation(muted=()):
+            return ((z - pool(listener, codes, muted=muted)[:, :z.shape[1]]) ** 2).sum(1)
+        shifts[1] = score_shift(_typical(deviation()))
+        if preset_peer_levels:
+            params = replace(alarm, shift=shifts[1])
+            levels = (fit_level(deviation(), params),) + (tuple(fit_level(deviation((peer_id,)), params) for peer_id, _ in peers)
+                                                          if len(peers) > 1 else ())
+    integer_head = quantise_head(*head, node.act_scales[-1])
+    return NodeParts(
+        core=node.core, ports=node.ports, self_table=table, head=integer_head,
+        policy=Policy(sender_id, node_type, heartbeat_ticks, period_tenths, change_threshold(theta, z.shape[1]), *versions),
+        novelty=fitted, alarms=tuple(replace(alarm, shift=s, levels=l) for s, l in zip(shifts, ((), levels, ()))),
+        peers=listener, projections=projections, shadow=shadow,
+        canaries=record_canaries(node.core, integer_head, canary_inputs) if canary_inputs is not None else None)

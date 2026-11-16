@@ -111,6 +111,30 @@ static void test_the_alarm_rule_by_hand(void)
     CHECK(alarm.run == 65535);
 }
 
+static void test_the_node_publishes_its_calibration(void)
+{
+    uint8_t out[256], count = 0;
+    uint16_t version = 0, first = 0, gain[N3_MAX_UNITS];
+    int16_t offset[N3_MAX_UNITS];
+    const uint8_t *mean, *spread;
+    n3_header_t header;
+    size_t written = 0;
+    uint16_t sequence = state.rhythm.sequence;
+    uint8_t k;
+
+    state.rhythm.silent = 5;
+    for (k = 0; k < n3_calibration_fragments(&node.calibration); k++) {
+        CHECK(n3_node_publish(&node, &state, k, out, sizeof out, &written) == N3_OK);
+        CHECK(n3_calibration_read(out, written, &header, &version, &first, &count, &mean, &spread) == N3_OK);
+        CHECK(header.sender_id == node.sender_id && header.sequence == (uint16_t)(sequence + k));
+        CHECK(version == node.shadow_version); /* the stream ended on the shadow core */
+        n3_calibration_table(mean, spread, count, gain + first, offset + first);
+    }
+    CHECK(k == 3 && state.rhythm.silent == 0 && state.rhythm.sequence == (uint16_t)(sequence + 3));
+    CHECK(memcmp(gain, node.gain, 2u * node.units) == 0 && memcmp(offset, node.offset, 2u * node.units) == 0);
+    CHECK(n3_node_publish(&node, &state, 3, out, sizeof out, &written) == N3_ERR_MISSING);
+}
+
 static void test_the_rhythm_machine(void)
 {
     n3_rhythm_t rhythm;
@@ -152,6 +176,7 @@ int main(int argc, char **argv)
     load_file(argv[1], SET, "out.bin", expected_out, sizeof expected_out);
     load_file(argv[1], SET, "report.bin", expected_report, sizeof expected_report);
     test_the_node_reproduces_the_golden_stream();
+    test_the_node_publishes_its_calibration();
     test_the_alarm_rule_by_hand();
     test_the_rhythm_machine();
     test_a_bundle_without_a_nodes_parts_is_not_a_node(argv[1]);

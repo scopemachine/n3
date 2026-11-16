@@ -111,6 +111,28 @@ logit[c] = bias[c] + Σ over features j of weight[j][c] × feature[j]          (
 decision = the lowest c with the largest logit
 ```
 
+## 7b. Published calibration and the sender table
+
+A node publishes two bytes per unit, in message order (`protocol.md`, section 6; bundle section CALIBRATION):
+
+- **mean** m: the unit's usual code in 1/16 of a code step;
+- **spread** e: its spread in code steps on a log scale, `s = 2^((e − 128) / 16)` (16 steps per octave, 2⁻⁸ to 2⁸).
+
+A receiver derives that sender's table from them. With `POW[b] = round(2^15 × 2^(b / 16))` for b = 0…15
+(32768, 34219, 35734, 37316, 38968, 40693, 42495, 44376, 46341, 48393, 50535, 52773, 55109, 57549, 60097, 62757):
+
+```
+q = 128 − e;   a = floor(q / 16);   b = q − 16 × a                         (a in −8…8, b in 0…15)
+g = POW[b] << (a − 5)                         if a ≥ 5
+g = (POW[b] + 2^(4 − a)) >> (5 − a)           otherwise
+gain   = min(g, 65535)                                                     (= 1024 / s, saturated)
+offset = clamp(−((gain × m + 8) >> 4), −32768, 32767)                     (= −gain × m / 16)
+```
+
+A node standardises its own codes with the same table (section 9). Every sender table in a bundle is derived this
+way; a receiver's table may then fold in an affine shim (`gain' = round(a × gain)`, `offset' = round(a × offset +
+1024 × b)`), which is why bundles store tables and not calibrations for the senders a receiver listens to.
+
 ## 8. Export rules (host side)
 
 These produce the integers above from float models. They are normative for the Python exporter (the bundle is the
@@ -128,8 +150,8 @@ contract with devices, but two exports of the same model must agree too).
   fits uint16 and the bound of section 6 holds.
 - **Calibration** (on the integer pipeline's port values, in real units): `port_scale` = 99.9th percentile of the
   port's values; per unit `mean` and `std`; `spread = max(std, 0.01 × median(std))`.
-- **Sender table:** `gain = round(1024 × port_scale / (15 × spread))`, saturated to 65,535;
-  `offset = round(−1024 × mean / spread)`, saturated to int16.
+- **Published calibration:** `m = clamp(round(16 × 15 × mean / port_scale), 0, 255)`;
+  `e = clamp(round(128 + 16 × log2(15 × spread / port_scale)), 0, 255)`. Tables follow from section 7b.
 - **Readout:** fitted in float on `feature / 64`; `scale = max|W| / 127`; `weight = round(W / scale)`;
   `bias = round(64 × b / scale)`.
 
@@ -137,8 +159,8 @@ contract with devices, but two exports of the same model must agree too).
 
 ## 9. The node's own standardised message
 
-A node keeps its own table (gain, offset per unit, as in section 7) from the calibration it published, and
-standardises its own codes with the rule of section 7. Below, `z` is that vector, in 1/64 of a unit's spread.
+A node derives its own table from the calibration it publishes (section 7b) and standardises its own codes with
+the rule of section 7. Below, `z` is that vector, in 1/64 of a unit's spread.
 
 ## 10. Head, probabilities and confidence
 
@@ -278,6 +300,5 @@ transmission and `messages sent` counts ports messages. The node card in a heart
 
 ## 17. Not yet specified
 
-The band core's time-mean port, several heads per node, the shared + wide shim on a device (the affine shim is a
-sender table: `gain' = round(a × gain)`, `offset' = round(a × offset + 1024 × b)`), the calibration update message,
-the compact projected message.
+The band core's time-mean port, several heads per node, the shared + wide shim on a device, the compact projected
+message.

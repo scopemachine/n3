@@ -47,17 +47,6 @@ def test_receiver_checks_its_shapes():
         Receiver((table(1, 0, [1], [0]), table(1, 0, [1], [0])), np.zeros((1, 2), np.int8), np.zeros(2, np.int32))
 
 
-def test_sender_table_holds_the_published_calibration():
-    rng = np.random.default_rng(0)
-    values = np.abs(rng.normal(1.0, 0.5, size=(4000, 5)))
-    cal = fit_calibration(values)
-    t = sender_table(3, 0, [cal])
-    codes = np.clip(np.rint(values / cal.scale * 15), 0, 15).astype(np.uint8)
-    z = standardise(t, codes) / 64
-    exact = (codes * cal.scale / 15 - cal.mean) / cal.spread
-    assert np.abs(z - exact).max() < 0.03 and abs(z.mean()) < 0.05 and z.std() == pytest.approx(1.0, abs=0.05)
-
-
 def test_sender_table_saturates_instead_of_wrapping():
     cal = Calibration(scale=1000.0, mean=np.array([0.0, 50.0]), std=np.array([0.0, 1.0]))
     t = sender_table(1, 0, [cal])

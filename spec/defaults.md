@@ -6,10 +6,11 @@ float cores with v0 messages; it is used as is and still has to be re-measured o
 
 | Parameter | Value | Source | Pipeline |
 | --- | --- | --- | --- |
-| Message format | int4 per port, no CRC, 138 bytes | E2, E2c | int8: accuracy re-measured (`out/accuracy_slice.md`), −0.3 to +0.6 points against float + v0 |
+| Message format | int4 per port, no CRC, 138 bytes | E2, E2c | int8: accuracy re-measured (`out/accuracy_slice.md`), −0.4 to +0.8 points against float + v0 |
 | Activation scale | maximum over the node's experience | milestone 2 (as good as the 99.99th percentile) | int8 |
 | Calibration clip | 99.9th percentile | E2 | int8: fitted on the node's integer port values at export |
 | Spread floor | 0.01 × median std | brief 3.4 | int8: same |
+| Published calibration | per unit: mean in 1/16 code step, spread on a log scale (16 steps per octave); fragments of 118 units | design, 16 Nov 2026 (option A: per-unit spread published) | int8 |
 | Send threshold θ | 0.85, with the surprise trigger | E2b part 1 | **float** |
 | Heartbeat after | 20 silent ticks | E2b | **float** |
 | Liveness Φ | 3.32 (factor 1957 / 256), minimum history 10 | E2b part 2 | **float**; the device's running mean replaces E2b's last-100-gaps window and was not compared on E2b's links |

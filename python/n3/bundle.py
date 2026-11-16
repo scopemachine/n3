@@ -5,6 +5,7 @@ from dataclasses import dataclass, fields
 import numpy as np
 
 from n3.alarm import AlarmParams
+from n3.calibration import Published
 from n3.core import ConvLayer, Core
 from n3.head import Head
 from n3.maintain import Canaries
@@ -30,7 +31,7 @@ class Bundle:
     receiver: Receiver = None
     head: Head = None
     policy: Policy = None
-    self_table: SenderTable = None
+    calibration: Published = None
     novelty: Novelty = None
     projections: tuple = None
     peers: Receiver = None
@@ -157,12 +158,13 @@ def _read_policy(r):
     return Policy(sender_id, node_type, ticks, period, threshold, core_version, shadow_version)
 
 
-def _write_self(table):
-    return _SELF.pack(len(table.gain)) + _write_table(table)
+def _write_calibration(published):
+    return _SELF.pack(len(published.mean)) + _array(published.mean, "u1", 1) + _array(published.spread, "u1")
 
 
-def _read_self(r):
-    return _read_table(r, 0, 0, r.take(_SELF)[0])
+def _read_calibration(r):
+    units = r.take(_SELF)[0]
+    return Published(r.array("u1", units, align=1), r.array("u1", units))
 
 
 def _write_novelty(n):
@@ -225,7 +227,7 @@ def _read_canaries(r):
 # name -> (tag, write, read), in tag order
 _SECTIONS = {"core": (1, _write_core, _read_core), "ports": (2, _write_ports, _read_ports),
              "receiver": (3, _write_listener, _read_listener), "head": (4, _write_head, _read_head),
-             "policy": (5, _write_policy, _read_policy), "self_table": (6, _write_self, _read_self),
+             "policy": (5, _write_policy, _read_policy), "calibration": (6, _write_calibration, _read_calibration),
              "novelty": (7, _write_novelty, _read_novelty), "projections": (8, _write_projections, _read_projections),
              "peers": (9, _write_listener, _read_listener), "alarms": (10, _write_alarms, _read_alarms),
              "canaries": (11, _write_canaries, _read_canaries), "shadow": (12, _write_core, _read_core)}

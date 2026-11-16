@@ -14,10 +14,15 @@
 #define MESSAGE 138
 #define FEATURES 252
 #define CLASSES 10
-#define NODE_BYTES 3108
-#define RECEIVER_BYTES 4604
+#define FRAGMENTS 3
+#define FRAGMENT_SLOT 250
+#define VERSION 1
 
-static uint32_t node_words[NODE_BYTES / 4 + 1], receiver_words[RECEIVER_BYTES / 4 + 1], copy_words[NODE_BYTES / 4 + 2];
+static uint32_t node_words[2048], receiver_words[2048], copy_words[2049];
+static size_t NODE_BYTES, RECEIVER_BYTES;
+static uint8_t calibration[SENDERS][FRAGMENTS][FRAGMENT_SLOT];
+static uint16_t gain[SENDERS][FEATURES];
+static int16_t offset[SENDERS][FEATURES];
 static uint8_t inputs[EVENTS][SENDERS][INPUT], present[EVENTS][SENDERS], columnar[EVENTS][SENDERS][COLUMNAR];
 static uint8_t messages[EVENTS][SENDERS][MESSAGE], decisions[EVENTS];
 static int32_t wide[EVENTS][SENDERS][WIDE], logits[EVENTS][CLASSES];
@@ -27,8 +32,11 @@ static const uint8_t sender_ids[SENDERS] = {1, 2};
 
 static void load_vectors(const char *root)
 {
-    load_file(root, SET, "node.n3b", node_words, NODE_BYTES);
-    load_file(root, SET, "receiver.n3b", receiver_words, RECEIVER_BYTES);
+    NODE_BYTES = load_bundle(root, SET, "node.n3b", node_words, sizeof node_words);
+    RECEIVER_BYTES = load_bundle(root, SET, "receiver.n3b", receiver_words, sizeof receiver_words);
+    load_file(root, SET, "calibration.bin", calibration, sizeof calibration);
+    load_file(root, SET, "gain.bin", gain, sizeof gain);
+    load_file(root, SET, "offset.bin", offset, sizeof offset);
     load_file(root, SET, "inputs.bin", inputs, sizeof inputs);
     load_file(root, SET, "present.bin", present, sizeof present);
     load_file(root, SET, "columnar.bin", columnar, sizeof columnar);
@@ -105,6 +113,50 @@ static void test_the_slice_reproduces_the_golden_vectors(void)
     }
 }
 
+static void test_the_calibration_update_reproduces_the_golden_vectors(void)
+{
+    n3_calibration_t cal;
+    n3_receiver_t receiver;
+    n3_header_t header, got;
+    uint16_t table_gain[FEATURES], version = 0, first = 0;
+    int16_t table_offset[FEATURES];
+    uint8_t out[FRAGMENT_SLOT], count = 0;
+    const uint8_t *mean, *spread;
+    size_t written = 0;
+    int s, k;
+
+    CHECK(n3_calibration_open(&cal, node, NODE_BYTES) == N3_OK && cal.units == FEATURES);
+    CHECK(n3_calibration_fragments(&cal) == FRAGMENTS);
+    CHECK(n3_receiver_open(&receiver, receiver_bundle, RECEIVER_BYTES) == N3_OK);
+    for (s = 0; s < SENDERS; s++) {
+        header.sender_id = sender_ids[s];
+        header.node_type = N3_NODE_IMAGERY;
+        header.confidence = 0;
+        header.kind = N3_KIND_PORTS; /* build sets the kind */
+        header.trace_id = EVENTS;
+        for (k = 0; k < FRAGMENTS; k++) {
+            header.sequence = (uint16_t)(65530 + EVENTS + k);
+            CHECK(n3_calibration_build(&cal, &header, VERSION, (uint8_t)k, out, sizeof out, &written) == N3_OK);
+            CHECK(written == calibration[s][k][0] && memcmp(out, calibration[s][k] + 1, written) == 0);
+            CHECK(n3_calibration_read(out, written, &got, &version, &first, &count, &mean, &spread) == N3_OK);
+            CHECK(got.sender_id == sender_ids[s] && version == VERSION && first + count <= FEATURES);
+            n3_calibration_table(mean, spread, count, table_gain + first, table_offset + first);
+        }
+        CHECK(memcmp(table_gain, gain[s], sizeof table_gain) == 0 && memcmp(table_offset, offset[s], sizeof table_offset) == 0);
+        /* the receiver built from the same calibration holds the same table */
+        CHECK(memcmp(receiver.senders[s].gain, table_gain, sizeof table_gain) == 0);
+        CHECK(memcmp(receiver.senders[s].offset, table_offset, sizeof table_offset) == 0);
+    }
+    CHECK(n3_calibration_build(&cal, &header, VERSION, FRAGMENTS, out, sizeof out, &written) == N3_ERR_MISSING);
+    CHECK(n3_calibration_build(&cal, &header, VERSION, 0, out, 200, &written) == N3_ERR_BUFFER);
+    /* rejections: a cut fragment, a ports message, a count beyond 118 */
+    memcpy(out, calibration[0][2] + 1, calibration[0][2][0]);
+    CHECK(n3_calibration_read(out, calibration[0][2][0] - 1, &got, &version, &first, &count, &mean, &spread) == N3_ERR_MESSAGE);
+    CHECK(n3_calibration_read(messages[0][0], MESSAGE, &got, &version, &first, &count, &mean, &spread) == N3_ERR_MESSAGE);
+    out[12] = 119;
+    CHECK(n3_calibration_read(out, 13 + 2 * 119, &got, &version, &first, &count, &mean, &spread) == N3_ERR_MESSAGE);
+}
+
 static void test_damaged_bundles_are_rejected(void)
 {
     n3_core_t core;
@@ -169,6 +221,7 @@ int main(int argc, char **argv)
     load_vectors(argv[1]);
     test_arithmetic_examples();
     test_the_slice_reproduces_the_golden_vectors();
+    test_the_calibration_update_reproduces_the_golden_vectors();
     test_damaged_bundles_are_rejected();
     test_malformed_messages_are_rejected();
     return report("test_slice");

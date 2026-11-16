@@ -45,6 +45,7 @@ extern "C" {
 #define N3_NODE_SOUND_BAND 3
 #define N3_KIND_PORTS 1
 #define N3_KIND_HEARTBEAT 2
+#define N3_KIND_CALIBRATION 3
 #define N3_PORT_COLUMNAR 1
 #define N3_PORT_WIDE 2
 #define N3_HEADER_BYTES 8
@@ -55,7 +56,7 @@ extern "C" {
 #define N3_TAG_RECEIVER 3
 #define N3_TAG_HEAD 4
 #define N3_TAG_POLICY 5
-#define N3_TAG_SELF 6
+#define N3_TAG_CALIBRATION 6
 #define N3_TAG_NOVELTY 7
 #define N3_TAG_PROJECTIONS 8
 #define N3_TAG_PEERS 9
@@ -184,6 +185,31 @@ int n3_receiver_hear(const n3_receiver_t *receiver, n3_round_t *round, int32_t *
 /* Turns the sums into features (in place), fills n_classes logits and returns the decision (>= 0). */
 int n3_receiver_decide(const n3_receiver_t *receiver, const n3_round_t *round, int32_t *features, int32_t *logits);
 
+/* --- published calibration and its update (arithmetic.md, section 7b; protocol.md, section 6) ---------------- */
+
+#define N3_FRAGMENT_UNITS 118
+#define N3_FRAGMENT_HEADER_BYTES 13 /* message header + version, first, count */
+
+typedef struct {
+    uint16_t units;
+    const uint8_t *mean, *spread; /* one byte each per unit, in message order */
+} n3_calibration_t;
+
+int n3_calibration_open(n3_calibration_t *calibration, const uint8_t *bundle, size_t len);
+
+/* The table a receiver derives from n published units. */
+void n3_calibration_table(const uint8_t *mean, const uint8_t *spread, uint16_t n, uint16_t *gain, int16_t *offset);
+
+/* The number of fragments an update takes, and fragment k (0-based) of it, header kind set to calibration. */
+uint8_t n3_calibration_fragments(const n3_calibration_t *calibration);
+int n3_calibration_build(const n3_calibration_t *calibration, const n3_header_t *header, uint16_t version, uint8_t k,
+                         uint8_t *out, size_t out_len, size_t *written);
+
+/* Checks a fragment and points at its units: N3_ERR_MESSAGE if it is malformed. The caller finds the sender's
+ * table (in RAM), checks first + count against its units, and calls n3_calibration_table on that range. */
+int n3_calibration_read(const uint8_t *message, size_t len, n3_header_t *header, uint16_t *version, uint16_t *first,
+                        uint8_t *count, const uint8_t **mean, const uint8_t **spread);
+
 /* --- head (arithmetic.md, section 10) -------------------------------------------------------------------------- */
 
 typedef struct {
@@ -302,8 +328,9 @@ typedef struct {
     n3_receiver_t peers;
     n3_canaries_t canaries;
     n3_alarm_params_t alarms[3];
-    const uint16_t *gain;
-    const int16_t *offset;
+    n3_calibration_t calibration;
+    uint16_t gain[N3_MAX_UNITS]; /* the node's own table, derived from its calibration */
+    int16_t offset[N3_MAX_UNITS];
     uint32_t change_threshold, scratch_bytes;
     uint16_t units, core_version, shadow_version;
     uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
@@ -349,6 +376,11 @@ void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t c
 int n3_node_check_canaries(const n3_node_t *node, n3_node_state_t *state, uint8_t *scratch, size_t scratch_len);
 int n3_node_rollback(const n3_node_t *node, n3_node_state_t *state);
 int n3_node_mute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id);
+
+/* Fragment k of the node's calibration update (n3_calibration_fragments(&node->calibration) of them). Each one is a
+ * transmission: it takes a sequence number and resets the Rhythm Machine's silent count. */
+int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, uint8_t *out, size_t out_len,
+                    size_t *written);
 
 #ifdef __cplusplus
 }

@@ -14,15 +14,17 @@ from pathlib import Path
 import numpy as np
 
 from n3.bundle import read_bundle
+from n3.calibration import apply_fragment, fragments, parse_fragment
 from n3.core import run_core
 from n3.liveness import Liveness
-from n3.message import KIND_PORTS, NODE_IMAGERY, Header, build_message, encode_codes, parse_message
-from n3.receiver import decide, pool
+from n3.message import KIND_CALIBRATION, KIND_PORTS, NODE_IMAGERY, Header, build_message, encode_codes, parse_message
+from n3.receiver import SenderTable, decide, pool
 from n3.runtime import REPORT_BYTES, NodeRuntime, from_bundle
 
 MANIFEST = "manifest.json"
 SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
 SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
+FRAGMENT_SLOT = 250                            # slice: a calibration fragment's slot
 OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE = 0, 1, 2, 3
 NO_SENDER = 255
 _EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender index or NO_SENDER, card period or 0
@@ -49,14 +51,30 @@ def run_slice(bundles, given, settings):
     features = pool(receiver, heard, {s: present[:, k] for k, s in enumerate(sender_ids)})
     decisions, logits = decide(receiver, features)
     return {"columnar": np.stack(columnar, 1), "wide": np.stack(wide, 1), "messages": np.stack(messages, 1),
-            "features": features, "logits": logits, "decisions": decisions}
+            "features": features, "logits": logits, "decisions": decisions,
+            **calibration_update(node.calibration, sender_ids, len(inputs), settings["version"])}
+
+
+def calibration_update(published, sender_ids, events, version):
+    """Each sender's calibration update after its messages, and the tables a receiver rebuilds from it."""
+    sent, gains, offsets = [], [], []
+    for sender_id in sender_ids:
+        header = Header(sender_id, NODE_IMAGERY, 0, 0, KIND_CALIBRATION, events % 65536)
+        parts = fragments(header, version, published, first_sequence=(SEQUENCE_START + events) % 65536)
+        table = SenderTable(sender_id, 0, np.zeros(len(published.mean), np.uint16), np.zeros(len(published.mean), np.int16))
+        for data in parts:
+            table = apply_fragment(table, *parse_fragment(data)[1:])
+        sent.append(slots(parts, FRAGMENT_SLOT))
+        gains.append(table.gain)
+        offsets.append(table.offset)
+    return {"calibration": np.stack(sent), "gain": np.stack(gains), "offset": np.stack(offsets)}
 
 
 # --- node ------------------------------------------------------------------------------------------------------
 
-def slots(messages):
-    """Messages (bytes, at most SLOT_BYTES − 1 each; b"" = none) -> an array of slots."""
-    out = np.zeros((len(messages), SLOT_BYTES), np.uint8)
+def slots(messages, width=SLOT_BYTES):
+    """Messages (bytes, at most width − 1 each; b"" = none) -> an array of slots: length byte, bytes, zero padding."""
+    out = np.zeros((len(messages), width), np.uint8)
     for k, m in enumerate(messages):
         out[k, 0] = len(m)
         out[k, 1:1 + len(m)] = np.frombuffer(m, np.uint8)
@@ -104,7 +122,8 @@ def run_liveness(bundles, given, settings):
 
 # kind -> (run, dtypes of the given arrays, dtypes of the outputs)
 KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
-                   {"columnar": "u1", "wide": "<i4", "messages": "u1", "features": "<i2", "logits": "<i4", "decisions": "u1"}),
+                   {"columnar": "u1", "wide": "<i4", "messages": "u1", "features": "<i2", "logits": "<i4", "decisions": "u1",
+                    "calibration": "u1", "gain": "<u2", "offset": "<i2"}),
          "node": (run_node, {"inputs": "u1", "ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
          "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"})}
 assert REPORT_BYTES % 4 == 0

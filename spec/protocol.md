@@ -1,7 +1,6 @@
 # n³ wire protocol (v0, message part)
 
-Status: draft 2 (15 Nov 2026). Covers the v0 ports message, the heartbeat and the node card. The calibration
-update waits for a decision on what receivers need (brief, section 3.4).
+Status: draft 3 (16 Nov 2026). Covers the v0 ports message, the heartbeat and node card, and the calibration update.
 
 All multi-byte fields are **little-endian**. There is no CRC (E2c); lost messages are handled by the network.
 
@@ -73,3 +72,32 @@ without any transmission (`arithmetic.md`, sections 11 and 16).
 | 5 | The novelty alarm is still calibrating |
 
 The health-byte scale and the flags are a proposal (the brief left the quantisation open).
+
+## 6. Calibration update (kind 3)
+
+What a receiver needs to standardise a sender's codes: per unit, its usual code and spread (`arithmetic.md`,
+section 7b), two bytes per unit. A node sends it when its code changes (a new core installed) and may repeat it
+at any time, for example when a newcomer starts listening.
+
+The update is cut into **fragments**, each a message on its own, so that every fragment fits a 250-byte radio
+packet and a receiver needs no reassembly buffer:
+
+| Size | Field |
+| --- | --- |
+| 8 | header, kind 3 |
+| 2 | core version the calibration describes |
+| 2 | first: index of the first unit in this fragment (units in message order, all ports together) |
+| 1 | count n (1–118) |
+| n | mean bytes |
+| n | spread bytes |
+
+A fragment is 13 + 2n bytes. A node's units go out in consecutive fragments of 118 units, the last one shorter:
+the imagery node's 252 units take 3 fragments (249 + 249 + 45 = 543 bytes); the band node's 228 take 2. Each
+fragment is a transmission: it takes a sequence number and resets the Rhythm Machine's silent count. Its trace id
+is the node's tick count (ticks so far) mod 65,536.
+
+A receiver rejects a fragment whose length is not 13 + 2n, or with n = 0 or n > 118. It ignores one from a
+sender it does not listen to, or whose units run past that sender's. Otherwise it writes the derived gain and
+offset of those units into its table for that sender (a table in RAM; the one in the bundle stays as built). A
+receiver may hold back a sender's messages until it has every unit of the core version that the sender's node
+card announces.

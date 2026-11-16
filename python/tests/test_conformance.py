@@ -5,7 +5,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3.bundle import write_bundle
+from n3.bundle import read_bundle, write_bundle
+from n3.calibration import publish
 from n3.conformance import (KINDS, NO_SENDER, OP_CANARIES, OP_MUTE, OP_ROLLBACK, check_vectors, liveness_events, run_liveness,
                             run_node, run_slice, slots, write_vectors)
 from n3.node import build_node
@@ -29,8 +30,8 @@ def small_case(n=12):
     inputs = np.stack([smooth_images(n, seed=5), smooth_images(n, seed=6)], 1)
     present = np.ones((n, 2), bool)
     present[1], present[2], present[3] = (True, False), (False, True), (False, False)
-    return ({"node.n3b": write_bundle(core=node.core, ports=node.ports), "receiver.n3b": write_bundle(receiver=receiver)},
-            {"inputs": inputs, "present": present}, {"senders": [1, 2]})
+    return ({"node.n3b": write_bundle(core=node.core, ports=node.ports, calibration=publish(node.calibrations)),
+             "receiver.n3b": write_bundle(receiver=receiver)}, {"inputs": inputs, "present": present}, {"senders": [1, 2], "version": 3})
 
 
 def test_run_slice_gives_every_stage_in_its_wire_type():
@@ -40,6 +41,15 @@ def test_run_slice_gives_every_stage_in_its_wire_type():
     assert out["features"].shape == (12, 252) and out["logits"].shape == (12, 3) and out["decisions"].shape == (12,)
     assert not out["features"][3].any()                                  # nobody present: the usual level
     assert (out["messages"][:, 1, 0] == 2).all()                         # sender id leads each message
+    assert out["calibration"].shape == (2, 3, 250) and out["calibration"][:, :, 0].tolist() == [[249, 249, 45]] * 2
+
+
+def test_the_tables_rebuilt_from_the_update_are_the_receivers():
+    bundles, given, settings = small_case()
+    out = run_slice(bundles, given, settings)
+    receiver = read_bundle(bundles["receiver.n3b"]).receiver
+    for k, sender in enumerate(receiver.senders):
+        assert np.array_equal(out["gain"][k], sender.gain) and np.array_equal(out["offset"][k], sender.offset)
 
 
 def test_written_vectors_check_clean_and_any_changed_byte_is_caught(tmp_path):

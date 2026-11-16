@@ -5,20 +5,22 @@
   "senders": [
    1,
    2
-  ]
+  ],
+  "version": 1
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
   "date": "2026-11-16",
+  "data": "fixtures/",
   "arithmetic": "spec/arithmetic.md draft 2",
   "pipeline": "int8",
-  "core": "experiments outputs/e0/developed/trunk_seed0.npy",
-  "inputs": "tasks.npz digits_Xte[:56] + 8 edge inputs",
+  "core": "fixtures/cores.npz imagery (developed, seed 0)",
+  "inputs": "digits_test_X[:56] + 8 edge inputs",
   "activation_scale": "maximum over 2,000 training digits"
  },
  "bundles": {
-  "node.n3b": "3444f188f95fcfaf493185a4d8a03d562d775b37371c5fa88cd066106841d1bb",
-  "receiver.n3b": "a3d01e9fbfc41838d435b5c54a26252e5b25a6d0712e3b67453e39cbd42c34f5"
+  "node.n3b": "f8391c6c320a888d1efcac3d8e2c8af14b5cfeda3b34f05a4f459abd6dc4b611",
+  "receiver.n3b": "0b50ac95097eaa1156f91d8368784114cb6864829f63ae16a27d3999c3260d1f"
  },
  "files": {
   "inputs": {
@@ -29,7 +31,7 @@
     14,
     14
    ],
-   "sha256": "2021404c01cfeea76accc29cdd06a5a005e901fccb1f13267f895278c3adf579"
+   "sha256": "d26a6d662013e1692511f7746f99c0db4a1660f5ef801fda6f461516689509cf"
   },
   "present": {
    "dtype": "u1",
@@ -46,7 +48,7 @@
     2,
     216
    ],
-   "sha256": "6515b2275bff52398af5187c3a94c847c0bdaf0493e95a7f09e48eef5bce8fcb"
+   "sha256": "8365dd8ca354def0e9d9797f56fb53fb78f96e47dd777559f857913f824da6bd"
   },
   "wide": {
    "dtype": "<i4",
@@ -55,7 +57,7 @@
     2,
     36
    ],
-   "sha256": "8a695eed607bd36ffe0b77e9d385931c8e03813953f010487a02ed7c0f7340e7"
+   "sha256": "1be97747806a44697eca66509fa8878686e6a66124cc896846f5f6f1d323694b"
   },
   "messages": {
    "dtype": "u1",
@@ -64,7 +66,7 @@
     2,
     138
    ],
-   "sha256": "9776bcb0fb274289cd8f476584bda351629affd17f6a094f3aba34643e9a61b5"
+   "sha256": "514f3dab0b5aacb5e89db700fa62eab09780b5d6c3b2507cebc7326045965942"
   },
   "features": {
    "dtype": "<i2",
@@ -72,7 +74,7 @@
     64,
     252
    ],
-   "sha256": "d120a86a83f65de203bdc9b2d5c378fb39b66407f6733cd973219629170836a1"
+   "sha256": "a7f1cf2523fd9fc559716f7451875cdc4df0e9989cd9e9282edd2833d180544c"
   },
   "logits": {
    "dtype": "<i4",
@@ -80,14 +82,39 @@
     64,
     10
    ],
-   "sha256": "9a78d51ecd358af4c92dee605c7b2c93f94a93ecbfc6c1e69f90dca8e246dfbb"
+   "sha256": "568fe7e0e9b8034a6a30f01aca86d3fc3847c3b7dba19ba49052d0722fdc4f9f"
   },
   "decisions": {
    "dtype": "u1",
    "shape": [
     64
    ],
-   "sha256": "7c5403851e66d980837ab0b1031bd56a92fd673cca1d75318220a69535906953"
+   "sha256": "b9131138e825faea74ccfbdb053aa1f9ab7655675155233d25736bf3d4906d93"
+  },
+  "calibration": {
+   "dtype": "u1",
+   "shape": [
+    2,
+    3,
+    250
+   ],
+   "sha256": "5866ef66f2338ff82f92e317404378095bc7959f374d917182e07996c125e8f0"
+  },
+  "gain": {
+   "dtype": "<u2",
+   "shape": [
+    2,
+    252
+   ],
+   "sha256": "1bfba0f480a212cdf65eb055628af4ecc0d1f27c8f7191a17c413d5efc1bc771"
+  },
+  "offset": {
+   "dtype": "<i2",
+   "shape": [
+    2,
+    252
+   ],
+   "sha256": "3959b25ee034db8356bb96265e6fabb626d48cdb7a54cbef943b37a7c2d8dc04"
   }
  }
 }

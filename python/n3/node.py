@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from n3.alarm import AlarmParams, fit_level, score_shift
+from n3.calibration import publish
 from n3.core import Core, port_segments, quantise_core, real_ports, run_core
 from n3.head import quantise_head
 from n3.maintain import record_canaries
@@ -68,6 +69,7 @@ def assemble_node(node, experience_u8, head, sender_id, node_type, *, theta=DEFA
     and, with preset_peer_levels, to fit its level with everyone in and with each single peer left out.
     partner: (sender id, Node, own inputs, partner inputs) of co-occurring events, for the cross-modal projection.
     alarm: the rule's parameters; each score gets its own shift (and levels)."""
+    published = publish(node.calibrations)
     table = sender_table(sender_id, PEER_GROUP, node.calibrations)
     z = standardise(table, node_codes(node, experience_u8))
     fitted = fit_novelty(z / Z_ONE)
@@ -99,7 +101,7 @@ def assemble_node(node, experience_u8, head, sender_id, node_type, *, theta=DEFA
                                                           if len(peers) > 1 else ())
     integer_head = quantise_head(*head, node.act_scales[-1])
     return NodeParts(
-        core=node.core, ports=node.ports, self_table=table, head=integer_head,
+        core=node.core, ports=node.ports, calibration=published, head=integer_head,
         policy=Policy(sender_id, node_type, heartbeat_ticks, period_tenths, change_threshold(theta, z.shape[1]), *versions),
         novelty=fitted, alarms=tuple(replace(alarm, shift=s, levels=l) for s, l in zip(shifts, ((), levels, ()))),
         peers=listener, projections=projections, shadow=shadow,

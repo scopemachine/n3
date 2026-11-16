@@ -29,24 +29,6 @@ static int open_policy(n3_node_t *node, const uint8_t *bundle, size_t len)
     return N3_OK;
 }
 
-static int open_self(n3_node_t *node, const uint8_t *bundle, size_t len)
-{
-    n3_cursor_t c;
-    const uint8_t *f;
-    int status = n3_open_section(&c, bundle, len, N3_TAG_SELF);
-    if (status != N3_OK) {
-        return status;
-    }
-    f = n3_take(&c, 4, 4);
-    if (f == NULL) {
-        return N3_ERR_BUNDLE;
-    }
-    node->units = n3_rd16(f);
-    node->gain = (const uint16_t *)(const void *)n3_take(&c, 2u * node->units, 2);
-    node->offset = (const int16_t *)(const void *)n3_take(&c, 2u * node->units, 4);
-    return node->gain != NULL && node->offset != NULL ? N3_OK : N3_ERR_BUNDLE;
-}
-
 /* Means lie within the range of z, so differences from them cannot overflow the sums that follow. */
 static int means_in_range(const int16_t *mean, uint16_t units)
 {
@@ -217,7 +199,8 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len)
     if ((status = n3_core_open(&node->core, bundle, len, N3_TAG_CORE)) != N3_OK ||
         (status = n3_ports_open(&node->ports, bundle, len)) != N3_OK ||
         (status = n3_head_open(&node->head, bundle, len)) != N3_OK ||
-        (status = open_policy(node, bundle, len)) != N3_OK || (status = open_self(node, bundle, len)) != N3_OK ||
+        (status = open_policy(node, bundle, len)) != N3_OK ||
+        (status = n3_calibration_open(&node->calibration, bundle, len)) != N3_OK ||
         (status = open_novelty(&node->novelty, bundle, len)) != N3_OK ||
         (status = open_alarms(node, bundle, len)) != N3_OK ||
         (status = optional(n3_core_open(&node->shadow, bundle, len, N3_TAG_SHADOW), &node->has_shadow)) != N3_OK ||
@@ -226,6 +209,7 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len)
         (status = optional(open_canaries(node, bundle, len), &node->has_canaries)) != N3_OK) {
         return status;
     }
+    node->units = node->calibration.units;
     if (node->units > N3_MAX_UNITS || node->core.wide_units > N3_MAX_WIDE ||
         (node->has_peers && node->peers.n_features > 2 * N3_MAX_UNITS)) {
         return N3_ERR_UNSUPPORTED;
@@ -233,6 +217,7 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len)
     if (!parts_fit_together(node)) {
         return N3_ERR_BUNDLE;
     }
+    n3_calibration_table(node->calibration.mean, node->calibration.spread, node->units, node->gain, node->offset);
     node->scratch_bytes = node->core.scratch_bytes;
     if (node->has_shadow && node->shadow.scratch_bytes > node->scratch_bytes) {
         node->scratch_bytes = node->shadow.scratch_bytes;
@@ -325,6 +310,26 @@ int n3_node_mute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_i
     }
     n3_alarm_rebase(&state->alarms[N3_ALARM_PEER], &node->alarms[N3_ALARM_PEER], out == 1 ? rank : -1);
     return N3_OK;
+}
+
+int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, uint8_t *out, size_t out_len,
+                    size_t *written)
+{
+    n3_header_t header;
+    int status;
+
+    header.sender_id = node->sender_id;
+    header.node_type = node->node_type;
+    header.sequence = state->rhythm.sequence;
+    header.confidence = 0;
+    header.kind = N3_KIND_CALIBRATION;
+    header.trace_id = (uint16_t)(state->rhythm.ticks & 0xFFFF);
+    status = n3_calibration_build(&node->calibration, &header, state->on_shadow ? node->shadow_version : node->core_version,
+                                  k, out, out_len, written);
+    if (status == N3_OK) {
+        (void)n3_rhythm_transmitted(&state->rhythm, 0);
+    }
+    return status;
 }
 
 /* --- the tick ---------------------------------------------------------------------------------------------------- */

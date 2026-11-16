@@ -7,14 +7,15 @@
  "provenance": {
   "generator": "tools/make_vectors.py",
   "date": "2026-11-16",
+  "data": "fixtures/",
   "arithmetic": "spec/arithmetic.md draft 2",
   "pipeline": "int8",
-  "core": "developed trunk seed 0, weights disturbed by 0.2 sd (canary drift 46/255); shadow: the developed core",
-  "partner": "experiments outputs/e1b/cores/fold0_native.npz on sound_filled.npz",
+  "core": "developed imagery core, weights disturbed by 0.3 sd (canary drift 64/255); shadow: the developed core",
+  "partner": "fixtures/cores.npz sound core on fixtures/sound.npz",
   "alarm_rule": "window 20, hold 10, 3 sd, calibrate 100"
  },
  "bundles": {
-  "node.n3b": "f104df7cbebbae630f7f9f2ae33d79402313f3f4f90b0fbf2925c6704c5453da"
+  "node.n3b": "3acaa5bf9b6134c872021c336305508cbf61562d55652a23ee080950aac71620"
  },
  "files": {
   "inputs": {
@@ -24,7 +25,7 @@
     14,
     14
    ],
-   "sha256": "6c0545dd3397af29adfe128ef896cff42a27c6e85920d67df5cb8731a2d8321f"
+   "sha256": "006f56194a3a44504f172ff4bd586213e80ea874cc973a58adda863483978542"
   },
   "ops": {
    "dtype": "u1",
@@ -40,7 +41,7 @@
     3,
     140
    ],
-   "sha256": "282e253caddd86fd3e3eaf8293099c5b49cc4b583ef1bc50299379b42edf4cbe"
+   "sha256": "274399e1522bc8e2a1ed05061b625ca156245f1d6392cd458be34a5582618abb"
   },
   "out": {
    "dtype": "u1",
@@ -48,7 +49,7 @@
     360,
     140
    ],
-   "sha256": "f627a9797617954dd026ed456f6b4934562e4c1791c40de38b675aa865024655"
+   "sha256": "7644e8bd4448a5a308847ee2533563ae157c512753965b0e23d499f20adad9a1"
   },
   "report": {
    "dtype": "u1",
@@ -56,7 +57,7 @@
     360,
     36
    ],
-   "sha256": "abc10d37204e85ebc641a77ec82c0c9e96796b215d6b536fff6d2bc619bd7235"
+   "sha256": "517b8a369133cfab7fc5ed9d65e9ca8d71df907df8ac61624f1a3b546c9bbc6f"
   }
  }
 }

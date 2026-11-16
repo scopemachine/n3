@@ -5,11 +5,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from n3.message import CODE_MAX
 from n3.quant import round_half_away
 
 Z_SHIFT, Z_LIMIT, Z_ONE = 4, 511, 64          # tables in 1/1024; z in 1/64 of a standard deviation, at most ±8
-_TABLE_ONE = Z_ONE << Z_SHIFT
 _FIT_ITERATIONS = 500
 
 
@@ -46,12 +44,9 @@ class Receiver:
 
 
 def sender_table(sender_id, group, calibrations):
-    """The table for a sender's ports in message order, from the calibrations it published."""
-    gain = np.concatenate([np.full(len(c.mean), c.scale / CODE_MAX) / c.spread for c in calibrations])
-    offset = np.concatenate([-c.mean / c.spread for c in calibrations])
-    return SenderTable(sender_id, group,
-                       np.clip(round_half_away(_TABLE_ONE * gain), 0, 2 ** 16 - 1).astype(np.uint16),
-                       np.clip(round_half_away(_TABLE_ONE * offset), -2 ** 15, 2 ** 15 - 1).astype(np.int16))
+    """The table for a sender's ports in message order, derived from the calibration it publishes (section 7b)."""
+    from n3.calibration import publish, table_of
+    return SenderTable(sender_id, group, *table_of(publish(calibrations)))
 
 
 def standardise(table, codes):

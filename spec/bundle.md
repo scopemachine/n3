@@ -29,7 +29,7 @@ A reader skips tags it does not know. A tag appears at most once.
 | 3 | RECEIVER |
 | 4 | HEAD |
 | 5 | POLICY |
-| 6 | SELF |
+| 6 | CALIBRATION |
 | 7 | NOVELTY |
 | 8 | PROJECTIONS |
 | 9 | PEERS |
@@ -142,9 +142,16 @@ Senders of one group have the same d. The number of features F is the sum of d o
 | 2 | core version |
 | 2 | shadow version |
 
-## 7. SELF (tag 6)
+## 7. CALIBRATION (tag 6)
 
-The node's own table: `2` units d, `2` reserved, `2 × d` gain (uint16), `2 × d` padded to 4: offset (int16).
+What the node publishes (`arithmetic.md`, section 7b); it derives its own table from it.
+
+| Size | Field |
+| --- | --- |
+| 2 | units d |
+| 2 | reserved = 0 |
+| d | mean bytes |
+| d, padded to 4 | spread bytes |
 
 ## 8. NOVELTY (tag 7)
 

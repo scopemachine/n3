@@ -7,6 +7,7 @@ import numpy as np
 
 from n3.alarm import Alarm
 from n3.bundle import read_bundle, write_bundle
+from n3.calibration import Published, fragments, table_of
 from n3.core import Core, run_core
 from n3.head import Head, head_logits, read_head
 from n3.maintain import Canaries, canary_drift
@@ -14,6 +15,7 @@ from n3.message import KIND_HEARTBEAT, KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, Hea
 from n3.monitor import Novelty, novelty, project, squared_distance
 from n3.policy import Policy, squared_change
 from n3.receiver import Receiver, SenderTable, pool, standardise
+from n3.message import KIND_CALIBRATION
 from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW, NodeCard,
                                RhythmMachine, build_heartbeat)
 
@@ -30,7 +32,7 @@ class NodeParts:
     """Everything a node's bundle holds."""
     core: Core
     ports: tuple
-    self_table: SenderTable
+    calibration: Published          # what the node publishes; its own table derives from it
     head: Head
     policy: Policy
     novelty: Novelty
@@ -74,6 +76,7 @@ class NodeRuntime:
         if len(parts.alarms) != 3:
             raise ValueError("a node has three alarms: novelty, peer deviation, cross-modal distance")
         self.parts = parts
+        self.table = SenderTable(parts.policy.sender_id, PEER_GROUP, *table_of(parts.calibration))
         self.rhythm = RhythmMachine(parts.policy.heartbeat_ticks, parts.policy.period_tenths)
         self.alarms = [Alarm(p) for p in parts.alarms]
         self.z_sent = self.class_sent = None
@@ -82,7 +85,7 @@ class NodeRuntime:
         self._peer_ids = [s.sender_id for s in self._tables.values() if s.group == PEER_GROUP]
         sizes = parts.peers.group_sizes if parts.peers else []
         self._peer_units = sizes[PEER_GROUP] if sizes else 0
-        if self._peer_ids and self._peer_units != len(parts.self_table.gain):
+        if self._peer_ids and self._peer_units != len(self.table.gain):
             raise ValueError("peers of a node's own kind have its number of units")
 
     # --- maintenance ---------------------------------------------------------------------------------------
@@ -117,6 +120,17 @@ class NodeRuntime:
             index = self._peer_ids.index(sender_id) + 1
             self.alarms[ALARM_PEER].rebase(levels[index] if len(out) == 1 and index < len(levels) else None)
 
+    def publish_calibration(self):
+        """The calibration update (protocol.md, section 6): one transmission per fragment."""
+        policy = self.parts.policy
+        version = policy.shadow_version if self.on_shadow else policy.core_version
+        header = Header(policy.sender_id, policy.node_type, 0, 0, KIND_CALIBRATION, self.rhythm.ticks & 0xFFFF)
+        count = len(fragments(header, version, self.parts.calibration))
+        first = self.rhythm.sequence
+        for _ in range(count):
+            self.rhythm.transmitted(False)
+        return fragments(header, version, self.parts.calibration, first_sequence=first)
+
     # --- one tick --------------------------------------------------------------------------------------------
 
     def _listen(self, heard):
@@ -150,7 +164,7 @@ class NodeRuntime:
         trace = self.rhythm.tick()
         units = run_core(self.core, np.asarray(x_u8)[None])
         codes = np.hstack([encode_codes(port, u) for port, u in zip(parts.ports, units)])
-        z = standardise(parts.self_table, codes)[0]
+        z = standardise(self.table, codes)[0]
         cls, confidence = (int(v[0]) for v in read_head(parts.head, head_logits(parts.head, units[0]))[:2])
         score = novelty(parts.novelty, z)
         fired, valid, peer, cross = int(self.alarms[ALARM_NOVELTY].update(score)) << ALARM_NOVELTY, 0, 0, 0

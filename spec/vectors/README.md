@@ -25,6 +25,9 @@ Given: `inputs.bin`, `present.bin`. E = 64 events, S = 2 senders.
 | `features.bin` | int16 | E × 252 | The receiver's pooled features (`arithmetic.md`, section 7) |
 | `logits.bin` | int32 | E × 10 | Readout logits |
 | `decisions.bin` | uint8 | E | The decision |
+| `calibration.bin` | uint8 | S × 3 × 250 | Each sender's calibration update after its messages (`protocol.md`, section 6), as slots: byte 0 = length, then the fragment. Version 1, sequence numbers from (65530 + 64) mod 65536, trace id 64 |
+| `gain.bin` | uint16 | S × 252 | The table a receiver rebuilds from that update (`arithmetic.md`, section 7b): equal to the receiver bundle's |
+| `offset.bin` | int16 | S × 252 | |
 
 Message headers: node type 1, kind 1, confidence 0, sequence number = (65530 + event) mod 65536,
 trace id = (event × 257) mod 65536. A sender's message is built even when the receiver does not hear it.
@@ -33,7 +36,8 @@ trace id = (event × 257) mod 65536. A sender's message is built even when the r
 
 One imagery node (sender 1) for 360 ticks, with two peers of its kind (senders 2 and 3), a sound partner
 (sender 9), canaries and a shadow core (`arithmetic.md`, section 16). The node starts on a disturbed copy of its
-core. Scenes stay 1 to 6 ticks; ticks 110–164 are perfectly still; from tick 200 the camera is brighter.
+core. Scenes stay 1 to 6 ticks; ticks 110–164 are perfectly still; from tick 200 the camera is brighter; from
+tick 225 the partner's microphone is dead (silent clips).
 
 Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 2.
 

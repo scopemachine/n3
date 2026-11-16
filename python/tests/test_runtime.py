@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, parse_message
-from n3.rhythm_machine import FLAG_CALIBRATING, FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, NodeCard, parse_heartbeat
+from n3.rhythm import FLAG_CALIBRATING, FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, NodeCard, parse_heartbeat
 from n3.runtime import SENT_HEARTBEAT, SENT_NOTHING, SENT_PORTS, VALID_CROSS, VALID_PEER, NodeRuntime, from_bundle, to_bundle
 from tests.helpers import PEERS, SENDER, demo, heard_for, noisy, steady
 from tests.test_core import smooth_images

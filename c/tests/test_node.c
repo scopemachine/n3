@@ -51,7 +51,7 @@ static void test_the_node_reproduces_the_golden_stream(void)
           N3_ERR_BUFFER);
     CHECK(n3_node_step(&node, &state, inputs[0], messages, lengths, 0, scratch, sizeof scratch, out, 20, &written, &report) ==
           N3_ERR_BUFFER);
-    CHECK(state.ticks == 0); /* a refused tick leaves the node as it was */
+    CHECK(state.rhythm.ticks == 0); /* a refused tick leaves the node as it was */
     for (t = 0; t < TICKS; t++) {
         if (ops[t] == OP_CANARIES) {
             CHECK(n3_node_check_canaries(&node, &state, scratch, sizeof scratch) >= 0);
@@ -111,6 +111,26 @@ static void test_the_alarm_rule_by_hand(void)
     CHECK(alarm.run == 65535);
 }
 
+static void test_the_rhythm_machine(void)
+{
+    n3_rhythm_t rhythm;
+    int i, due = 0;
+
+    n3_rhythm_start(&rhythm, 3);
+    for (i = 0; i < 3; i++) {
+        due = (due << 1) | n3_rhythm_stayed_silent(&rhythm);
+    }
+    CHECK(due == 1); /* due on the third silent tick */
+    CHECK(n3_rhythm_transmitted(&rhythm, 0) == 0 && rhythm.silent == 0 && rhythm.messages_sent == 0);
+    CHECK(!n3_rhythm_stayed_silent(&rhythm) && !n3_rhythm_stayed_silent(&rhythm));
+    CHECK(n3_rhythm_transmitted(&rhythm, 1) == 1 && rhythm.messages_sent == 1); /* a message is proof of life too */
+    CHECK(!n3_rhythm_stayed_silent(&rhythm));
+    rhythm.sequence = 65535;
+    rhythm.ticks = 65535;
+    CHECK(n3_rhythm_transmitted(&rhythm, 1) == 65535 && rhythm.sequence == 0);
+    CHECK(n3_rhythm_tick(&rhythm) == 65535 && n3_rhythm_tick(&rhythm) == 0 && rhythm.ticks == 65537);
+}
+
 static void test_a_bundle_without_a_nodes_parts_is_not_a_node(const char *root)
 {
     static uint32_t words[1024];
@@ -133,6 +153,7 @@ int main(int argc, char **argv)
     load_file(argv[1], SET, "report.bin", expected_report, sizeof expected_report);
     test_the_node_reproduces_the_golden_stream();
     test_the_alarm_rule_by_hand();
+    test_the_rhythm_machine();
     test_a_bundle_without_a_nodes_parts_is_not_a_node(argv[1]);
     return report("test_node");
 }

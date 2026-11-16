@@ -8,7 +8,7 @@ C99 runtime, Rust `no_std` crate). In code the name is `n3`.
 
 ```
 spec/        arithmetic.md, protocol.md, bundle.md, defaults.md, vectors/
-python/n3/   quant, core, message, node, receiver, bundle, head, policy, rhythm_machine, alarm, monitor,
+python/n3/   quant, core, message, node, receiver, bundle, head, policy, rhythm, alarm, monitor,
              liveness, maintain, shim, recorder, runtime, conformance
 python/tests/
 c/           include/n3.h, src/, tests/, Makefile

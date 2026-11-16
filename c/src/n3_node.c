@@ -244,6 +244,7 @@ void n3_node_start(const n3_node_t *node, n3_node_state_t *state)
 {
     uint8_t i;
     memset(state, 0, sizeof *state);
+    n3_rhythm_start(&state->rhythm, node->heartbeat_ticks);
     for (i = 0; i < 3; i++) {
         n3_alarm_rebase(&state->alarms[i], &node->alarms[i], node->alarms[i].n_levels ? 0 : -1);
     }
@@ -339,10 +340,10 @@ void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t c
     card[2] = (uint8_t)(node->shadow_version & 0xFF);
     card[3] = (uint8_t)(node->shadow_version >> 8);
     for (i = 0; i < 4; i++) {
-        card[4 + i] = (uint8_t)((state->ticks >> (8 * i)) & 0xFF);
+        card[4 + i] = (uint8_t)((state->rhythm.ticks >> (8 * i)) & 0xFF);
     }
-    card[8] = (uint8_t)(state->messages_sent & 0xFF);
-    card[9] = (uint8_t)(state->messages_sent >> 8);
+    card[8] = (uint8_t)(state->rhythm.messages_sent & 0xFF);
+    card[9] = (uint8_t)(state->rhythm.messages_sent >> 8);
     card[10] = state->canary_drift;
     card[11] = (uint8_t)((n3_alarm_active(&alarms[N3_ALARM_NOVELTY]) ? N3_FLAG_NOVELTY : 0) |
                          (n3_alarm_active(&alarms[N3_ALARM_PEER]) ? N3_FLAG_PEER : 0) |
@@ -417,7 +418,7 @@ static uint32_t squared_change(const n3_node_t *node, const n3_node_state_t *sta
     return change;
 }
 
-/* Step 6: a ports message on change or surprise, a heartbeat after enough silence, or nothing. */
+/* Step 6: a ports message on change or surprise, a heartbeat when the Rhythm Machine says one is due, or nothing. */
 static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trace, uint8_t *out, size_t out_len,
                     size_t *written, n3_report_t *report)
 {
@@ -425,32 +426,27 @@ static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trac
 
     header.sender_id = node->sender_id;
     header.node_type = node->node_type;
-    header.sequence = state->sequence;
     header.confidence = report->confidence;
     header.trace_id = trace;
     *written = 0;
     report->sent = 0;
     if (!state->started || squared_change(node, state) > node->change_threshold || report->cls != state->class_sent) {
         header.kind = N3_KIND_PORTS;
+        header.sequence = n3_rhythm_transmitted(&state->rhythm, 1);
         memcpy(state->z_sent, state->z, sizeof state->z_sent);
         state->class_sent = report->cls;
         state->started = 1;
-        state->messages_sent++;
-        state->silent = 0;
-        state->sequence++;
         report->sent = N3_KIND_PORTS;
         return n3_message_build(&node->ports, &header, state->codes, out, out_len, written);
     }
-    if (++state->silent >= node->heartbeat_ticks) {
-        const uint8_t *codes = NULL;
+    if (n3_rhythm_stayed_silent(&state->rhythm)) {
         n3_ports_t none;
         none.n_ports = 0;
         none.units = 0;
         header.kind = N3_KIND_HEARTBEAT;
-        state->silent = 0;
-        state->sequence++;
+        header.sequence = n3_rhythm_transmitted(&state->rhythm, 0);
         report->sent = N3_KIND_HEARTBEAT;
-        (void)n3_message_build(&none, &header, codes, out, out_len, written); /* the header alone */
+        (void)n3_message_build(&none, &header, NULL, out, out_len, written); /* the header alone */
         n3_node_card(node, state, out + N3_HEADER_BYTES);
         *written = N3_HEARTBEAT_BYTES;
     }
@@ -462,8 +458,8 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
                  size_t out_len, size_t *written, n3_report_t *report)
 {
     const n3_core_t *core = active_core(node, state);
-    const uint16_t trace = (uint16_t)(state->ticks & 0xFFFF);
     const uint8_t *columnar;
+    uint16_t trace;
     int32_t wide[N3_MAX_WIDE];
     uint16_t j;
     int status;
@@ -479,7 +475,7 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
     if (status != N3_OK) {
         return status;
     }
-    state->ticks++;
+    trace = n3_rhythm_tick(&state->rhythm);
     for (j = 0; j < node->units; j++) {
         state->z[j] = (int16_t)n3_standardise(state->codes[j], node->gain[j], node->offset[j]);
     }

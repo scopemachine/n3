@@ -14,7 +14,7 @@ from n3.message import KIND_HEARTBEAT, KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, Hea
 from n3.monitor import Novelty, novelty, project, squared_distance
 from n3.policy import Policy, squared_change
 from n3.receiver import Receiver, SenderTable, pool, standardise
-from n3.rhythm_machine import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW, NodeCard,
+from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW, NodeCard,
                                RhythmMachine, build_heartbeat)
 
 SENT_NOTHING, SENT_PORTS, SENT_HEARTBEAT = 0, KIND_PORTS, KIND_HEARTBEAT

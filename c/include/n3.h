@@ -1,3 +1,4 @@
+
 /* n3: runtime for local intelligent systems on edge and tiny hardware.
  *
  * C99, no dynamic memory: every buffer is the caller's. A node or a receiver is described by a bundle
@@ -254,6 +255,21 @@ void n3_liveness_heard(n3_liveness_t *sender, uint32_t now, uint8_t period_tenth
 int n3_liveness_suspected(const n3_liveness_t *sender, uint32_t now);
 int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t index, uint32_t now);
 
+/* --- the Rhythm Machine: the node's own pacemaker (arithmetic.md, sections 11 and 16) ---------------------------- */
+
+/* The one place where a node's sense of time lives: its tick counter (uptime, trace ids), the silent ticks that
+ * decide when a heartbeat is due, and the counts of what it sent. It is not a shared clock. */
+typedef struct {
+    uint32_t ticks;
+    uint16_t sequence, messages_sent;
+    uint8_t silent, heartbeat_ticks;
+} n3_rhythm_t;
+
+void n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t heartbeat_ticks);
+uint16_t n3_rhythm_tick(n3_rhythm_t *rhythm);                            /* starts a tick; returns its trace id */
+uint16_t n3_rhythm_transmitted(n3_rhythm_t *rhythm, int ports_message);  /* returns the sequence number to use */
+int n3_rhythm_stayed_silent(n3_rhythm_t *rhythm);                        /* 1 when a heartbeat is due */
+
 /* --- a node and its tick (arithmetic.md, section 16) --------------------------------------------------------------- */
 
 #define N3_CARD_BYTES 16
@@ -296,9 +312,9 @@ typedef struct {
 
 /* A node's memory between ticks (about 3.5 KB). */
 typedef struct {
-    uint32_t ticks, muted;
-    uint16_t sequence, messages_sent;
-    uint8_t silent, started, class_sent, on_shadow, canary_drift, canary_alarm;
+    n3_rhythm_t rhythm;
+    uint32_t muted;
+    uint8_t started, class_sent, on_shadow, canary_drift, canary_alarm;
     n3_alarm_t alarms[3];
     int16_t z[N3_MAX_UNITS], z_sent[N3_MAX_UNITS], partner_z[N3_MAX_UNITS];
     uint8_t codes[N3_MAX_UNITS];

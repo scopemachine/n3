@@ -1,0 +1,280 @@
+# n³ integer arithmetic (v0, slice scope)
+
+Status: draft 2 (15 Nov 2026). Sections 1–8: the vertical slice (input → core → ports → v0 codes → receiver →
+decision). Sections 9–16: the node's own checks and its tick (milestone 4).
+Every rule here is normative: the Python reference (`python/n3`), the C runtime and the Rust crate must give the
+same integers for the same bundle and input. `spec/vectors/` holds the golden vectors that check it.
+
+Conventions: integers are two's complement; `>>` on a signed value is an arithmetic shift (rounds toward −∞);
+`clamp(x, lo, hi)` limits x to [lo, hi]; all multi-byte values in bundles and messages are little-endian.
+
+The core follows the TensorFlow Lite (LiteRT) int8 scheme, so ESP-NN and CMSIS-NN kernels can replace the portable
+ones. **To verify on the boards** (brief, section 6.1): that both libraries reproduce sections 2–4 bit for bit at
+these shapes. No float appears on a device anywhere in this document; floats exist only in the host-side export
+(section 8).
+
+## 1. Quantised values
+
+A real value r is stored as an int8 q with `r = (q − zero_point) × scale`.
+
+| Tensor | Type | Scale | Zero point |
+| --- | --- | --- | --- |
+| Core input | int8 | 1/255 | −128 |
+| Conv weights | int8 in [−127, 127] | one per output channel | 0 |
+| Conv bias | int32 | input scale × weight scale (per channel) | 0 |
+| Conv output (after ReLU) | int8 | one per layer | −128 |
+
+**Input.** A sensor front end delivers unsigned bytes p in [0, 255] (0 = real 0.0, 255 = real 1.0). The core input
+is `q = p − 128`.
+
+## 2. Requantisation
+
+`mbqm(x, m, s)` multiplies an int32 x by the real factor `m × 2^(s − 31)`, where m is an int32 in [2³⁰, 2³¹) and
+s a signed shift in [−31, 30]:
+
+```
+left  = max(s, 0);  right = max(−s, 0)
+a     = x × 2^left                                  (must fit int32; guaranteed by the export)
+high  = (a × m + 2^30) >> 31                        (64-bit product; if a = m = −2^31 the result is 2^31 − 1)
+mask  = 2^right − 1
+rem   = high & mask
+thr   = (mask >> 1) + (1 if high < 0 else 0)
+mbqm  = (high >> right) + (1 if rem > thr else 0)
+```
+
+This is TFLite's `MultiplyByQuantizedMultiplier` with double rounding: `SaturatingRoundingDoublingHighMul`
+(the `high` line; it rounds halves toward +∞), then `RoundingDivideByPOT` (the last four lines; it rounds halves
+away from zero). Example: with the factor 0.5 (m = 2³⁰, s = 0), −1 gives 0 and −3 gives −1; with 0.25 (s = −1),
+−2 gives −1.
+
+## 3. Convolution with fused ReLU
+
+Stride 1, SAME padding: the output has the input's height and width, and positions outside the input contribute
+nothing (they hold the input's zero point). For a kernel of height kh and width kw the padding is
+`(kh − 1) / 2` rows above and `(kw − 1) / 2` columns to the left (odd kernels only in v0).
+
+For output channel c at position (y, x):
+
+```
+acc = bias[c] + Σ over (i, j, k) of (in[y + i − ph][x + j − pw][k] − in_zero_point) × weight[c][i][j][k]
+out = clamp(out_zero_point + mbqm(acc, multiplier[c], shift[c]), out_zero_point, 127)
+```
+
+`acc` is int32. The lower clamp at the output zero point is the ReLU.
+
+## 4. Max pooling
+
+2 × 2 windows, stride 2, no padding (an odd trailing row or column is dropped). The output keeps the input's scale
+and zero point: `out = max of the four int8 values`.
+
+## 5. Ports
+
+Both ports are unsigned integers u ≥ 0 (the int8 value minus its zero point, or a sum of such values).
+
+- **Columnar** (imagery template): the last pooled map, `u = q − zero_point`, flattened row by row with the
+  channel index varying fastest: index = (y × width + x) × channels + c. 3 × 3 × 24 = 216 values in [0, 255].
+- **Wide-field:** for each conv layer in order, for each channel c, `u = Σ over space of (q − zero_point)` of that
+  layer's output **before** pooling, in int32. 12 + 24 = 36 values; at most 196 × 255 = 49,980.
+
+## 6. From a port value to its v0 code
+
+A port is cut into segments of units that share one real scale (the columnar port has one segment; the wide-field
+port has one per conv layer). Each segment carries `mult` (uint16) and `shift` (1–31):
+
+```
+code = min(15, (u × mult + 2^(shift − 1)) >> shift)         (unsigned 32-bit arithmetic)
+```
+
+The export guarantees that `u_max × mult + 2^(shift − 1) < 2^32` for the segment's largest possible u.
+A receiver reads a code as the real value `code × port_scale / 15`.
+
+## 7. Receiver
+
+Per sender, the receiver keeps a table with one `gain` (uint16) and one `offset` (int16) per unit, both in units
+of 1/1024. The table holds the sender's published calibration and, when there is one, its affine shim.
+
+```
+z = clamp((code × gain + offset + 8) >> 4, −511, 511)       (int32; z is in units of 1/64 standard deviation)
+```
+
+Senders belong to groups. For each group and unit, with n = the number of that group's senders present:
+
+```
+feature = floor((2 × Σ z + n) / (2 × n))       if n > 0      (the mean, rounding half up)
+feature = 0                                     if n = 0      (0 is the usual level)
+```
+
+The features of the groups are concatenated in group order. The readout is
+
+```
+logit[c] = bias[c] + Σ over features j of weight[j][c] × feature[j]          (int32; weights int8, bias int32)
+decision = the lowest c with the largest logit
+```
+
+## 8. Export rules (host side)
+
+These produce the integers above from float models. They are normative for the Python exporter (the bundle is the
+contract with devices, but two exports of the same model must agree too).
+
+- **Weights:** per output channel c, `scale_w[c] = max|w[c]| / 127` (1/127 if the channel is all zero);
+  `weight = clamp(round(w / scale_w[c]), −127, 127)`.
+- **Bias:** `round(b[c] / (scale_in × scale_w[c]))`.
+- **Activation scale** of a layer: `max / 255`, where max is the largest float output of that layer over the
+  calibration inputs (a percentile below 100 may be chosen; it is recorded in the bundle's provenance).
+- **Multiplier and shift** for the real factor `r = scale_in × scale_w[c] / scale_out`: `(f, e) = frexp(r)`,
+  `m = floor(f × 2^31 + 0.5)`; if m = 2³¹ then m = 2³⁰ and e = e + 1; `shift = e`.
+- **Port code** for a segment with real unit `scale_u` and clipping scale `port_scale`: the real factor is
+  `r = scale_u × 15 / port_scale`; `shift` is the largest value in 1–31 for which `mult = round(r × 2^shift)`
+  fits uint16 and the bound of section 6 holds.
+- **Calibration** (on the integer pipeline's port values, in real units): `port_scale` = 99.9th percentile of the
+  port's values; per unit `mean` and `std`; `spread = max(std, 0.01 × median(std))`.
+- **Sender table:** `gain = round(1024 × port_scale / (15 × spread))`, saturated to 65,535;
+  `offset = round(−1024 × mean / spread)`, saturated to int16.
+- **Readout:** fitted in float on `feature / 64`; `scale = max|W| / 127`; `weight = round(W / scale)`;
+  `bias = round(64 × b / scale)`.
+
+`round` is to nearest, half away from zero, unless stated otherwise.
+
+## 9. The node's own standardised message
+
+A node keeps its own table (gain, offset per unit, as in section 7) from the calibration it published, and
+standardises its own codes with the rule of section 7. Below, `z` is that vector, in 1/64 of a unit's spread.
+
+## 10. Head, probabilities and confidence
+
+The head reads the columnar port units u:
+
+```
+logit[c] = bias[c] + Σ over units j of weight[j][c] × u[j]        (int32; weights int8, bias int32)
+class    = the lowest c with the largest logit
+```
+
+Probabilities use a fixed table `EXP[t] = floor(65535 × exp(−t / 16) + 0.5)` for t = 0…255 (the same 256 numbers in
+every implementation: `python/n3/head.py`, `c/src/n3_exp_table.h`). With the head's `prob_mult` (uint16) and
+`prob_shift` (1–31):
+
+```
+t[c]       = min(255, ((largest logit − logit[c]) × prob_mult + 2^(prob_shift − 1)) >> prob_shift)    (64-bit)
+e[c]       = EXP[t[c]];   total = Σ e[c]
+p[c]       = (e[c] × 255 + total / 2) / total                       (integer division; a probability in 1/255)
+confidence = ((65535 − e2) × 255 + total / 2) / total               (e2: the largest e[c] apart from one largest)
+```
+
+Export: with W, b the float head on real port values and s the real value of one unit, `scale = max|W × s| / 127`,
+`weight = round(W × s / scale)`, `bias = round(b / scale)`; `prob_mult / 2^prob_shift ≈ 16 × scale` with the
+largest shift for which prob_mult fits uint16.
+
+## 11. Send policy
+
+`T = round(θ² × units × 4096)` is exported (θ = 0.85 by default). At each tick:
+
+```
+first tick:                               send
+D = Σ (z[j] − z_sent[j])²   (int32);     send if D > T or class ≠ class_sent
+on send:                                  z_sent = z; class_sent = class; silent = 0
+otherwise:                                silent = silent + 1; if silent ≥ heartbeat_ticks: heartbeat, silent = 0
+```
+
+## 12. Novelty, peer deviation and cross-modal distance
+
+All three are sums of squares of values in 1/64 units, as uint32.
+
+**Novelty.** With the node's `mean` (int16 per unit) and `basis` (int8, k directions × units, in 1/127):
+
+```
+c[j] = z[j] − mean[j]
+p[k] = (Σ over j of c[j] × basis[k][j] + 64) >> 7
+r[j] = (Σ over k of p[k] × basis[k][j] + 64) >> 7
+novelty = Σ over j of clamp(c[j] − r[j], −2047, 2047)²
+```
+
+**Peer deviation.** The node listens to its peers with the receiver rule of section 7 (group 0 = peers of its own
+kind). If at least one is present: `deviation = Σ over j of (z[j] − feature[j])²`. Otherwise there is no value.
+
+**Cross-modal distance.** A projection has `mean` (int16 per unit), `matrix` (int8, units × k), `mult` and `shift`:
+
+```
+v[k] = clamp(mbqm(Σ over j of (z[j] − mean[j]) × matrix[j][k], mult, shift), −8191, 8191)      (1/256 units)
+```
+
+The node projects its own z with its own projection, and its partner's z (group 1 of the listening rule, when
+present) with the partner-side projection it keeps. `distance = Σ over k of (v_own[k] − v_partner[k])²`; k ≤ 16.
+
+Export: novelty `mean = round(64 × μ)`, `basis = round(127 × direction)`. Projection (CCA, 10 dimensions,
+regularisation 1e-3 × mean variance, on standardised messages): `scale = max|P| / 127`, `matrix = round(P / scale)`,
+`(mult, shift)` for the real factor `4 × scale`.
+
+## 13. The alarm rule
+
+One state per score. Parameters: `shift`, `window` W (≤ 32), `hold`, `k_sd`, `calibrate` (defaults 20, 50, 3, 500).
+For each new score value:
+
+```
+x   = min((score + 2^(shift − 1)) >> shift, 65535)         (shift = 0: x = min(score, 65535); 64-bit sum)
+the window keeps the last W values of x; n = how many it holds; sum = their sum
+run = sum × W / n                                           (integer division; the window scaled to full size)
+```
+
+While calibrating (the first `calibrate` values, unless levels were preset): `S1 += run`, `S2 += run²` (uint64).
+When the last one is in: `usual = S1 / count`, `threshold = usual + k_sd × isqrt(S2 / count − usual²)`, where
+isqrt is the integer square root. No alarm fires while calibrating.
+
+Afterwards: `above = run > threshold`; `streak` counts consecutive values above; a value not above re-arms. The
+alarm **fires** when it is armed and `streak ≥ hold`, and is then disarmed until re-armed. It is **active** from
+firing until re-armed.
+
+**Rebase** (when the score's reference group changes, as in quarantine): set `usual` and `threshold` (or start
+calibrating again if none are known), empty the window, `streak = 0`, armed.
+
+**Health byte** (node card): `min(255, (run × 32 + usual / 2) / usual)`, 0 while calibrating: 32 means "as usual".
+
+Note: the experiments let a streak begin during calibration; here it begins when calibration ends.
+
+## 14. Canaries and rollback
+
+A node keeps n canary inputs with the probabilities p (section 10) its head gave them when they were recorded.
+
+```
+D     = Σ over canaries and classes of |p_now − p_recorded|
+drift = min(255, (D + n) / (2 × n))               (mean total-variation distance in 1/255)
+```
+
+The canary alarm is set when `drift > threshold` (26 = 0.103 × 255, E1c, **fitted on the float pipeline**).
+
+**Rollback** switches the node to its shadow core. A node's activation scales are fixed for its life: an adapted
+core is exported with the scales of the core it replaces, so port units, calibration and heads keep their meaning
+and rollback restores the node exactly (as long as its heads were frozen).
+
+## 15. Liveness
+
+Time is in milliseconds, uint32, wrapping; `elapsed = now − last heard` in wrapping arithmetic. Any message from a
+sender is an arrival. Per sender: `mean` (gap in 1/16 ms), `gaps` (count, at most 100), `period` (ms, from its
+node card: heartbeat period × 100).
+
+```
+at an arrival after the first:  gap = min(elapsed, 2^27 − 1);  gaps = min(gaps + 1, 100)
+                                mean = mean + (16 × gap − mean) / gaps        (division truncating toward zero)
+base      = mean if gaps ≥ 10, else 16 × period;  never suspected while base = 0 or before the first arrival
+suspected = elapsed × 4096 > 1957 × base                    (1957 / 256 = Φ × ln 10 with Φ = 3.32; 64-bit)
+```
+
+The mean is exact for the first 100 gaps and then an exponential average with weight 1/100 (E2b used the last
+100 gaps; this keeps the state at a few bytes per sender, as the brief asks. **Not yet compared on E2b's links.**)
+
+**Link alarm** for a suspected sender: among the other senders of the same link with `elapsed ≤ 120,000`, count
+those with `elapsed > 3 × period` (their mean gap / 16 if no period is known). It is a link alarm when there is at
+least one such sender and at least half of them are quiet.
+
+## 16. The node's tick
+
+In this order: (1) the tick counter t (from 0) gives the trace id `t mod 65536`; uptime becomes t + 1.
+(2) Core, codes, z. (3) Head. (4) Novelty and its alarm. (5) Listening: every message heard this tick that is not
+from a muted (quarantined) sender; peer deviation and cross-modal distance with their alarms, when they have a
+value. (6) The send policy: a ports message, a heartbeat, or nothing; the sequence number counts every
+transmission and `messages sent` counts ports messages. The node card in a heartbeat shows the state after (5).
+
+## 17. Not yet specified
+
+The band core's time-mean port, several heads per node, the shared + wide shim on a device (the affine shim is a
+sender table: `gain' = round(a × gain)`, `offset' = round(a × offset + 1024 × b)`), the calibration update message,
+the compact projected message.

@@ -1,0 +1,7 @@
+# n3 build and test environment: the experiments' Python image plus a C toolchain.
+# Build (the only step that uses the network):  podman build -t localhost/n3-env -f tools/Containerfile tools
+FROM localhost/neuronodal-env:latest
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev make \
+    && rm -rf /var/lib/apt/lists/*
+USER runner

@@ -1,0 +1,43 @@
+/* Shared by the n3 sources: little-endian field readers and a bounds-checked cursor over a payload. */
+#ifndef N3_INTERNAL_H
+#define N3_INTERNAL_H
+
+#include "n3.h"
+
+/* The runtime relies on arithmetic right shifts of negative values (arithmetic.md, conventions). */
+typedef char n3_requires_arithmetic_shift[((-1) >> 1) == -1 ? 1 : -1];
+
+static inline uint16_t n3_rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+
+static inline uint32_t n3_rd32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+typedef struct {
+    const uint8_t *data;
+    size_t len, at;
+} n3_cursor_t;
+
+/* The next n bytes, or NULL if the payload ends first; then skips to the next multiple of `align`. */
+static inline const uint8_t *n3_take(n3_cursor_t *c, size_t n, size_t align)
+{
+    const uint8_t *p = c->data + c->at;
+    if (n > c->len - c->at) {
+        return NULL;
+    }
+    c->at += n;
+    c->at = (c->at + align - 1) / align * align;
+    if (c->at > c->len) {
+        c->at = c->len;
+    }
+    return p;
+}
+
+static inline int n3_open_section(n3_cursor_t *c, const uint8_t *bundle, size_t len, uint16_t tag)
+{
+    c->at = 0;
+    return n3_bundle_section(bundle, len, tag, &c->data, &c->len);
+}
+
+#endif /* N3_INTERNAL_H */

@@ -1,0 +1,49 @@
+# n³ roadmap
+
+One page: what v0 is for, what is being done, what waits. History and results: `docs/N3_Beyond.md` (the notebook);
+why things are as they are: `docs/decisions.md`; the rules themselves: `spec/`.
+
+## v0 is ready when it carries the light-habit project
+
+One board, an ESP32-S3: a photoresistor, two LEDs, two buttons, viewed over USB; no radio. Each LED is switched on or
+off on its own, from the light alone (time of day later), and a press of its button is a correction the board learns
+from by itself. Anything else moves only when a project needs it.
+
+## Now
+
+1. **A node type for a scalar time series** (the photoresistor): a window of readings into a tiny core trained on the
+   PC from recorded light; its own head (light situations); send on change, alarms, the stuck check, canaries as for
+   any node.
+2. **A resolver per LED that learns from the buttons**: "on when dark" until the first press, then its readout refit on
+   the board from the corrections (the contextual bandit of the notebook, section 7).
+3. **The FreeRTOS port layer**: pacemaker, watchdog, missed ticks, ownership check (notebook, 9.1).
+4. **The photoresistor's extremes and the desk lamp's flicker**, recorded per tick (night, lamp, covered, torch): the
+   training data for 1, and whether the stuck check needs a variance floor.
+5. **Live view and recording over USB.**
+
+A walking skeleton first (a thin version of 1 to 3, end to end on the board) is an option; to decide when the work
+starts.
+
+## Running
+
+The 24-hour soak on the board (`n3-soak` user unit, `tools/soak_report.py out/hw/soak_1.log`).
+
+## Parked
+
+| Item | Moves when |
+| --- | --- |
+| Peers in fast-changing scenes (fix 3, time alignment) | a project has redundant peers in fast scenes |
+| False-alarm budget (k sd from the calibration values) | false alarms matter in a project |
+| The cross-modal miss | a project pairs two modalities |
+| Long simulation mode | a network project; the board soak covers long runs meanwhile |
+| Radio: ESP-NOW tests, entrainment, device-level liveness, tiers | a second board |
+| Security and the final wire format | anything travels over the air |
+| ESP-NN, Zephyr, heterogeneous cores, the redundant sound pair | a project needs the speed, the vendor or the diversity |
+| MQTT export, the change gate | a gateway; energy measured on boards |
+| RL beyond the bandit; the JEPA experiments | after the bandit works on the board |
+| The vehicle and server-watcher scenarios | after the time-series node exists |
+
+## Approvals needed
+
+The micro:bit toolchain, simulation platforms for RL, downloading ESP-IDF components (ESP-NN), any work in the
+experiments folder.

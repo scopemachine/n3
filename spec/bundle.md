@@ -3,6 +3,11 @@
 Status: draft 2 (15 Nov 2026). A bundle describes a node, a receiver or a resolver as data. C compiles it into `const`
 arrays; Rust embeds the same bytes. Everything is little-endian; every section starts on a 4-byte boundary.
 
+**Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
+checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
+(several nodes or devices) and anything no project uses yet; it may change or go without notice. Experimental
+here: PROJECTIONS (section 9), PEERS (10) and RESOLVER (14); everything else is stable.
+
 ## 1. Container
 
 | Size | Field |
@@ -164,7 +169,7 @@ What the node publishes (`arithmetic.md`, section 7b); it derives its own table 
 | 2 × d, padded to 4 | mean (int16 each) |
 | k × d, padded to 4 | basis (int8), direction first: index = k × d + j |
 
-## 9. PROJECTIONS (tag 8)
+## 9. PROJECTIONS (tag 8) *(experimental)*
 
 `1` count (2: the node's own side, then its partner's side), `3` reserved. Then per projection:
 
@@ -177,7 +182,7 @@ What the node publishes (`arithmetic.md`, section 7b); it derives its own table 
 | 2 × d, padded to 4 | mean (int16 each) |
 | d × k, padded to 4 | matrix (int8), unit first: index = j × k + dimension |
 
-## 10. PEERS (tag 9)
+## 10. PEERS (tag 9) *(experimental)*
 
 Whom the node listens to: the RECEIVER layout with **0 classes** (a runtime rejects PEERS with classes: deciding
 for the network is a resolver's job, section 14). Group 0: peers of its own kind; group 1 (optional): its
@@ -215,7 +220,7 @@ Level 0 holds with every peer in; level i with the i-th sender of PEERS group 0 
 
 The previous core, in the CORE layout.
 
-## 14. RESOLVER (tag 13)
+## 14. RESOLVER (tag 13) *(experimental)*
 
 A **resolver bundle** holds a RECEIVER section with C > 0 classes (whom it listens to, and the readout) and this
 section (`arithmetic.md`, section 16b):

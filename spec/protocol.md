@@ -4,6 +4,10 @@ Status: draft 4 (19 Nov 2026). Covers the v0 ports message, the device heartbeat
 decision and the calibration update. Who sends what: nodes send ports messages and calibration updates, resolvers
 decisions, devices heartbeats (`arithmetic.md`, sections 16 to 16c).
 
+**Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
+checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
+(several nodes or devices) and anything no project uses yet; it may change or go without notice. Experimental here: the decision (section 6) and the calibration update (7); everything else is stable.
+
 All multi-byte fields are **little-endian**. There is no CRC (E2c); lost messages are handled by the network.
 
 ## 1. Header (8 bytes)
@@ -106,13 +110,13 @@ The health-byte scale and the flags are a proposal (the brief left the quantisat
 | 12 | 1 | heartbeat period | As in a node card |
 | 13 | 3 | reserved | 0 |
 
-## 6. Decision (kind 5)
+## 6. Decision (kind 5) *(experimental)*
 
 Sent by an active resolver when its decision changes and when it becomes active (`arithmetic.md`, section 16b):
 the header (sender id = the resolver's, sender type 5, kind 5, confidence 0), then its resolver card: **24 bytes**.
 A receiver rejects a decision message of any other length.
 
-## 7. Calibration update (kind 3)
+## 7. Calibration update (kind 3) *(experimental)*
 
 What a receiver needs to standardise a sender's codes: per unit, its usual code and spread (`arithmetic.md`,
 section 7b), two bytes per unit. A node sends it when its code changes (a new core installed; after

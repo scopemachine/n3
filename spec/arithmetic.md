@@ -2,6 +2,12 @@
 
 Status: draft 2 (15 Nov 2026). Sections 1–8: the vertical slice (input → core → ports → v0 codes → receiver →
 decision). Sections 9–16: the node's own checks and its tick (milestone 4).
+**Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
+checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
+(several nodes or devices) and anything no project uses yet; it may change or go without notice. Experimental here: peer
+deviation and cross-modal distance (section 12), mute and unmute (13), liveness (15) and the resolver (16b, until the
+first project uses it); everything else is stable.
+
 Every rule here is normative: the Python reference (`python/n3`), the C runtime and the Rust crate must give the
 same integers for the same bundle and input. `spec/vectors/` holds the golden vectors that check it.
 
@@ -356,7 +362,7 @@ not a bundle setting: the same bundle runs on boards of different speeds.
 core is exported with the scales of the core it replaces, so port units, calibration and heads keep their meaning
 and rollback restores the node exactly (as long as its heads were frozen).
 
-## 15. Liveness
+## 15. Liveness *(experimental)*
 
 Time is in milliseconds, uint32, wrapping; `elapsed = now − last heard` in wrapping arithmetic. Any message from a
 sender is an arrival; a device heartbeat is an arrival for the device and for every sender it lists, each with
@@ -413,7 +419,7 @@ other; the alarm would learn too small a spread and fire on ordinary scene chang
 change, so the values become close to independent, as the events the alarm rule was measured on (E3). Peer
 deviation follows the same rule (section 12); cross-modal distance takes a value when the partner is heard.
 
-## 16b. The resolver
+## 16b. The resolver *(experimental)*
 
 A **resolver** decides for the network: it listens to senders, pools their latest messages and reads them out. It is
 a component of its own, with its own sender id and bundle (RECEIVER with C > 0 classes, and RESOLVER: `bundle.md`,

@@ -14,10 +14,8 @@ the simulation, not of the spec:
   receiver, as long as two cameras stay in, and released after probation (its own peer-deviation level stays at or
   below its threshold for `hold` values); the receiver leaves a cross-modal partner out while most of its listeners
   have the cross-modal alarm active and are quiet about themselves, and takes it back when none has. Canary checks
-  and rollbacks are the nodes' own (arithmetic.md, section 14); the network only asks for timed checks. Two blame rules (provisional): "first alarm" (E7b, the
-  default), the first camera whose alarm fires (simultaneous ones: the furthest above its usual level); "standout",
-  the camera whose peer-deviation level, relative to its usual level, is at least twice every other's, once its own
-  alarm is active. E7b's rule needs every node's alarm to take values at its own event rate, which peer deviation on
+  and rollbacks are the nodes' own (arithmetic.md, section 14); the network only asks for timed checks. The blame rule is E7b's
+  "first alarm": the first camera whose alarm fires (simultaneous ones: the furthest above its usual level). It needs every node's alarm to take values at its own event rate, which peer deviation on
   the node's own ports messages gives (arithmetic.md, section 12; N3_Beyond, 2.6).
 """
 import base64
@@ -39,7 +37,6 @@ from n3.runtime import ALARM_CROSS, ALARM_NOVELTY, ALARM_PEER, PARTNER_GROUP, PE
 TICK_MS = 100
 DEVICE_BASE = 100                   # a member's device id: DEVICE_BASE + its node's sender id, unless given
 MIN_PEERS_IN = 2
-BLAME_RATIO = 2
 _FLAGS = {"novelty": FLAG_NOVELTY, "peer": FLAG_PEER, "cross": FLAG_CROSS, "canary": FLAG_CANARY,
           "shadow": FLAG_SHADOW, "calibrating": FLAG_CALIBRATING, "stuck": FLAG_STUCK}
 _ALARMS = ("novelty", "peer", "cross")
@@ -75,18 +72,6 @@ def same_kind(parts, sender_id):
     return replace(parts, policy=replace(parts.policy, sender_id=sender_id), peers=replace(parts.peers, senders=tables))
 
 
-def blame_standout(levels, active, ratio=BLAME_RATIO):
-    """The sender to quarantine: the one whose peer-deviation level is highest relative to its usual level, if its
-    alarm is active and it is at least `ratio` times every other's; None otherwise. levels: sender -> (run, usual) of
-    every calibrated peer-deviation alarm. Running levels, not this tick's scores: nodes that do not share a clock
-    rarely all have a score in the same tick."""
-    if not levels:
-        return None
-    above = {s: run / max(usual, 1) for s, (run, usual) in levels.items()}
-    top = max(above, key=above.get)
-    return top if top in active and all(above[top] >= ratio * v for s, v in above.items() if s != top) else None
-
-
 def blame_partner(listeners):
     """N3_Beyond 2.5: a partner is left out when most of its listeners have the cross-modal alarm active while their
     own novelty and peer-deviation alarms are quiet (a pair score cannot say which side is wrong; the listeners'
@@ -103,8 +88,6 @@ def blame_first_alarm(fired, levels):
         return None
     return max(candidates, key=lambda s: levels[s][0] / max(levels[s][1], 1))
 
-
-BLAME_RULES = ("first alarm", "standout")
 
 
 def summarise_runs(runs):
@@ -132,13 +115,9 @@ def card_fields(card):
 
 
 class Network:
-    def __init__(self, members, receiver, tick_ms=TICK_MS, phases=None, jitter=0.0, rng=None, blame_rule="first alarm",
-                 liveness=None):
-        """phases: sender id -> its tick's phase in [0, 1); jitter: mean radio delay in ticks; blame_rule: one of
-        BLAME_RULES; liveness: the receiver's Liveness settings (factor_q8, quiet_periods), default the spec's."""
-        if blame_rule not in BLAME_RULES:
-            raise ValueError(f"blame_rule is one of {BLAME_RULES}")
-        self.blame_rule = blame_rule
+    def __init__(self, members, receiver, tick_ms=TICK_MS, phases=None, jitter=0.0, rng=None, liveness=None):
+        """phases: sender id -> its tick's phase in [0, 1); jitter: mean radio delay in ticks; liveness: the
+        receiver's Liveness settings (factor_q8, quiet_periods, expected_period_ms), default the spec's."""
         self.members = tuple(members)
         self.receiver = receiver
         self.tick_ms = tick_ms
@@ -252,11 +231,8 @@ class Network:
 
     def _blamed(self, reports):
         peer = {s: self._runtimes[s].alarms[ALARM_PEER] for s in reports if s not in self.quarantined}
-        if self.blame_rule == "first alarm":
-            fired = {s for s in peer if reports[s].fired >> ALARM_PEER & 1}
-            return blame_first_alarm(fired, {s: (peer[s].run, peer[s].usual) for s in fired})
-        levels = {s: (alarm.run, alarm.usual) for s, alarm in peer.items() if alarm.calibrated}
-        return blame_standout(levels, {s for s in levels if peer[s].active})
+        fired = {s for s in peer if reports[s].fired >> ALARM_PEER & 1}
+        return blame_first_alarm(fired, {s: (peer[s].run, peer[s].usual) for s in fired})
 
     def _blame(self, reports):
         blamed = self._blamed(reports)

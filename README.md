@@ -10,6 +10,9 @@ Three kinds of part: a **node** perceives (one sensor stream in, one small messa
 one radio and one clock, and its **Rhythm Machine** gives them one tick and one heartbeat. A device with one node is
 a complete system; the network is an extension (`docs/diagrams.md`, section 3).
 
+Where things stand: [docs/ROADMAP.md](docs/ROADMAP.md) (what v0 is for, now and parked) and
+[docs/decisions.md](docs/decisions.md) (what was decided and why). Spec sections are labelled stable or experimental.
+
 ## Layout
 
 ```

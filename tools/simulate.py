@@ -3,7 +3,6 @@
     tools/run.sh simulate python tools/simulate.py          # writes out/sim/trace.json and out/sim/trace.js
     tools/run.sh simulate python tools/simulate.py --skew   # nodes tick at random phases (out/sim/skew/)
     tools/run.sh simulate python tools/simulate.py --seeds 5   # seeds 1-5 in parallel: statistics (out/sim/seeds.md)
-    add --standout for the "standout" blame rule instead of E7b's first alarm (out/sim/standout/, out/sim/standout_skew/)
 
 Four cameras (ids 1-4) watch the same scene, a handwritten digit; a microphone (id 9) hears the same digit spoken
 (a speaker none of the nodes was fitted on). A receiver reads the digit from what they send. Cameras 1-2 share
@@ -81,7 +80,6 @@ class Tuning:
     canary_threshold: int = DRIFT_THRESHOLD
     phi_q8: int = FACTOR_Q8
     quiet_periods: float = QUIET_PERIODS
-    preset_peer_levels: bool = True        # False: the peer-deviation alarm calibrates on the device's own values
 
     @property
     def period_tenths(self):
@@ -136,7 +134,7 @@ def build(img, snd, rng, tuning):
     first = assemble_node(camera, experience, head, CAMERAS[0], NODE_IMAGERY, **policy,
                           peers=[(c, camera) for c in CAMERAS[1:]], peer_views=views(experience, rng)[:, 1:],
                           partner=(MICROPHONE, microphone, pairs, clips_for(pair_digits, ~held_out)), alarm=tuning.alarm,
-                          preset_peer_levels=tuning.preset_peer_levels, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
+                          preset_peer_levels=True, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
     unseen = slice(EXPERIENCE + TRAIN, EXPERIENCE + TRAIN + PRESET)
     unseen_clips = clips_for(img["digits_y"][unseen], held_out)
     first = preset_in_place(first, camera, microphone, views(img["digits_X"][unseen], rng)[:, 0], unseen_clips)
@@ -309,14 +307,13 @@ def summary(trace, index):
         print(f"  [{'ok' if ok else 'MISSING'}] {name}")
 
 
-def simulate(seed, skew=False, standout=False, quiet=False, tuning=Tuning(), scene_ticks=SCENE_TICKS):
+def simulate(seed, skew=False, quiet=False, tuning=Tuning(), scene_ticks=SCENE_TICKS):
     """One run of the scenario: (trace, scene index per tick)."""
     rng = np.random.default_rng(seed)
     img, snd = data.images(), data.sound()
     members, receiver, bad_core, clips_for, held_out = build(img, snd, rng, tuning)
     phases = {m.id: float(r) for m, r in zip(members, np.random.default_rng(seed + 2).random(len(members)))} if skew else None
     net = Network(members, receiver, phases=phases, jitter=SKEW_JITTER if skew else 0.0, rng=np.random.default_rng(seed + 1),
-                  blame_rule="standout" if standout else "first alarm",
                   liveness={"factor_q8": tuning.phi_q8, "quiet_periods": tuning.quiet_periods,
                             "expected_period_ms": tuning.heartbeat_ticks * TICK_MS})
     trace = Trace(net, classes=[str(d) for d in range(10)], receiver_position=RECEIVER_POSITION)
@@ -337,14 +334,14 @@ def simulate(seed, skew=False, standout=False, quiet=False, tuning=Tuning(), sce
     return trace, index
 
 
-def variant_name(skew, standout):
-    return "_".join((["standout"] if standout else []) + (["skew"] if skew else []))
+def variant_name(skew):
+    return "skew" if skew else ""
 
 
-def main(seed=5, skew=False, standout=False):
-    trace, index = simulate(seed, skew, standout)
+def main(seed=5, skew=False):
+    trace, index = simulate(seed, skew)
     summary(trace, index)
-    name = variant_name(skew, standout)
+    name = variant_name(skew)
     out = OUT / name if name else OUT
     out.mkdir(parents=True, exist_ok=True)
     text = trace.to_json()
@@ -354,19 +351,19 @@ def main(seed=5, skew=False, standout=False):
 
 
 def measured(args):
-    seed, skew, standout = args
-    return seed, measure(simulate(seed, skew, standout, quiet=True)[0])
+    seed, skew = args
+    return seed, measure(simulate(seed, skew, quiet=True)[0])
 
 
-def main_seeds(seeds, skew=False, standout=False):
+def main_seeds(seeds, skew=False):
     """The scenario over several seeds, in parallel: each measure's mean, spread and range, and how many seeds pass
     each check. One seed's phase accuracies move by about one scene (5 points), so comparisons need several."""
     with ProcessPoolExecutor(max_workers=min(len(seeds), os.cpu_count() or 1)) as pool:
-        results = sorted(pool.map(measured, [(s, skew, standout) for s in seeds]))
+        results = sorted(pool.map(measured, [(s, skew) for s in seeds]))
     stats = summarise_runs([numbers for _, (numbers, _) in results])
     passed = {name: [s for s, (_, checks) in results if checks[name]] for name in results[0][1][1]}
     lines = [f"Scenario over seeds {seeds[0]}-{seeds[-1]} ({len(seeds)} runs" + (", skew" if skew else "")
-             + (", standout blame" if standout else "") + ")", "", "| Measure | Mean | SD | Min | Max | Runs |", "| --- | --- | --- | --- | --- | --- |"]
+             + ")", "", "| Measure | Mean | SD | Min | Max | Runs |", "| --- | --- | --- | --- | --- | --- |"]
     for key, st in stats.items():
         cells = ["-"] * 4 if st["n"] == 0 else [f"{st['mean']:.1f}", f"{st['sd']:.1f}", f"{st['min']:.0f}", f"{st['max']:.0f}"]
         lines.append(f"| {key} | " + " | ".join(cells) + f" | {st['n']} |")
@@ -375,7 +372,7 @@ def main_seeds(seeds, skew=False, standout=False):
                                                         f" (fails: {sorted(set(seeds) - set(ok))})") + " |" for name, ok in passed.items()]
     text = "\n".join(lines) + "\n"
     print(text)
-    name = variant_name(skew, standout)
+    name = variant_name(skew)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"seeds{'_' + name if name else ''}.md").write_text(text)
     (OUT / f"seeds{'_' + name if name else ''}.json").write_text(json.dumps({"seeds": list(seeds), "stats": stats, "passed": passed}, indent=1))
@@ -385,11 +382,10 @@ def main_seeds(seeds, skew=False, standout=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="A one-minute scenario of a small N³ network (see the module docstring).")
     parser.add_argument("--skew", action="store_true", help="every node ticks at its own random phase")
-    parser.add_argument("--standout", action="store_true", help='the "standout" blame rule instead of the first alarm')
     parser.add_argument("--seed", type=int, default=5, help="the seed of a single run (default 5); writes its trace")
     parser.add_argument("--seeds", type=int, metavar="N", help="run seeds 1..N in parallel and report statistics instead")
     args = parser.parse_args()
     if args.seeds:
-        main_seeds(list(range(1, args.seeds + 1)), args.skew, args.standout)
+        main_seeds(list(range(1, args.seeds + 1)), args.skew)
     else:
-        main(args.seed, args.skew, args.standout)
+        main(args.seed, args.skew)

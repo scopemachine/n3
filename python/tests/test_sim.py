@@ -11,7 +11,7 @@ from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, NODE_SOUND, par
 from n3.node import assemble_node
 from n3.receiver import Receiver, sender_table
 from n3.rhythm import FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, NodeCard
-from n3.sim import (Member, Network, Trace, blame_first_alarm, blame_partner, blame_standout, card_fields, same_kind,
+from n3.sim import (Member, Network, Trace, blame_first_alarm, blame_partner, card_fields, same_kind,
                     summarise_runs)
 from tests.helpers import ALARM, PARTNER, PEERS, SENDER, demo, noisy, partner_view, steady
 from tests.test_core import smooth_images
@@ -138,31 +138,11 @@ def test_a_link_outage_reads_as_a_link_alarm_not_as_dead_senders():
 
 # --- maintenance -----------------------------------------------------------------------------------------------------
 
-def test_blame_standout_picks_the_camera_whose_level_stands_out_once_its_own_alarm_is_on():
-    levels = {1: (40, 10), 2: (300, 10), 3: (50, 10)}                      # (running level, usual level)
-    assert blame_standout(levels, active={2}) == 2
-    assert blame_standout(levels, active={1, 2}) == 2
-    assert blame_standout(levels, active={1}) is None                      # the one that stands out is not on yet
-    assert blame_standout({1: (40, 10), 2: (70, 10)}, active={2}) is None  # not twice everyone else's
-    assert blame_standout({1: (40, 10), 2: (300, 100)}, active={2}) is None  # relative to its own usual level
-    assert blame_standout(levels, active=set()) is None
-
-
 def test_blame_first_alarm_picks_the_first_and_among_simultaneous_ones_the_furthest_above_its_usual_level():
     levels = {1: (40, 10), 2: (90, 30), 3: (50, 40)}                       # (running level, usual level)
     assert blame_first_alarm({2}, levels) == 2
     assert blame_first_alarm({1, 2}, levels) == 1                           # 4 times its usual level, against 3
     assert blame_first_alarm(set(), levels) is None
-
-
-def test_the_network_can_run_the_standout_rule_instead():
-    net, scenes = Network(members(), receiver(), blame_rule="standout"), smooth_images(80, seed=38)
-    run(net, scenes[:20])
-    covered = [{**inputs(s, k), PEERS[0]: 255 - inputs(s, k)[PEERS[0]]} for k, s in enumerate(scenes[20:])]
-    actions = [a for x in covered for a in net.step(x)["actions"]]
-    assert actions and actions[0]["action"] == "quarantine"
-    with pytest.raises(ValueError):
-        Network(members(), receiver(), blame_rule="loudest")
 
 
 def test_quarantine_mutes_the_sender_at_every_listener_and_at_the_receiver():

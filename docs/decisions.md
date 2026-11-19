@@ -1,0 +1,46 @@
+# n³ decisions
+
+Short records: what was decided, when, and why. Details and measurements are in `docs/N3_Beyond.md` (the notebook,
+cited by section) and the rules in `spec/`. Newest last.
+
+1. **The simulation drives the real runtime** (17 Nov 2026). The bytes and alarms it shows are a device's, so what it
+   teaches transfers to hardware. Notebook 1.
+2. **Each node ticks at its own phase in the simulation** (18 Nov). Real devices share no tick; a change made to fix a
+   simulation artifact would be paid on every device. Notebook 2.0.
+3. **Alarms take values on the node's own transmissions, not every tick** (18 Nov). E3 fitted the rule on events;
+   per-tick values made near-copies and false alarms. Notebook 2.2, 2.6.
+4. **Calibration counts values and can run in place** (19 Nov). A score's level depends on where the node is; values
+   arrive at the event rate, not the tick rate. Notebook 2.3.
+5. **Canaries are checked on a core change and when the network notices**, not on a timer (19 Nov). Canary drift is
+   reliable but not early; peers notice first. Notebook 2.4.
+6. **A stuck input is flagged by the node itself** (18 Nov): identical raw input for a heartbeat's worth of ticks. A
+   real sensor always has noise; held on the board's photoresistor in normal light. Notebook 2.1, 9.
+7. **Blame by E7b's first-alarm rule only** (19 Nov). The "standout" alternative was slower and is removed. Notebook 2.6.
+8. **The resolver is a component of its own**, with its own id and bundle, hosted by a device; per task the lowest id
+   acts (19 Nov). A node perceives, a resolver decides; a role that can move. Notebook 3.2.
+9. **A device has one tick and one heartbeat for everything it hosts** (19 Nov). Its senders live and die together.
+   Notebook 3.3.
+10. **The fog tier accelerates and is never a dependency; a node alone is complete** (17 Nov). "No central server" is
+    what n³ is. Notebook 4.5, 6.1.
+11. **No CRC; protection decided per transport; security before anything goes over the air** (18 Nov). A MAC drops a
+    whole message on one flipped bit. Notebook 5.
+12. **Firm real time** (19 Nov): a late result is dropped, an occasional miss is tolerated; not safety-critical.
+    Notebook 6.2.
+13. **The tick length comes from the board's measured worst case**, and a late tick is skipped, not queued (19 Nov).
+    On the ESP32-S3 a full canary check took 61 of 100 ms. `arithmetic.md` 16d; notebook 9.
+14. **The canary check is split into a pure measurement and a short decision, with a per-node budget** (19 Nov). Its
+    cost can go where the device has time; the soak's worst tick fell from 76 to 27 ms. `arithmetic.md` 14.
+15. **Bundles are shared read-only; each state has one owner; the runtime takes no locks** (19 Nov). No priority
+    inversion; enforced by the Rust binding, checked by the port layer in C. `arithmetic.md` 16d.
+16. **Settings are derived from what a deployment states** (reaction time, detection delay, board), not fixed (19 Nov).
+    The sweep showed each fixed setting breaks where it meets the events, the core or the sensor. `defaults.md`;
+    notebook 10.
+17. **Liveness never treats a silence within 3 heartbeat periods as evidence, and expects the listener's own period
+    until a sender's first card** (19 Nov). Send-on-change traffic follows the scene, not the sender's health.
+    `arithmetic.md` 15; notebook 10.
+18. **FreeRTOS (ESP-IDF) through a thin port layer; Zephyr later** (19 Nov). ESP-NOW and ESP-NN live there; the port
+    layer keeps the choice cheap. Notebook 9.1.
+19. **Pre-alpha: no version bumps**; vectors are regenerated in place (18 Nov). Spec sections are labelled stable or
+    experimental instead (19 Nov).
+20. **v0 is scoped to the light-habit project, one board** (19 Nov): each LED on/off, light only, learning on the
+    board. Everything else is parked until a project needs it. `docs/ROADMAP.md`.

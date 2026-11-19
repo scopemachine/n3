@@ -218,8 +218,24 @@ r[j] = (Σ over k of p[k] × basis[k][j] + 64) >> 7
 novelty = Σ over j of clamp(c[j] − r[j], −2047, 2047)²
 ```
 
-**Peer deviation.** The node listens to its peers with the receiver rule of section 7 (group 0 = peers of its own
-kind). If at least one is present: `deviation = Σ over j of (z[j] − feature[j])²`. Otherwise there is no value.
+**Peer deviation.** The node keeps the last ports message of each peer (group 0 of its listening rule, section 7):
+the first one per peer in a tick that the rule accepts and that fits one radio frame (250 bytes), with the tick it
+was heard. Any message from that peer that
+is either accepted or a heartbeat (kind 2, exactly the heartbeat's size) renews the tick. A kept message **expires**
+when its peer has not been heard for more than `2 × heartbeat_ticks` ticks (a live peer sends at least a heartbeat
+every `heartbeat_ticks`).
+
+Peer deviation takes a value **only on ticks where the node sends a ports message** (section 16, step 6), and only if
+at least one kept message is from a peer that is neither muted nor expired. Then `feature` = the receiver rule over
+those kept messages, and `deviation = min(D(z), D(z_prev))` with `D(y) = Σ over j of (y[j] − feature[j])²`, where
+`z_prev` is the node's z of the tick before (on the first tick, `z_prev = z`). Otherwise there is no value.
+
+Why: every node's alarm then takes one value per change of its own view, the event rate the alarm rule was measured
+at (E3, E7, E7b). Taking a value whenever a peer is heard let a faulty peer that sends on every tick feed the alarms
+of its healthy peers far faster than its own, so the healthy ones fired first and were blamed (N3_Beyond, 2.6). Nodes
+do not share a clock, so a peer's message about a change may arrive in the tick of the node's own change or in the
+next one: the kept message is simply the peer's latest, and comparing with the closer of the node's last two
+messages keeps a late message from reading as a disagreement. A peer that really differs is far from both.
 
 **Cross-modal distance.** A projection has `mean` (int16 per unit), `matrix` (int8, units × k), `mult` and `shift`:
 
@@ -228,7 +244,8 @@ v[k] = clamp(mbqm(Σ over j of (z[j] − mean[j]) × matrix[j][k], mult, shift),
 ```
 
 The node projects its own z with its own projection, and its partner's z (group 1 of the listening rule, when
-present) with the partner-side projection it keeps. `distance = Σ over k of (v_own[k] − v_partner[k])²`; k ≤ 16.
+present) with the partner-side projection it keeps. `distance = min(E(z), E(z_prev))` with
+`E(y) = Σ over k of (v_own(y)[k] − v_partner[k])²`; k ≤ 16, `z_prev` as for peer deviation.
 
 Every `mean` lies within ±511 (the range of z) and a projection's `shift` is at most 6, so no sum above leaves
 int32; a runtime rejects a bundle that breaks either.
@@ -236,6 +253,21 @@ int32; a runtime rejects a bundle that breaks either.
 Export: novelty `mean = round(64 × μ)`, `basis = round(127 × direction)`. Projection (CCA, 10 dimensions,
 regularisation 1e-3 × mean variance, on standardised messages): `scale = max|P| / 127`, `matrix = round(P / scale)`,
 `(mult, shift)` for the real factor `4 × scale`.
+
+## 12b. Input check (a stuck sensor)
+
+A working sensor always has noise, so its input never repeats exactly. At each tick, over the input bytes in their
+stored order (row by row, channels last):
+
+```
+h = 2166136261;  for each byte b: h = (h XOR b) × 16777619 mod 2^32         (FNV-1a, 32 bits)
+repeats = (t > 0 and h = h_prev) ? min(repeats + 1, 65535) : 0;  h_prev = h
+stuck   = repeats ≥ heartbeat_ticks
+```
+
+`stuck` is the node card's flag bit 6 (`protocol.md`, section 5). A node whose input stays identical stops sending
+ports messages and sends only heartbeats, so the flag shows in its first heartbeat after it gets stuck. Two
+different inputs with the same h (about 1 in 4 × 10⁹) read as one unchanged tick.
 
 ## 13. The alarm rule
 
@@ -301,10 +333,18 @@ least one such sender and at least half of them are quiet.
 ## 16. The node's tick
 
 In this order: (1) the tick counter t (from 0) gives the trace id `t mod 65536`; uptime becomes t + 1.
-(2) Core, codes, z. (3) Head. (4) Novelty and its alarm. (5) Listening: every message heard this tick that is not
-from a muted (quarantined) sender; peer deviation and cross-modal distance with their alarms, when they have a
-value. (6) The send policy: a ports message, a heartbeat, or nothing; the sequence number counts every
-transmission and `messages sent` counts ports messages. The node card in a heartbeat shows the state after (5).
+(2) Core, codes, z; the input check (section 12b). (3) Head. (4) Novelty; its alarm takes the value **only on ticks
+where (6) sends a ports message** (the send decision depends only on z, the class and the policy's state, so it can
+be taken first). (5) Listening: the messages heard this tick update the kept peer messages (section 12); peer
+deviation (on ticks with a ports message) and cross-modal distance with their alarms, when they have a value. Muted
+(quarantined) senders are left out of both. (6) The send policy: a ports message,
+a heartbeat, or nothing; the sequence number counts every transmission and `messages sent` counts ports messages.
+The node card in a heartbeat shows the state after (5). (7) `z_prev = z`.
+
+Why novelty only on transmissions: a scene lasts several ticks, so values taken every tick are near copies of each
+other; the alarm would learn too small a spread and fire on ordinary scene changes. A ports message marks a real
+change, so the values become close to independent, as the events the alarm rule was measured on (E3). Peer
+deviation follows the same rule (section 12); cross-modal distance takes a value when the partner is heard.
 
 ## 17. Not yet specified
 

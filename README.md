@@ -14,7 +14,7 @@ python/n3/   quant, core, message, calibration, node, receiver, bundle, head, po
 python/tests/
 c/           include/n3.h, src/, tests/, Makefile
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, adapt_check.py,
-             make_vectors.py, make_fixtures.py
+             make_vectors.py, make_fixtures.py, simulate.py, viewer/index.html
 out/         logs and generated files (not versioned)
 ```
 
@@ -31,7 +31,12 @@ tools/run.sh c_tests make -C c test
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
 tools/run.sh adapt_check python tools/adapt_check.py           # protected adaptation against E1c (about 1 min)
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
+tools/run.sh simulate python tools/simulate.py                 # a small network for one minute (about 1.5 min)
+tools/run.sh simulate python tools/simulate.py --skew          # the same, each node ticking at its own phase
 ```
+
+The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out/sim/trace.js`; open
+`tools/viewer/index.html` in a browser to replay it (no server needed; `#t=300&n=2` jumps to a tick and a node).
 
 ## Rules
 

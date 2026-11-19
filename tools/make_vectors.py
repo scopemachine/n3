@@ -34,6 +34,7 @@ EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS, VERSION = 2000, 5000, 56, 0.1, (1, 2)
 TICKS, PEERS, PARTNER, PAIRS = 360, (2, 3), 9, 3000
 STILL, FAULT_AT, MISMATCH_AT, MUTE_AT, CANARY_AT, BRIGHTER, LOST = (110, 165), 200, 225, 250, 300, 0.3, 0.1
 NODE_ALARM = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)      # the rule on a short stream
+NOVELTY_CALIBRATE = 40     # novelty takes one value per ports message: fewer values in the short stream
 
 
 def to_u8(x):
@@ -118,6 +119,7 @@ def node_set(img, snd):
                           preset_peer_levels=True, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
     core, strength, drift = adapted_core(trunk, node, parts.head, parts.canaries, images[:EXPERIENCE], rng)
     parts = replace(parts, core=core, shadow=node.core)
+    parts = replace(parts, alarms=(replace(parts.alarms[0], calibrate=NOVELTY_CALIBRATE),) + parts.alarms[1:])
 
     scene = np.repeat(np.arange(TICKS), rng.integers(1, 7, TICKS))[:TICKS]          # each scene stays 1 to 6 ticks
     scene[STILL[0]:STILL[1]] = scene[STILL[0]]
@@ -140,7 +142,7 @@ def node_set(img, snd):
     bundles, given, settings = {"node.n3b": to_bundle(parts)}, {"inputs": own, "ops": ops, "heard": heard}, {"mute": PEERS[0]}
     write_vectors(OUT / "node_v1", "node", given, settings, bundles, provenance(
         core=f"developed imagery core, weights disturbed by {strength} sd (canary drift {drift}/255); shadow: the developed core",
-        partner="fixtures/cores.npz sound core on fixtures/sound.npz", alarm_rule="window 20, hold 10, 3 sd, calibrate 100"))
+        partner="fixtures/cores.npz sound core on fixtures/sound.npz", alarm_rule=f"window 20, hold 10, 3 sd, calibrate 100 (novelty {NOVELTY_CALIBRATE})"))
 
     out = run_node(bundles, given, settings)
     lengths, report = out["out"][:, 0], out["report"]
@@ -152,6 +154,8 @@ def node_set(img, snd):
     # the dead microphone (tick 225) in the cross-modal distance.
     assert {0, 24, 138} == set(lengths.tolist()) and all(ticks.values()) and min(ticks["novelty"]) >= FAULT_AT and min(ticks["cross-modal"]) >= MISMATCH_AT
     assert flags[CANARY_AT] & 8 and flags[CANARY_AT + 1] & 16 and not flags[CANARY_AT + 20] & 8
+    stuck = np.flatnonzero(flags & 64)                                                # the still stretch repeats exactly
+    assert len(stuck) and stuck.min() >= STILL[0] + 20 and stuck.max() < STILL[1]
     assert (report[:, 3] == 0).any() and (report[:, 3] == 3).any()
 
 

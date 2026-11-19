@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>n³ — simulação de uma rede</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #d9dee5; --dim: #8b95a3;
+    --ports: #4ea1ff; --beat: #5ad17a; --alarm: #ff5c5c; --warn: #f0b429; --shadow: #b18cff;
+    --quarantine: #ff8a3d; --ok: #3fb67a; --calib: #59636f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; font-weight: 600; }
+  button, select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  #clock { font-variant-numeric: tabular-nums; color: var(--dim); min-width: 150px; }
+  main { display: grid; grid-template-columns: minmax(480px, 1fr) 380px; gap: 10px; padding: 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
+  #map { width: 100%; aspect-ratio: 1.25; display: block; }
+  #timeline { width: 100%; height: 150px; display: block; cursor: pointer; }
+  #side { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+  .kv span:nth-child(odd) { color: var(--dim); }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+  .chip { border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; font-size: 11px; color: var(--dim); }
+  .chip.on { color: #fff; border-color: transparent; }
+  .bar { height: 8px; background: #0b0d10; border-radius: 4px; position: relative; overflow: hidden; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+  .bar b { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--dim); }
+  .health { display: grid; grid-template-columns: 110px 1fr 60px; gap: 4px 8px; align-items: center; font-variant-numeric: tabular-nums; }
+  .hex { font: 11px/1.5 ui-monospace, monospace; color: var(--dim); word-break: break-all; max-height: 92px; overflow: auto; }
+  .hex .h { color: var(--ports); }
+  #log { max-height: 210px; overflow: auto; font-size: 12px; }
+  #log div { padding: 2px 0; border-bottom: 1px solid var(--line); }
+  #log .t { color: var(--dim); font-variant-numeric: tabular-nums; display: inline-block; width: 64px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--dim); font-size: 12px; margin-top: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  #drop { position: fixed; inset: 0; display: none; place-items: center; background: rgba(15,18,22,.96); z-index: 9; text-align: center; }
+  #drop.show { display: grid; }
+  #drop code { background: var(--panel); padding: 2px 6px; border-radius: 4px; }
+  canvas.codes { image-rendering: pixelated; border: 1px solid var(--line); }
+  .muted { color: var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>n³ — simulação de uma rede</h1>
+  <button id="play">▶ Play</button>
+  <button id="back" title="tick anterior (←)">◀</button>
+  <button id="fwd" title="próximo tick (→)">▶</button>
+  <label class="muted">velocidade <select id="speed">
+    <option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1× (tempo real)</option>
+    <option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+  <span id="clock"></span>
+  <span class="muted">espaço: play/pausa · ←/→: um tick · clique num nó para ver detalhes</span>
+</header>
+
+<main>
+  <section>
+    <div class="panel">
+      <canvas id="map"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--ports)"></i>mensagem de portas (138 B)</span>
+        <span><i style="background:var(--beat)"></i>heartbeat (24 B)</span>
+        <span><i style="background:var(--calib)"></i>alarme a calibrar</span>
+        <span><i style="background:var(--ok)"></i>normal</span>
+        <span><i style="background:var(--warn)"></i>acima do habitual</span>
+        <span><i style="background:var(--alarm)"></i>alarme ativo</span>
+        <span><i style="background:var(--quarantine)"></i>em quarentena</span>
+        <span><i style="background:var(--shadow)"></i>no shadow core (rollback)</span>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:10px">
+      <h2>Linha do tempo <span id="tlname" class="muted" style="text-transform:none;letter-spacing:0"></span></h2>
+      <canvas id="timeline"></canvas>
+      <div class="legend">
+        <span>faixa de cima: decisão do receptor (verde certa, vermelha errada)</span>
+        <span>saúde do nó selecionado (escala log, 32 = habitual):</span>
+        <span><i style="background:var(--ports)"></i>novidade</span>
+        <span><i style="background:var(--quarantine)"></i>desvio dos pares</span>
+        <span><i style="background:var(--shadow)"></i>cross-modal</span>
+        <span>▲ ações (quarentena, canary, rollback) · traços verticais: eventos do cenário · clique/arraste para navegar</span>
+      </div>
+    </div>
+  </section>
+
+  <aside id="side">
+    <div class="panel" id="nodePanel"></div>
+    <div class="panel" id="rxPanel"></div>
+    <div class="panel"><h2>Eventos e ações</h2><div id="log"></div></div>
+  </aside>
+</main>
+
+<div id="drop"><div>
+  <p>Ainda não há trace carregado.</p>
+  <p>Gere-o com <code>tools/run.sh simulate python tools/simulate.py</code> e recarregue a página,<br>
+     ou arraste para aqui o arquivo <code>out/sim/trace.json</code>.</p>
+  <p><input type="file" id="file" accept=".json"></p>
+</div></div>
+
+<script src="../../out/sim/trace.js"></script>
+<script>
+"use strict";
+
+// ---- trace and derived indexes --------------------------------------------------------------------------------
+
+const KIND = { 1: "portas", 2: "heartbeat", 3: "calibração" };
+const TYPE = { 1: "imagem", 2: "som", 3: "som (bandas)" };
+const ALARMS = [["novelty", "novidade"], ["peer", "desvio dos pares"], ["cross", "cross-modal"]];
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const C = Object.fromEntries(["ports", "beat", "alarm", "warn", "shadow", "quarantine", "ok", "calib", "dim", "line", "text", "panel"]
+  .map(k => [k, css("--" + k)]));
+
+let T = null;            // the trace
+let idx = null;          // per node: tick -> tick of its last input / last message
+let pos = 0, playing = false, speed = 1, selected = null, lastFrame = 0;
+const imageCache = new Map();
+
+function load(trace) {
+  T = trace;
+  const ids = T.meta.nodes.map(n => String(n.id));
+  idx = { input: {}, message: {} };
+  for (const id of ids) {
+    let lastIn = -1, lastMsg = -1;
+    idx.input[id] = new Int32Array(T.ticks.length);
+    idx.message[id] = new Int32Array(T.ticks.length);
+    T.ticks.forEach((t, k) => {
+      if (t.inputs[id] !== undefined) lastIn = k;
+      const n = t.nodes[id];
+      if (n && n.sent) lastMsg = k;
+      idx.input[id][k] = lastIn;
+      idx.message[id][k] = lastMsg;
+    });
+  }
+  const hash = new URLSearchParams(location.hash.slice(1));      // e.g. index.html#t=300&n=2 (n=rx: the receiver)
+  selected = hash.get("n") && (hash.get("n") === "rx" || ids.includes(hash.get("n"))) ? hash.get("n") : ids[0];
+  pos = Math.max(0, Math.min(T.ticks.length - 1, Number(hash.get("t")) || 0));
+  document.getElementById("drop").classList.remove("show");
+  resize();
+}
+
+function inputAt(id, tick) {
+  const k = idx.input[id][tick];
+  if (k < 0) return null;
+  const key = id + ":" + k;
+  if (!imageCache.has(key)) imageCache.set(key, Uint8Array.from(atob(T.ticks[k].inputs[id]), c => c.charCodeAt(0)));
+  return imageCache.get(key);
+}
+
+function bytesOf(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(2 * i, 2), 16);
+  return out;
+}
+
+function parseMessage(b) {
+  const h = { sender: b[0], type: b[1], sequence: b[2] | b[3] << 8, confidence: b[4], kind: b[5], trace: b[6] | b[7] << 8 };
+  const ports = {};
+  if (h.kind === 1) {
+    for (let at = 8; at + 2 <= b.length;) {
+      const id = b[at], n = b[at + 1], codes = [];
+      for (let i = 0; i < n; i++) { const byte = b[at + 2 + (i >> 1)]; codes.push(i % 2 ? byte & 15 : byte >> 4); }
+      ports[id] = codes;
+      at += 2 + Math.ceil(n / 2);
+    }
+  }
+  return { header: h, ports };
+}
+
+// ---- state helpers ---------------------------------------------------------------------------------------------
+
+const tickNow = () => Math.min(T.ticks.length - 1, Math.floor(pos));
+const nodeMeta = id => T.meta.nodes.find(n => String(n.id) === String(id));
+
+function lampColor(node, k) {
+  if (!node) return C.line;
+  const [name] = ALARMS[k];
+  if (node.card.flags[name]) return C.alarm;
+  if (k === 0 && node.card.flags.calibrating) return C.calib;
+  const h = node.card.health[k];
+  if (k > 0 && !(node.valid & k)) return h ? (h > 64 ? C.warn : C.ok) : C.calib;
+  return h > 64 ? C.warn : C.ok;
+}
+
+function healthColor(h, active) { return active ? C.alarm : h > 64 ? C.warn : C.ok; }
+
+// ---- the map ----------------------------------------------------------------------------------------------------
+
+const map = document.getElementById("map"), mctx = map.getContext("2d");
+const tl = document.getElementById("timeline"), tctx = tl.getContext("2d");
+let W = 0, H = 0, TW = 0, TH = 0;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  for (const [cv, ctx] of [[map, mctx], [tl, tctx]]) {
+    const r = cv.getBoundingClientRect();
+    cv.width = r.width * dpr; cv.height = r.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  W = map.getBoundingClientRect().width; H = map.getBoundingClientRect().height;
+  TW = tl.getBoundingClientRect().width; TH = tl.getBoundingClientRect().height;
+}
+
+const at = p => [p[0] * W, p[1] * H];
+const rxPos = () => at(T.meta.receiver.position);
+
+function drawImage(ctx, pixels, x, y, size) {
+  if (!pixels) return;
+  const n = Math.round(Math.sqrt(pixels.length)), s = size / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const v = pixels[i * n + j];
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(x + j * s, y + i * s, Math.ceil(s), Math.ceil(s));
+  }
+}
+
+function lerp(a, b, f) { return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; }
+
+function drawMap() {
+  const tick = tickNow(), t = T.ticks[tick], frac = pos - Math.floor(pos);
+  mctx.clearRect(0, 0, W, H);
+  const rx = rxPos(), size = Math.min(W, H) * 0.13;
+
+  // links to the receiver
+  for (const n of T.meta.nodes) {
+    const p = at(n.position), cut = t.links_down && t.links_down.includes(n.link), down = t.down && t.down.includes(n.id);
+    mctx.strokeStyle = cut ? C.alarm : C.line;
+    mctx.setLineDash(cut || down ? [4, 6] : []);
+    mctx.lineWidth = 1.5;
+    mctx.beginPath(); mctx.moveTo(...p); mctx.lineTo(...rx); mctx.stroke();
+    mctx.setLineDash([]);
+    if (cut) {
+      const m = lerp(p, rx, 0.5);
+      mctx.fillStyle = C.alarm; mctx.font = "600 11px system-ui"; mctx.textAlign = "center";
+      mctx.fillText(`link ${n.link} em baixo`, m[0], m[1] - 6);
+    }
+  }
+
+  // the scene
+  const sc = [W * 0.5, H * 0.42];
+  mctx.fillStyle = C.dim; mctx.font = "11px system-ui"; mctx.textAlign = "center";
+  mctx.fillText("cena", sc[0], sc[1] - 34);
+  mctx.fillStyle = C.text; mctx.font = "600 40px system-ui";
+  mctx.fillText(t.truth === null ? "?" : T.meta.classes[t.truth], sc[0], sc[1] + 14);
+  mctx.fillStyle = C.dim; mctx.font = "11px system-ui";
+  mctx.fillText("dígito escrito e falado", sc[0], sc[1] + 34);
+
+  // packets: from each sender to the receiver and to whoever heard it this tick
+  for (const n of T.meta.nodes) {
+    const rec = t.nodes[n.id];
+    if (!rec || !rec.sent) continue;
+    const from = at(n.position), color = rec.sent === 2 ? C.beat : C.ports, r = rec.sent === 2 ? 3.5 : 5.5;
+    const targets = [];
+    if (t.receiver.heard.includes(n.id)) targets.push(rx);
+    for (const o of T.meta.nodes) {
+      const other = t.nodes[o.id];
+      if (other && other.heard.includes(n.id) && rec.sent === 1) targets.push(at(o.position));
+    }
+    for (const to of targets) {
+      const p = lerp(from, to, frac);
+      mctx.fillStyle = color; mctx.globalAlpha = to === rx ? 1 : 0.55;
+      mctx.beginPath(); mctx.arc(p[0], p[1], r, 0, 7); mctx.fill();
+    }
+    mctx.globalAlpha = 1;
+    if (targets.length) {
+      const p = lerp(from, rx, frac);
+      mctx.fillStyle = color; mctx.font = "10px system-ui"; mctx.textAlign = "left";
+      mctx.fillText(`${rec.bytes.length / 2} B`, p[0] + 8, p[1] + 3);
+    }
+  }
+
+  // nodes
+  for (const n of T.meta.nodes) drawNode(n, t, size);
+  drawReceiver(t, rx);
+}
+
+function drawNode(n, t, size) {
+  const id = String(n.id), rec = t.nodes[id], [x, y] = at(n.position);
+  const quarantined = t.quarantined.includes(n.id), box = [x - size / 2, y - size / 2];
+  // status ring
+  let ring = C.line;
+  if (rec && rec.shadow) ring = C.shadow;
+  if (rec && (rec.card.flags.canary || rec.card.flags.stuck)) ring = C.warn;
+  if (quarantined) ring = C.quarantine;
+  if (!rec) ring = C.alarm;
+  mctx.lineWidth = id === String(selected) ? 3 : 2;
+  mctx.strokeStyle = id === String(selected) ? C.text : ring;
+  mctx.fillStyle = C.panel;
+  mctx.beginPath(); mctx.roundRect(box[0] - 6, box[1] - 6, size + 12, size + 12, 8); mctx.fill(); mctx.stroke();
+  if (ring !== C.line && id === String(selected)) {
+    mctx.strokeStyle = ring; mctx.lineWidth = 2;
+    mctx.beginPath(); mctx.roundRect(box[0] - 10, box[1] - 10, size + 20, size + 20, 10); mctx.stroke();
+  }
+  drawImage(mctx, inputAt(id, t.tick), box[0], box[1], size);
+  if (!rec) {
+    mctx.fillStyle = "rgba(15,18,22,.8)"; mctx.fillRect(box[0], box[1], size, size);
+    mctx.fillStyle = C.alarm; mctx.font = "600 12px system-ui"; mctx.textAlign = "center";
+    mctx.fillText("desligado", x, y + 4);
+  }
+  // name, class, confidence
+  mctx.textAlign = "center"; mctx.fillStyle = C.text; mctx.font = "600 12px system-ui";
+  mctx.fillText(`${n.name} · #${n.id} · L${n.link}`, x, box[1] - 12);
+  if (rec) {
+    mctx.font = "12px system-ui"; mctx.fillStyle = C.dim;
+    mctx.fillText(`vê ${T.meta.classes[rec.cls] ?? rec.cls} · confiança ${Math.round(rec.confidence / 2.55)}%`, x, box[1] + size + 20);
+  }
+  // three lamps
+  ALARMS.forEach(([, label], k) => {
+    const lx = x - 22 + 22 * k, ly = box[1] + size + 34;
+    mctx.fillStyle = lampColor(rec, k);
+    mctx.beginPath(); mctx.arc(lx, ly, 6, 0, 7); mctx.fill();
+    mctx.fillStyle = C.dim; mctx.font = "9px system-ui"; mctx.fillText("NPC"[k], lx, ly + 17);
+  });
+  if (quarantined) { mctx.fillStyle = C.quarantine; mctx.font = "600 11px system-ui"; mctx.fillText("quarentena", x, box[1] + size + 64); }
+  else if (rec && rec.shadow) { mctx.fillStyle = C.shadow; mctx.font = "600 11px system-ui"; mctx.fillText("rollback: shadow core", x, box[1] + size + 64); }
+}
+
+function drawReceiver(t, [x, y]) {
+  const r = t.receiver, w = 230, h = 64;
+  mctx.fillStyle = C.panel; mctx.strokeStyle = String(selected) === "rx" ? C.text : C.line; mctx.lineWidth = 2;
+  mctx.beginPath(); mctx.roundRect(x - w / 2, y - h / 2, w, h, 8); mctx.fill(); mctx.stroke();
+  const right = r.decision === t.truth;
+  mctx.textAlign = "left"; mctx.fillStyle = C.dim; mctx.font = "11px system-ui";
+  mctx.fillText("receptor decide", x - w / 2 + 12, y - 12);
+  mctx.fillStyle = r.decision === null ? C.dim : right ? C.ok : C.alarm; mctx.font = "600 30px system-ui";
+  mctx.fillText(r.decision === null ? "—" : T.meta.classes[r.decision], x - w / 2 + 12, y + 22);
+  mctx.fillStyle = C.dim; mctx.font = "11px system-ui";
+  mctx.fillText(`usa: ${r.used.join(", ") || "ninguém"}`, x - w / 2 + 60, y + 2);
+  const s = r.suspected.length ? `suspeitos: ${r.suspected.join(", ")}` : "todos vivos";
+  mctx.fillStyle = r.link_alarm.length ? C.alarm : r.suspected.length ? C.warn : C.dim;
+  mctx.fillText(r.link_alarm.length ? `alarme de link: ${r.link_alarm.join(", ")}` : s, x - w / 2 + 60, y + 18);
+}
+
+// ---- the timeline -----------------------------------------------------------------------------------------------
+
+function drawTimeline() {
+  const n = T.ticks.length, x = k => 8 + (TW - 16) * k / (n - 1);
+  tctx.clearRect(0, 0, TW, TH);
+  // receiver right / wrong strip
+  T.ticks.forEach((t, k) => {
+    tctx.fillStyle = t.receiver.decision === null ? C.line : t.receiver.decision === t.truth ? C.ok : C.alarm;
+    tctx.fillRect(x(k), 4, Math.max(1, (TW - 16) / n), 8);
+  });
+  // health of the selected node, log scale: 32 = usual
+  const top = 22, bottom = TH - 22, y = h => bottom - (bottom - top) * Math.min(1, Math.log2(1 + h) / 8);
+  tctx.strokeStyle = C.line; tctx.setLineDash([3, 4]);
+  tctx.beginPath(); tctx.moveTo(8, y(32)); tctx.lineTo(TW - 8, y(32)); tctx.stroke(); tctx.setLineDash([]);
+  tctx.fillStyle = C.dim; tctx.font = "10px system-ui"; tctx.textAlign = "left"; tctx.fillText("habitual", 10, y(32) - 3);
+  if (selected !== "rx") {
+    const colors = [C.ports, C.quarantine, C.shadow];
+    ALARMS.forEach((_, a) => {
+      tctx.strokeStyle = colors[a]; tctx.lineWidth = 1.3; tctx.beginPath();
+      let pen = false;
+      T.ticks.forEach((t, k) => {
+        const rec = t.nodes[selected];
+        if (!rec) { pen = false; return; }
+        const yy = y(rec.card.health[a]);
+        pen ? tctx.lineTo(x(k), yy) : tctx.moveTo(x(k), yy); pen = true;
+      });
+      tctx.stroke();
+      T.ticks.forEach((t, k) => {
+        const rec = t.nodes[selected];
+        if (rec && rec.card.flags[ALARMS[a][0]]) { tctx.fillStyle = colors[a]; tctx.fillRect(x(k), TH - 18 + 4 * a, 2, 3); }
+      });
+    });
+  }
+  // events and actions
+  for (const e of T.meta.events) {
+    tctx.strokeStyle = C.dim; tctx.beginPath(); tctx.moveTo(x(e.tick), 14); tctx.lineTo(x(e.tick), TH - 20); tctx.stroke();
+  }
+  T.ticks.forEach((t, k) => t.actions.forEach(a => {
+    tctx.fillStyle = a.action === "quarantine" ? C.quarantine : a.action === "rollback" ? C.shadow : C.warn;
+    tctx.beginPath(); tctx.moveTo(x(k), 14); tctx.lineTo(x(k) - 5, 22); tctx.lineTo(x(k) + 5, 22); tctx.fill();
+  }));
+  // cursor
+  tctx.strokeStyle = C.text; tctx.lineWidth = 2;
+  tctx.beginPath(); tctx.moveTo(x(pos), 0); tctx.lineTo(x(pos), TH); tctx.stroke(); tctx.lineWidth = 1;
+}
+
+// ---- side panels ------------------------------------------------------------------------------------------------
+
+const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+
+function renderNodePanel() {
+  const el = document.getElementById("nodePanel"), tick = tickNow(), t = T.ticks[tick];
+  if (selected === "rx") { el.innerHTML = receiverDetails(t); return; }
+  const meta = nodeMeta(selected), rec = t.nodes[selected];
+  document.getElementById("tlname").textContent = `· ${meta.name}`;
+  if (!rec) { el.innerHTML = `<h2>${esc(meta.name)} · #${meta.id}</h2><p style="color:var(--alarm)">Desligado: não faz ticks nem transmite.</p>`; return; }
+  const c = rec.card, f = c.flags;
+  const health = ALARMS.map(([name, label], k) => {
+    const h = c.health[k], w = Math.min(100, 100 * Math.log2(1 + h) / 8), mark = 100 * Math.log2(33) / 8;
+    const raw = k === 0 || rec.valid & k ? rec.scores[name].toLocaleString("pt") : "sem valor";
+    return `<span>${label}</span><div class="bar"><i style="width:${w}%;background:${healthColor(h, f[name])}"></i><b style="left:${mark}%"></b></div><span title="byte de saúde no cartão (32 = habitual)">${h}</span>`
+      + `<span></span><span class="muted" style="font-size:11px;grid-column:span 2">pontuação deste tick: ${raw}</span>`;
+  }).join("");
+  const chips = [["novelty", "novidade", C.alarm], ["peer", "pares", C.alarm], ["cross", "cross-modal", C.alarm],
+    ["canary", "canary", C.warn], ["shadow", "shadow core", C.shadow], ["calibrating", "a calibrar", C.calib], ["stuck", "entrada parada", C.warn]]
+    .map(([k, label, color]) => `<span class="chip ${f[k] ? "on" : ""}" style="${f[k] ? "background:" + color : ""}">${label}</span>`).join("");
+  el.innerHTML = `<h2>${esc(meta.name)} · #${meta.id} · ${TYPE[meta.type] || meta.type} · link ${meta.link}</h2>
+    <div class="row" style="align-items:flex-start">
+      <canvas id="big" width="112" height="112" style="width:112px;height:112px;border:1px solid var(--line)"></canvas>
+      <div class="kv" style="flex:1">
+        <span>vê</span><span><b>${T.meta.classes[rec.cls] ?? rec.cls}</b> (confiança ${Math.round(rec.confidence / 2.55)}%)</span>
+        <span>neste tick</span><span>${rec.sent ? `enviou ${KIND[rec.sent]} (${rec.bytes.length / 2} B)` : "ficou calado"}</span>
+        <span>ouviu</span><span>${rec.heard.length ? rec.heard.join(", ") : "ninguém"}</span>
+        <span>silenciou</span><span>${rec.muted.length ? rec.muted.join(", ") : "—"}</span>
+        <span>uptime</span><span>${c.uptime} ticks</span>
+        <span>core / shadow</span><span>v${c.core_version} / v${c.shadow_version}</span>
+        <span>deriva canary</span><span>${c.canary_drift}/255 (limiar 26)</span>
+      </div>
+    </div>
+    <h2 style="margin-top:10px">Saúde (vai no cartão do heartbeat)</h2>
+    <div class="health">${health}</div>
+    <div class="chips">${chips}</div>
+    ${lastMessage(selected, tick)}`;
+  drawImage(document.getElementById("big").getContext("2d"), inputAt(selected, tick), 0, 0, 112);
+  const codes = document.getElementById("codes");
+  if (codes) drawCodes(codes);
+}
+
+function lastMessage(id, tick) {
+  const k = idx.message[id][tick];
+  if (k < 0) return `<h2 style="margin-top:10px">Última mensagem</h2><p class="muted">nenhuma ainda</p>`;
+  const rec = T.ticks[k].nodes[id], b = bytesOf(rec.bytes), m = parseMessage(b), h = m.header;
+  const hex = rec.bytes.match(/../g), head = hex.slice(0, 8).join(" "), body = hex.slice(8).join(" ");
+  window._codes = m.ports;
+  return `<h2 style="margin-top:10px">Última mensagem · tick ${k} (${tick - k} ticks atrás)</h2>
+    <div class="kv" style="font-size:12px">
+      <span>tipo</span><span>${KIND[h.kind]} · ${b.length} bytes</span>
+      <span>cabeçalho</span><span>emissor ${h.sender}, tipo de nó ${h.type}, seq ${h.sequence}, confiança ${h.confidence}/255, trace ${h.trace}</span>
+    </div>
+    ${h.kind === 1 ? `<div class="row" style="margin:6px 0"><canvas id="codes" class="codes" width="270" height="72" style="width:270px;height:72px"></canvas>
+      <span class="muted" style="font-size:11px">códigos de 4 bits:<br>colunar (216) e<br>campo largo (36)</span></div>` : ""}
+    <div class="hex"><span class="h">${head}</span> ${body}</div>`;
+}
+
+function drawCodes(cv) {
+  const ctx = cv.getContext("2d"), ports = window._codes, s = 6;
+  ctx.fillStyle = C.panel; ctx.fillRect(0, 0, cv.width, cv.height);
+  const grids = [[ports[1], 36, 0], [ports[2], 6, 228]];
+  for (const [codes, cols, x0] of grids) {
+    if (!codes) continue;
+    codes.forEach((v, i) => {
+      const g = Math.round(v * 17);
+      ctx.fillStyle = `rgb(${Math.round(g * 0.3)},${Math.round(g * 0.63)},${g})`;
+      ctx.fillRect(x0 + (i % cols) * s, Math.floor(i / cols) * s, s - 1, s - 1);
+    });
+  }
+}
+
+function receiverDetails(t) {
+  document.getElementById("tlname").textContent = "· receptor";
+  return `<h2>Receptor</h2><p class="muted">Junta a última mensagem de cada emissor que não está sob suspeita nem em quarentena,
+    tira a média por grupo (câmeras, microfone) e decide com os seus próprios pesos int8.</p>${rxBody(t)}`;
+}
+
+function rxBody(t) {
+  const r = t.receiver, ok = r.decision === t.truth;
+  const until = T.ticks.slice(0, tickNow() + 1), acc = until.filter(x => x.receiver.decision === x.truth).length / until.length;
+  return `<div class="kv">
+    <span>decisão</span><span style="color:${r.decision === null ? C.dim : ok ? C.ok : C.alarm}"><b>${r.decision === null ? "—" : T.meta.classes[r.decision]}</b> (cena: ${T.meta.classes[t.truth]})</span>
+    <span>acerto até agora</span><span>${(100 * acc).toFixed(0)}%</span>
+    <span>ouviu neste tick</span><span>${r.heard.join(", ") || "ninguém"}</span>
+    <span>usa</span><span>${r.used.join(", ") || "ninguém"}</span>
+    <span>suspeitos</span><span style="color:${r.suspected.length ? C.warn : "inherit"}">${r.suspected.join(", ") || "—"}</span>
+    <span>alarme de link</span><span style="color:${r.link_alarm.length ? C.alarm : "inherit"}">${r.link_alarm.join(", ") || "—"}</span>
+    <span>em quarentena</span><span style="color:${t.quarantined.length ? C.quarantine : "inherit"}">${t.quarantined.join(", ") || "—"}</span>
+  </div>`;
+}
+
+function renderRxPanel() {
+  const t = T.ticks[tickNow()];
+  document.getElementById("rxPanel").innerHTML = selected === "rx" ? `<h2>O que você está vendo</h2>${explainer()}` : `<h2>Receptor</h2>${rxBody(t)}`;
+}
+
+function explainer() {
+  return `<p class="muted" style="margin:0">Cada nó roda o pipeline inteiro do n³ em inteiros: a rede int8, os códigos de 4 bits,
+    o head, os três alarmes e o Rhythm Machine. Os bytes mostrados são exatamente os que um microcontrolador enviaria.
+    As lâmpadas N, P e C são os alarmes de novidade, de desvio em relação aos pares e cross-modal; cinza quer dizer
+    que o alarme ainda calibra ou não tem valor (o microfone não escuta ninguém, por isso P e C ficam cinza).</p>`;
+}
+
+const ACTION = { "quarantine": "quarentena de", "canary alarm": "alarme de canary em", "rollback": "rollback em" };
+
+function renderLog() {
+  const tick = tickNow(), items = [];
+  for (const e of T.meta.events) if (e.tick <= tick) items.push([e.tick, `<span class="muted">cenário:</span> ${esc(e.text)}`]);
+  T.ticks.slice(0, tick + 1).forEach((t, k) => {
+    t.actions.forEach(a => items.push([k, `<b style="color:${a.action === "quarantine" ? C.quarantine : a.action === "rollback" ? C.shadow : C.warn}">${ACTION[a.action] || a.action} ${a.sender}</b>${a.drift !== undefined ? ` (deriva ${a.drift}/255)` : ""}`]));
+    for (const [id, rec] of Object.entries(t.nodes)) if (rec) rec.fired.forEach(name =>
+      items.push([k, `<span style="color:${C.alarm}">alarme de ${ALARMS.find(a => a[0] === name)[1]}</span> em ${esc(nodeMeta(id).name)}`]));
+  });
+  items.sort((a, b) => b[0] - a[0]);
+  document.getElementById("log").innerHTML = items.slice(0, 80)
+    .map(([k, html]) => `<div><span class="t">${(k * T.meta.tick_ms / 1000).toFixed(1)} s</span>${html}</div>`).join("");
+}
+
+// ---- loop and controls ------------------------------------------------------------------------------------------
+
+let lastPanelTick = -1;
+function frame(now) {
+  if (T) {
+    if (playing) {
+      pos += (now - lastFrame) / T.meta.tick_ms * speed;
+      if (pos >= T.ticks.length - 1) { pos = T.ticks.length - 1; setPlaying(false); }
+    }
+    drawMap(); drawTimeline();
+    const tick = tickNow();
+    if (tick !== lastPanelTick) { renderNodePanel(); renderRxPanel(); renderLog(); lastPanelTick = tick; }
+    document.getElementById("clock").textContent = `tick ${tick} / ${T.ticks.length - 1} · ${(tick * T.meta.tick_ms / 1000).toFixed(1)} s`;
+  }
+  lastFrame = now;
+  requestAnimationFrame(frame);
+}
+
+function setPlaying(on) { playing = on; document.getElementById("play").textContent = on ? "❚❚ Pausa" : "▶ Play"; }
+function seek(tick) { pos = Math.max(0, Math.min(T.ticks.length - 1, tick)); lastPanelTick = -1; }
+function refresh() { lastPanelTick = -1; }
+
+document.getElementById("play").onclick = () => { if (pos >= T.ticks.length - 1) pos = 0; setPlaying(!playing); };
+document.getElementById("back").onclick = () => { setPlaying(false); seek(Math.floor(pos) - 1); };
+document.getElementById("fwd").onclick = () => { setPlaying(false); seek(Math.floor(pos) + 1); };
+document.getElementById("speed").onchange = e => speed = Number(e.target.value);
+window.addEventListener("keydown", e => {
+  if (!T || e.target.tagName === "SELECT") return;
+  if (e.code === "Space") { e.preventDefault(); document.getElementById("play").click(); }
+  if (e.code === "ArrowLeft") document.getElementById("back").click();
+  if (e.code === "ArrowRight") document.getElementById("fwd").click();
+});
+
+function scrub(e) {
+  const r = tl.getBoundingClientRect();
+  seek(Math.round((e.clientX - r.left - 8) / (r.width - 16) * (T.ticks.length - 1)));
+}
+tl.addEventListener("mousedown", e => { scrub(e); const move = ev => scrub(ev); window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", () => window.removeEventListener("mousemove", move), { once: true }); });
+
+map.addEventListener("click", e => {
+  const r = map.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, size = Math.min(W, H) * 0.13;
+  const hit = T.meta.nodes.find(n => { const [nx, ny] = at(n.position); return Math.abs(x - nx) < size / 2 + 10 && Math.abs(y - ny) < size / 2 + 40; });
+  const [rx, ry] = rxPos();
+  selected = hit ? String(hit.id) : Math.abs(x - rx) < 115 && Math.abs(y - ry) < 32 ? "rx" : selected;
+  refresh();
+});
+window.addEventListener("resize", () => T && resize());
+
+function readFile(file) { file.text().then(text => load(JSON.parse(text))); }
+document.getElementById("file").onchange = e => readFile(e.target.files[0]);
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
+
+if (window.N3_TRACE) load(window.N3_TRACE); else document.getElementById("drop").classList.add("show");
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -38,6 +38,11 @@ extern "C" {
 #define N3_MAX_CLASSES 32  /* classes of a node's own head */
 #define N3_MAX_DIMS 16     /* novelty directions, projection dimensions */
 #define N3_MAX_WINDOW 32   /* alarm window */
+#ifndef N3_MAX_PEERS
+#define N3_MAX_PEERS 8     /* peers of a node's own kind whose last message it keeps (a target may lower it) */
+#endif
+#define N3_RADIO_FRAME_BYTES 250 /* one radio frame: the longest message a node keeps */
+#define N3_NOT_A_PEER 255
 
 /* Registries (spec/protocol.md, section 2). */
 #define N3_NODE_IMAGERY 1
@@ -306,6 +311,7 @@ int n3_rhythm_stayed_silent(n3_rhythm_t *rhythm);                        /* 1 wh
 #define N3_FLAG_CANARY 8
 #define N3_FLAG_SHADOW 16
 #define N3_FLAG_CALIBRATING 32
+#define N3_FLAG_STUCK 64 /* the input stayed identical for heartbeat_ticks ticks (arithmetic.md, 12b) */
 #define N3_ALARM_NOVELTY 0
 #define N3_ALARM_PEER 1
 #define N3_ALARM_CROSS 2
@@ -335,16 +341,22 @@ typedef struct {
     uint16_t units, core_version, shadow_version;
     uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
     uint8_t has_shadow, has_peers, has_projections, has_canaries;
+    uint8_t peer_slot[N3_MAX_SENDERS]; /* listening sender index -> its kept-message slot, or N3_NOT_A_PEER */
 } n3_node_t;
 
-/* A node's memory between ticks (about 3.5 KB). */
+/* A node's memory between ticks (about 4 KB, plus 254 bytes per kept peer message). */
 typedef struct {
     n3_rhythm_t rhythm;
     uint32_t muted;
-    uint8_t started, class_sent, on_shadow, canary_drift, canary_alarm;
+    uint8_t started, class_sent, on_shadow, canary_drift, canary_alarm, has_prev;
+    uint16_t repeats;    /* ticks the input has repeated exactly */
+    uint32_t input_hash;
     n3_alarm_t alarms[3];
-    int16_t z[N3_MAX_UNITS], z_sent[N3_MAX_UNITS], partner_z[N3_MAX_UNITS];
+    int16_t z[N3_MAX_UNITS], z_prev[N3_MAX_UNITS], z_sent[N3_MAX_UNITS], partner_z[N3_MAX_UNITS];
     uint8_t codes[N3_MAX_UNITS];
+    uint8_t kept[N3_MAX_PEERS][N3_RADIO_FRAME_BYTES]; /* each peer's last ports message (arithmetic.md, 12) */
+    uint8_t kept_len[N3_MAX_PEERS];
+    uint32_t heard_at[N3_MAX_PEERS];                  /* the tick counter when that peer was last heard */
     int32_t features[2 * N3_MAX_UNITS];
 } n3_node_state_t;
 

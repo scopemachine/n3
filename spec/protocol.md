@@ -70,6 +70,8 @@ without any transmission (`arithmetic.md`, sections 11 and 16).
 | 3 | The canary alarm is set |
 | 4 | Running on the shadow core (rolled back) |
 | 5 | The novelty alarm is still calibrating |
+| 6 | The input is stuck: identical for `heartbeat_ticks` ticks or more (`arithmetic.md`, section 12b) |
+| 7 | Reserved (0) |
 
 The health-byte scale and the flags are a proposal (the brief left the quantisation open).
 

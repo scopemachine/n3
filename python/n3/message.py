@@ -13,6 +13,7 @@ RESERVED, EXTENSION = 0, 255
 CODE_MAX = 15
 SECTION_BYTES = 2
 _HEADER = struct.Struct("<BBHBBH")
+RADIO_FRAME_BYTES = 250          # one radio frame (ESP-NOW): the longest message a node keeps
 HEADER_BYTES = _HEADER.size
 _SPREAD_FLOOR = 0.01
 

@@ -1,7 +1,10 @@
 """A node's tick, as a device runs it (spec/arithmetic.md, section 16): core, codes, head, the node's own checks,
-listening to peers, and the send policy. NodeRuntime is the reference the C runtime's n3_node_step must match."""
+listening to peers, and the send policy. NodeRuntime is the reference the C runtime's n3_node_step must match.
+
+A tick runs in three phases, `sense`, `listen` and `finish` (`step` runs all three). What a node sends to its peers
+is known after `sense`, so a simulation can deliver it in the same tick without a dry run."""
 import struct
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
@@ -11,13 +14,14 @@ from n3.calibration import Published, fragments, table_of
 from n3.core import Core, run_core
 from n3.head import Head, head_logits, read_head
 from n3.maintain import Canaries, canary_drift
-from n3.message import KIND_HEARTBEAT, KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, Header, build_message, encode_codes, parse_message
-from n3.monitor import Novelty, novelty, project, squared_distance
+from n3.message import (KIND_HEARTBEAT, KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, RADIO_FRAME_BYTES, _HEADER, Header, build_message,
+                        encode_codes, parse_message)
+from n3.monitor import Novelty, input_hash, novelty, project, squared_distance
 from n3.policy import Policy, squared_change
 from n3.receiver import Receiver, SenderTable, pool, standardise
 from n3.message import KIND_CALIBRATION
-from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW, NodeCard,
-                               RhythmMachine, build_heartbeat)
+from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK,
+                       HEARTBEAT_BYTES, NodeCard, RhythmMachine, build_heartbeat)
 
 SENT_NOTHING, SENT_PORTS, SENT_HEARTBEAT = 0, KIND_PORTS, KIND_HEARTBEAT
 VALID_PEER, VALID_CROSS = 1, 2
@@ -71,6 +75,14 @@ class Report:
                             self.peer_deviation, self.cross_distance, self.card)
 
 
+@dataclass
+class _Tick:
+    """What `sense` leaves for `listen` and `finish`."""
+    z: np.ndarray
+    report: Report
+    header: Header = None           # of the heartbeat, when one is due
+
+
 class NodeRuntime:
     def __init__(self, parts):
         if len(parts.alarms) != 3:
@@ -79,7 +91,9 @@ class NodeRuntime:
         self.table = SenderTable(parts.policy.sender_id, PEER_GROUP, *table_of(parts.calibration))
         self.rhythm = RhythmMachine(parts.policy.heartbeat_ticks, parts.policy.period_tenths)
         self.alarms = [Alarm(p) for p in parts.alarms]
-        self.z_sent = self.class_sent = None
+        self.z_sent = self.class_sent = self.z_prev = None
+        self.input_hash, self.repeats, self._tick = None, 0, None
+        self._kept, self._heard_at = {}, {}             # peer -> its last ports message's codes; sender -> tick last heard
         self.muted, self.on_shadow, self.canary_drift, self.canary_alarm = set(), False, 0, False
         self._tables = {s.sender_id: s for s in parts.peers.senders} if parts.peers else {}
         self._peer_ids = [s.sender_id for s in self._tables.values() if s.group == PEER_GROUP]
@@ -133,58 +147,122 @@ class NodeRuntime:
 
     # --- one tick --------------------------------------------------------------------------------------------
 
-    def _listen(self, heard):
-        """(features of the listening groups, senders counted per group) from the messages heard this tick."""
-        codes, counts = {}, {}
+    def _hear(self, heard):
+        """The codes of the messages heard this tick that the listening rule accepts (first per sender, muted ones
+        left out); keeps each peer's latest and notes when every sender was last heard (section 12)."""
+        rows, now = {}, self.rhythm.ticks
         for data in heard:
+            if len(data) == HEARTBEAT_BYTES:
+                header = Header(*_HEADER.unpack_from(data))
+                if header.kind == KIND_HEARTBEAT and header.sender_id in self._tables:
+                    self._heard_at[header.sender_id] = now
+                    continue
             try:
                 header, ports = parse_message(data, known_ports=(PORT_COLUMNAR, PORT_WIDE))
             except ValueError:
                 continue
             table = self._tables.get(header.sender_id)
-            if header.kind != KIND_PORTS or table is None or header.sender_id in codes or header.sender_id in self.muted:
+            if header.kind != KIND_PORTS or table is None or header.sender_id in rows or header.sender_id in self.muted:
                 continue
             row = np.concatenate(list(ports.values())) if ports else np.empty(0, np.uint8)
             if len(row) == len(table.gain):
-                codes[header.sender_id] = row[None, :]
-                counts[table.group] = counts.get(table.group, 0) + 1
-        return pool(self.parts.peers, codes)[0], counts
+                rows[header.sender_id] = row[None, :]
+                self._heard_at[header.sender_id] = now
+                if table.group == PEER_GROUP and len(data) <= RADIO_FRAME_BYTES:
+                    self._kept[header.sender_id] = row[None, :]
+        return rows
+
+    def _fresh_peers(self):
+        """The kept messages of peers that are neither muted nor silent for more than 2 x heartbeat_ticks ticks."""
+        limit, now = 2 * self.parts.policy.heartbeat_ticks, self.rhythm.ticks
+        return {s: row for s, row in self._kept.items()
+                if s not in self.muted and (now - self._heard_at[s]) & 0xFFFFFFFF <= limit}
 
     def card(self):
         policy, a = self.parts.policy, self.alarms
         flags = (a[ALARM_NOVELTY].active * FLAG_NOVELTY | a[ALARM_PEER].active * FLAG_PEER | a[ALARM_CROSS].active * FLAG_CROSS
-                 | self.canary_alarm * FLAG_CANARY | self.on_shadow * FLAG_SHADOW | (not a[ALARM_NOVELTY].calibrated) * FLAG_CALIBRATING)
+                 | self.canary_alarm * FLAG_CANARY | self.on_shadow * FLAG_SHADOW | (not a[ALARM_NOVELTY].calibrated) * FLAG_CALIBRATING
+                 | self.stuck * FLAG_STUCK)
         return NodeCard(policy.shadow_version if self.on_shadow else policy.core_version, policy.shadow_version,
                         self.rhythm.ticks, self.rhythm.messages_sent, self.canary_drift, flags, policy.period_tenths,
                         a[ALARM_NOVELTY].health, a[ALARM_PEER].health, a[ALARM_CROSS].health)
 
-    def step(self, x_u8, heard=()):
-        """One tick on the input (h, w) of unsigned bytes, with the messages (bytes) heard since the last one."""
+    @property
+    def stuck(self):
+        """The input has stayed identical for heartbeat_ticks ticks or more (section 12b)."""
+        return self.repeats >= self.parts.policy.heartbeat_ticks
+
+    def _check_input(self, x_u8):
+        h = input_hash(x_u8)
+        self.repeats = min(self.repeats + 1, 65535) if h == self.input_hash else 0
+        self.input_hash = h
+
+    def _wants_ports(self, z, cls):
+        return self.z_sent is None or squared_change(z, self.z_sent) > self.parts.policy.change_threshold or cls != self.class_sent
+
+    def sense(self, x_u8):
+        """Steps 1-4 of the tick and the send decision. Returns the ports message the node sends this tick (b"" if
+        none): the only transmission its peers listen to."""
         parts, policy = self.parts, self.parts.policy
         trace = self.rhythm.tick()
+        self._check_input(x_u8)
         units = run_core(self.core, np.asarray(x_u8)[None])
         codes = np.hstack([encode_codes(port, u) for port, u in zip(parts.ports, units)])
         z = standardise(self.table, codes)[0]
         cls, confidence = (int(v[0]) for v in read_head(parts.head, head_logits(parts.head, units[0]))[:2])
         score = novelty(parts.novelty, z)
-        fired, valid, peer, cross = int(self.alarms[ALARM_NOVELTY].update(score)) << ALARM_NOVELTY, 0, 0, 0
-        if parts.peers is not None:
-            features, counts = self._listen(heard)
-            if counts.get(PEER_GROUP):
-                peer, valid = squared_distance(z, features[:self._peer_units]), valid | VALID_PEER
-                fired |= int(self.alarms[ALARM_PEER].update(peer)) << ALARM_PEER
-            if parts.projections is not None and counts.get(PARTNER_GROUP):
-                own, partner = parts.projections
-                cross = squared_distance(project(own, z), project(partner, features[self._peer_units:]))
-                valid |= VALID_CROSS
-                fired |= int(self.alarms[ALARM_CROSS].update(cross)) << ALARM_CROSS
-        out, sent = b"", SENT_NOTHING
-        if self.z_sent is None or squared_change(z, self.z_sent) > policy.change_threshold or cls != self.class_sent:
+        out, sent, fired, header = b"", SENT_NOTHING, 0, None
+        if self._wants_ports(z, cls):
             header = Header(policy.sender_id, policy.node_type, self.rhythm.transmitted(True), confidence, KIND_PORTS, trace)
             bounds = np.cumsum([0] + [p.count for p in parts.ports])
             out = build_message(header, [(p.port_id, codes[0, a:b]) for p, a, b in zip(parts.ports, bounds[:-1], bounds[1:])])
-            sent, self.z_sent, self.class_sent = SENT_PORTS, z, cls
+            sent, self.z_sent, self.class_sent, header = SENT_PORTS, z, cls, None
+            fired = int(self.alarms[ALARM_NOVELTY].update(score)) << ALARM_NOVELTY      # novelty: on transmissions only
         elif self.rhythm.stayed_silent():
             header = Header(policy.sender_id, policy.node_type, self.rhythm.transmitted(False), confidence, KIND_HEARTBEAT, trace)
-            out, sent = build_heartbeat(header, self.card()), SENT_HEARTBEAT
-        return Report(cls, confidence, sent, valid, fired, score, peer, cross, self.card().pack(), out)
+            sent = SENT_HEARTBEAT
+        self._tick = _Tick(z, Report(cls, confidence, sent, 0, fired, score, 0, 0, b"", out), header)
+        return out
+
+    def listen(self, heard=()):
+        """Step 5: the messages heard this tick update the kept peer messages; peer deviation (on ticks with a ports
+        message, over the kept messages) and cross-modal distance (when the partner is heard), each against the closer
+        of the node's messages this tick and the tick before (section 12)."""
+        tick, parts = self._current(), self.parts
+        if parts.peers is None:
+            return
+        z, before = tick.z, tick.z if self.z_prev is None else self.z_prev
+        report = tick.report
+        partner = {s: row for s, row in self._hear(heard).items() if self._tables[s].group == PARTNER_GROUP}
+        peers = self._fresh_peers() if report.sent == SENT_PORTS else {}       # peer deviation: on own transmissions
+        features = pool(parts.peers, {**peers, **partner})[0]
+        valid, fired, peer, cross = report.valid, report.fired, 0, 0
+        if peers:
+            mean = features[:self._peer_units]
+            peer, valid = min(squared_distance(z, mean), squared_distance(before, mean)), valid | VALID_PEER
+            fired |= int(self.alarms[ALARM_PEER].update(peer)) << ALARM_PEER
+        if parts.projections is not None and partner:
+            own, partner = parts.projections
+            theirs = project(partner, features[self._peer_units:])
+            cross = min(squared_distance(project(own, z), theirs), squared_distance(project(own, before), theirs))
+            valid |= VALID_CROSS
+            fired |= int(self.alarms[ALARM_CROSS].update(cross)) << ALARM_CROSS
+        tick.report = replace(report, valid=valid, fired=fired, peer_deviation=peer, cross_distance=cross)
+
+    def finish(self):
+        """Step 6's heartbeat (its card shows the state after listening) and step 7. Returns the tick's Report."""
+        tick = self._current()
+        out = build_heartbeat(tick.header, self.card()) if tick.header is not None else tick.report.out
+        self.z_prev, self._tick = tick.z, None
+        return replace(tick.report, card=self.card().pack(), out=out)
+
+    def _current(self):
+        if self._tick is None:
+            raise RuntimeError("no tick in progress: call sense first")
+        return self._tick
+
+    def step(self, x_u8, heard=()):
+        """One tick on the input (h, w) of unsigned bytes, with the messages (bytes) heard since the last one."""
+        self.sense(x_u8)
+        self.listen(heard)
+        return self.finish()

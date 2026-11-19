@@ -1,9 +1,12 @@
-/* A node and its tick (spec/arithmetic.md, sections 9, 11, 14 and 16). */
+/* A node and its tick (spec/arithmetic.md, sections 9, 11, 12, 12b, 14 and 16). */
 #include <string.h>
 
 #include "n3_internal.h"
 
 #define Z_LIMIT 511
+#define FNV_OFFSET 2166136261u
+#define FNV_PRIME 16777619u
+#define REPEATS_MAX 65535
 
 /* --- opening -------------------------------------------------------------------------------------------- */
 
@@ -191,6 +194,22 @@ static int parts_fit_together(const n3_node_t *node)
     return 1;
 }
 
+/* Each peer of the node's own kind gets a slot for its last message. */
+static int assign_peer_slots(n3_node_t *node)
+{
+    uint8_t i, slots = 0;
+    memset(node->peer_slot, N3_NOT_A_PEER, sizeof node->peer_slot);
+    for (i = 0; node->has_peers && i < node->peers.n_senders; i++) {
+        if (node->peers.senders[i].group == 0) {
+            if (slots == N3_MAX_PEERS) {
+                return N3_ERR_UNSUPPORTED;
+            }
+            node->peer_slot[i] = slots++;
+        }
+    }
+    return N3_OK;
+}
+
 int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len)
 {
     int status;
@@ -216,6 +235,9 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len)
     }
     if (!parts_fit_together(node)) {
         return N3_ERR_BUNDLE;
+    }
+    if ((status = assign_peer_slots(node)) != N3_OK) {
+        return status;
     }
     n3_calibration_table(node->calibration.mean, node->calibration.spread, node->units, node->gain, node->offset);
     node->scratch_bytes = node->core.scratch_bytes;
@@ -354,7 +376,8 @@ void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t c
                          (n3_alarm_active(&alarms[N3_ALARM_PEER]) ? N3_FLAG_PEER : 0) |
                          (n3_alarm_active(&alarms[N3_ALARM_CROSS]) ? N3_FLAG_CROSS : 0) |
                          (state->canary_alarm ? N3_FLAG_CANARY : 0) | (state->on_shadow ? N3_FLAG_SHADOW : 0) |
-                         (alarms[N3_ALARM_NOVELTY].calibrated ? 0 : N3_FLAG_CALIBRATING));
+                         (alarms[N3_ALARM_NOVELTY].calibrated ? 0 : N3_FLAG_CALIBRATING) |
+                         (state->repeats >= node->heartbeat_ticks ? N3_FLAG_STUCK : 0));
     card[12] = node->period_tenths;
     for (i = 0; i < 3; i++) {
         card[13 + i] = n3_alarm_health(&alarms[i]);
@@ -368,47 +391,156 @@ static void update_alarm(const n3_node_t *node, n3_node_state_t *state, int whic
     }
 }
 
-/* Step 5: the messages heard this tick, then peer deviation and cross-modal distance where they have a value. */
-static void listen(const n3_node_t *node, n3_node_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
-                   size_t n_heard, n3_report_t *report)
+/* The node's z of the tick before; on its first tick, this tick's (section 12). */
+static const int16_t *previous_z(const n3_node_state_t *state)
+{
+    return state->has_prev ? state->z_prev : state->z;
+}
+
+static uint32_t squared_distance(const int16_t *z, const int32_t *features, uint16_t units)
+{
+    uint32_t sum = 0;
+    uint16_t j;
+    for (j = 0; j < units; j++) {
+        const int32_t diff = z[j] - features[j];
+        sum += (uint32_t)(diff * diff);
+    }
+    return sum;
+}
+
+static uint32_t projected_distance(const int32_t *a, const int32_t *b, uint8_t dims)
+{
+    uint32_t sum = 0;
+    uint8_t k;
+    for (k = 0; k < dims; k++) {
+        const int32_t diff = a[k] - b[k];
+        sum += (uint32_t)(diff * diff);
+    }
+    return sum;
+}
+
+/* Section 12b: FNV-1a over the input; `repeats` counts the ticks it came back identical. */
+static void check_input(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input)
+{
+    const uint32_t bytes = (uint32_t)node->core.in_h * node->core.in_w * node->core.in_c;
+    uint32_t h = FNV_OFFSET, i;
+    for (i = 0; i < bytes; i++) {
+        h = (h ^ input[i]) * FNV_PRIME;
+    }
+    if (state->has_prev && h == state->input_hash) { /* not on the first tick */
+        if (state->repeats < REPEATS_MAX) {
+            state->repeats++;
+        }
+    } else {
+        state->repeats = 0;
+    }
+    state->input_hash = h;
+}
+
+/* The listening sender index of a heard message's sender, or N3_MAX_SENDERS if it is not one the node listens to. */
+static uint8_t sender_index(const n3_receiver_t *peers, uint8_t sender_id)
+{
+    uint8_t i;
+    for (i = 0; i < peers->n_senders && peers->senders[i].id != sender_id; i++) {
+    }
+    return i < peers->n_senders ? i : N3_MAX_SENDERS;
+}
+
+static void keep(const n3_node_t *node, n3_node_state_t *state, uint8_t index, const uint8_t *message, size_t len)
+{
+    const uint8_t slot = node->peer_slot[index];
+    if (slot == N3_NOT_A_PEER) {
+        return;
+    }
+    state->heard_at[slot] = state->rhythm.ticks;
+    if (message != NULL && len <= N3_RADIO_FRAME_BYTES) {
+        memcpy(state->kept[slot], message, len);
+        state->kept_len[slot] = (uint8_t)len;
+    }
+}
+
+/* This tick's messages: the partner's go into `round`; every peer's last message is kept, and any message from a peer
+ * (a heartbeat too) notes when it was heard (section 12). */
+static void hear(const n3_node_t *node, n3_node_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
+                 size_t n_heard, n3_round_t *round)
 {
     const n3_receiver_t *peers = &node->peers;
-    n3_round_t round;
     size_t i;
-    uint16_t j;
-    uint8_t k;
+
+    n3_receiver_begin(peers, round, state->features);
+    round->muted = state->muted;
+    for (i = 0; i < n_heard; i++) {
+        const uint32_t before = round->heard;
+        n3_header_t header;
+        if (n3_receiver_hear(peers, round, state->features, heard[i], heard_len[i]) == N3_OK) {
+            uint8_t index = 0;
+            while (!((round->heard & ~before) & ((uint32_t)1 << index))) {
+                index++;
+            }
+            keep(node, state, index, heard[i], heard_len[i]);
+        } else if (heard_len[i] == N3_HEARTBEAT_BYTES && n3_message_check(heard[i], heard_len[i], &header) == N3_OK &&
+                   header.kind == N3_KIND_HEARTBEAT) {
+            const uint8_t index = sender_index(peers, header.sender_id);
+            if (index < N3_MAX_SENDERS) {
+                keep(node, state, index, NULL, 0);
+            }
+        }
+    }
+    n3_receiver_means(peers, round, state->features);
+}
+
+/* The receiver rule over the kept messages of peers that are neither muted nor silent for more than 2 x heartbeat_ticks. */
+static uint8_t pool_kept(const n3_node_t *node, n3_node_state_t *state)
+{
+    const n3_receiver_t *peers = &node->peers;
+    const uint32_t limit = 2u * node->heartbeat_ticks;
+    n3_round_t round;
+    uint8_t slot;
 
     n3_receiver_begin(peers, &round, state->features);
     round.muted = state->muted;
-    for (i = 0; i < n_heard; i++) {
-        (void)n3_receiver_hear(peers, &round, state->features, heard[i], heard_len[i]); /* what is unusable is skipped */
+    for (slot = 0; slot < N3_MAX_PEERS; slot++) {
+        if (state->kept_len[slot] != 0 && state->rhythm.ticks - state->heard_at[slot] <= limit) {
+            (void)n3_receiver_hear(peers, &round, state->features, state->kept[slot], state->kept_len[slot]);
+        }
     }
     n3_receiver_means(peers, &round, state->features);
-    if (peers->group_units[0] != 0 && round.present[0] != 0) {
-        uint32_t deviation = 0;
-        for (j = 0; j < node->units; j++) {
-            const int32_t diff = state->z[j] - state->features[j];
-            deviation += (uint32_t)(diff * diff);
-        }
-        report->peer_deviation = deviation;
-        report->valid |= N3_VALID_PEER;
-        update_alarm(node, state, N3_ALARM_PEER, deviation, report);
-    }
+    return round.present[0];
+}
+
+/* Step 5: cross-modal distance when the partner is heard; peer deviation, over the kept messages, on ticks where the
+ * node sends a ports message. Each against the closer of the node's messages this tick and the tick before. */
+static void listen(const n3_node_t *node, n3_node_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
+                   size_t n_heard, int sends_ports, n3_report_t *report)
+{
+    const n3_receiver_t *peers = &node->peers;
+    n3_round_t round;
+    uint16_t j;
+
+    hear(node, state, heard, heard_len, n_heard, &round);
     if (node->has_projections && round.present[1] != 0) {
-        int32_t own[N3_MAX_DIMS], partner[N3_MAX_DIMS];
-        uint32_t distance = 0;
+        int32_t own[N3_MAX_DIMS], own_before[N3_MAX_DIMS], partner[N3_MAX_DIMS];
+        uint32_t now, before, distance;
         for (j = 0; j < node->partner.units; j++) {
             state->partner_z[j] = (int16_t)state->features[peers->group_start[1] + j];
         }
         n3_project(&node->own, state->z, own);
+        n3_project(&node->own, previous_z(state), own_before);
         n3_project(&node->partner, state->partner_z, partner);
-        for (k = 0; k < node->own.dims; k++) {
-            const int32_t diff = own[k] - partner[k];
-            distance += (uint32_t)(diff * diff);
-        }
+        now = projected_distance(own, partner, node->own.dims);
+        before = projected_distance(own_before, partner, node->own.dims);
+        distance = before < now ? before : now;
         report->cross_distance = distance;
         report->valid |= N3_VALID_CROSS;
         update_alarm(node, state, N3_ALARM_CROSS, distance, report);
+    }
+    if (sends_ports && peers->group_units[0] != 0 && pool_kept(node, state) != 0) {
+        const uint32_t now = squared_distance(state->z, state->features, node->units);
+        const uint32_t before = squared_distance(previous_z(state), state->features, node->units);
+        const uint32_t deviation = before < now ? before : now;
+        report->peer_deviation = deviation;
+        report->valid |= N3_VALID_PEER;
+        update_alarm(node, state, N3_ALARM_PEER, deviation, report);
     }
 }
 
@@ -423,9 +555,15 @@ static uint32_t squared_change(const n3_node_t *node, const n3_node_state_t *sta
     return change;
 }
 
+/* Step 6's decision (section 11): it depends only on z, the class and the policy's state, so it is taken first. */
+static int wants_ports(const n3_node_t *node, const n3_node_state_t *state, const n3_report_t *report)
+{
+    return !state->started || squared_change(node, state) > node->change_threshold || report->cls != state->class_sent;
+}
+
 /* Step 6: a ports message on change or surprise, a heartbeat when the Rhythm Machine says one is due, or nothing. */
-static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trace, uint8_t *out, size_t out_len,
-                    size_t *written, n3_report_t *report)
+static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trace, int sends_ports, uint8_t *out,
+                    size_t out_len, size_t *written, n3_report_t *report)
 {
     n3_header_t header;
 
@@ -435,13 +573,14 @@ static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trac
     header.trace_id = trace;
     *written = 0;
     report->sent = 0;
-    if (!state->started || squared_change(node, state) > node->change_threshold || report->cls != state->class_sent) {
+    if (sends_ports) {
         header.kind = N3_KIND_PORTS;
         header.sequence = n3_rhythm_transmitted(&state->rhythm, 1);
         memcpy(state->z_sent, state->z, sizeof state->z_sent);
         state->class_sent = report->cls;
         state->started = 1;
         report->sent = N3_KIND_PORTS;
+        update_alarm(node, state, N3_ALARM_NOVELTY, report->novelty, report); /* novelty: on transmissions only */
         return n3_message_build(&node->ports, &header, state->codes, out, out_len, written);
     }
     if (n3_rhythm_stayed_silent(&state->rhythm)) {
@@ -467,7 +606,7 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
     uint16_t trace;
     int32_t wide[N3_MAX_WIDE];
     uint16_t j;
-    int status;
+    int status, sends_ports;
 
     if (scratch_len < node->scratch_bytes || out_len < n3_message_size(&node->ports) || out_len < N3_HEARTBEAT_BYTES) {
         return N3_ERR_BUFFER;
@@ -481,17 +620,20 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
         return status;
     }
     trace = n3_rhythm_tick(&state->rhythm);
+    check_input(node, state, input);
     for (j = 0; j < node->units; j++) {
         state->z[j] = (int16_t)n3_standardise(state->codes[j], node->gain[j], node->offset[j]);
     }
     memset(report, 0, sizeof *report);
     report->cls = (uint8_t)n3_head_read(&node->head, columnar, NULL, &report->confidence);
     report->novelty = n3_novelty(&node->novelty, state->z);
-    update_alarm(node, state, N3_ALARM_NOVELTY, report->novelty, report);
+    sends_ports = wants_ports(node, state, report);
     if (node->has_peers) {
-        listen(node, state, heard, heard_len, n_heard, report);
+        listen(node, state, heard, heard_len, n_heard, sends_ports, report);
     }
-    status = transmit(node, state, trace, out, out_len, written, report);
+    status = transmit(node, state, trace, sends_ports, out, out_len, written, report);
     n3_node_card(node, state, report->card);
+    memcpy(state->z_prev, state->z, sizeof state->z_prev); /* step 7 */
+    state->has_prev = 1;
     return status;
 }

@@ -83,5 +83,18 @@ def project(projection, z):
     return np.clip(mbqm(acc, projection.mult, projection.shift), -_PROJECTED_LIMIT, _PROJECTED_LIMIT)
 
 
+# --- input check (section 12b) -------------------------------------------------------------------------------------
+
+_FNV_OFFSET, _FNV_PRIME = 2166136261, 16777619
+
+
+def input_hash(x_u8):
+    """FNV-1a (32 bits) over the input's bytes in their stored order: a frame that repeats exactly has the same h."""
+    h = _FNV_OFFSET
+    for b in np.ascontiguousarray(x_u8, np.uint8).tobytes():
+        h = ((h ^ b) * _FNV_PRIME) & 0xFFFFFFFF
+    return h
+
+
 def squared_distance(a, b):
     return int(((np.asarray(a, np.int64) - b) ** 2).sum())

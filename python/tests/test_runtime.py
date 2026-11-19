@@ -5,9 +5,10 @@ import numpy as np
 import pytest
 
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, parse_message
-from n3.rhythm import FLAG_CALIBRATING, FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, NodeCard, parse_heartbeat
+from n3.monitor import input_hash
+from n3.rhythm import FLAG_CALIBRATING, FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK, NodeCard, parse_heartbeat
 from n3.runtime import SENT_HEARTBEAT, SENT_NOTHING, SENT_PORTS, VALID_CROSS, VALID_PEER, NodeRuntime, from_bundle, to_bundle
-from tests.helpers import PEERS, SENDER, demo, heard_for, noisy, steady
+from tests.helpers import PARTNER, PEERS, SENDER, demo, heard_for, noisy, steady
 from tests.test_core import smooth_images
 
 
@@ -43,8 +44,9 @@ def test_listening_gives_peer_deviation_and_cross_modal_distance_only_when_someo
     full = runtime.step(scenes[0], heard[0])
     assert full.valid == VALID_PEER | VALID_CROSS and full.peer_deviation > 0 and full.cross_distance > 0
     assert runtime.step(scenes[1], heard[1][:2]).valid == VALID_PEER          # the partner is missing
-    assert runtime.step(scenes[2], [b"junk", heard[2][2][:50], heard[2][2]]).valid == VALID_CROSS
-    assert runtime.step(scenes[2]).valid == 0
+    only_partner = runtime.step(scenes[2], [b"junk", heard[2][2][:50], heard[2][2]])
+    assert only_partner.sent == SENT_PORTS and only_partner.valid == VALID_PEER | VALID_CROSS  # peers kept from tick 1
+    assert runtime.step(scenes[2]).valid == 0                                  # nothing sent, nobody heard
 
 
 def test_a_message_from_another_scene_is_further_away_than_one_from_the_same_scene():
@@ -112,3 +114,115 @@ def test_a_node_without_peers_or_shadow_still_ticks():
         runtime.rollback()
     with pytest.raises(ValueError):
         runtime.check_canaries()
+
+
+# --- the novelty alarm on transmissions, a late peer, a stuck input (arithmetic.md, sections 12, 12b and 16) ---------
+
+def test_the_novelty_alarm_takes_a_value_only_on_ticks_that_send_a_ports_message():
+    parts = steady()                                            # its alarms calibrate on 30 values
+    runtime, scenes = NodeRuntime(parts), smooth_images(31, seed=40)
+    held = [runtime.step(noisy(scenes[0], k, sd=0.5)) for k in range(40)]
+    assert sum(r.sent == SENT_PORTS for r in held) < 30
+    assert NodeCard.unpack(held[-1].card).flags & FLAG_CALIBRATING      # 40 ticks, but fewer than 30 values
+    changing = [runtime.step(s) for s in scenes[1:]]
+    assert all(r.sent == SENT_PORTS for r in changing)
+    assert not NodeCard.unpack(changing[-1].card).flags & FLAG_CALIBRATING
+
+
+def test_a_peer_message_that_arrives_a_tick_late_reads_as_if_it_had_come_on_time():
+    parts = steady()
+    scenes = smooth_images(2, seed=41)
+    heard = heard_for(scenes)
+    on_time = NodeRuntime(parts).step(scenes[0], heard[0])
+    late = NodeRuntime(parts)
+    late.step(scenes[0])
+    report = late.step(scenes[1], heard[0])                    # the scene changed; the peers' messages are about the last one
+    assert report.valid == VALID_PEER | VALID_CROSS
+    assert (report.peer_deviation, report.cross_distance) == (on_time.peer_deviation, on_time.cross_distance)
+    elsewhere = NodeRuntime(parts).step(scenes[1], heard[0])
+    assert elsewhere.peer_deviation > report.peer_deviation    # without the tick before, it is a disagreement
+
+
+def test_an_input_that_stays_identical_raises_the_stuck_flag_and_a_living_one_never_does():
+    runtime, scene = NodeRuntime(steady()), smooth_images(1, seed=42)[0]
+    reports = [runtime.step(scene) for _ in range(22)]               # heartbeat_ticks = 20
+    flags = [NodeCard.unpack(r.card).flags & FLAG_STUCK for r in reports]
+    assert not any(flags[:20]) and all(flags[20:])
+    assert parse_heartbeat(reports[20].out)[1].flags & FLAG_STUCK     # the first heartbeat shows it
+    assert not NodeCard.unpack(runtime.step(noisy(scene, 1, sd=0.5)).card).flags & FLAG_STUCK
+    living = NodeRuntime(steady())
+    assert not any(NodeCard.unpack(living.step(noisy(scene, k, sd=0.5)).card).flags & FLAG_STUCK for k in range(30))
+
+
+def test_the_input_hash_is_fnv_1a_over_the_bytes_in_order():
+    assert input_hash(np.zeros((0,), np.uint8)) == 2166136261
+    assert input_hash(np.frombuffer(b"a", np.uint8)) == 0xE40C292C          # the published FNV-1a 32 test value
+    assert input_hash(np.frombuffer(b"foobar", np.uint8)) == 0xBF9CF968
+
+
+def test_sense_listen_and_finish_are_the_tick_in_three_phases():
+    parts = demo()[0]
+    scenes = np.repeat(smooth_images(8, seed=43), 3, axis=0)
+    heard = heard_for(scenes)
+    whole, phased = NodeRuntime(parts), NodeRuntime(parts)
+    for scene, h in zip(scenes, heard):
+        a = whole.step(scene, h)
+        ports = phased.sense(scene)
+        phased.listen(h)
+        b = phased.finish()
+        assert a == b and ports == (b.out if b.sent == SENT_PORTS else b"")
+    with pytest.raises(RuntimeError):
+        phased.finish()                                                  # a tick is finished once
+
+
+# --- peer deviation on the node's own transmissions, against kept peer messages (arithmetic.md, section 12) ---------
+
+def test_peer_deviation_takes_a_value_only_on_ticks_where_the_node_sends():
+    parts = steady()
+    runtime, scene = NodeRuntime(parts), smooth_images(1, seed=44)[0]
+    heard = heard_for(np.repeat(scene[None], 6, axis=0))
+    reports = [runtime.step(scene, h) for h in heard]                     # the peers chatter, the node's view stays
+    assert [r.sent for r in reports] == [SENT_PORTS] + [SENT_NOTHING] * 5
+    assert reports[0].valid & VALID_PEER and not any(r.valid & VALID_PEER for r in reports[1:])
+    assert all(r.valid & VALID_CROSS for r in reports)                    # the partner is still compared when heard
+
+
+def test_a_send_tick_uses_the_last_message_kept_from_each_peer():
+    parts = steady()
+    scenes = smooth_images(2, seed=45)
+    heard = heard_for(scenes)
+    on_time = NodeRuntime(parts)
+    on_time.step(scenes[0])
+    reference = on_time.step(scenes[1], heard[1])
+    kept = NodeRuntime(parts)
+    kept.step(scenes[0], heard[1][:2])                                      # the peers' messages arrive early
+    report = kept.step(scenes[1])                                           # nobody heard, but the node sends
+    assert report.sent == SENT_PORTS and report.valid == VALID_PEER
+    assert report.peer_deviation == reference.peer_deviation
+
+
+def test_a_kept_message_expires_when_its_peer_falls_silent_and_a_heartbeat_keeps_it_alive():
+    parts = steady()                                                        # heartbeat_ticks = 20: expiry after 40
+    scenes = smooth_images(43, seed=46)
+    heard = heard_for(scenes[:1])[0][:2]
+    silent, beating = NodeRuntime(parts), NodeRuntime(parts)
+    silent.step(scenes[0], heard)
+    beating.step(scenes[0], heard)
+    beat = {p: NodeRuntime(replace(parts, policy=replace(parts.policy, sender_id=p))) for p in PEERS}
+    beats = [[r.out for r in (beat[p].step(scenes[0]) for _ in range(21))][-1] for p in PEERS]   # one heartbeat each
+    for k, scene in enumerate(scenes[1:41], start=1):
+        assert silent.step(scene).valid & VALID_PEER                        # still fresh up to 40 ticks
+        beating.step(scene, beats if k == 30 else ())
+    assert not silent.step(scenes[41]).valid & VALID_PEER                   # 41 ticks without a word: expired
+    assert beating.step(scenes[41]).valid & VALID_PEER                      # the heartbeat at 30 renewed it
+
+
+def test_a_muted_peer_is_left_out_of_the_kept_messages():
+    parts = steady()
+    scenes = smooth_images(2, seed=47)
+    heard = heard_for(scenes[:1])[0][:2]
+    runtime = NodeRuntime(parts)
+    runtime.step(scenes[0], heard)
+    runtime.mute(PEERS[0])
+    runtime.mute(PEERS[1])
+    assert not runtime.step(scenes[1]).valid & VALID_PEER

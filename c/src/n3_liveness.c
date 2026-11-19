@@ -42,9 +42,18 @@ int n3_liveness_suspected(const n3_liveness_t *sender, uint32_t now)
     return sender->heard && base > 0 && (uint64_t)(now - sender->last) * 4096u > (uint64_t)FACTOR_Q8 * base;
 }
 
+/* Silent beyond 3 heartbeat periods; while no period is known, suspected on its own rhythm. */
+static int quiet(const n3_liveness_t *sender, uint32_t now)
+{
+    if (sender->period_ms != 0) {
+        return now - sender->last > QUIET_PERIODS * sender->period_ms;
+    }
+    return n3_liveness_suspected(sender, now);
+}
+
 int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t index, uint32_t now)
 {
-    uint32_t recent = 0, quiet = 0;
+    uint32_t recent = 0, quiet_count = 0;
     size_t i;
 
     if (!n3_liveness_suspected(&senders[index], now)) {
@@ -57,10 +66,7 @@ int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t in
             continue;
         }
         recent++;
-        {
-            const uint32_t period = other->period_ms ? other->period_ms : other->mean / 16u;
-            quiet += period > 0 && elapsed > QUIET_PERIODS * period;
-        }
+        quiet_count += (uint32_t)quiet(other, now);
     }
-    return recent > 0 && 2u * quiet >= recent;
+    return recent > 0 && 2u * quiet_count >= recent;
 }

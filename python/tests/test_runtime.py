@@ -4,26 +4,25 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, parse_message
+from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, SENDER_DEVICE, Header, parse_message
 from n3.monitor import input_hash
-from n3.rhythm import FLAG_CALIBRATING, FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK, NodeCard, parse_heartbeat
-from n3.runtime import SENT_HEARTBEAT, SENT_NOTHING, SENT_PORTS, VALID_CROSS, VALID_PEER, NodeRuntime, from_bundle, to_bundle
+from n3.rhythm import FLAG_CALIBRATING, FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK, Entry, NodeCard, build_heartbeat
+from n3.runtime import SENT_NOTHING, SENT_PORTS, VALID_CROSS, VALID_PEER, NodeRuntime, from_bundle, to_bundle
 from tests.helpers import PARTNER, PEERS, SENDER, demo, heard_for, noisy, steady
 from tests.test_core import smooth_images
 
 
-def test_the_first_tick_sends_and_an_unchanged_scene_stays_silent_until_the_heartbeat():
+def test_the_first_tick_sends_and_an_unchanged_scene_stays_silent():
     parts = steady()
     runtime, scene = NodeRuntime(parts), smooth_images(1, seed=20)[0]
     reports = [runtime.step(scene) for _ in range(22)]
-    assert [r.sent for r in reports] == [SENT_PORTS] + [SENT_NOTHING] * 19 + [SENT_HEARTBEAT, SENT_NOTHING]
+    assert [r.sent for r in reports] == [SENT_PORTS] + [SENT_NOTHING] * 21     # heartbeats are the device's (16c)
     header, ports = parse_message(reports[0].out)
     assert len(reports[0].out) == 138 and (header.sender_id, header.node_type, header.sequence, header.kind, header.trace_id) == (SENDER, NODE_IMAGERY, 0, KIND_PORTS, 0)
     assert header.confidence == reports[0].confidence and reports[1].out == b""
-    beat, card = parse_heartbeat(reports[20].out)
-    assert (beat.sequence, beat.kind, beat.trace_id) == (1, KIND_HEARTBEAT, 20)
+    card = NodeCard.unpack(reports[20].card)
     assert (card.uptime, card.messages_sent, card.heartbeat_period, card.core_version, card.shadow_version) == (21, 1, 20, 2, 1)
-    assert card.flags & FLAG_CALIBRATING and card.pack() == reports[20].card
+    assert card.flags & FLAG_CALIBRATING
 
 
 def test_a_changed_scene_or_a_changed_class_sends():
@@ -210,7 +209,6 @@ def test_an_input_that_stays_identical_raises_the_stuck_flag_and_a_living_one_ne
     reports = [runtime.step(scene) for _ in range(22)]               # heartbeat_ticks = 20
     flags = [NodeCard.unpack(r.card).flags & FLAG_STUCK for r in reports]
     assert not any(flags[:20]) and all(flags[20:])
-    assert parse_heartbeat(reports[20].out)[1].flags & FLAG_STUCK     # the first heartbeat shows it
     assert not NodeCard.unpack(runtime.step(noisy(scene, 1, sd=0.5)).card).flags & FLAG_STUCK
     living = NodeRuntime(steady())
     assert not any(NodeCard.unpack(living.step(noisy(scene, k, sd=0.5)).card).flags & FLAG_STUCK for k in range(30))
@@ -270,8 +268,8 @@ def test_a_kept_message_expires_when_its_peer_falls_silent_and_a_heartbeat_keeps
     silent, beating = NodeRuntime(parts), NodeRuntime(parts)
     silent.step(scenes[0], heard)
     beating.step(scenes[0], heard)
-    beat = {p: NodeRuntime(replace(parts, policy=replace(parts.policy, sender_id=p))) for p in PEERS}
-    beats = [[r.out for r in (beat[p].step(scenes[0]) for _ in range(21))][-1] for p in PEERS]   # one heartbeat each
+    card = NodeCard(1, 0, 21, 1, 0, 0, 20, 32, 32, 32).pack()
+    beats = [build_heartbeat(Header(50, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, 20), [Entry(p, NODE_IMAGERY, card) for p in PEERS])]
     for k, scene in enumerate(scenes[1:41], start=1):
         assert silent.step(scene).valid & VALID_PEER                        # still fresh up to 40 ticks
         beating.step(scene, beats if k == 30 else ())
@@ -295,4 +293,13 @@ def test_a_frame_of_the_wrong_shape_or_type_is_refused_and_changes_nothing():
     for wrong in (scene[:10], scene.astype(np.float32), scene[..., None].repeat(2, axis=2), None):
         with pytest.raises(ValueError):
             runtime.step(wrong)
-    assert runtime.rhythm.ticks == 0 and runtime.step(scene).sent == SENT_PORTS
+    assert runtime.counters.ticks == 0 and runtime.step(scene).sent == SENT_PORTS
+
+
+# --- a node decides only for itself (arithmetic.md, section 16) ----------------------------------------------------
+
+def test_a_node_whose_listening_rule_has_a_readout_is_refused():
+    parts = steady()
+    readout = np.ones((parts.peers.weights.shape[0], 4), np.int8)
+    with pytest.raises(ValueError):
+        NodeRuntime(replace(parts, peers=replace(parts.peers, weights=readout, bias=np.zeros(4, np.int32))))

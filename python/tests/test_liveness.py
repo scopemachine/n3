@@ -67,3 +67,17 @@ def test_senders_not_heard_for_two_minutes_do_not_vote():
     beating(live, 1, 12, start=200_000, card=20)
     now = 200_000 + 11 * PERIOD + 20000
     assert live.suspected(1, now) and not live.link_alarm(1, now)       # sender 0 was last heard over 120 s ago
+
+
+def test_a_neighbour_without_a_known_period_is_quiet_only_once_it_is_suspected_itself():
+    """A sender that sends on change and has sent no heartbeat yet: its ports gaps say nothing about its longest
+    silence (that is the heartbeat period, still unknown), so it votes "quiet" only when its own rhythm suspects it."""
+    live = Liveness([0, 0, 0])
+    now = 40_000
+    beating(live, 0, 12, card=20)                            # dies after 22 s: suspected from 37,290
+    beating(live, 1, 21, card=20)                            # keeps beating, last at 40,000
+    last = beating(live, 2, 11, start=now - 1900 - 6000, period=600)     # ports only, mean gap 600 ms, no card
+    assert last == now - 1900 and live.suspected(0, now)
+    assert not live.link_alarm(0, now)                       # 1.9 s quiet > 3 x 600 ms, yet within its rhythm
+    assert not live.suspected(2, last + 4586) and not live.link_alarm(0, last + 4586)     # 1957 / 256 * 600 = 4586.7
+    assert live.suspected(2, last + 4587) and live.link_alarm(0, last + 4587)           # now it is quiet: 1 of 2

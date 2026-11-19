@@ -1,7 +1,7 @@
 
 /* n3: runtime for local intelligent systems on edge and tiny hardware.
  *
- * C99, no dynamic memory: every buffer is the caller's. A node or a receiver is described by a bundle
+ * C99, no dynamic memory: every buffer is the caller's. A node, a receiver or a resolver is described by a bundle
  * (spec/bundle.md), a constant byte array that these functions read in place. Arithmetic follows
  * spec/arithmetic.md bit for bit; spec/vectors holds the golden vectors.
  *
@@ -28,7 +28,7 @@ extern "C" {
 #define N3_ERR_MESSAGE (-5)     /* malformed message: reject (spec/protocol.md, section 4) */
 #define N3_ERR_IGNORED (-6)     /* well-formed message that this receiver does not use */
 #define N3_ERR_ARGUMENT (-7)    /* a NULL pointer, or a count without its array, where the contract needs them */
-#define N3_ERR_STATE (-8)       /* a node state that was never started (n3_node_start), or was overwritten */
+#define N3_ERR_STATE (-8)       /* a state that was never started (n3_node_start, n3_resolver_start), or was overwritten */
 
 #define N3_MAX_LAYERS 4
 #define N3_MAX_PORTS 4
@@ -40,19 +40,22 @@ extern "C" {
 #define N3_MAX_CLASSES 32  /* classes of a node's own head */
 #define N3_MAX_DIMS 16     /* novelty directions, projection dimensions */
 #define N3_MAX_WINDOW 32   /* alarm window */
-#ifndef N3_MAX_PEERS
-#define N3_MAX_PEERS 8     /* peers of a node's own kind whose last message it keeps (a target may lower it) */
+#ifndef N3_MAX_KEPT
+#define N3_MAX_KEPT 8      /* senders (peers and partner) whose last message a node keeps (a target may lower it) */
 #endif
 #define N3_RADIO_FRAME_BYTES 250 /* one radio frame: the longest message a node keeps */
-#define N3_NOT_A_PEER 255
+#define N3_NOT_KEPT 255
 
 /* Registries (spec/protocol.md, section 2). */
 #define N3_NODE_IMAGERY 1
 #define N3_NODE_SOUND 2
 #define N3_NODE_SOUND_BAND 3
+#define N3_SENDER_DEVICE 4   /* sender types: the three above are nodes */
+#define N3_SENDER_RESOLVER 5
 #define N3_KIND_PORTS 1
 #define N3_KIND_HEARTBEAT 2
 #define N3_KIND_CALIBRATION 3
+#define N3_KIND_DECISION 5
 #define N3_PORT_COLUMNAR 1
 #define N3_PORT_WIDE 2
 #define N3_HEADER_BYTES 8
@@ -70,6 +73,7 @@ extern "C" {
 #define N3_TAG_ALARMS 10
 #define N3_TAG_CANARIES 11
 #define N3_TAG_SHADOW 12
+#define N3_TAG_RESOLVER 13
 
 /* --- bundle --------------------------------------------------------------------------------------------- */
 
@@ -288,25 +292,50 @@ void n3_liveness_heard(n3_liveness_t *sender, uint32_t now, uint8_t period_tenth
 int n3_liveness_suspected(const n3_liveness_t *sender, uint32_t now);
 int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t index, uint32_t now);
 
-/* --- the Rhythm Machine: the node's own pacemaker (arithmetic.md, sections 11 and 16) ---------------------------- */
+/* --- the Rhythm Machine: a device's sense of time (arithmetic.md, section 16c) ------------------------------------ */
 
-/* The one place where a node's sense of time lives: its tick counter (uptime, trace ids), the silent ticks that
- * decide when a heartbeat is due, and the counts of what it sent. It is not a shared clock. */
+#define N3_CARD_BYTES 16
+#define N3_CARD_PERIOD 12 /* the byte of the heartbeat period, in a node card and in a resolver card */
+#define N3_MAX_HOSTED 13  /* senders on one device: what one heartbeat in a 250-byte frame carries */
+#define N3_ENTRY_BYTES (2 + N3_CARD_BYTES)
+#define N3_HEARTBEAT_BYTES(n) (N3_HEADER_BYTES + 1 + N3_ENTRY_BYTES * (n)) /* protocol.md, section 5 */
+
+/* A sender's own counts: its ticks (uptime, trace ids), its sequence number, and the messages its card counts. */
 typedef struct {
     uint32_t ticks;
-    uint16_t sequence, messages_sent;
-    uint8_t silent, heartbeat_ticks;
+    uint16_t sequence, sent;
+} n3_counters_t;
+
+uint16_t n3_counters_tick(n3_counters_t *counters);                     /* starts a tick; returns its trace id */
+uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted); /* returns the sequence number to use */
+
+/* A device hosts nodes and resolvers on one tick. Its pacemaker keeps a silent count per hosted sender and sends one
+ * heartbeat for all of them. The application runs a device's tick as: n3_rhythm_tick; every node's n3_node_step in
+ * ascending sender id; every resolver's n3_resolver_step (with what the nodes sent this tick); n3_rhythm_transmitted
+ * for each sender that sent something (or published between ticks); n3_rhythm_end_tick, and when it says so
+ * n3_rhythm_heartbeat with every hosted sender's card. */
+typedef struct {
+    uint32_t ticks;
+    uint16_t sequence, trace;
+    uint8_t device_id, heartbeat_ticks, period_tenths, count;
+    uint8_t ids[N3_MAX_HOSTED], types[N3_MAX_HOSTED], silent[N3_MAX_HOSTED], spoke[N3_MAX_HOSTED];
 } n3_rhythm_t;
 
-void n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t heartbeat_ticks);
-uint16_t n3_rhythm_tick(n3_rhythm_t *rhythm);                            /* starts a tick; returns its trace id */
-uint16_t n3_rhythm_transmitted(n3_rhythm_t *rhythm, int ports_message);  /* returns the sequence number to use */
-int n3_rhythm_stayed_silent(n3_rhythm_t *rhythm);                        /* 1 when a heartbeat is due */
+/* ids: the hosted senders in ascending order, none equal to the device's; types: their sender types. heartbeat_ticks and
+ * period_tenths: the device's, from the quickest sender it hosts. N3_ERR_ARGUMENT when any of that does not hold. */
+int n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t device_id, uint8_t heartbeat_ticks, uint8_t period_tenths,
+                    const uint8_t *ids, const uint8_t *types, size_t count);
+uint16_t n3_rhythm_tick(n3_rhythm_t *rhythm); /* starts a device tick; returns its trace id */
+int n3_rhythm_transmitted(n3_rhythm_t *rhythm, uint8_t sender_id); /* N3_ERR_MISSING if the device does not host it */
+int n3_rhythm_end_tick(n3_rhythm_t *rhythm); /* 1 when a heartbeat is due, else 0 */
+/* The heartbeat: `cards` holds the hosted senders' cards one after the other (N3_CARD_BYTES each, in the order of
+ * n3_rhythm_start). */
+int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t *out, size_t out_len, size_t *written);
+/* Checks a heartbeat as a receiver must; its entries (sender id, sender type, card) follow at 9 + 18 k. */
+int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, uint8_t *count);
 
 /* --- a node and its tick (arithmetic.md, section 16) --------------------------------------------------------------- */
 
-#define N3_CARD_BYTES 16
-#define N3_HEARTBEAT_BYTES (N3_HEADER_BYTES + N3_CARD_BYTES)
 #define N3_FLAG_NOVELTY 1
 #define N3_FLAG_PEER 2
 #define N3_FLAG_CROSS 4
@@ -343,12 +372,12 @@ typedef struct {
     uint16_t units, core_version, shadow_version;
     uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
     uint8_t has_shadow, has_peers, has_projections, has_canaries;
-    uint8_t peer_slot[N3_MAX_SENDERS]; /* listening sender index -> its kept-message slot, or N3_NOT_A_PEER */
+    uint8_t kept_slot[N3_MAX_SENDERS]; /* listening sender index -> its kept-message slot, or N3_NOT_KEPT */
 } n3_node_t;
 
-/* A node's memory between ticks (about 4 KB, plus 254 bytes per kept peer message). */
+/* A node's memory between ticks (about 4 KB, plus 254 bytes per kept message). */
 typedef struct {
-    n3_rhythm_t rhythm;
+    n3_counters_t counters;
     uint32_t muted;
     uint8_t started, class_sent, on_shadow, canary_drift, canary_alarm, has_prev;
     uint8_t check_due; /* a canary check at the start of the next tick (arithmetic.md, section 14) */
@@ -358,16 +387,16 @@ typedef struct {
     n3_alarm_t alarms[3];
     int16_t z[N3_MAX_UNITS], z_prev[N3_MAX_UNITS], z_sent[N3_MAX_UNITS], partner_z[N3_MAX_UNITS];
     uint8_t codes[N3_MAX_UNITS];
-    uint8_t kept[N3_MAX_PEERS][N3_RADIO_FRAME_BYTES]; /* each peer's last ports message (arithmetic.md, 12) */
-    uint8_t kept_len[N3_MAX_PEERS];
-    uint32_t heard_at[N3_MAX_PEERS];                  /* the tick counter when that peer was last heard */
+    uint8_t kept[N3_MAX_KEPT][N3_RADIO_FRAME_BYTES]; /* each sender's last ports message (arithmetic.md, 12) */
+    uint8_t kept_len[N3_MAX_KEPT];
+    uint32_t heard_at[N3_MAX_KEPT];                  /* the tick counter when that sender was last heard */
     int32_t features[2 * N3_MAX_UNITS];
 } n3_node_state_t;
 
 /* What one tick did. */
 typedef struct {
     uint8_t cls, confidence;
-    uint8_t sent;  /* 0, N3_KIND_PORTS or N3_KIND_HEARTBEAT */
+    uint8_t sent;  /* 0 or N3_KIND_PORTS: heartbeats are the device's */
     uint8_t valid; /* N3_VALID_*: which listening scores have a value this tick */
     uint8_t fired; /* a bit per alarm (1 << N3_ALARM_*) that fired this tick */
     uint32_t novelty, peer_deviation, cross_distance;
@@ -380,8 +409,9 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len);
 void n3_node_start(const n3_node_t *node, n3_node_state_t *state);
 
 /* One tick: `input` is the sensor frame; `heard` the messages that arrived since the last tick (any bytes: they
- * are checked). `scratch` holds node->scratch_bytes. A transmission, if any, is written to `out` (at most
- * n3_message_size bytes) and *written is its length, else 0. */
+ * are checked). `scratch` holds node->scratch_bytes. A ports message, if the node sends one, is written to `out` (at
+ * most n3_message_size bytes) and *written is its length, else 0. A node decides only for itself and sends no
+ * heartbeat: deciding for the network is a resolver's job, keeping time the device's. */
 int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input, const uint8_t *const *heard,
                  const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
                  size_t out_len, size_t *written, n3_report_t *report);
@@ -400,9 +430,59 @@ int n3_node_unmute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender
 void n3_node_recalibrate(const n3_node_t *node, n3_node_state_t *state);
 
 /* Fragment k of the node's calibration update (n3_calibration_fragments(&node->calibration) of them). Each one is a
- * transmission: it takes a sequence number and resets the Rhythm Machine's silent count. */
+ * transmission: it takes a sequence number; tell the device's Rhythm Machine (n3_rhythm_transmitted). */
 int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, uint8_t *out, size_t out_len,
                     size_t *written);
+
+/* --- a resolver and its tick (arithmetic.md, section 16b) --------------------------------------------------------- */
+
+#define N3_DECISION_BYTES (N3_HEADER_BYTES + N3_CARD_BYTES) /* protocol.md, section 6 */
+#define N3_NO_DECISION 255
+#define N3_ROLE_ACTIVE 1
+#define N3_MAX_KNOWN_RESOLVERS 4 /* known resolvers of the task: the first four it learns of */
+
+/* A resolver as its bundle describes it (RECEIVER with classes, RESOLVER): constant. */
+typedef struct {
+    n3_receiver_t receiver;
+    uint8_t sender_id, task, heartbeat_ticks, period_tenths;
+} n3_resolver_t;
+
+/* A resolver's memory between ticks (about 2.3 KB, plus 254 bytes per sender it listens to). */
+typedef struct {
+    uint32_t mark;
+    n3_counters_t counters;
+    uint32_t muted; /* a bit per sender, by position in the RECEIVER section */
+    uint8_t kept[N3_MAX_KEPT][N3_RADIO_FRAME_BYTES]; /* each sender's last ports message */
+    uint8_t kept_len[N3_MAX_KEPT];
+    uint32_t heard_at[N3_MAX_KEPT]; /* the tick counter when that sender was last heard; 0 = never */
+    uint8_t known_id[N3_MAX_KNOWN_RESOLVERS];
+    uint32_t known_at[N3_MAX_KNOWN_RESOLVERS];
+    uint8_t n_known, active, has_announced, announced, decision, used;
+    int32_t features[2 * N3_MAX_UNITS];
+} n3_resolver_state_t;
+
+/* What one tick did. */
+typedef struct {
+    uint8_t decision; /* N3_NO_DECISION when no kept message qualified */
+    uint8_t role;     /* N3_ROLE_ACTIVE, or 0 on standby */
+    uint8_t used;     /* senders pooled in the decision */
+    uint8_t sent;     /* 0 or N3_KIND_DECISION */
+    uint8_t card[N3_CARD_BYTES];
+} n3_resolver_report_t;
+
+/* As for a node: arguments are checked, a state n3_resolver_start did not prepare gives N3_ERR_STATE, and a refused call
+ * changes nothing. A resolver listens to at most N3_MAX_KEPT senders (N3_ERR_UNSUPPORTED otherwise). */
+int n3_resolver_open(n3_resolver_t *resolver, const uint8_t *bundle, size_t len);
+void n3_resolver_start(const n3_resolver_t *resolver, n3_resolver_state_t *state);
+
+/* One tick on the messages heard since the last one, its device's nodes' messages of this tick included. A decision
+ * message, when one is due, is written to `out` (N3_DECISION_BYTES) and *written is its length, else 0. */
+int n3_resolver_step(const n3_resolver_t *resolver, n3_resolver_state_t *state, const uint8_t *const *heard,
+                     const size_t *heard_len, size_t n_heard, uint8_t *out, size_t out_len, size_t *written,
+                     n3_resolver_report_t *report);
+int n3_resolver_mute(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t sender_id);
+int n3_resolver_unmute(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t sender_id);
+void n3_resolver_card(const n3_resolver_t *resolver, const n3_resolver_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
 #ifdef __cplusplus
 }

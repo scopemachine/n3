@@ -6,8 +6,9 @@ import numpy as np
 
 from n3.quant import fixed_point_u16
 
-NODE_IMAGERY, NODE_SOUND, NODE_SOUND_BAND = 1, 2, 3
-KIND_PORTS, KIND_HEARTBEAT, KIND_CALIBRATION, KIND_PROJECTED = 1, 2, 3, 4
+NODE_IMAGERY, NODE_SOUND, NODE_SOUND_BAND = 1, 2, 3          # sender types (protocol.md, section 2): nodes,
+SENDER_DEVICE, SENDER_RESOLVER = 4, 5                         # a device, a resolver
+KIND_PORTS, KIND_HEARTBEAT, KIND_CALIBRATION, KIND_PROJECTED, KIND_DECISION = 1, 2, 3, 4, 5
 PORT_COLUMNAR, PORT_WIDE = 1, 2
 RESERVED, EXTENSION = 0, 255
 CODE_MAX = 15
@@ -101,11 +102,21 @@ def unpack_codes(packed, d):
 @dataclass(frozen=True)
 class Header:
     sender_id: int
-    node_type: int
+    node_type: int          # the sender type: a kind of node, a device or a resolver
     sequence: int
     confidence: int
     kind: int
     trace_id: int
+
+    def pack(self):
+        return _HEADER.pack(self.sender_id, self.node_type, self.sequence, self.confidence, self.kind, self.trace_id)
+
+    @classmethod
+    def unpack(cls, data):
+        """The header at the start of a message; ValueError if the message is shorter than one."""
+        if len(data) < HEADER_BYTES:
+            raise ValueError("a message is at least a header")
+        return cls(*_HEADER.unpack_from(data))
 
 
 def message_size(port_counts):

@@ -4,11 +4,15 @@
 
   slice_v1     two imagery senders (the developed core) and a receiver reading the digit; then each sender's
                calibration update and the tables a receiver rebuilds from it
-  node_v1      360 ticks of one imagery node with two peers and a sound partner: scenes that stay and change,
-               lost and broken messages, a brightened camera from tick 200, the partner's microphone dead from
-               225, a peer muted at 250 and unmuted at 280, canary checks and a rollback at 300-320, a
-               recalibration at 340. The node starts on an adapted (perturbed) core, which its first tick's canary
-               check rolls back to the shadow (the developed core).
+  node_v1      360 ticks of one imagery node (sender 4) on a device of its own, with two peers and a sound
+               partner: scenes that stay and change, lost and broken messages, the peers' device heartbeats, a
+               brightened camera from tick 200, the partner's microphone dead from 225, a peer muted at 250 and
+               unmuted at 310, canary checks and a rollback at 300-320, a recalibration at 340. The node starts on an
+               adapted (perturbed) core, which its first tick's canary check rolls back to the shadow (the developed
+               core).
+  resolver_v1  360 ticks of a resolver (sender 24) on a device of its own, hearing what node_v1's node hears:
+               resolver 20 of its task announces decisions at 150-159 and appears in a heartbeat at 190, so it
+               stands by until 40 ticks after; peer 2 is muted at 250 and unmuted at 310.
   liveness_v1  heartbeats of four senders on two links over a jittery link: one sender dies, one link has an outage
 """
 import datetime
@@ -22,12 +26,14 @@ import data
 from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
 from n3.calibration import publish
-from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, liveness_events, run_liveness,
-                            run_node, run_slice,
-                            slots, write_vectors)
+from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, liveness_events,
+                            run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
 from n3.core import quantise_core
 from n3.maintain import canary_drift
-from n3.message import NODE_IMAGERY, NODE_SOUND
+from n3.message import KIND_DECISION, KIND_HEARTBEAT, NODE_IMAGERY, NODE_SOUND, SENDER_DEVICE, SENDER_RESOLVER, Header
+from n3.policy import ResolverPolicy
+from n3.resolver import ResolverParts, to_bundle as resolver_bundle
+from n3.rhythm import Entry, NodeCard, ResolverCard, build_decision, build_heartbeat
 from n3.node import assemble_node, build_node, node_codes, node_messages
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
 from n3.runtime import to_bundle
@@ -36,7 +42,10 @@ OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors"
 EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS, VERSION = 2000, 5000, 56, 0.1, (1, 2), 1
 TICKS, PEERS, PARTNER, PAIRS = 360, (2, 3), 9, 3000
 STILL, FAULT_AT, MISMATCH_AT, MUTE_AT, CANARY_AT, BRIGHTER, LOST = (110, 165), 200, 225, 250, 300, 0.3, 0.1
-UNMUTE_AT, RECALIBRATE_AT = 280, 340
+UNMUTE_AT, RECALIBRATE_AT = 310, 340
+NODE_ID, NODE_DEVICE, PEERS_DEVICE = 4, 40, 30    # the node and its device; the device hosting peers 2 and 3
+RESOLVER_ID, RESOLVER_DEVICE, OTHER_RESOLVER, TASK = 24, 60, 20, 1
+RESOLVER_HEARD, RESOLVER_BEAT = (150, 160), 190  # resolver 20 announces at 150-159, its device beats at 190
 NODE_ALARM = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)      # the rule on a short stream
 NOVELTY_CALIBRATE = 40     # novelty takes one value per ports message: fewer values in the short stream
 
@@ -118,7 +127,7 @@ def node_set(img, snd):
     node = build_node(trunk, images[:EXPERIENCE])
     partner = build_node(data.sound_core(), clips[~held_out])
     views = np.stack([second_view(images[:EXPERIENCE], rng, 0.05) for _ in PEERS], 1)
-    parts = assemble_node(node, images[:EXPERIENCE], head, 1, NODE_IMAGERY, peers=[(p, node) for p in PEERS], peer_views=views,
+    parts = assemble_node(node, images[:EXPERIENCE], head, NODE_ID, NODE_IMAGERY, peers=[(p, node) for p in PEERS], peer_views=views,
                           partner=(PARTNER, partner, images, clips[clip_for(image_digit, ~held_out)]), alarm=NODE_ALARM,
                           preset_peer_levels=True, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
     core, strength, drift = adapted_core(trunk, node, parts.head, parts.canaries, images[:EXPERIENCE], rng)
@@ -135,6 +144,12 @@ def node_set(img, snd):
     heard_clips = clips[clip_for(digits, held_out)]
     heard_clips[MISMATCH_AT:] = 0                                                     # the partner's microphone dies
     heard.append(node_messages(partner, heard_clips, PARTNER, NODE_SOUND))
+    beats = [b""] * TICKS                                                             # the peers' device, every 20 ticks
+    for t in range(10, TICKS, 20):
+        card = NodeCard(1, 0, t + 1, t // 2, 0, 0, 20, 32, 32, 32).pack()
+        beats[t] = build_heartbeat(Header(PEERS_DEVICE, SENDER_DEVICE, t // 20, 0, KIND_HEARTBEAT, t),
+                                   [Entry(p, NODE_IMAGERY, card) for p in PEERS])
+    heard.append(beats)
     heard = np.stack([slots(m) for m in heard], 1)
     heard[rng.random(heard.shape[:2]) < LOST, 0] = 0                                  # lost messages
     heard[50, 0, 0] = 60                                                              # cut short
@@ -144,7 +159,8 @@ def node_set(img, snd):
     ops = np.zeros(TICKS, np.uint8)
     ops[MUTE_AT], ops[CANARY_AT], ops[CANARY_AT + 1], ops[CANARY_AT + 20] = OP_MUTE, OP_CANARIES, OP_ROLLBACK, OP_CANARIES
     ops[UNMUTE_AT], ops[RECALIBRATE_AT] = OP_UNMUTE, OP_RECALIBRATE
-    bundles, given, settings = {"node.n3b": to_bundle(parts)}, {"inputs": own, "ops": ops, "heard": heard}, {"mute": PEERS[0]}
+    bundles, given = {"node.n3b": to_bundle(parts)}, {"inputs": own, "ops": ops, "heard": heard}
+    settings = {"mute": PEERS[0], "device": NODE_DEVICE}
     write_vectors(OUT / "node_v1", "node", given, settings, bundles, provenance(
         core=f"developed imagery core, weights disturbed by {strength} sd (canary drift {drift}/255); shadow: the developed core",
         partner="fixtures/cores.npz sound core on fixtures/sound.npz", alarm_rule=f"window 20, hold 10, 3 sd, calibrate 100 (novelty {NOVELTY_CALIBRATE})"))
@@ -154,16 +170,48 @@ def node_set(img, snd):
     fired, flags = report[:, 4], report[:, 31]
     ticks = {name: np.flatnonzero(fired & bit).tolist() for name, bit in (("novelty", 1), ("peer deviation", 2), ("cross-modal", 4))}
     print(f"node_v1: bundle {len(bundles['node.n3b']):,} B; sent {np.sum(lengths == 138)} ports messages, "
-          f"{np.sum(lengths == 24)} heartbeats, silent on {np.sum(lengths == 0)} ticks; alarms fired at ticks {ticks}", flush=True)
+          f"{np.sum(lengths == 27)} heartbeats, silent on {np.sum(lengths == 0)} ticks; alarms fired at ticks {ticks}", flush=True)
     # The adapted core disagrees with its peers from the start; the brighter camera (tick 200) must show in novelty,
     # the dead microphone (tick 225) in the cross-modal distance.
-    assert {0, 24, 138} == set(lengths.tolist()) and all(ticks.values()) and min(ticks["novelty"]) >= FAULT_AT and min(ticks["cross-modal"]) >= MISMATCH_AT
+    assert {0, 27, 138} == set(lengths.tolist()) and all(ticks.values()) and min(ticks["novelty"]) >= FAULT_AT and min(ticks["cross-modal"]) >= MISMATCH_AT
     assert flags[0] & 8 and flags[0] & 16                     # the first tick's check catches the adapted core and rolls back
     assert not flags[CANARY_AT] & 8 and flags[CANARY_AT + 1] & 16  # on the shadow core the canaries pass
     assert flags[RECALIBRATE_AT] & 32 and not flags[RECALIBRATE_AT - 1] & 32
     stuck = np.flatnonzero(flags & 64)                                                # the still stretch repeats exactly
     assert len(stuck) and stuck.min() >= STILL[0] + 20 and stuck.max() < STILL[1]
     assert (report[:, 3] == 0).any() and (report[:, 3] == 3).any()
+    resolver_set(parts, heard, ops, rng)
+
+
+def resolver_set(node_parts, node_heard, node_ops, rng):
+    """A resolver listening to whom node_v1's node listens to, with a random 10-class readout over their groups."""
+    readout = rng.integers(-60, 61, (node_parts.peers.weights.shape[0], 10)).astype(np.int8)
+    receiver = replace(node_parts.peers, weights=readout, bias=np.zeros(10, np.int32))
+    parts = ResolverParts(receiver, ResolverPolicy(RESOLVER_ID, TASK, 20, 20))
+    other = [b""] * TICKS                                                             # resolver 20, a lower id of the task
+    for t in range(*RESOLVER_HEARD):
+        card = ResolverCard(TASK, 3, 1, 3, t + 1, t - RESOLVER_HEARD[0] + 1, 20)
+        other[t] = build_decision(Header(OTHER_RESOLVER, SENDER_RESOLVER, t, 0, KIND_DECISION, t), card)
+    card = ResolverCard(TASK, 3, 0, 3, RESOLVER_BEAT + 1, 10, 20).pack()
+    other[RESOLVER_BEAT] = build_heartbeat(Header(PEERS_DEVICE + 1, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, RESOLVER_BEAT),
+                                           [Entry(OTHER_RESOLVER, SENDER_RESOLVER, card)])
+    heard, other = node_heard.copy(), slots(other)
+    heard[:, 3] = np.where((other[:, 0] > 0)[:, None], other, node_heard[:, 3])    # else the peers' device heartbeats
+    ops = np.where(np.isin(node_ops, (OP_MUTE, OP_UNMUTE)), node_ops, 0).astype(np.uint8)
+    bundles, given = {"resolver.n3b": resolver_bundle(parts)}, {"ops": ops, "heard": heard}
+    settings = {"mute": PEERS[0], "device": RESOLVER_DEVICE}
+    write_vectors(OUT / "resolver_v1", "resolver", given, settings, bundles, provenance(
+        readout="random int8, 10 classes, seed of node_v1's generator", heard="node_v1's heard slots; slot 3: resolver 20"))
+    out = run_resolver(bundles, given, settings)
+    lengths, report = out["out"][:, 0], out["report"]
+    decision, role, used = report[:, 0], report[:, 1], report[:, 2]
+    standby = np.flatnonzero(role == 0)
+    print(f"resolver_v1: bundle {len(bundles['resolver.n3b']):,} B; {np.sum(lengths == 24)} decisions, "
+          f"{np.sum(lengths == 27)} heartbeats; on standby at ticks {standby.min()}-{standby.max()}", flush=True)
+    assert (role[:RESOLVER_HEARD[0]] == 1).all() and (role[RESOLVER_HEARD[0]:RESOLVER_BEAT + 41] == 0).all()
+    assert (role[RESOLVER_BEAT + 41:] == 1).all() and len(standby) == RESOLVER_BEAT + 41 - RESOLVER_HEARD[0]
+    assert (used[MUTE_AT:UNMUTE_AT] <= 2).all() and (used[UNMUTE_AT:UNMUTE_AT + 5] == 3).any()
+    assert {0, 24, 27} == set(lengths.tolist()) and (decision != 255).all()
 
 
 # --- liveness --------------------------------------------------------------------------------------------------

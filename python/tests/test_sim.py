@@ -11,7 +11,8 @@ from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, NODE_SOUND, par
 from n3.node import assemble_node
 from n3.receiver import Receiver, sender_table
 from n3.rhythm import FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, NodeCard
-from n3.sim import Member, Network, Trace, blame_first_alarm, blame_partner, blame_standout, card_fields, same_kind
+from n3.sim import (Member, Network, Trace, blame_first_alarm, blame_partner, blame_standout, card_fields, same_kind,
+                    summarise_runs)
 from tests.helpers import ALARM, PARTNER, PEERS, SENDER, demo, noisy, partner_view, steady
 from tests.test_core import smooth_images
 
@@ -101,11 +102,12 @@ def test_a_link_that_is_down_carries_nothing_either_way():
     assert sorted(record["nodes"][SENDER]["heard"]) == [PEERS[0]] and record["nodes"][SENDER]["valid"] == 1
 
 
-def test_a_heartbeat_is_delivered_too_and_carries_the_node_card():
+def test_a_devices_heartbeat_is_delivered_too_and_carries_its_nodes_card():
     net, scene = network(), smooth_images(1, seed=33)[0]
     records = [net.step(inputs(scene)) for _ in range(21)]
     beat = records[20]["nodes"][SENDER]
     assert beat["sent"] == KIND_HEARTBEAT and beat["card"]["uptime"] == 21 and SENDER in records[20]["receiver"]["heard"]
+    assert records[20]["devices"][net.device_of(SENDER)]["heartbeat"] and not records[19]["devices"][net.device_of(SENDER)]["heartbeat"]
 
 
 # --- the receiver ----------------------------------------------------------------------------------------------------
@@ -242,3 +244,33 @@ def test_the_trace_is_json_and_keeps_an_input_only_when_it_changes():
     first, second = data["ticks"]
     assert len(first["inputs"][str(SENDER)]) == 264 and second["inputs"] == {}       # base64 of 196 bytes
     assert first["truth"] == 1 and first["nodes"][str(SENDER)]["sent"] == KIND_PORTS
+
+
+# --- the resolver role ------------------------------------------------------------------------------------------------
+
+def test_the_lowest_live_resolver_acts_and_a_standby_takes_over_across_a_link_outage():
+    from tests.test_resolver import resolver_parts
+    low, high = 20 + SENDER, 20 + PEERS[1]                                       # hosted by cameras 1 and 3
+    cameras = [replace(m, resolver=resolver_parts(sender_id=20 + m.id)) if m.id in (SENDER, PEERS[1]) else m for m in members()]
+    net, scenes = Network(cameras, receiver()), smooth_images(140, seed=66)
+    before = run(net, scenes[:20])
+    assert before[-1]["resolvers"][low]["role"] == 1 and before[-1]["resolvers"][high]["role"] == 0
+    assert before[-1]["resolvers"][low]["device"] == net.device_of(SENDER)
+    outage = run(net, scenes[20:90], links_down={LINK_OF[SENDER]})               # camera 3 cannot hear camera 1
+    active = [k for k, r in enumerate(outage) if r["resolvers"][high]["role"] == 1]
+    assert active and active[0] <= 45                                            # within about 2 x heartbeat ticks
+    after = run(net, scenes[90:])
+    assert after[-1]["resolvers"][high]["role"] == 0 and after[-1]["resolvers"][low]["role"] == 1   # 23 steps back
+    assert set(after[-1]["resolvers"]) == {low, high}
+
+
+# --- several seeds ----------------------------------------------------------------------------------------------------
+
+def test_summarise_runs_gives_each_measure_its_mean_spread_and_range_over_the_runs_that_have_it():
+    runs = [{"accuracy": 90.0, "tick": None}, {"accuracy": 100.0, "tick": 186}, {"accuracy": 95.0, "tick": 190}]
+    summary = summarise_runs(runs)
+    assert list(summary) == ["accuracy", "tick"]                                # in the order the measures first appear
+    assert summary["accuracy"] == {"n": 3, "mean": 95.0, "sd": 5.0, "min": 90.0, "max": 100.0}
+    assert summary["tick"] == {"n": 2, "mean": 188.0, "sd": pytest.approx(2.828, abs=1e-3), "min": 186, "max": 190}
+    assert summarise_runs([{"x": 7}])["x"]["sd"] == 0.0                          # one run: no spread
+    assert summarise_runs([{"x": None}])["x"] == {"n": 0, "mean": None, "sd": None, "min": None, "max": None}

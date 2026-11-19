@@ -1,6 +1,8 @@
 # n³ wire protocol (v0, message part)
 
-Status: draft 3 (16 Nov 2026). Covers the v0 ports message, the heartbeat and node card, and the calibration update.
+Status: draft 4 (19 Nov 2026). Covers the v0 ports message, the device heartbeat with its cards, the resolver's
+decision and the calibration update. Who sends what: nodes send ports messages and calibration updates, resolvers
+decisions, devices heartbeats (`arithmetic.md`, sections 16 to 16c).
 
 All multi-byte fields are **little-endian**. There is no CRC (E2c); lost messages are handled by the network.
 
@@ -9,22 +11,23 @@ All multi-byte fields are **little-endian**. There is no CRC (E2c); lost message
 | Offset | Size | Field | Meaning |
 | --- | --- | --- | --- |
 | 0 | 1 | sender id | Unique within a network |
-| 1 | 1 | node type | Registry below |
+| 1 | 1 | sender type | Registry below: a kind of node, a device or a resolver |
 | 2 | 2 | sequence number | Counts the sender's messages; wraps at 65,536 |
 | 4 | 1 | confidence | The node's own head margin (top-1 minus top-2 probability) in 1/255 (`arithmetic.md`, section 10); 0 if the node has no head |
 | 5 | 1 | kind | Registry below |
-| 6 | 2 | trace id | One per event at the node that sensed it: its tick counter mod 65,536 |
+| 6 | 2 | trace id | One per event at the sender: its tick counter mod 65,536 (a node's, a resolver's, or the device's for a heartbeat) |
 
 ## 2. Registries
 
 In every registry 0 is reserved (never sent) and 255 means "unknown / extension".
 
-| Node type | Value | | Kind | Value | | Port id | Value |
+| Sender type | Value | | Kind | Value | | Port id | Value |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| imagery | 1 | | ports (v0) | 1 | | columnar | 1 |
-| sound, imagery template | 2 | | heartbeat | 2 | | wide-field | 2 |
-| sound, band template | 3 | | calibration update | 3 | | | |
-| | | | projected (candidate) | 4 | | | |
+| imagery node | 1 | | ports (v0) | 1 | | columnar | 1 |
+| sound node, imagery template | 2 | | heartbeat (device) | 2 | | wide-field | 2 |
+| sound node, band template | 3 | | calibration update | 3 | | | |
+| device | 4 | | projected (candidate) | 4 | | | |
+| resolver | 5 | | decision (resolver) | 5 | | | |
 
 ## 3. Ports message (kind 1)
 
@@ -46,10 +49,24 @@ sender's published `port_scale`.
 A message shorter than its header, a section running past the end of the message, a count of 0, a repeated port
 id, or kind 0. A receiver ignores kinds and port ids it does not know (it skips the section using its count).
 
-## 5. Heartbeat (kind 2) and node card
+## 5. Heartbeat (kind 2) and cards
 
-Header, then the 16-byte node card: **24 bytes**. The Rhythm Machine sends one after `heartbeat ticks` ticks
-without any transmission (`arithmetic.md`, sections 11 and 16).
+One heartbeat per **device**, for everything it hosts: its Rhythm Machine sends one when any hosted sender has been
+silent for `heartbeat ticks` ticks (`arithmetic.md`, section 16c), with a card for every node and resolver on the
+device, in ascending sender id.
+
+| Size | Field |
+| --- | --- |
+| 8 | header: sender id = the device's, sender type 4 (device), kind 2, confidence 0, trace id = the device's tick |
+| 1 | count n (1–13) |
+| 18 × n | entries: sender id (1), sender type (1), card (16) |
+
+A heartbeat is **9 + 18 n bytes**: 27 for a device with one node, 243 for 13 senders (the most a 250-byte radio frame
+carries). A receiver rejects one whose length is not 9 + 18 n, with n = 0 or n > 13, or that lists a sender twice.
+For liveness it is an arrival for the device and for every sender it lists, each with the heartbeat period of its
+card (byte 12 in both cards).
+
+**Node card** (sender types 1 to 3):
 
 | Offset | Size | Field | Meaning |
 | --- | --- | --- | --- |
@@ -59,7 +76,7 @@ without any transmission (`arithmetic.md`, sections 11 and 16).
 | 8 | 2 | messages sent | Ports messages; wraps |
 | 10 | 1 | canary drift | Mean total-variation distance in 1/255 (`arithmetic.md`, section 14) |
 | 11 | 1 | status flags | Below |
-| 12 | 1 | heartbeat period | In tenths of a second (0 = unknown): what receivers expect until they have learnt the rhythm |
+| 12 | 1 | heartbeat period | In tenths of a second (0 = unknown): what receivers expect until they have learnt the rhythm; the device's |
 | 13 | 1 | novelty | Health byte: 32 = the usual level (`arithmetic.md`, section 13) |
 | 14 | 1 | peer deviation | Health byte |
 | 15 | 1 | cross-modal distance | Health byte |
@@ -75,7 +92,27 @@ without any transmission (`arithmetic.md`, sections 11 and 16).
 
 The health-byte scale and the flags are a proposal (the brief left the quantisation open).
 
-## 6. Calibration update (kind 3)
+**Resolver card** (sender type 5):
+
+| Offset | Size | Field | Meaning |
+| --- | --- | --- | --- |
+| 0 | 1 | task | The decision it serves; resolvers of one task succeed each other (`arithmetic.md`, section 16b) |
+| 1 | 1 | decision | The class it decided; 255 = none |
+| 2 | 1 | role flags | bit 0: active; bits 1–7 reserved (0) |
+| 3 | 1 | senders used | How many senders' messages the decision pooled |
+| 4 | 4 | uptime | Ticks since the resolver started |
+| 8 | 2 | decisions sent | Decision messages; wraps |
+| 10 | 2 | reserved | 0 |
+| 12 | 1 | heartbeat period | As in a node card |
+| 13 | 3 | reserved | 0 |
+
+## 6. Decision (kind 5)
+
+Sent by an active resolver when its decision changes and when it becomes active (`arithmetic.md`, section 16b):
+the header (sender id = the resolver's, sender type 5, kind 5, confidence 0), then its resolver card: **24 bytes**.
+A receiver rejects a decision message of any other length.
+
+## 7. Calibration update (kind 3)
 
 What a receiver needs to standardise a sender's codes: per unit, its usual code and spread (`arithmetic.md`,
 section 7b), two bytes per unit. A node sends it when its code changes (a new core installed; after
@@ -96,8 +133,8 @@ packet and a receiver needs no reassembly buffer:
 
 A fragment is 13 + 2n bytes. A node's units go out in consecutive fragments of 118 units, the last one shorter:
 the imagery node's 252 units take 3 fragments (249 + 249 + 45 = 543 bytes); the band node's 228 take 2. Each
-fragment is a transmission: it takes a sequence number and resets the Rhythm Machine's silent count. Its trace id
-is the node's tick count (ticks so far) mod 65,536.
+fragment is a transmission of the node: it takes a sequence number, and the device's Rhythm Machine counts it as the
+node not being silent. Its trace id is the node's tick count (ticks so far) mod 65,536.
 
 A receiver rejects a fragment whose length is not 13 + 2n, or with n = 0 or n > 118. It ignores one from a
 sender it does not listen to, or whose units run past that sender's. Otherwise it writes the derived gain and

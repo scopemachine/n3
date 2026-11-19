@@ -12,9 +12,9 @@ float cores with v0 messages; it is used as is and still has to be re-measured o
 | Spread floor | 0.01 × median std | brief 3.4 | int8: same |
 | Published calibration | per unit: mean in 1/16 code step, spread on a log scale (16 steps per octave); fragments of 118 units | design, 16 Nov 2026 (option A: per-unit spread published) | int8 |
 | Send threshold θ | 0.85, with the surprise trigger | E2b part 1 | **float** |
-| Heartbeat after | 20 silent ticks | E2b | **float** |
+| Heartbeat after | 20 silent ticks of any sender on the device; one heartbeat per device | E2b; one per device: design, 19 Nov 2026 | **float** |
 | Liveness Φ | 3.32 (factor 1957 / 256), minimum history 10 | E2b part 2 | **float**; the device's running mean replaces E2b's last-100-gaps window and was not compared on E2b's links |
-| Link grouping | half of the link's recently heard senders quiet > 3 periods, horizon 120 s | E2b addendum | **float** |
+| Link grouping | half of the link's recently heard senders quiet (> 3 periods; suspected while the period is unknown), horizon 120 s | E2b addendum | **float** |
 | Receiver pooling | mean over the senders present | E2b part 3, E6 | int8: the rule is exact in integers |
 | Novelty | 10 directions | E3 follow-up | int8: basis fitted on integer-pipeline messages at export |
 | Cross-modal projection | CCA, 10 dimensions, regularisation 1e-3 | E3 | int8: fitted on integer-pipeline messages at export |
@@ -27,6 +27,7 @@ float cores with v0 messages; it is used as is and still has to be re-measured o
 | Stuck input | identical for `heartbeat_ticks` ticks | design, 18 Nov 2026 (N3_Beyond 2.1) | – |
 | Canary checks | at the first tick, at the tick after a peer-deviation or cross-modal alarm fired, on request; a failed check rolls back | design, 19 Nov 2026 (N3_Beyond 2.4; E1c, E3 step 5) | – |
 | Release from quarantine (probation) | own peer-deviation level at or below its threshold for `hold` values in a row; decided above the node | design, 19 Nov 2026 (N3_Beyond 2.6) | **float**, provisional |
+| Resolver succession | per task, the lowest sender id acts; steps back while a lower-id resolver of its task was heard within 2 × heartbeat_ticks | design, 19 Nov 2026 (N3_Beyond 3.2, 4.2) | – |
 | Quarantine | leave the blamed sender out, move to the level without it, restart the window | E7b (2 of 5 seeds) | **float**, provisional |
 | Node-card health byte | level × 32 / usual level | proposed with the spec | – |
 

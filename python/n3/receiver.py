@@ -55,10 +55,11 @@ def standardise(table, codes):
     return np.clip(z, -Z_LIMIT, Z_LIMIT)
 
 
-def pool(receiver, codes, present=None, muted=()):
+def pool(receiver, codes, present=None, muted=(), own=None):
     """codes: sender id -> (n, d) codes of the senders heard; present: sender id -> (n,) bool (default: always);
-    muted: ids of quarantined senders, left out. Returns the features (n, F): per group the mean over the senders
-    present, 0 where nobody is."""
+    muted: ids of quarantined senders, left out; own: a resolver's own z (d,), counted in group 0 as one more sender
+    (arithmetic.md, section 16b). Returns the features (n, F): per group the mean over the senders present, 0 where
+    nobody is."""
     n = len(next(iter(codes.values()))) if codes else 1
     sizes = receiver.group_sizes
     total = [np.zeros((n, d), np.int64) for d in sizes]
@@ -69,6 +70,9 @@ def pool(receiver, codes, present=None, muted=()):
         here = np.ones(n, bool) if present is None else np.asarray(present[s.sender_id], bool)
         total[s.group] += np.where(here[:, None], standardise(s, codes[s.sender_id]), 0)
         count[s.group] += here[:, None]
+    if own is not None:
+        total[0] += np.asarray(own, np.int64)
+        count[0] += 1
     means = [np.where(c > 0, (2 * t + c) // np.maximum(2 * c, 1), 0) for t, c in zip(total, count)]
     return np.concatenate(means, 1)
 

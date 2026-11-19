@@ -1,12 +1,17 @@
-"""The Rhythm Machine, the node card and the send policy (protocol.md section 5; arithmetic.md section 11)."""
+"""The Rhythm Machine of a device, the cards, the heartbeat and the decision message, and the send policy
+(protocol.md sections 5 and 6; arithmetic.md sections 11 and 16c)."""
 import pytest
 
-from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, Header
+from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, SENDER_DEVICE, SENDER_RESOLVER, Header
 from n3.policy import change_threshold, squared_change
-from n3.rhythm import NodeCard, RhythmMachine, build_heartbeat, parse_heartbeat
+from n3.rhythm import (DECISION_BYTES, Counters, Entry, NodeCard, ResolverCard, RhythmMachine, build_decision,
+                       build_heartbeat, heartbeat_bytes, parse_decision, parse_heartbeat)
 
 CARD = NodeCard(core_version=0x0102, shadow_version=3, uptime=0x0A0B0C0D, messages_sent=5, canary_drift=6, flags=7,
                 heartbeat_period=20, novelty=32, peer_deviation=33, cross_modal=34)
+RESOLVER_CARD = ResolverCard(task=7, decision=3, role=1, used=4, uptime=0x01020304, decisions_sent=0x0506,
+                             heartbeat_period=20)
+DEVICE = 50
 
 
 def test_the_node_card_is_16_little_endian_bytes():
@@ -14,35 +19,112 @@ def test_the_node_card_is_16_little_endian_bytes():
     assert NodeCard.unpack(CARD.pack()) == CARD
 
 
-def test_a_heartbeat_is_a_header_and_a_card_in_24_bytes():
-    header = Header(4, NODE_IMAGERY, 9, 200, KIND_HEARTBEAT, 77)
-    data = build_heartbeat(header, CARD)
-    assert len(data) == 24 and parse_heartbeat(data) == (header, CARD)
+def test_the_resolver_card_is_16_bytes_with_the_period_where_the_node_card_has_it():
+    assert RESOLVER_CARD.pack() == bytes([7, 3, 1, 4, 4, 3, 2, 1, 6, 5, 0, 0, 20, 0, 0, 0])
+    assert ResolverCard.unpack(RESOLVER_CARD.pack()) == RESOLVER_CARD
+    assert RESOLVER_CARD.pack()[12] == CARD.pack()[12] == 20
+
+
+def test_a_heartbeat_carries_one_entry_per_hosted_sender_in_9_plus_18_n_bytes():
+    header = Header(DEVICE, SENDER_DEVICE, 9, 0, KIND_HEARTBEAT, 77)
+    entries = (Entry(1, NODE_IMAGERY, CARD.pack()), Entry(21, SENDER_RESOLVER, RESOLVER_CARD.pack()))
+    data = build_heartbeat(header, entries)
+    assert len(data) == heartbeat_bytes(2) == 45 and data[8] == 2 and data[9:11] == bytes([1, NODE_IMAGERY])
+    assert parse_heartbeat(data) == (header, entries)
+    assert heartbeat_bytes(1) == 27 and heartbeat_bytes(13) == 243
+
+
+@pytest.mark.parametrize("damage", ["cut", "longer", "no entries", "fourteen entries", "a sender twice", "not kind 2"])
+def test_a_malformed_heartbeat_is_rejected(damage):
+    header = Header(DEVICE, SENDER_DEVICE, 9, 0, KIND_HEARTBEAT, 77)
+    entries = [Entry(k + 1, NODE_IMAGERY, CARD.pack()) for k in range(2)]
+    data = {"cut": lambda: build_heartbeat(header, entries)[:-1],
+            "longer": lambda: build_heartbeat(header, entries) + b"\0",
+            "no entries": lambda: build_heartbeat(header, entries)[:8] + b"\0",
+            "fourteen entries": lambda: build_heartbeat(header, [Entry(k + 1, 1, CARD.pack()) for k in range(14)]),
+            "a sender twice": lambda: build_heartbeat(header, [entries[0], entries[0]]),
+            "not kind 2": lambda: build_heartbeat(Header(DEVICE, SENDER_DEVICE, 9, 0, KIND_PORTS, 77), entries)}[damage]
     with pytest.raises(ValueError):
-        parse_heartbeat(build_heartbeat(Header(4, NODE_IMAGERY, 9, 200, KIND_PORTS, 77), CARD))
+        parse_heartbeat(data())
+
+
+def test_a_decision_message_is_a_header_and_a_resolver_card_in_24_bytes():
+    header = Header(21, SENDER_RESOLVER, 4, 0, KIND_DECISION, 9)
+    data = build_decision(header, RESOLVER_CARD)
+    assert len(data) == DECISION_BYTES == 24 and parse_decision(data) == (header, RESOLVER_CARD)
     with pytest.raises(ValueError):
-        parse_heartbeat(data[:-1])
+        parse_decision(data[:-1])
+    with pytest.raises(ValueError):
+        parse_decision(build_decision(Header(21, SENDER_RESOLVER, 4, 0, KIND_HEARTBEAT, 9), RESOLVER_CARD))
 
 
-def test_a_heartbeat_is_due_after_the_silent_ticks_and_any_transmission_resets_the_count():
-    rm = RhythmMachine(heartbeat_ticks=3, period_tenths=20)
-    assert [rm.stayed_silent() for _ in range(3)] == [False, False, True]
-    rm.transmitted(ports_message=False)
-    assert [rm.stayed_silent() for _ in range(2)] == [False, False]
-    rm.transmitted(ports_message=True)                      # a message is also proof of life
-    assert [rm.stayed_silent() for _ in range(3)] == [False, False, True]
+def test_a_senders_counters_give_wrapping_trace_ids_and_count_its_transmissions():
+    counters = Counters(ticks=65535, sequence=65535)
+    assert [counters.tick(), counters.tick()] == [65535, 0] and counters.ticks == 65537
+    assert [counters.transmitted(True), counters.transmitted(False), counters.transmitted(True)] == [65535, 0, 1]
+    assert counters.sent == 2 and counters.sequence == 2
 
 
-def test_sequence_numbers_count_every_transmission_and_messages_sent_only_ports_messages():
-    rm = RhythmMachine(20, 20, sequence=65535)
-    assert [rm.transmitted(True), rm.transmitted(False), rm.transmitted(True)] == [65535, 0, 1]
-    assert rm.messages_sent == 2 and rm.sequence == 2
+# --- the device's Rhythm Machine (arithmetic.md, section 16c) ------------------------------------------------------
+
+def cards(*senders):
+    return {s: CARD.pack() for s in senders}
 
 
-def test_ticks_give_uptime_and_wrapping_trace_ids():
-    rm = RhythmMachine(20, 20, ticks=65535)
-    assert [rm.tick(), rm.tick()] == [65535, 0] and rm.ticks == 65537
+def test_with_one_sender_a_heartbeat_is_due_after_its_silent_ticks_and_any_transmission_resets_the_count():
+    rm = RhythmMachine(DEVICE, heartbeat_ticks=3, period_tenths=20, hosted={1: NODE_IMAGERY})
+    due = []
+    for k in range(7):
+        rm.tick()
+        if k == 3:
+            rm.transmitted(1)
+        due.append(rm.end_tick())
+        if due[-1]:
+            rm.heartbeat(cards(1))
+    assert due == [False, False, True, False, False, False, True]
 
+
+def test_one_heartbeat_serves_every_hosted_sender_when_any_of_them_falls_silent():
+    rm = RhythmMachine(DEVICE, 3, 20, hosted={3: NODE_IMAGERY, 1: NODE_IMAGERY, 21: SENDER_RESOLVER})
+    beats = []
+    for k in range(8):
+        trace = rm.tick()
+        rm.transmitted(1)                                               # sender 1 speaks every tick
+        if k < 2:
+            rm.transmitted(3)
+        if rm.end_tick():
+            beats.append((trace, rm.heartbeat({**cards(1, 3), 21: RESOLVER_CARD.pack()})))
+    assert [trace for trace, _ in beats] == [2, 5]                      # 21 silent from the start, then all reset
+    header, entries = parse_heartbeat(beats[1][1])
+    assert (header.sender_id, header.node_type, header.sequence, header.kind, header.trace_id) == (DEVICE, SENDER_DEVICE, 1, KIND_HEARTBEAT, 5)
+    assert [(e.sender_id, e.sender_type) for e in entries] == [(1, NODE_IMAGERY), (3, NODE_IMAGERY), (21, SENDER_RESOLVER)]
+
+
+def test_the_heartbeat_gives_every_card_the_devices_period():
+    rm = RhythmMachine(DEVICE, 1, 15, hosted={1: NODE_IMAGERY})
+    rm.tick()
+    assert rm.end_tick()
+    entry = parse_heartbeat(rm.heartbeat(cards(1)))[1][0]
+    assert NodeCard.unpack(entry.card).heartbeat_period == 15 and entry.card[:12] == CARD.pack()[:12]
+
+
+def test_the_rhythm_machine_refuses_what_it_does_not_host_or_cannot_carry():
+    with pytest.raises(ValueError):
+        RhythmMachine(DEVICE, 3, 20, hosted={k: NODE_IMAGERY for k in range(1, 15)})     # 14 senders: no frame holds them
+    with pytest.raises(ValueError):
+        RhythmMachine(DEVICE, 3, 20, hosted={})
+    with pytest.raises(ValueError):
+        RhythmMachine(DEVICE, 0, 20, hosted={1: NODE_IMAGERY})
+    rm = RhythmMachine(DEVICE, 3, 20, hosted={1: NODE_IMAGERY, 2: NODE_IMAGERY})
+    with pytest.raises(ValueError):
+        rm.transmitted(9)
+    with pytest.raises(ValueError):
+        rm.heartbeat(cards(1))                                          # sender 2's card is missing
+    with pytest.raises(ValueError):
+        rm.heartbeat({1: CARD.pack(), 2: CARD.pack()[:15]})
+
+
+# --- the send policy (arithmetic.md, section 11) ---------------------------------------------------------------------
 
 def test_the_change_threshold_is_theta_in_summed_squares():
     assert change_threshold(0.85, 252) == int(0.85 ** 2 * 252 * 4096 + 0.5)

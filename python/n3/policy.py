@@ -20,6 +20,15 @@ class Policy:
     shadow_version: int = 0
 
 
+@dataclass(frozen=True)
+class ResolverPolicy:
+    """A resolver's own settings (bundle.md, section 14)."""
+    sender_id: int
+    task: int
+    heartbeat_ticks: int
+    period_tenths: int
+
+
 def change_threshold(theta, units):
     """θ (RMS change in standardised units) as the bound on the summed squared change of z."""
     return int(round_half_away(theta ** 2 * units * Z_ONE ** 2))

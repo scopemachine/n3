@@ -11,7 +11,7 @@
 
 #define SET "node_v1"
 #define TICKS 360
-#define SLOTS 3
+#define SLOTS 4
 #define SLOT 140
 #define INPUT 196
 #ifndef BUNDLE_MUTATIONS
@@ -22,13 +22,16 @@
 #endif
 #define MAX_MESSAGE 300
 
-static uint32_t bundle_words[16384], mutated_words[16384];
+static uint32_t bundle_words[16384], mutated_words[16384], resolver_words[4096];
 static uint8_t inputs[TICKS][INPUT], heard[TICKS][SLOTS][SLOT];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
 static uint8_t *mutated = (uint8_t *)mutated_words;
-static size_t bundle_len;
+static const uint8_t *resolver_bundle = (const uint8_t *)resolver_words;
+static size_t bundle_len, resolver_len;
 static n3_node_t node;
 static n3_node_state_t state;
+static n3_resolver_t resolver;
+static n3_resolver_state_t resolver_state;
 static uint8_t scratch[4096], out[256];
 static uint32_t rng = 2463534242u;
 
@@ -85,7 +88,7 @@ static void test_null_arguments_are_refused_not_followed(void)
                        &report) == N3_ERR_ARGUMENT);
     CHECK(n3_node_step(&node, &state, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        NULL) == N3_ERR_ARGUMENT);
-    CHECK(state.rhythm.ticks == 0); /* every refusal left the node as it was */
+    CHECK(state.counters.ticks == 0); /* every refusal left the node as it was */
     CHECK(step(inputs[0], messages, lengths, 1) == N3_OK); /* a NULL message in the list is skipped */
     CHECK(n3_node_check_canaries(&node, &state, NULL, sizeof scratch) == N3_ERR_ARGUMENT);
     CHECK(n3_node_check_canaries(NULL, &state, scratch, sizeof scratch) == N3_ERR_ARGUMENT);
@@ -173,6 +176,66 @@ static void test_damaged_bundles_are_refused_or_run_safely(void)
     CHECK(refused > 0 && opened > 0); /* the mutations reach both outcomes */
 }
 
+static int resolver_step(const uint8_t *const *messages, const size_t *lengths, size_t n)
+{
+    n3_resolver_report_t report;
+    size_t written = 0;
+    return n3_resolver_step(&resolver, &resolver_state, messages, lengths, n, out, sizeof out, &written, &report);
+}
+
+static void test_damaged_resolver_bundles_are_refused_or_run_safely(void)
+{
+    int k, t, opened = 0, refused = 0;
+    for (k = 0; k < BUNDLE_MUTATIONS; k++) {
+        size_t len = resolver_len;
+        int status;
+        memcpy(mutated, resolver_bundle, resolver_len);
+        mutate(mutated, len);
+        if (next() % 4 == 0) {
+            len = next() % resolver_len;
+        }
+        status = n3_resolver_open(&resolver, mutated, len);
+        CHECK(status == N3_OK || is_error(status));
+        if (status != N3_OK) {
+            refused++;
+            continue;
+        }
+        opened++;
+        n3_resolver_start(&resolver, &resolver_state);
+        for (t = 0; t < 3; t++) {
+            const uint8_t *messages[SLOTS];
+            size_t lengths[SLOTS], s;
+            for (s = 0; s < SLOTS; s++) {
+                messages[s] = heard[(k + t) % TICKS][s] + 1;
+                lengths[s] = heard[(k + t) % TICKS][s][0];
+            }
+            CHECK(resolver_step(messages, lengths, SLOTS) == N3_OK);
+        }
+    }
+    CHECK(refused > 0 && opened > 0);
+}
+
+/* A message shaped like a heartbeat (kind 2, a count, about the right length), so that fuzzing reaches its entries. */
+static size_t heartbeat_shaped(uint8_t *message)
+{
+    const uint8_t n = (uint8_t)(next() % (N3_MAX_HOSTED + 2));
+    size_t len = N3_HEARTBEAT_BYTES((size_t)n), j;
+    if (next() % 4 == 0) {
+        len += next() % 3;
+        len -= next() % 3;
+    }
+    for (j = 0; j < len && j < MAX_MESSAGE; j++) {
+        message[j] = (uint8_t)next();
+    }
+    message[5] = N3_KIND_HEARTBEAT;
+    message[N3_HEADER_BYTES] = n;
+    for (j = 0; j < n; j++) { /* sender types a resolver reads cards of; ids among those it listens to */
+        message[N3_HEADER_BYTES + 1 + j * N3_ENTRY_BYTES] = (uint8_t)(1 + next() % 24);
+        message[N3_HEADER_BYTES + 2 + j * N3_ENTRY_BYTES] = (uint8_t)(1 + next() % 5);
+    }
+    return len < MAX_MESSAGE ? len : MAX_MESSAGE;
+}
+
 static void test_any_message_is_heard_safely(void)
 {
     static uint8_t message[MAX_MESSAGE];
@@ -188,10 +251,15 @@ static void test_any_message_is_heard_safely(void)
 
     CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
     n3_node_start(&node, &state);
+    CHECK(n3_resolver_open(&resolver, resolver_bundle, resolver_len) == N3_OK);
+    n3_resolver_start(&resolver, &resolver_state);
     for (k = 0; k < MESSAGE_MUTATIONS; k++) {
         const uint8_t *slot = heard[next() % TICKS][next() % SLOTS];
         size_t len = slot[0] ? slot[0] : 1 + next() % SLOT;
-        if (next() % 8 == 0) { /* entirely random bytes, of any length up to a radio frame and beyond */
+        uint8_t entries = 0;
+        if (next() % 8 == 0) {
+            len = heartbeat_shaped(message);
+        } else if (next() % 8 == 0) { /* entirely random bytes, of any length up to a radio frame and beyond */
             size_t j;
             len = next() % MAX_MESSAGE;
             for (j = 0; j < len; j++) {
@@ -211,8 +279,12 @@ static void test_any_message_is_heard_safely(void)
         CHECK(status == N3_OK || is_error(status));
         status = n3_calibration_read(message, len, &header, &version, &first, &fragment_count, &mean, &spread);
         CHECK(status == N3_OK || is_error(status));
+        status = n3_heartbeat_check(message, len, &header, &entries);
+        CHECK(status == N3_OK || status == N3_ERR_MESSAGE);
+        CHECK(status != N3_OK || (entries >= 1 && entries <= N3_MAX_HOSTED && len == N3_HEARTBEAT_BYTES((size_t)entries)));
         status = step(inputs[k % TICKS], messages, lengths, 1);
         CHECK(status == N3_OK);
+        CHECK(resolver_step(messages, lengths, 1) == N3_OK);
     }
 }
 
@@ -223,11 +295,13 @@ int main(int argc, char **argv)
         rng = (uint32_t)strtoul(argv[2], NULL, 10);
     }
     bundle_len = load_bundle(root, SET, "node.n3b", bundle_words, sizeof bundle_words);
+    resolver_len = load_bundle(root, "resolver_v1", "resolver.n3b", resolver_words, sizeof resolver_words);
     load_file(root, SET, "inputs.bin", inputs, sizeof inputs);
     load_file(root, SET, "heard.bin", heard, sizeof heard);
     test_null_arguments_are_refused_not_followed();
     test_a_state_that_was_never_started_is_refused();
     test_damaged_bundles_are_refused_or_run_safely();
+    test_damaged_resolver_bundles_are_refused_or_run_safely();
     test_any_message_is_heard_safely();
     return report("test_robust");
 }

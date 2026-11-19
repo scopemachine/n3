@@ -2,7 +2,8 @@
  "format": 2,
  "kind": "node",
  "settings": {
-  "mute": 2
+  "mute": 2,
+  "device": 40
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
@@ -15,7 +16,7 @@
   "alarm_rule": "window 20, hold 10, 3 sd, calibrate 100 (novelty 40)"
  },
  "bundles": {
-  "node.n3b": "ef96ec8759647c2c1519eedc6e33ae356417a544b3ea924072455048e6d31c52"
+  "node.n3b": "f1d904c83d22a1451f1e4dcad383769f86eef1265faf3638777bc1f63972f30f"
  },
  "files": {
   "inputs": {
@@ -32,16 +33,16 @@
    "shape": [
     360
    ],
-   "sha256": "8fcd8ad820e031f89e6cc3512958880773a8151189bade6de71da0d3d4a36fd5"
+   "sha256": "faf59d7968e1405999819bee1452b59a9999051fe646c2f663a77d12c2b3b6ab"
   },
   "heard": {
    "dtype": "u1",
    "shape": [
     360,
-    3,
+    4,
     140
    ],
-   "sha256": "274399e1522bc8e2a1ed05061b625ca156245f1d6392cd458be34a5582618abb"
+   "sha256": "070274f85fc4b7f0ef3913d7a416e4489a6844175a1741595fb743e198e7ca6b"
   },
   "out": {
    "dtype": "u1",
@@ -49,7 +50,7 @@
     360,
     140
    ],
-   "sha256": "210ed021f284d2cb3ab4f8dbc33005a107a1a0eb9c3e57e249d731e029032d8b"
+   "sha256": "8d34390a746bee324d14a70831e50b4af30149e0fe34ab6acea029e85cc2c908"
   },
   "report": {
    "dtype": "u1",
@@ -57,7 +58,7 @@
     360,
     36
    ],
-   "sha256": "18b8d1cbae65ee84b828fb05e1e40bc32650fab57d3fe679572705c1b68878c4"
+   "sha256": "7f1a331413e32bb9b5a472a3bca9f0fd850252bcc7eef021bda22743640a7217"
   }
  }
 }

@@ -5,8 +5,8 @@ the authority; these diagrams follow it as of 19 Nov 2026.
 
 1. [The idea](#1-the-idea): what a network of n³ nodes does
 2. [The library](#2-the-library): one spec, one bundle, several implementations
-3. [The network](#3-the-network): nodes, receivers and what travels between them
-4. [Inside a node: one tick](#4-inside-a-node-one-tick)
+3. [The network](#3-the-network): devices, nodes, resolvers and what travels between them
+4. [Inside a node: one tick](#4-inside-a-node-one-tick), and a device's tick
 5. [The integer data path](#5-the-integer-data-path): number formats from sensor to decision
 6. [Maintenance](#6-maintenance): detect, roll back, adapt, re-announce
 7. [The code](#7-the-code): modules and how they depend on each other
@@ -74,8 +74,41 @@ flowchart TB
 
 ## 3. The network
 
+Three kinds of part (`arithmetic.md`, sections 16 to 16c):
+
+- a **device** is the hardware: one radio, one clock, its actuators. Its **Rhythm Machine** gives one tick to
+  everything it hosts and sends one heartbeat for all of it;
+- a **node** perceives: one sensor stream in, one small message out, its own checks;
+- a **resolver** decides for the network: it pools the messages it hears and reads them out. It sits on any device,
+  next to nodes or alone; a central receiver is a resolver on a device with no nodes.
+
+```mermaid
+flowchart LR
+    subgraph D1["device 101 (link 0)"]
+        n1["node 1: camera"]
+        r21["resolver 21 (task 1): active"]
+        n1 -- "same tick, locally" --> r21
+    end
+    subgraph D3["device 103 (link 1)"]
+        n3["node 3: camera"]
+        r23["resolver 23 (task 1): standby"]
+        n3 -- "same tick, locally" --> r23
+    end
+    subgraph D9["device 109 (link 1)"]
+        n9["node 9: microphone"]
+    end
+    subgraph HUB["hub device: no nodes"]
+        rx["receiver: a resolver, plus supervision"]
+    end
+    n1 & n3 & n9 -- "ports messages" --> rx
+    n1 -- "ports" --> r23
+    n3 -- "ports" --> r21
+    r21 -- "decision 24 B" --> r23
+    D1 & D3 & D9 -- "one heartbeat per device, a card per sender" --> rx
+```
+
 Redundant nodes see the same scene. A receiver averages each group's messages and reads them out with its own
-weights; no gradients cross the network. Each sender's heartbeats feed liveness on the listening side.
+weights; no gradients cross the network. The devices' heartbeats feed liveness on the listening side.
 
 ```mermaid
 flowchart LR
@@ -95,7 +128,7 @@ flowchart LR
     i1 & i2 & i3 -- "ports message, 138 B, on change or surprise" --> tables
     s1 -- "ports message" --> tables
     tables --> mean --> readout --> decision
-    i1 & i2 & i3 & s1 -- "heartbeat 24 B after 20 silent ticks" --> live
+    i1 & i2 & i3 & s1 -- "their devices' heartbeats: 27 B for a device with one node" --> live
     i1 -- "calibration update, 3 fragments, when its core changes" --> tables
     i2 -. "peers hear each other: each keeps its peers' last messages (peer deviation)" .-> i1
     s1 -. "cross-modal partner: projection distance" .-> i1
@@ -104,13 +137,14 @@ flowchart LR
 | Message | Size | When |
 | --- | --- | --- |
 | Ports (kind 1) | 138 B (imagery), 126 B (band) | On a change above θ, or when the node's own class changes |
-| Heartbeat (kind 2) | 24 B: header + node card | After 20 ticks without any transmission |
+| Heartbeat (kind 2), from a device | 9 + 18 n B: header, count, then per hosted sender its id, type and card (27 B for one node) | When any sender on the device has been silent for 20 ticks; one for all of them |
 | Calibration update (kind 3) | 3 fragments, at most 249 B each | When the node's code changes, or on demand |
+| Decision (kind 5), from a resolver | 24 B: header + resolver card (task, decision, role, senders used, uptime, decisions sent, period) | From an active resolver: when its decision changes, when it becomes active |
 
 ## 4. Inside a node: one tick
 
 What `n3_node_step` (C) and `NodeRuntime.step` (Python) do every tick, in this order (`arithmetic.md`, sections 12,
-12b, 14 and 16). Python also runs the tick in three phases, `sense` (up to the send decision and the novelty alarm),
+12b, 14 and 16). A node decides only for itself and sends no heartbeat: those are its device's. Python also runs the tick in three phases, `sense` (up to the send decision and the novelty alarm),
 `listen` (the listening steps) and `finish` (the transmission and the card), so a simulation can deliver what a node
 sends before its peers listen. Mermaid reads a semicolon as the end of a line, so the messages below avoid them.
 
@@ -118,7 +152,7 @@ sends before its peers listen. Mermaid reads a semicolon as the end of a line, s
 sequenceDiagram
     autonumber
     participant S as Sensor
-    participant R as Rhythm Machine
+    participant R as Counters
     participant C as Core (int8)
     participant H as Head
     participant M as Own checks
@@ -129,7 +163,7 @@ sequenceDiagram
         M->>C: run the canaries, compare with their recorded probabilities
         M->>M: drift above 26/255 means canary alarm and rollback to the shadow core at once
     end
-    R->>R: tick: trace id = ticks, uptime + 1
+    R->>R: tick: trace id = the node's ticks, uptime + 1
     S->>M: input check: FNV-1a of the frame, repeats counted (stuck after heartbeat ticks)
     S->>C: 14 x 14 unsigned bytes
     C->>C: conv, ReLU, pool, twice: columnar 216 + wide 36 units
@@ -142,7 +176,7 @@ sequenceDiagram
         P->>M: novelty alarm takes the value (one value per real change)
     end
     Radio->>L: messages heard since the last tick
-    L->>L: keep each peer's last ports message, renewed by any message from it (a heartbeat too)
+    L->>L: keep each peer's last ports message, renewed by any message from it (a device heartbeat that lists it too)
     L->>M: partner z, if the partner was heard
     M->>M: cross-modal distance (closer of this tick's and last tick's z), alarm rule
     opt a ports message this tick
@@ -151,11 +185,8 @@ sequenceDiagram
     end
     alt a ports message
         P->>Radio: ports message 138 B
-    else silent for heartbeat ticks
-        R-->>P: heartbeat due
-        P->>Radio: heartbeat 24 B with the node card, as after listening
     else
-        P->>R: stayed silent
+        P->>P: a silent tick (the device counts it)
     end
     M->>M: last tick's z = this tick's z
     opt a peer-deviation or cross-modal alarm fired
@@ -168,12 +199,40 @@ faulty node that chatters cannot feed its healthy peers' alarms faster than its 
 the node's last two messages keeps a peer message that arrives a tick late (nodes share no clock) from reading as a
 disagreement.
 
-Between ticks a node keeps about 4 KB of state (the Rhythm Machine, three alarm states, its z this tick and last
+Between ticks a node keeps about 4 KB of state (its counters, three alarm states, its z this tick and last
 tick, the z it last sent, the input hash, the listening buffers), plus 254 B for each kept peer message (up to 8 in C,
-`N3_MAX_PEERS`).
+`N3_MAX_KEPT`).
 
 The node card's flags: bits 0 to 2 the novelty / peer / cross-modal alarm is active, 3 canary alarm, 4 on the shadow
 core, 5 novelty still calibrating, 6 input stuck, 7 reserved.
+
+**A device's tick** (`arithmetic.md`, section 16c; `Device.step` in Python, the application's loop over
+`n3_rhythm_*`, `n3_node_step` and `n3_resolver_step` in C):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant RM as Rhythm Machine
+    participant N as Nodes (ascending id)
+    participant RS as Resolvers (ascending id)
+    participant Radio
+    RM->>RM: tick: the device's trace id
+    Radio->>N: messages heard, and what the device's other parts sent last tick
+    N->>N: each node's tick (above)
+    N->>RS: this tick's ports messages, locally, at once
+    Radio->>RS: messages heard
+    RS->>RS: decide over the fresh kept messages, active unless a lower id of the task was heard
+    N->>Radio: ports messages
+    RS->>Radio: decisions that are due (24 B)
+    RM->>RM: silent count per hosted sender (0 after it sent, else + 1)
+    opt any sender silent for heartbeat ticks
+        RM->>Radio: one heartbeat with a card for every hosted sender, the device's period in each
+    end
+```
+
+One tick for everything on a device; nodes that need another rate would tick every k device ticks (not specified
+yet). Entrainment, the Rhythm Machine following other devices' rhythms, waits for the hardware milestone's
+measurements of clock skew and radio delay.
 
 ## 5. The integer data path
 
@@ -239,6 +298,16 @@ stateDiagram-v2
     Installed --> Running: canaries pass, calibration update sent, receivers rebuild their tables
 ```
 
+Resolvers of one task settle among themselves who acts, with no supervisor: the lowest sender id among those heard
+within 2 x heartbeat ticks, from their decisions or their devices' heartbeats (`arithmetic.md`, section 16b).
+
+```mermaid
+flowchart LR
+    decide["every resolver decides each tick"] --> lower{"a known resolver of its task with a lower id heard within 2 x heartbeat ticks?"}
+    lower -- yes --> standby["standby: decides, sends nothing (its device's heartbeat still lists it)"]
+    lower -- no --> active["active: announces its decision (kind 5) when it changes or on becoming active"]
+```
+
 Above the nodes, a supervisor (the simulation plays it) decides what no single node can see:
 
 ```mermaid
@@ -261,7 +330,7 @@ flowchart LR
     learn --> check{"silent for more than 7.6 x its mean gap?"}
     check -- no --> ok["alive"]
     check -- yes --> sus["suspected"]
-    sus --> link{"at least half of the link's other recent senders quiet too?"}
+    sus --> link{"at least half of the link's other recent senders quiet too? (quiet: over 3 heartbeat periods, or suspected while its period is unknown)"}
     link -- yes --> outage["link alarm: an outage, not N dead nodes"]
     link -- no --> dead["this sender is down"]
 ```
@@ -287,9 +356,15 @@ flowchart BT
         node --> runtime
         rhythm --> runtime
         bundle --> runtime
+        receiver --> resolver
+        rhythm --> resolver
+        bundle --> resolver
+        runtime --> device
+        resolver --> device
+        rhythm --> device
         liveness --> conformance
-        runtime --> conformance
-        runtime --> sim
+        device --> conformance
+        device --> sim
         liveness --> sim
         adapt
         shim --> node
@@ -308,6 +383,8 @@ flowchart BT
         n3_alarm --> n3_node
         n3_monitor --> n3_node
         n3_rhythm --> n3_node
+        n3_receiver --> n3_resolver
+        n3_rhythm --> n3_resolver
         n3_liveness
     end
     subgraph tools

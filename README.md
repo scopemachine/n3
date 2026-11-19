@@ -5,13 +5,19 @@ learn locally and watch their own health. One spec, one bundle format, three imp
 C99 runtime, Rust `no_std` crate). N³ stands for **neuronodal network** (its three n's); in code the name
 is `n3`.
 
+Three kinds of part: a **node** perceives (one sensor stream in, one small message out, its own checks); a
+**resolver** decides for the network from the messages it hears; a **device** is the hardware that hosts them, with
+one radio and one clock, and its **Rhythm Machine** gives them one tick and one heartbeat. A device with one node is
+a complete system; the network is an extension (`docs/diagrams.md`, section 3).
+
 ## Layout
 
 ```
 spec/        arithmetic.md, protocol.md, bundle.md, defaults.md, vectors/
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 python/n3/   quant, core, message, calibration, node, receiver, bundle, head, policy, rhythm, alarm, monitor,
-             liveness, maintain, adapt, shim, recorder, runtime, conformance
+             liveness, maintain, adapt, shim, recorder, runtime (a node's tick), resolver, device, sim,
+             conformance
 python/tests/
 c/           include/n3.h, src/, tests/, Makefile
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, adapt_check.py,
@@ -32,8 +38,9 @@ tools/run.sh c_tests make -C c test
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
 tools/run.sh adapt_check python tools/adapt_check.py           # protected adaptation against E1c (about 1 min)
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
-tools/run.sh simulate python tools/simulate.py                 # a small network for one minute (about 1.5 min)
+tools/run.sh simulate python tools/simulate.py                 # a small network for one minute (seed 5; --seed N for another)
 tools/run.sh simulate python tools/simulate.py --skew          # the same, each node ticking at its own phase
+tools/run.sh simulate python tools/simulate.py --seeds 10      # seeds 1-10 in parallel: mean and spread per phase, checks passed (about 5 min)
 ```
 
 The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out/sim/trace.js`; open

@@ -8,7 +8,7 @@
   :root {
     --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #d9dee5; --dim: #8b95a3;
     --ports: #4ea1ff; --beat: #5ad17a; --alarm: #ff5c5c; --warn: #f0b429; --shadow: #b18cff;
-    --quarantine: #ff8a3d; --ok: #3fb67a; --calib: #59636f;
+    --quarantine: #ff8a3d; --ok: #3fb67a; --calib: #59636f; --decision: #e879f9; --device: #3a4452;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; }
@@ -57,7 +57,7 @@
     <option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1× (tempo real)</option>
     <option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
   <span id="clock"></span>
-  <span class="muted">espaço: play/pausa · ←/→: um tick · clique num nó para ver detalhes</span>
+  <span class="muted">espaço: play/pausa · ←/→: um tick · clique num nó, num resolver ou no receptor para ver detalhes</span>
 </header>
 
 <main>
@@ -65,8 +65,10 @@
     <div class="panel">
       <canvas id="map"></canvas>
       <div class="legend">
-        <span><i style="background:var(--ports)"></i>mensagem de portas (138 B)</span>
-        <span><i style="background:var(--beat)"></i>heartbeat (24 B)</span>
+        <span><i style="background:var(--ports)"></i>mensagem de portas do nó (138 B)</span>
+        <span><i style="background:var(--beat)"></i>heartbeat do dispositivo, um por todos os que hospeda (9 + 18 por emissor)</span>
+        <span><i style="background:var(--decision)"></i>decisão do resolver (24 B)</span>
+        <span><i style="border:1px dashed var(--dim);border-radius:2px"></i>dispositivo: um rádio, um relógio, um tick</span>
         <span><i style="background:var(--calib)"></i>alarme a calibrar</span>
         <span><i style="background:var(--ok)"></i>normal</span>
         <span><i style="background:var(--warn)"></i>acima do habitual</span>
@@ -80,7 +82,7 @@
       <canvas id="timeline"></canvas>
       <div class="legend">
         <span>faixa de cima: decisão do receptor (verde certa, vermelha errada)</span>
-        <span>saúde do nó selecionado (escala log, 32 = habitual):</span>
+        <span>saúde do nó selecionado (escala log, 32 = habitual); para um resolver: o seu papel e se a decisão acerta</span>
         <span><i style="background:var(--ports)"></i>novidade</span>
         <span><i style="background:var(--quarantine)"></i>desvio dos pares</span>
         <span><i style="background:var(--shadow)"></i>cross-modal</span>
@@ -109,11 +111,12 @@
 
 // ---- trace and derived indexes --------------------------------------------------------------------------------
 
-const KIND = { 1: "portas", 2: "heartbeat", 3: "calibração" };
-const TYPE = { 1: "imagem", 2: "som", 3: "som (bandas)" };
+const KIND = { 1: "portas", 2: "heartbeat (do dispositivo)", 3: "calibração", 5: "decisão" };
+const TYPE = { 1: "nó de imagem", 2: "nó de som", 3: "nó de som (bandas)", 4: "dispositivo", 5: "resolver" };
 const ALARMS = [["novelty", "novidade"], ["peer", "desvio dos pares"], ["cross", "cross-modal"]];
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const C = Object.fromEntries(["ports", "beat", "alarm", "warn", "shadow", "quarantine", "ok", "calib", "dim", "line", "text", "panel"]
+const C = Object.fromEntries(["ports", "beat", "alarm", "warn", "shadow", "quarantine", "ok", "calib", "dim", "line", "text", "panel",
+  "decision", "device"]
   .map(k => [k, css("--" + k)]));
 
 let T = null;            // the trace
@@ -137,8 +140,10 @@ function load(trace) {
       idx.message[id][k] = lastMsg;
     });
   }
-  const hash = new URLSearchParams(location.hash.slice(1));      // e.g. index.html#t=300&n=2 (n=rx: the receiver)
-  selected = hash.get("n") && (hash.get("n") === "rx" || ids.includes(hash.get("n"))) ? hash.get("n") : ids[0];
+  const hash = new URLSearchParams(location.hash.slice(1));      // e.g. index.html#t=300&n=2 (n=rx: the receiver; n=r21: resolver 21)
+  const resolvers = T.meta.nodes.filter(n => n.resolver != null).map(n => "r" + n.resolver);
+  const wanted = hash.get("n");
+  selected = wanted && (wanted === "rx" || ids.includes(wanted) || resolvers.includes(wanted)) ? wanted : ids[0];
   pos = Math.max(0, Math.min(T.ticks.length - 1, Number(hash.get("t")) || 0));
   document.getElementById("drop").classList.remove("show");
   resize();
@@ -207,6 +212,15 @@ function resize() {
 }
 
 const at = p => [p[0] * W, p[1] * H];
+const tileSize = () => Math.min(W, H) * 0.13;
+
+// A member is a device: a frame around its node and, if it hosts one, its resolver (arithmetic.md, section 16c).
+function deviceFrame(n, size) {
+  const [x, y] = at(n.position), w = Math.max(size + 52, 176), top = y - size / 2 - 34;
+  const bottom = y + size / 2 + (n.resolver != null ? 108 : 74);
+  const chip = n.resolver != null ? [x - w / 2 + 6, y + size / 2 + 72, w - 12, 30] : null;
+  return { x, y, w, top, bottom, chip, left: x - w / 2 };
+}
 const rxPos = () => at(T.meta.receiver.position);
 
 function drawImage(ctx, pixels, x, y, size) {
@@ -224,7 +238,7 @@ function lerp(a, b, f) { return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) 
 function drawMap() {
   const tick = tickNow(), t = T.ticks[tick], frac = pos - Math.floor(pos);
   mctx.clearRect(0, 0, W, H);
-  const rx = rxPos(), size = Math.min(W, H) * 0.13;
+  const rx = rxPos(), size = tileSize();
 
   // links to the receiver
   for (const n of T.meta.nodes) {
@@ -250,33 +264,72 @@ function drawMap() {
   mctx.fillStyle = C.dim; mctx.font = "11px system-ui";
   mctx.fillText("dígito escrito e falado", sc[0], sc[1] + 34);
 
-  // packets: from each sender to the receiver and to whoever heard it this tick
-  for (const n of T.meta.nodes) {
-    const rec = t.nodes[n.id];
-    if (!rec || !rec.sent) continue;
-    const from = at(n.position), color = rec.sent === 2 ? C.beat : C.ports, r = rec.sent === 2 ? 3.5 : 5.5;
-    const targets = [];
-    if (t.receiver.heard.includes(n.id)) targets.push(rx);
-    for (const o of T.meta.nodes) {
-      const other = t.nodes[o.id];
-      if (other && other.heard.includes(n.id) && rec.sent === 1) targets.push(at(o.position));
-    }
+  // packets, by who sends them: ports from the node, heartbeats from the device, decisions from the resolver
+  const fly = (from, targets, color, r, label) => {
     for (const to of targets) {
       const p = lerp(from, to, frac);
-      mctx.fillStyle = color; mctx.globalAlpha = to === rx ? 1 : 0.55;
+      mctx.fillStyle = color; mctx.globalAlpha = to === rx ? 1 : 0.45;
       mctx.beginPath(); mctx.arc(p[0], p[1], r, 0, 7); mctx.fill();
     }
     mctx.globalAlpha = 1;
-    if (targets.length) {
+    if (targets.includes(rx)) {
       const p = lerp(from, rx, frac);
       mctx.fillStyle = color; mctx.font = "10px system-ui"; mctx.textAlign = "left";
-      mctx.fillText(`${rec.bytes.length / 2} B`, p[0] + 8, p[1] + 3);
+      mctx.fillText(label, p[0] + 8, p[1] + 3);
+    }
+  };
+  const others = n => T.meta.nodes.filter(o => o.id !== n.id && t.nodes[o.id] && !(t.links_down || []).includes(o.link)).map(o => at(o.position));
+  for (const n of T.meta.nodes) {
+    const rec = t.nodes[n.id], f = deviceFrame(n, size);
+    if (!rec || (t.links_down || []).includes(n.link)) continue;
+    if (rec.sent === 1) {
+      const heard = T.meta.nodes.filter(o => t.nodes[o.id] && t.nodes[o.id].heard.includes(n.id)).map(o => at(o.position));
+      fly([f.x, f.y], (t.receiver.heard.includes(n.id) ? [rx] : []).concat(heard), C.ports, 5.5, `${rec.bytes.length / 2} B`);
+    }
+    const dev = t.devices && t.devices[n.device];
+    if (dev ? dev.heartbeat : rec.sent === 2) {
+      const bytes = rec.sent === 2 ? rec.bytes.length / 2 : "";
+      fly([f.x, f.top + 4], [rx].concat(others(n)), C.beat, 3.5, `♥ #${n.device ?? n.id}${bytes ? ` · ${bytes} B` : ""}`);
+    }
+    const res = resolverOf(n, t);
+    if (res && res.sent === 5 && f.chip) {
+      fly([f.x, f.chip[1] + f.chip[3] / 2], [rx].concat(others(n)), C.decision, 4.5, `decisão #${n.resolver} · ${res.bytes.length / 2} B`);
     }
   }
 
-  // nodes
+  // devices, their nodes and resolvers
+  for (const n of T.meta.nodes) drawDevice(n, t, size);
   for (const n of T.meta.nodes) drawNode(n, t, size);
+  for (const n of T.meta.nodes) drawResolver(n, t, size);
   drawReceiver(t, rx);
+}
+
+function drawDevice(n, t, size) {
+  if (n.device == null) return;                                   // a trace from before devices
+  const f = deviceFrame(n, size), down = !t.nodes[n.id], beat = t.devices && t.devices[n.device] && t.devices[n.device].heartbeat;
+  mctx.fillStyle = "rgba(23,27,33,.6)"; mctx.strokeStyle = down ? C.alarm : beat ? C.beat : C.device;
+  mctx.lineWidth = beat ? 2 : 1.2; mctx.setLineDash([5, 4]);
+  mctx.beginPath(); mctx.roundRect(f.left, f.top, f.w, f.bottom - f.top, 10); mctx.fill(); mctx.stroke(); mctx.setLineDash([]);
+  mctx.fillStyle = beat ? C.beat : C.dim; mctx.font = "10px system-ui"; mctx.textAlign = "left";
+  mctx.fillText(`dispositivo #${n.device} · link ${n.link}${beat ? " · ♥" : ""}`, f.left + 8, f.top + 12);
+}
+
+function drawResolver(n, t, size) {
+  const f = deviceFrame(n, size);
+  if (!f.chip) return;
+  const res = resolverOf(n, t), [cx, cy, cw, ch] = f.chip, id = "r" + n.resolver;
+  const active = res && res.role & 1, right = res && res.decision === t.truth;
+  mctx.fillStyle = C.panel; mctx.strokeStyle = String(selected) === id ? C.text : active ? C.decision : C.line;
+  mctx.lineWidth = String(selected) === id ? 2.5 : 1.5;
+  mctx.beginPath(); mctx.roundRect(cx, cy, cw, ch, 6); mctx.fill(); mctx.stroke();
+  mctx.textAlign = "left"; mctx.font = "600 11px system-ui"; mctx.fillStyle = active ? C.decision : C.dim;
+  mctx.fillText(`resolver #${n.resolver}`, cx + 8, cy + 13);
+  mctx.font = "10px system-ui"; mctx.fillStyle = C.dim;
+  mctx.fillText(!res ? "desligado" : active ? "ativo: decide pela rede" : "em espera: decide calado", cx + 8, cy + 25);
+  if (res && res.decision !== 255) {
+    mctx.textAlign = "right"; mctx.font = "600 18px system-ui"; mctx.fillStyle = !active ? C.dim : right ? C.ok : C.alarm;
+    mctx.fillText(T.meta.classes[res.decision], cx + cw - 8, cy + 21);
+  }
 }
 
 function drawNode(n, t, size) {
@@ -304,7 +357,7 @@ function drawNode(n, t, size) {
   }
   // name, class, confidence
   mctx.textAlign = "center"; mctx.fillStyle = C.text; mctx.font = "600 12px system-ui";
-  mctx.fillText(`${n.name} · #${n.id} · L${n.link}`, x, box[1] - 12);
+  mctx.fillText(n.device == null ? `${n.name} · #${n.id} · L${n.link}` : `nó #${n.id} · ${n.name}`, x, box[1] - 12);
   if (rec) {
     mctx.font = "12px system-ui"; mctx.fillStyle = C.dim;
     mctx.fillText(`vê ${T.meta.classes[rec.cls] ?? rec.cls} · confiança ${Math.round(rec.confidence / 2.55)}%`, x, box[1] + size + 20);
@@ -326,7 +379,7 @@ function drawReceiver(t, [x, y]) {
   mctx.beginPath(); mctx.roundRect(x - w / 2, y - h / 2, w, h, 8); mctx.fill(); mctx.stroke();
   const right = r.decision === t.truth;
   mctx.textAlign = "left"; mctx.fillStyle = C.dim; mctx.font = "11px system-ui";
-  mctx.fillText("receptor decide", x - w / 2 + 12, y - 12);
+  mctx.fillText("receptor (supervisor) decide", x - w / 2 + 12, y - 12);
   mctx.fillStyle = r.decision === null ? C.dim : right ? C.ok : C.alarm; mctx.font = "600 30px system-ui";
   mctx.fillText(r.decision === null ? "—" : T.meta.classes[r.decision], x - w / 2 + 12, y + 22);
   mctx.fillStyle = C.dim; mctx.font = "11px system-ui";
@@ -351,7 +404,21 @@ function drawTimeline() {
   tctx.strokeStyle = C.line; tctx.setLineDash([3, 4]);
   tctx.beginPath(); tctx.moveTo(8, y(32)); tctx.lineTo(TW - 8, y(32)); tctx.stroke(); tctx.setLineDash([]);
   tctx.fillStyle = C.dim; tctx.font = "10px system-ui"; tctx.textAlign = "left"; tctx.fillText("habitual", 10, y(32) - 3);
-  if (selected !== "rx") {
+  if (String(selected).startsWith("r") && selected !== "rx") {
+    const rid = selected.slice(1), mid = (top + bottom) / 2;
+    tctx.fillStyle = C.dim; tctx.font = "10px system-ui"; tctx.textAlign = "left";
+    tctx.fillText(`resolver #${rid}: ativo (cima) / em espera (baixo); cor = decisão certa ou errada`, 10, top + 8);
+    T.ticks.forEach((t, k) => {
+      const res = t.resolvers && t.resolvers[rid];
+      if (!res) return;
+      const active = res.role & 1;
+      tctx.fillStyle = res.decision === 255 ? C.line : res.decision === t.truth ? C.ok : C.alarm;
+      tctx.globalAlpha = active ? 1 : 0.35;
+      tctx.fillRect(x(k), active ? mid - 14 : mid + 4, Math.max(1, (TW - 16) / n), 10);
+      if (res.sent === 5) { tctx.fillStyle = C.decision; tctx.fillRect(x(k), mid - 20, 1.5, 4); }
+    });
+    tctx.globalAlpha = 1;
+  } else if (selected !== "rx") {
     const colors = [C.ports, C.quarantine, C.shadow];
     ALARMS.forEach((_, a) => {
       tctx.strokeStyle = colors[a]; tctx.lineWidth = 1.3; tctx.beginPath();
@@ -385,14 +452,39 @@ function drawTimeline() {
 // ---- side panels ------------------------------------------------------------------------------------------------
 
 const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+// the resolver on a node's device this tick, if it hosts one (traces without devices have none)
+function resolverOf(n, t) { return n.resolver != null && t.resolvers ? t.resolvers[String(n.resolver)] : null; }
+
+function resolverDetails(t, rid) {
+  const host = T.meta.nodes.find(n => String(n.resolver) === rid), res = t.resolvers && t.resolvers[rid];
+  document.getElementById("tlname").textContent = `· resolver #${rid}`;
+  const head = `<h2>Resolver #${rid} · no dispositivo #${host.device}, ao lado do nó #${host.id}</h2>`;
+  if (!res) return head + `<p style="color:var(--alarm)">O dispositivo está desligado.</p>`;
+  let last = -1;
+  for (let k = tickNow(); k >= 0 && last < 0; k--) if (T.ticks[k].resolvers?.[rid]?.sent === 5) last = k;
+  const msg = last < 0 ? "" : T.ticks[last].resolvers[rid].bytes;
+  return head + `<p class="muted" style="margin-top:0">Ouve os nós (o do seu dispositivo no mesmo tick, os outros pelo rádio), junta a
+    última mensagem de cada um e decide pela rede com os pesos do receptor. Resolvers da mesma tarefa sucedem-se: age o id mais
+    baixo que se ouve; os outros decidem calados e assumem quando ele se cala.</p>
+    <div class="kv">
+      <span>papel</span><span><b style="color:${res.role & 1 ? C.decision : C.dim}">${res.role & 1 ? "ativo" : "em espera"}</b></span>
+      <span>decide</span><span><b style="color:${res.decision === 255 ? C.dim : res.decision === t.truth ? C.ok : C.alarm}">${res.decision === 255 ? "—" : T.meta.classes[res.decision]}</b> (cena: ${T.meta.classes[t.truth]})</span>
+      <span>emissores usados</span><span>${res.used}</span>
+      <span>neste tick</span><span>${res.sent === 5 ? `anunciou a decisão (${res.bytes.length / 2} B)` : "ficou calado"}</span>
+    </div>
+    <h2 style="margin-top:10px">Última decisão anunciada</h2>
+    ${last < 0 ? `<p class="muted">nenhuma ainda</p>` : `<p class="muted" style="margin:0 0 4px">tick ${last}: cabeçalho e cartão do resolver (tarefa, decisão, papel, usados, uptime, decisões enviadas, período)</p>
+      <div class="hex"><span class="h">${msg.match(/../g).slice(0, 8).join(" ")}</span> ${msg.match(/../g).slice(8).join(" ")}</div>`}`;
+}
 
 function renderNodePanel() {
   const el = document.getElementById("nodePanel"), tick = tickNow(), t = T.ticks[tick];
   if (selected === "rx") { el.innerHTML = receiverDetails(t); return; }
+  if (String(selected).startsWith("r")) { el.innerHTML = resolverDetails(t, selected.slice(1)); return; }
   const meta = nodeMeta(selected), rec = t.nodes[selected];
   document.getElementById("tlname").textContent = `· ${meta.name}`;
   if (!rec) { el.innerHTML = `<h2>${esc(meta.name)} · #${meta.id}</h2><p style="color:var(--alarm)">Desligado: não faz ticks nem transmite.</p>`; return; }
-  const c = rec.card, f = c.flags;
+  const c = rec.card, f = c.flags, res = resolverOf(meta, t);
   const health = ALARMS.map(([name, label], k) => {
     const h = c.health[k], w = Math.min(100, 100 * Math.log2(1 + h) / 8), mark = 100 * Math.log2(33) / 8;
     const raw = k === 0 || rec.valid & k ? rec.scores[name].toLocaleString("pt") : "sem valor";
@@ -402,12 +494,14 @@ function renderNodePanel() {
   const chips = [["novelty", "novidade", C.alarm], ["peer", "pares", C.alarm], ["cross", "cross-modal", C.alarm],
     ["canary", "canary", C.warn], ["shadow", "shadow core", C.shadow], ["calibrating", "a calibrar", C.calib], ["stuck", "entrada parada", C.warn]]
     .map(([k, label, color]) => `<span class="chip ${f[k] ? "on" : ""}" style="${f[k] ? "background:" + color : ""}">${label}</span>`).join("");
-  el.innerHTML = `<h2>${esc(meta.name)} · #${meta.id} · ${TYPE[meta.type] || meta.type} · link ${meta.link}</h2>
+  el.innerHTML = `<h2>${esc(meta.name)} · nó #${meta.id} · ${TYPE[meta.type] || meta.type} · link ${meta.link}</h2>
     <div class="row" style="align-items:flex-start">
       <canvas id="big" width="112" height="112" style="width:112px;height:112px;border:1px solid var(--line)"></canvas>
       <div class="kv" style="flex:1">
         <span>vê</span><span><b>${T.meta.classes[rec.cls] ?? rec.cls}</b> (confiança ${Math.round(rec.confidence / 2.55)}%)</span>
-        <span>neste tick</span><span>${rec.sent ? `enviou ${KIND[rec.sent]} (${rec.bytes.length / 2} B)` : "ficou calado"}</span>
+        ${meta.device != null ? `<span>dispositivo</span><span>#${meta.device}: hospeda este nó${meta.resolver != null ? ` e o resolver #${meta.resolver}` : ""}; um tick e um heartbeat para todos</span>` : ""}
+        ${res ? `<span>resolver #${meta.resolver}</span><span><b>${res.role & 1 ? "ativo" : "em espera"}</b>, decide ${T.meta.classes[res.decision] ?? "—"} (${res.used} emissores)</span>` : ""}
+        <span>neste tick</span><span>${rec.sent === 1 ? `enviou portas (${rec.bytes.length / 2} B)` : rec.sent === 2 ? `o dispositivo levou o seu cartão no heartbeat (${rec.bytes.length / 2} B)` : "ficou calado"}</span>
         <span>ouviu</span><span>${rec.heard.length ? rec.heard.join(", ") : "ninguém"}</span>
         <span>silenciou</span><span>${rec.muted.length ? rec.muted.join(", ") : "—"}</span>
         <span>uptime</span><span>${c.uptime} ticks</span>
@@ -433,7 +527,7 @@ function lastMessage(id, tick) {
   return `<h2 style="margin-top:10px">Última mensagem · tick ${k} (${tick - k} ticks atrás)</h2>
     <div class="kv" style="font-size:12px">
       <span>tipo</span><span>${KIND[h.kind]} · ${b.length} bytes</span>
-      <span>cabeçalho</span><span>emissor ${h.sender}, tipo de nó ${h.type}, seq ${h.sequence}, confiança ${h.confidence}/255, trace ${h.trace}</span>
+      <span>cabeçalho</span><span>emissor ${h.sender} (${TYPE[h.type] || h.type}), seq ${h.sequence}, confiança ${h.confidence}/255, trace ${h.trace}</span>
     </div>
     ${h.kind === 1 ? `<div class="row" style="margin:6px 0"><canvas id="codes" class="codes" width="270" height="72" style="width:270px;height:72px"></canvas>
       <span class="muted" style="font-size:11px">códigos de 4 bits:<br>colunar (216) e<br>campo largo (36)</span></div>` : ""}
@@ -456,8 +550,9 @@ function drawCodes(cv) {
 
 function receiverDetails(t) {
   document.getElementById("tlname").textContent = "· receptor";
-  return `<h2>Receptor</h2><p class="muted">Junta a última mensagem de cada emissor que não está sob suspeita nem em quarentena,
-    tira a média por grupo (câmeras, microfone) e decide com os seus próprios pesos int8.</p>${rxBody(t)}`;
+  return `<h2>Receptor (supervisor)</h2><p class="muted">Um resolver num dispositivo sem nós, que também supervisiona: junta a
+    última mensagem de cada emissor que não está sob suspeita nem em quarentena, tira a média por grupo (câmeras, microfone)
+    e decide com os seus pesos int8. Ouve tudo; a vivacidade (quem está vivo, que link caiu) vem dos heartbeats dos dispositivos.</p>${rxBody(t)}`;
 }
 
 function rxBody(t) {
@@ -480,10 +575,13 @@ function renderRxPanel() {
 }
 
 function explainer() {
-  return `<p class="muted" style="margin:0">Cada nó roda o pipeline inteiro do n³ em inteiros: a rede int8, os códigos de 4 bits,
-    o head, os três alarmes e o Rhythm Machine. Os bytes mostrados são exatamente os que um microcontrolador enviaria.
-    As lâmpadas N, P e C são os alarmes de novidade, de desvio em relação aos pares e cross-modal; cinza quer dizer
-    que o alarme ainda calibra ou não tem valor (o microfone não escuta ninguém, por isso P e C ficam cinza).</p>`;
+  return `<p class="muted" style="margin:0">Três peças. <b>Dispositivo</b> (moldura tracejada): o hardware, com um rádio, um
+    relógio e o seu Rhythm Machine; dá um tick a tudo o que hospeda e manda um só heartbeat por todos (verde).
+    <b>Nó</b> (imagem): percebe, com uma entrada e uma mensagem de portas (azul); roda o pipeline inteiro em inteiros: a rede
+    int8, os códigos de 4 bits, o head e os três alarmes. <b>Resolver</b> (por baixo, nos dispositivos das câmeras 1 e 3): decide
+    pela rede a partir do que ouve e anuncia a decisão (magenta); age o de id mais baixo. Os bytes mostrados são exatamente os
+    que um microcontrolador enviaria. As lâmpadas N, P e C são os alarmes de novidade, de desvio em relação aos pares e
+    cross-modal; cinza quer dizer que o alarme ainda calibra ou não tem valor (o microfone não escuta ninguém).</p>`;
 }
 
 const ACTION = { "quarantine": "quarentena de", "canary alarm": "alarme de canary em", "rollback": "rollback em",
@@ -543,10 +641,12 @@ tl.addEventListener("mousedown", e => { scrub(e); const move = ev => scrub(ev); 
   window.addEventListener("mouseup", () => window.removeEventListener("mousemove", move), { once: true }); });
 
 map.addEventListener("click", e => {
-  const r = map.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, size = Math.min(W, H) * 0.13;
-  const hit = T.meta.nodes.find(n => { const [nx, ny] = at(n.position); return Math.abs(x - nx) < size / 2 + 10 && Math.abs(y - ny) < size / 2 + 40; });
+  const r = map.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, size = tileSize();
+  const inside = (px, py, [bx, by, bw, bh]) => px >= bx && px <= bx + bw && py >= by && py <= by + bh;
+  const chip = T.meta.nodes.find(n => { const f = deviceFrame(n, size); return f.chip && inside(x, y, f.chip); });
+  const hit = T.meta.nodes.find(n => { const f = deviceFrame(n, size); return inside(x, y, [f.left, f.top, f.w, f.bottom - f.top]); });
   const [rx, ry] = rxPos();
-  selected = hit ? String(hit.id) : Math.abs(x - rx) < 115 && Math.abs(y - ry) < 32 ? "rx" : selected;
+  selected = chip ? "r" + chip.resolver : hit ? String(hit.id) : Math.abs(x - rx) < 115 && Math.abs(y - ry) < 32 ? "rx" : selected;
   refresh();
 });
 window.addEventListener("resize", () => T && resize());

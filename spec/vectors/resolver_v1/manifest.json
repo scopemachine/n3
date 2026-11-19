@@ -1,0 +1,54 @@
+{
+ "format": 2,
+ "kind": "resolver",
+ "settings": {
+  "mute": 2,
+  "device": 60
+ },
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-11-19",
+  "data": "fixtures/",
+  "arithmetic": "spec/arithmetic.md draft 2",
+  "pipeline": "int8",
+  "readout": "random int8, 10 classes, seed of node_v1's generator",
+  "heard": "node_v1's heard slots; slot 3: resolver 20"
+ },
+ "bundles": {
+  "resolver.n3b": "658f9f5f63d790438d9385d1dc3fee2c655fefcb0f9cc8262c04a74ee5829976"
+ },
+ "files": {
+  "ops": {
+   "dtype": "u1",
+   "shape": [
+    360
+   ],
+   "sha256": "1bbb2820b13897c2261650e8242d91c54d01a431060a4f6f2069ad7d2240c143"
+  },
+  "heard": {
+   "dtype": "u1",
+   "shape": [
+    360,
+    4,
+    140
+   ],
+   "sha256": "d5509dd8a107f71f1d18d198a89a4bc8a4c75b4ff15c3b2aa5c3ab0e70bb13a1"
+  },
+  "out": {
+   "dtype": "u1",
+   "shape": [
+    360,
+    140
+   ],
+   "sha256": "f62bfa74e9feabf1595af518d6a565ca42b1beee4f61973b4881fefe5b8c38a0"
+  },
+  "report": {
+   "dtype": "u1",
+   "shape": [
+    360,
+    20
+   ],
+   "sha256": "1a953efc88225691099d37eb1e1b4aba57137d9525b3f6695048a74eda123b11"
+  }
+ }
+}

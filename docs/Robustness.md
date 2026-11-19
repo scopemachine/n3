@@ -31,6 +31,9 @@ to a runtime that lives on small devices, listens to a radio and runs bundles it
 | Messages (`n3_message_check`, `n3_receiver_hear`, `n3_calibration_read`) | Length, kind, port sections, unit counts against the sender's table; anything malformed is `N3_ERR_MESSAGE`, anything unusable `N3_ERR_IGNORED`. Functions that walk a message check it first themselves |
 | The tick (`n3_node_step`, `NodeRuntime.step`) | Arguments before anything changes; buffer sizes; the state's start mark; NULL slots in the heard list are skipped; the frame's shape and type (Python) |
 | Maintenance (`check_canaries`, `rollback`, `mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
+| Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, the exact length 9 + 18 n, no sender listed twice; a node or resolver reads entries only from a checked heartbeat |
+| The resolver (`n3_resolver_open`, `n3_resolver_step`, `Resolver`) | A RECEIVER section with classes and a RESOLVER section (heartbeat ticks ≥ 1); at most `N3_MAX_KEPT` senders; arguments and the state's start mark, as for a node; at most 4 known resolvers, kept in a fixed array |
+| The device's Rhythm Machine (`n3_rhythm_start`, `RhythmMachine`, `Device`) | 1 to 13 hosted senders in ascending order, none with the device's id, heartbeat ticks ≥ 1; a sender it does not host is refused; one card per hosted sender for a heartbeat |
 | Errors (`n3.h`) | `N3_ERR_BUNDLE`, `UNSUPPORTED`, `MISSING`, `BUFFER`, `MESSAGE`, `IGNORED`, `ARGUMENT` (a NULL pointer or a count without its array), `STATE` (a state never started, or overwritten). Functions that return nothing do nothing when given NULL |
 
 ## How they are checked
@@ -42,8 +45,8 @@ Every change runs these, and a new rule comes with its test first (the project's
 | Golden vectors | `make -C c test`, `pytest python/tests` | Any difference from the reference, bit for bit |
 | Sanitisers | `make -C c test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, overflow of signed integers, misaligned or NULL access |
 | Misuse tests | `c/tests/test_robust.c`; `python/tests` | NULL arguments, blank states, wrong frames: refused, nothing changed |
-| Fuzzing, short | `c/tests/test_robust.c`, in every test run | 3,000 damaged bundles and 20,000 damaged or random messages, deterministic |
-| Fuzzing, long | `make -C c fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles and 60,000 messages per seed |
+| Fuzzing, short | `c/tests/test_robust.c`, in every test run | 3,000 damaged node bundles, 3,000 damaged resolver bundles, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a resolver, deterministic |
+| Fuzzing, long | `make -C c fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
 | Static analysis | `make -C c analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, use of uninitialised values, on every path |
 | Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Werror` | Questionable code does not build |
 
@@ -68,6 +71,9 @@ Fuzzing and the sanitisers found three defects, all fixed with tests:
 | A damaged bundle could overflow an int32 accumulator (core, head, readout): undefined behaviour in C | Biases were not bounded | The spec bounds every bias against its sum; bundles that break it are refused in C and Python |
 | `n3_node_check_canaries` took a member's address through a NULL node | The address was computed in a declaration before the argument check | Computed after the check |
 
+Added the same day with devices and resolvers (`arithmetic.md`, sections 16b and 16c): the heartbeat check, the
+resolver's open and step under the same rules as a node's, and both in the fuzzing.
+
 Also new: `N3_ERR_ARGUMENT` and `N3_ERR_STATE`, argument checks on every public node function, the state's start mark,
 NULL slots in the heard list, the frame check in Python, `make analyze` and `make fuzz`.
 
@@ -75,7 +81,7 @@ NULL slots in the heard list, the frame check in Python, `make analyze` and `mak
 
 | Item | Why | When |
 | --- | --- | --- |
-| Integrity of the bundle at rest (a CRC or hash over the bundle in flash, checked at start) | Bit rot in flash is caught today only if the canaries notice it (N3_Beyond 2.4) | Before the hardware milestone (step 4) |
+| Integrity of the bundle at rest: its signature (N3_Beyond, section 5) verified at every start, before the canary check | Bit rot or tampering in flash is caught today only if the canaries notice it (N3_Beyond 2.4). No CRC: the project's integrity checks come from the security design (signed bundles, authenticated messages), not from error-detecting codes (E2c) | With the security step; before anything travels over the air |
 | A watchdog and the worst-case time of a tick on each board | Firm real-time: a tick that misses its deadline is dropped, a hung one must reset the node | Hardware milestone |
 | Authenticated messages and signed bundles | A forged message or bundle is well-formed by construction; only keys tell it apart (N3_Beyond, section 5) | Security step |
 | Coverage of the C runtime (`gcov`, part of GCC) | To see which error paths the tests never reach | When convenient |

@@ -1,4 +1,4 @@
-"""The bundle (spec/bundle.md): a node or a receiver as bytes."""
+"""The bundle (spec/bundle.md): a node, a receiver or a resolver as bytes."""
 import struct
 from dataclasses import dataclass, fields
 
@@ -11,7 +11,7 @@ from n3.head import Head
 from n3.maintain import Canaries
 from n3.message import PortCode, Segment
 from n3.monitor import Novelty, Projection
-from n3.policy import Policy
+from n3.policy import Policy, ResolverPolicy
 from n3.receiver import Receiver, SenderTable
 
 MAGIC, FORMAT_VERSION = b"N3B\0", 1
@@ -22,6 +22,7 @@ _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
 _HEAD, _POLICY, _SELF = struct.Struct("<BBHH2x"), struct.Struct("<BBBBIHH"), struct.Struct("<H2x")
 _NOVELTY, _COUNT, _PROJECTION = struct.Struct("<BxH"), struct.Struct("<B3x"), struct.Struct("<BbHi")
 _ALARM, _LEVEL, _CANARIES = struct.Struct("<BBBBHBx"), struct.Struct("<II"), struct.Struct("<BBBx")
+_RESOLVER = struct.Struct("<BBBB")
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class Bundle:
     alarms: tuple = None
     canaries: Canaries = None
     shadow: Core = None
+    resolver: ResolverPolicy = None
 
 
 def _pad(data, align=4):
@@ -237,13 +239,22 @@ def _read_canaries(r):
     return Canaries(inputs, r.array("u1", n * classes, (n, classes)), threshold)
 
 
+def _write_resolver(p):
+    return _RESOLVER.pack(p.sender_id, p.task, p.heartbeat_ticks, p.period_tenths)
+
+
+def _read_resolver(r):
+    return ResolverPolicy(*r.take(_RESOLVER))
+
+
 # name -> (tag, write, read), in tag order
 _SECTIONS = {"core": (1, _write_core, _read_core), "ports": (2, _write_ports, _read_ports),
              "receiver": (3, _write_listener, _read_listener), "head": (4, _write_head, _read_head),
              "policy": (5, _write_policy, _read_policy), "calibration": (6, _write_calibration, _read_calibration),
              "novelty": (7, _write_novelty, _read_novelty), "projections": (8, _write_projections, _read_projections),
              "peers": (9, _write_listener, _read_listener), "alarms": (10, _write_alarms, _read_alarms),
-             "canaries": (11, _write_canaries, _read_canaries), "shadow": (12, _write_core, _read_core)}
+             "canaries": (11, _write_canaries, _read_canaries), "shadow": (12, _write_core, _read_core),
+             "resolver": (13, _write_resolver, _read_resolver)}
 _BY_TAG = {tag: (name, read) for name, (tag, _, read) in _SECTIONS.items()}
 assert set(_SECTIONS) == {f.name for f in fields(Bundle)}
 

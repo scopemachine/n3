@@ -1,0 +1,100 @@
+"""arithmetic.md section 16c: a device hosts nodes and resolvers on one tick, delivers between them locally, and
+sends one heartbeat for all of them."""
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from n3.device import Device
+from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, SENDER_DEVICE, SENDER_RESOLVER, Header
+from n3.policy import ResolverPolicy
+from n3.receiver import decide, pool
+from n3.resolver import Resolver
+from n3.rhythm import NodeCard, parse_heartbeat
+from n3.runtime import SENT_NOTHING, SENT_PORTS, VALID_PEER, NodeRuntime
+from n3.sim import same_kind
+from tests.helpers import PEERS, SENDER, steady
+from tests.test_core import smooth_images
+from tests.test_resolver import codes_of, resolver_parts
+
+DEVICE = 50
+
+
+def kinds(frames):
+    return [Header.unpack(f).kind for f in frames]
+
+
+def test_a_device_with_one_node_sends_its_ports_and_a_heartbeat_after_twenty_silent_ticks():
+    device, scene = Device(DEVICE, nodes=[NodeRuntime(steady())]), smooth_images(1, seed=80)[0]
+    ticks = [device.step({SENDER: scene}) for _ in range(22)]
+    assert [kinds(t.frames) for t in ticks] == [[KIND_PORTS]] + [[]] * 19 + [[KIND_HEARTBEAT], []]
+    header, entries = parse_heartbeat(ticks[20].frames[0])
+    assert (header.sender_id, header.node_type, header.sequence, header.confidence, header.kind, header.trace_id) == (
+        DEVICE, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, 20)
+    assert len(ticks[20].frames[0]) == 27 and [(e.sender_id, e.sender_type) for e in entries] == [(SENDER, NODE_IMAGERY)]
+    card = NodeCard.unpack(entries[0].card)
+    assert (card.uptime, card.messages_sent, card.heartbeat_period) == (21, 1, 20) and entries[0].card == ticks[20].nodes[SENDER].card
+    assert [t.nodes[SENDER].sent for t in ticks] == [SENT_PORTS] + [SENT_NOTHING] * 21
+
+
+def test_two_nodes_on_one_device_tick_together_and_share_one_heartbeat():
+    still, moving = steady(), same_kind(steady(), PEERS[1])
+    device = Device(DEVICE, nodes=[NodeRuntime(moving), NodeRuntime(still)])
+    scenes, scene = smooth_images(22, seed=81), smooth_images(1, seed=82)[0]
+    ticks = [device.step({SENDER: scene, PEERS[1]: s}) for s in scenes]
+    assert all(t.nodes[PEERS[1]].sent == SENT_PORTS for t in ticks)       # node 3 speaks every tick, node 1 once
+    assert [k for k, t in enumerate(ticks) if KIND_HEARTBEAT in kinds(t.frames)] == [20]
+    assert kinds(ticks[20].frames) == [KIND_PORTS, KIND_HEARTBEAT]          # the nodes' messages go first
+    assert [e.sender_id for e in parse_heartbeat(ticks[20].frames[1])[1]] == [SENDER, PEERS[1]]
+
+
+def test_a_node_hears_its_siblings_one_tick_later():
+    device = Device(DEVICE, nodes=[NodeRuntime(steady()), NodeRuntime(same_kind(steady(), PEERS[1]))])
+    scenes = smooth_images(2, seed=83)
+    first = device.step({SENDER: scenes[0], PEERS[1]: scenes[0]})
+    second = device.step({SENDER: scenes[1], PEERS[1]: scenes[1]})
+    assert not first.nodes[SENDER].valid & VALID_PEER                      # nothing of node 3's yet
+    assert second.nodes[SENDER].valid & VALID_PEER and second.nodes[PEERS[1]].valid & VALID_PEER
+
+
+def test_a_resolver_hears_its_own_devices_node_in_the_same_tick():
+    parts = resolver_parts()
+    device = Device(DEVICE, nodes=[NodeRuntime(steady())], resolvers=[Resolver(parts)])
+    tick = device.step({SENDER: smooth_images(1, seed=84)[0]})
+    expected = int(decide(parts.receiver, pool(parts.receiver, codes_of(tick.frames[:1])))[0][0])
+    assert kinds(tick.frames) == [KIND_PORTS, KIND_DECISION]
+    assert (tick.resolvers[parts.policy.sender_id].decision, tick.resolvers[parts.policy.sender_id].used) == (expected, 1)
+
+
+def test_the_device_beats_at_the_quickest_rhythm_it_hosts():
+    quick = replace(resolver_parts(), policy=ResolverPolicy(21, 1, 10, 7))
+    device = Device(DEVICE, nodes=[NodeRuntime(steady())], resolvers=[Resolver(quick)])
+    scene = smooth_images(1, seed=85)[0]
+    ticks = [device.step({SENDER: scene}) for _ in range(12)]
+    beats = [k for k, t in enumerate(ticks) if KIND_HEARTBEAT in kinds(t.frames)]
+    assert beats == [10]                                                     # ten ticks after the decision went out
+    entries = parse_heartbeat(ticks[10].frames[-1])[1]
+    assert [(e.sender_id, e.sender_type, e.card[12]) for e in entries] == [(SENDER, NODE_IMAGERY, 7), (21, SENDER_RESOLVER, 7)]
+
+
+def test_a_calibration_update_counts_as_its_node_speaking():
+    device, scene = Device(DEVICE, nodes=[NodeRuntime(steady())]), smooth_images(1, seed=86)[0]
+    beats = []
+    for k in range(32):
+        if k == 10:
+            assert len(device.publish_calibration(SENDER)) == 3              # 252 units: three fragments
+        beats += [k] if KIND_HEARTBEAT in kinds(device.step({SENDER: scene}).frames) else []
+    assert beats == [30]
+
+
+def test_a_device_refuses_two_senders_with_one_id_and_inputs_for_nobody():
+    with pytest.raises(ValueError):
+        Device(DEVICE, nodes=[NodeRuntime(steady()), NodeRuntime(steady())])
+    with pytest.raises(ValueError):
+        Device(SENDER, nodes=[NodeRuntime(steady())])                         # the device's id is taken
+    with pytest.raises(ValueError):
+        Device(DEVICE)
+    device = Device(DEVICE, nodes=[NodeRuntime(steady())])
+    with pytest.raises(ValueError):
+        device.step({})                                                      # node 1 has no input
+    assert device.rhythm.ticks == 0

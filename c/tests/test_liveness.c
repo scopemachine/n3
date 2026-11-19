@@ -60,6 +60,33 @@ static void test_the_threshold_by_hand(void)
     CHECK(sender.mean == 1867);
 }
 
+static uint32_t beat(n3_liveness_t *sender, int beats, uint32_t start, uint32_t period, uint8_t card)
+{
+    int k;
+    for (k = 0; k < beats; k++) {
+        n3_liveness_heard(sender, start + (uint32_t)k * period, card);
+    }
+    return start + (uint32_t)(beats - 1) * period;
+}
+
+/* A neighbour that sends on change and has sent no heartbeat yet votes "quiet" only once it is suspected itself. */
+static void test_the_quiet_vote_by_hand(void)
+{
+    n3_liveness_t senders[3];
+    const uint8_t same_link[3] = {0, 0, 0};
+    const uint32_t now = 40000;
+    uint32_t last;
+
+    n3_liveness_init(senders, 3, same_link);
+    beat(&senders[0], 12, 0, 2000, 20); /* dies after 22 s */
+    beat(&senders[1], 21, 0, 2000, 20); /* keeps beating */
+    last = beat(&senders[2], 11, now - 1900 - 6000, 600, 0); /* ports only: mean gap 600 ms, no card */
+    CHECK(last == now - 1900 && n3_liveness_suspected(&senders[0], now));
+    CHECK(!n3_liveness_link_alarm(senders, 3, 0, now)); /* 1.9 s > 3 x 600 ms, yet within its rhythm */
+    CHECK(!n3_liveness_suspected(&senders[2], last + 4586) && !n3_liveness_link_alarm(senders, 3, 0, last + 4586));
+    CHECK(n3_liveness_suspected(&senders[2], last + 4587) && n3_liveness_link_alarm(senders, 3, 0, last + 4587));
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -70,5 +97,6 @@ int main(int argc, char **argv)
     load_file(argv[1], SET, "state.bin", expected, sizeof expected);
     test_liveness_reproduces_the_golden_trace();
     test_the_threshold_by_hand();
+    test_the_quiet_vote_by_hand();
     return report("test_liveness");
 }

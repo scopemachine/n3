@@ -209,9 +209,10 @@ largest shift for which prob_mult fits uint16.
 ```
 first tick:                               send
 D = Σ (z[j] − z_sent[j])²   (int32);     send if D > T or class ≠ class_sent
-on send:                                  z_sent = z; class_sent = class; silent = 0
-otherwise:                                silent = silent + 1; if silent ≥ heartbeat_ticks: heartbeat, silent = 0
+on send:                                  z_sent = z; class_sent = class
 ```
+
+A tick without a ports message is a silent tick; heartbeats are the device's (section 16c).
 
 ## 12. Novelty, peer deviation and cross-modal distance
 
@@ -226,12 +227,12 @@ r[j] = (Σ over k of p[k] × basis[k][j] + 64) >> 7
 novelty = Σ over j of clamp(c[j] − r[j], −2047, 2047)²
 ```
 
-**Peer deviation.** The node keeps the last ports message of each peer (group 0 of its listening rule, section 7):
-the first one per peer in a tick that the rule accepts and that fits one radio frame (250 bytes), with the tick it
-was heard. Any message from that peer that
-is either accepted or a heartbeat (kind 2, exactly the heartbeat's size) renews the tick. A kept message **expires**
-when its peer has not been heard for more than `2 × heartbeat_ticks` ticks (a live peer sends at least a heartbeat
-every `heartbeat_ticks`).
+**Peer deviation.** The node keeps the last ports message of each sender it listens to (its peers, group 0 of its
+listening rule, section 7, and its partner): the first one per sender in a tick that the rule accepts and that fits
+one radio frame (250 bytes), with the tick it was heard. Any other accepted message renews the tick: a device
+heartbeat (kind 2, `protocol.md` section 5) for every sender it lists, a decision (kind 5) for its resolver. A kept
+message **expires** when its peer has not been heard for more than `2 × heartbeat_ticks` ticks (a live peer's device
+sends at least a heartbeat every `heartbeat_ticks`).
 
 Peer deviation takes a value **only on ticks where the node sends a ports message** (section 16, step 6), and only if
 at least one kept message is from a peer that is neither muted nor expired. Then `feature` = the receiver rule over
@@ -342,8 +343,9 @@ and rollback restores the node exactly (as long as its heads were frozen).
 ## 15. Liveness
 
 Time is in milliseconds, uint32, wrapping; `elapsed = now − last heard` in wrapping arithmetic. Any message from a
-sender is an arrival. Per sender: `mean` (gap in 1/16 ms), `gaps` (count, at most 100), `period` (ms, from its
-node card: heartbeat period × 100).
+sender is an arrival; a device heartbeat is an arrival for the device and for every sender it lists, each with
+its card's period (`protocol.md`, section 5). Per sender: `mean` (gap in 1/16 ms), `gaps` (count, at most 100), `period` (ms, from its
+card: heartbeat period × 100).
 
 ```
 at an arrival after the first:  gap = min(elapsed, 2^27 − 1);  gaps = min(gaps + 1, 100)
@@ -356,8 +358,12 @@ The mean is exact for the first 100 gaps and then an exponential average with we
 100 gaps; this keeps the state at a few bytes per sender, as the brief asks. **Not yet compared on E2b's links.**)
 
 **Link alarm** for a suspected sender: among the other senders of the same link with `elapsed ≤ 120,000`, count
-those with `elapsed > 3 × period` (their mean gap / 16 if no period is known). It is a link alarm when there is at
-least one such sender and at least half of them are quiet.
+the quiet ones: `elapsed > 3 × period` when their period is known, otherwise those that are suspected themselves.
+It is a link alarm when there is at least one such sender and at least half of them are quiet.
+
+Why not three mean gaps when the period is unknown: a node that sends on change has sent no heartbeat yet, and its
+gaps between ports messages say nothing about its longest silence (the heartbeat period). Three mean gaps (about 2
+s for a microphone between utterances) made one quiet neighbour of a dead node look like a link outage.
 
 ## 16. The node's tick
 
@@ -367,16 +373,85 @@ In this order: (0) a canary check, when one is due (section 14). (1) The tick co
 where (6) sends a ports message** (the send decision depends only on z, the class and the policy's state, so it can
 be taken first). (5) Listening: the messages heard this tick update the kept peer messages (section 12); peer
 deviation (on ticks with a ports message) and cross-modal distance with their alarms, when they have a value. Muted
-(quarantined) senders are left out of both. (6) The send policy: a ports message,
-a heartbeat, or nothing; the sequence number counts every transmission and `messages sent` counts ports messages.
-The node card in a heartbeat shows the state after (5). (7) `z_prev = z`.
+(quarantined) senders are left out of both. (6) The send policy: a ports message or nothing; the node's sequence
+number counts its transmissions (ports messages and calibration fragments) and `messages sent` counts ports messages.
+The node card shows the state after (5); the device carries it in its heartbeat (section 16c). (7) `z_prev = z`.
+
+A node decides only for itself (its head) and sends no heartbeat of its own: deciding for the network is a
+resolver's job (section 16b), keeping time the device's (section 16c).
 
 Why novelty only on transmissions: a scene lasts several ticks, so values taken every tick are near copies of each
 other; the alarm would learn too small a spread and fire on ordinary scene changes. A ports message marks a real
 change, so the values become close to independent, as the events the alarm rule was measured on (E3). Peer
 deviation follows the same rule (section 12); cross-modal distance takes a value when the partner is heard.
 
+## 16b. The resolver
+
+A **resolver** decides for the network: it listens to senders, pools their latest messages and reads them out. It is
+a component of its own, with its own sender id and bundle (RECEIVER with C > 0 classes, and RESOLVER: `bundle.md`,
+section 14), hosted by a device next to its nodes, or alone (a central receiver is a resolver on a device with no
+nodes). It does not perceive: the device's own nodes reach it as any sender does, only sooner (section 16c).
+
+**State:** the last ports message kept from every sender of its table (as a node keeps its peers', section 12: the
+first one per sender per tick that fits one radio frame and has that sender's units), the tick each sender was last
+heard (any accepted message, a heartbeat for every sender it lists), the known resolvers of its task, the muted set,
+the decision it last announced, whether it is active, its tick counter, sequence number and decisions sent.
+
+**Its tick**, in this order: (1) the tick counter t gives the trace id `t mod 65536`; uptime becomes t + 1. (2) The
+messages heard this tick update the kept messages and the ticks last heard. A sender becomes a **known resolver** of
+the task when a decision message from it, or a heartbeat entry of sender type 5, carries a resolver card of the same
+task. (3) **The decision**: the receiver rule of section 7 over the kept messages of senders that are neither muted
+nor expired (not heard for more than `2 × heartbeat_ticks` ticks); `decision` = the lowest class with the largest
+logit, or 255 (none) when no kept message qualifies. (4) **Who acts**: the resolver is **active** unless a known
+resolver with a lower sender id was heard within `2 × heartbeat_ticks` ticks; otherwise it is on standby: it still
+decides, but sends nothing. So the lowest live id acts, a standby takes over within `2 × heartbeat_ticks` of the active
+one falling silent, and two resolvers that cannot hear each other (a network split) both act until they hear each
+other again, when the higher id steps back. (5) **Announcing**: an active resolver with a decision (not 255) sends a
+decision message (`protocol.md`, section 6) when the decision differs from the one it last announced, or when it has
+just become active. It takes a sequence number and counts in `decisions sent`.
+
+Mute and unmute leave a sender out of the decision and take it back, as at a node (section 13). Calibration updates
+are not applied by resolvers yet (section 17).
+
+**In the report:** the decision (255 = none), the role (bit 0 active), the number of senders used, what was sent
+(0 or kind 5), and the resolver card after the tick.
+
+## 16c. The device and its Rhythm Machine
+
+A **device** is the hardware that runs n³: one radio, one clock, its actuators. It hosts nodes and resolvers (0 to
+13 together, each with its own sender id) and has a sender id of its own. Its **Rhythm Machine** is its sense of
+time, with three sides:
+
+- **the pacemaker**, its own rhythm: one tick for everything the device hosts, and the heartbeat;
+- **listening**, other senders' rhythms: liveness (section 15), and which device each sender is on, learnt from the
+  heartbeats;
+- **entrainment**, synchronising with other rhythms: not specified yet (section 17).
+
+**The device's tick**, in this order: (1) The tick counter t (from 0) gives the heartbeat's trace id `t mod 65536`.
+(2) Every node, in ascending sender id, runs its tick (section 16) on its sensor's input and on what it heard: the
+radio messages that arrived, and what the device's other components sent the tick before. (3) Every resolver, in
+ascending sender id, runs its tick (section 16b) on the same, **plus what the device's nodes sent this tick** (local
+delivery: a resolver hears its own device's nodes without delay). (4) Transmissions, in this order: the nodes'
+messages, the resolvers' decision messages, then the heartbeat if one is due.
+
+**The heartbeat.** The Rhythm Machine keeps a silent count per hosted sender: 0 after a tick in which that sender
+transmitted (a ports message, a calibration fragment or a decision), +1 after any other tick. A heartbeat is due when
+any count reaches the device's `heartbeat ticks`, the smallest over its nodes' POLICY and its resolvers' RESOLVER
+sections. It carries a card for every hosted sender in ascending sender id, each with the device's heartbeat period
+(the one that goes with the smallest `heartbeat ticks`) in byte 12, and sets every silent count to 0. The device's
+sequence number counts its heartbeats. With one node, this is the rule of a node that sends its own heartbeats: a
+heartbeat after `heartbeat ticks` silent ticks.
+
+Why one heartbeat per device: the nodes and resolvers of a device live and die together (one power supply, one
+radio, one program), so one proof of life serves them all, and it costs one frame instead of one per sender. A
+heartbeat also tells listeners which senders share a device: a correlated failure, as senders sharing a link are.
+
 ## 17. Not yet specified
 
 The band core's time-mean port, several heads per node, the shared + wide shim on a device, the compact projected
-message.
+message. Calibration updates at listening nodes and resolvers. A liveness rule for devices (all of a device's senders
+silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the trace id), so
+a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared time base
+when one is available, waits until the hardware milestone has measured real clock skew and radio delay
+(N3_Beyond, 3.3). **Sub-rhythms**: nodes that need different tick rates on one device (an audio node at 10 ms
+beside a camera at 100 ms) would tick every k device ticks; until then a device's senders share one tick rate.

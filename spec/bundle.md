@@ -1,6 +1,6 @@
 # n³ bundle format (v0, core, ports and receiver sections)
 
-Status: draft 2 (15 Nov 2026). A bundle describes a node (or a receiver) as data. C compiles it into `const`
+Status: draft 2 (15 Nov 2026). A bundle describes a node, a receiver or a resolver as data. C compiles it into `const`
 arrays; Rust embeds the same bytes. Everything is little-endian; every section starts on a 4-byte boundary.
 
 ## 1. Container
@@ -36,6 +36,7 @@ A reader skips tags it does not know. A tag appears at most once.
 | 10 | ALARMS |
 | 11 | CANARIES |
 | 12 | SHADOW |
+| 13 | RESOLVER |
 
 Inside a payload, arrays of int32 or int16 start at an offset that is a multiple of 4 or 2 from the start of the
 payload; the layouts below include the padding that ensures it.
@@ -178,8 +179,9 @@ What the node publishes (`arithmetic.md`, section 7b); it derives its own table 
 
 ## 10. PEERS (tag 9)
 
-Whom the node listens to: the RECEIVER layout with 0 classes and no readout. Group 0: peers of its own kind;
-group 1 (optional): its cross-modal partner.
+Whom the node listens to: the RECEIVER layout with **0 classes** (a runtime rejects PEERS with classes: deciding
+for the network is a resolver's job, section 14). Group 0: peers of its own kind; group 1 (optional): its
+cross-modal partner.
 
 ## 11. ALARMS (tag 10)
 
@@ -213,7 +215,19 @@ Level 0 holds with every peer in; level i with the i-th sender of PEERS group 0 
 
 The previous core, in the CORE layout.
 
-## 14. Not yet in the format
+## 14. RESOLVER (tag 13)
+
+A **resolver bundle** holds a RECEIVER section with C > 0 classes (whom it listens to, and the readout) and this
+section (`arithmetic.md`, section 16b):
+
+| Size | Field |
+| --- | --- |
+| 1 | sender id |
+| 1 | task: resolvers of the same task succeed each other |
+| 1 | heartbeat ticks: a sender counts as fresh while heard within twice this many ticks |
+| 1 | heartbeat period, tenths of a second |
+
+## 15. Not yet in the format
 
 Several heads, the calibration to publish, the shared + wide shim, liveness and link configuration (a receiver
-passes them in code for now), provenance records.
+passes them in code for now), a device's configuration (its id and what it hosts: passed in code), provenance records.

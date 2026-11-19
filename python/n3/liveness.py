@@ -53,7 +53,13 @@ class Liveness:
                 continue
             elapsed = self._elapsed(s, now)
             if elapsed <= HORIZON_MS:
-                period = s.period_ms or s.mean // 16
                 recent += 1
-                quiet += period > 0 and elapsed > QUIET_PERIODS * period
+                quiet += self._quiet(other, now)
         return recent > 0 and 2 * quiet >= recent
+
+    def _quiet(self, index, now):
+        """Silent beyond 3 heartbeat periods; while no period is known, suspected on its own rhythm."""
+        s = self.senders[index]
+        if s.period_ms:
+            return self._elapsed(s, now) > QUIET_PERIODS * s.period_ms
+        return self.suspected(index, now)

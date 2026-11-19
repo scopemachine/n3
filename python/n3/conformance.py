@@ -3,7 +3,8 @@
 runtime that reproduces the files has matched it at every step.
 
   slice     input bytes -> ports -> message bytes -> receiver decision
-  node      a node's ticks: what it sends, what its checks say, its node card
+  node      a node's ticks on a device of its own: what it sends, what its checks say, its node card
+  resolver  a resolver's ticks on a device of its own: its decisions, its role, its card
   liveness  arrivals -> who is suspected, and whether it looks like the link
 """
 import hashlib
@@ -19,6 +20,8 @@ from n3.core import run_core
 from n3.liveness import Liveness
 from n3.message import KIND_CALIBRATION, KIND_PORTS, NODE_IMAGERY, Header, build_message, encode_codes, parse_message
 from n3.receiver import SenderTable, decide, pool
+from n3.device import Device
+from n3.resolver import REPORT_BYTES as RESOLVER_REPORT_BYTES, Resolver, from_bundle as resolver_from_bundle
 from n3.runtime import REPORT_BYTES, NodeRuntime, from_bundle
 
 MANIFEST = "manifest.json"
@@ -81,10 +84,23 @@ def slots(messages, width=SLOT_BYTES):
     return out
 
 
+def heard_messages(arrived):
+    return [bytes(slot[1:1 + slot[0]]) for slot in arrived if slot[0]]
+
+
+def only_frame(tick):
+    """The one transmission of a device that hosts one sender (b"" if none): it never sends two in a tick."""
+    if len(tick.frames) > 1:
+        raise AssertionError("a device with one sender sent two frames in a tick")
+    return tick.frames[0] if tick.frames else b""
+
+
 def run_node(bundles, given, settings):
-    """inputs: (events, h, w); ops: (events,) what happens before each tick (OP_*); heard: (events, k, SLOT_BYTES)
-    the messages that arrive for each tick. Outputs: the transmission slot and the packed report of each tick."""
+    """One node on a device of its own (device id in settings). inputs: (events, h, w); ops: (events,) what happens
+    before each tick (OP_*); heard: (events, k, SLOT_BYTES) the messages that arrive for each tick. Outputs: the
+    device's transmission slot (a ports message or a heartbeat) and the node's packed report of each tick."""
     runtime = NodeRuntime(from_bundle(bundles["node.n3b"]))
+    device, sender = Device(settings["device"], nodes=[runtime]), runtime.parts.policy.sender_id
     out, report = [], []
     for x, op, arrived in zip(given["inputs"], given["ops"], given["heard"]):
         if op == OP_CANARIES:
@@ -97,9 +113,29 @@ def run_node(bundles, given, settings):
             runtime.recalibrate()
         elif op == OP_UNMUTE:
             runtime.unmute(settings["mute"])
-        result = runtime.step(x, [bytes(slot[1:1 + slot[0]]) for slot in arrived if slot[0]])
-        out.append(result.out)
-        report.append(np.frombuffer(result.pack(), np.uint8))
+        tick = device.step({sender: x}, heard_messages(arrived))
+        out.append(only_frame(tick))
+        report.append(np.frombuffer(tick.nodes[sender].pack(), np.uint8))
+    return {"out": slots(out), "report": np.stack(report)}
+
+
+# --- resolver ----------------------------------------------------------------------------------------------------
+
+def run_resolver(bundles, given, settings):
+    """One resolver on a device of its own (device id in settings). ops: (events,) OP_MUTE or OP_UNMUTE of the sender
+    in `mute` before the tick, else 0; heard: (events, k, SLOT_BYTES). Outputs: the device's transmission slot (a
+    decision or a heartbeat) and the resolver's packed report of each tick."""
+    resolver = Resolver(resolver_from_bundle(bundles["resolver.n3b"]))
+    device, sender = Device(settings["device"], resolvers=[resolver]), resolver.parts.policy.sender_id
+    out, report = [], []
+    for op, arrived in zip(given["ops"], given["heard"]):
+        if op == OP_MUTE:
+            resolver.mute(settings["mute"])
+        elif op == OP_UNMUTE:
+            resolver.unmute(settings["mute"])
+        tick = device.step({}, heard_messages(arrived))
+        out.append(only_frame(tick))
+        report.append(np.frombuffer(tick.resolvers[sender].pack(), np.uint8))
     return {"out": slots(out), "report": np.stack(report)}
 
 
@@ -129,8 +165,9 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
                    {"columnar": "u1", "wide": "<i4", "messages": "u1", "features": "<i2", "logits": "<i4", "decisions": "u1",
                     "calibration": "u1", "gain": "<u2", "offset": "<i2"}),
          "node": (run_node, {"inputs": "u1", "ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
+         "resolver": (run_resolver, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
          "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"})}
-assert REPORT_BYTES % 4 == 0
+assert REPORT_BYTES % 4 == 0 and RESOLVER_REPORT_BYTES % 4 == 0
 
 
 def _as_bytes(array, dtype):

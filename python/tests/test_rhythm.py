@@ -129,3 +129,14 @@ def test_the_rhythm_machine_refuses_what_it_does_not_host_or_cannot_carry():
 def test_the_change_threshold_is_theta_in_summed_squares():
     assert change_threshold(0.85, 252) == int(0.85 ** 2 * 252 * 4096 + 0.5)
     assert squared_change([64, -64, 0], [0, 0, 0]) == 8192      # one standard deviation on two of three units
+
+
+def test_missed_ticks_count_as_silence_and_advance_the_devices_time():
+    rhythm = RhythmMachine(40, 3, 20, {1: NODE_IMAGERY})
+    rhythm.tick()
+    rhythm.transmitted(1)
+    assert not rhythm.end_tick()
+    assert not rhythm.missed(2) and rhythm.ticks == 3 and rhythm.missed_ticks == 2
+    assert rhythm.missed(1) and rhythm.ticks == 4 and rhythm.missed_ticks == 3     # 3 silent ticks: a heartbeat is due
+    with pytest.raises(ValueError):
+        rhythm.missed(0)

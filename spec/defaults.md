@@ -34,3 +34,38 @@ float cores with v0 messages; it is used as is and still has to be re-measured o
 Not re-measured yet on the integer pipeline: θ, the heartbeat count, Φ and link grouping, the alarm parameters'
 false-alarm and delay figures, the canary threshold. The golden vectors use a shorter alarm rule (window 20,
 hold 10, calibrate 100) to keep the stream small; that is a test setting, not a default.
+
+## What each default depends on
+
+Added 19 Nov 2026 (docs/N3_Beyond.md, section 10). The values above were fitted on two datasets (MNIST digits, FSDD
+spoken digits), one simulated scenario and, since 19 Nov 2026, one board (ESP32-S3). Before a value is trusted in
+another domain or on other hardware, it should be known what it depends on. Four kinds:
+
+- **exact**: holds by construction (arithmetic or logic); nothing to fit;
+- **self-scaling**: relative to the node's own data or rhythm, fitted on the device or at export; only its factor
+  was chosen on our data;
+- **derived**: should follow from what a deployment states (its tolerated delays and false alarms, its board);
+  today it is a fixed number;
+- **per core**: fitted with the core on the host, for each core.
+
+| Parameter | Kind | Depends on | How it should be set |
+| --- | --- | --- | --- |
+| Message format (int4, 138 bytes) | per core | the core's width (252 units, image core) | follows from the core; the frame limit (250 bytes) from the radio |
+| Activation scale, calibration clip, spread floor | self-scaling | the node's experience | at export, as now |
+| Published calibration | exact | – | – |
+| Send threshold θ | derived | sensor noise against the size of a real change; the radio budget | from a send budget (messages per scene or per second), checked during calibration on site |
+| Tick length (100 ms) | derived | the board and the core: worst-case tick time; the application's reaction time | at least the measured worst-case tick on the target, with margin (ESP32-S3, portable kernels: 76 ms worst, 14 ms median) |
+| Heartbeat after | derived | the tick length; how fast a dead sender must be noticed | heartbeat period ≈ tolerated detection delay ÷ 7.6 (Φ × ln 10); stated in seconds, converted to ticks per device |
+| Liveness Φ | self-scaling | the radio's gap distribution (E2b's links) | relative to each sender's own mean gap; Φ itself re-measured on real links |
+| Link grouping (half quiet, > 3 periods, 120 s) | self-scaling | heartbeat period; number of senders per link | relative already; the horizon should follow the heartbeat period |
+| Receiver pooling | exact | – | – |
+| Novelty directions, CCA dimensions (10) | per core | the message's effective dimension; the modality pair | at export, by explained variance, not a fixed count |
+| Alarm rule (window, k sd, hold, calibrate) | derived | the event rate (values per second); how fast faults develop; the cost of a false alarm | window and hold in values, chosen so that the false alarms per day on the calibration values and the detection delay (window fill + hold, ÷ event rate) meet the deployment's figures; the usual level and threshold stay self-scaling (calibrated on site) |
+| Canary drift threshold (26/255) | per core | the core, its canary set, the size of a harmful adaptation | at export: between the drift of benign adaptations and that of harmful ones, as E1c did, for each core |
+| Canary checks (when) | derived | the canary check's cost against the tick budget (61 ms on the ESP32-S3) | not inside a tick where it does not fit: see docs/N3_Beyond.md, section 9 |
+| Shim, protected adaptation | per core | the core and the shift | host side, per core |
+| Stuck input (identical for heartbeat_ticks) | derived | the sensor's noise and resolution | identical raw input is a safe test only where the sensor has noise at every level; on a saturating or noiseless sensor, use a variance floor (docs/N3_Beyond.md, section 9) |
+| Release from quarantine, quarantine | exact (rule) | the alarm rule's parameters | follows the alarm rule |
+| Resolver succession | exact | – | – |
+| Node-card health byte | self-scaling | the usual level | – |
+| Limits (N3_MAX_*, N3_MAX_KEPT) | derived | the board's RAM | per target (ESP32-S3: a node is 8.5 KB with 8 kept senders) |

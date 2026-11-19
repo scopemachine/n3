@@ -16,7 +16,7 @@ from n3.bundle import read_bundle, write_bundle
 from n3.calibration import Published, fragments, table_of
 from n3.core import Core, run_core
 from n3.head import Head, head_logits, read_head
-from n3.maintain import Canaries, canary_drift
+from n3.maintain import Canaries, canary_distance, drift_from_distance
 from n3.message import (KIND_CALIBRATION, KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, RADIO_FRAME_BYTES, Header, build_message,
                         encode_codes, parse_message)
 from n3.monitor import Novelty, input_hash, novelty, project, squared_distance
@@ -97,6 +97,8 @@ class NodeRuntime:
         self.z_sent = self.class_sent = self.z_prev = None
         self.input_hash, self.repeats, self._tick = None, 0, None
         self._check_due = True                          # section 14: the first tick checks the canaries
+        self.canary_budget = 0                          # canaries per tick, the device's choice; 0 = all at once
+        self._check = None                              # a spread check under way: (next canary, D so far, shadow?)
         self._kept, self._heard_at = {}, {}             # sender -> its last ports message's codes; sender -> tick last heard
         self.muted, self.on_shadow, self.canary_drift, self.canary_alarm = set(), False, 0, False
         self._tables = {s.sender_id: s for s in parts.peers.senders} if parts.peers else {}
@@ -121,17 +123,51 @@ class NodeRuntime:
         """A new core arrives (on a device, in a new bundle): the core running until now becomes its shadow, and the
         canaries are checked at the start of the next tick, before the new core is used (section 14)."""
         self.parts = replace(self.parts, core=core, shadow=self.core)
-        self.on_shadow, self._check_due = False, True
+        self.on_shadow, self._check_due, self._check = False, True, None
 
     def check_canaries(self):
-        """Section 14: the drift of the canaries; a failed check rolls back to the shadow core at once."""
+        """Section 14: the whole check at once (whatever the budget): the drift of the canaries; a failed check rolls
+        back to the shadow core at once. It answers a due check too."""
         if self.parts.canaries is None:
             raise ValueError("this node keeps no canaries")
-        self.canary_drift = canary_drift(self.core, self.parts.head, self.parts.canaries)
-        self.canary_alarm = self.canary_drift > self.parts.canaries.threshold
+        n = len(self.parts.canaries.recorded)
+        drift = self.decide_canaries(canary_distance(self.core, self.parts.head, self.parts.canaries, 0, n), self.on_shadow)
+        self._check_due, self._check = False, None
+        return drift
+
+    def decide_canaries(self, distance, shadow):
+        """Section 14, the decision: D over every canary, measured through the shadow core or not. Returns the drift,
+        or None when that is no longer the active core (the result is ignored and nothing changes)."""
+        canaries = self.parts.canaries
+        if canaries is None:
+            raise ValueError("this node keeps no canaries")
+        if shadow != self.on_shadow:
+            return None
+        self.canary_drift = drift_from_distance(distance, len(canaries.recorded))
+        self.canary_alarm = self.canary_drift > canaries.threshold
         if self.canary_alarm and self.parts.shadow is not None and not self.on_shadow:
             self.on_shadow = True
         return self.canary_drift
+
+    def _step_canaries(self):
+        """Step 0 of a tick with a check due: the whole check, or the budget's share of it. True once it decided."""
+        canaries = self.parts.canaries
+        if canaries is None:
+            return True
+        if not self.canary_budget:
+            self.check_canaries()
+            return True
+        if self._check is None or self._check[2] != self.on_shadow:          # new, or the core changed: start over
+            self._check = (0, 0, self.on_shadow)
+        first, distance, shadow = self._check
+        count = min(self.canary_budget, len(canaries.recorded) - first)
+        distance += canary_distance(self.core, self.parts.head, canaries, first, count)
+        if first + count < len(canaries.recorded):
+            self._check = (first + count, distance, shadow)
+            return False
+        self._check = None
+        self.decide_canaries(distance, shadow)
+        return True
 
     def recalibrate(self):
         """Calibration in place (section 13): every alarm calibrates again on its next values, ignoring presets."""
@@ -254,9 +290,7 @@ class NodeRuntime:
         """Steps 1-4 of the tick and the send decision. Returns the ports message the node sends this tick (b"" if
         none): the only transmission its peers listen to."""
         self.check_frame(x_u8)                                                 # refused before anything changes
-        if self._check_due:                                                     # step 0 (section 14)
-            if self.parts.canaries is not None:
-                self.check_canaries()
+        if self._check_due and self._step_canaries():                           # step 0 (section 14)
             self._check_due = False
         parts, policy = self.parts, self.parts.policy
         trace = self.counters.tick()

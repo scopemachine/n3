@@ -336,6 +336,22 @@ switches to it at once (the alarm stays set until the next check, so the node ca
 
 The novelty alarm does not trigger a check: it watches the node's input, not its core.
 
+**Measurement and decision.** A check has two parts, so its cost can be placed where the device has time for it:
+- the **measurement**: the part of D over canaries `first` to `first + count − 1`, through a given core (the live or
+  the shadow core). It reads only the bundle and its own scratch, so any task or core may run it while the node
+  keeps ticking (section 16d);
+- the **decision**: drift from the whole D, the alarm and the rollback. It changes the node's state and costs no core
+  run. It applies only if the core that was measured is still the node's active core; otherwise the check starts
+  over (the measurement no longer describes the core in use).
+
+**Spreading a check over ticks.** The device may give a node a canary budget b: canaries per tick, 0 (the default)
+meaning all of them. With b > 0, a due check runs b canaries at the start of each tick (step 0), adding to D, and
+decides in the tick that runs the last one; until then the node runs its current core. A check requested while one is
+under way continues it; `check` itself always runs every canary at once, and answers a check that was due. The cost: a new core runs ⌈n / b⌉ − 1 ticks before it is verified. A device avoids that for
+the check at start by running `check` before its first tick, outside the tick's deadline (section 16d). The budget is
+the device's choice, from its measured tick time (ESP32-S3, portable kernels: a tick 14 ms median, a canary 12 ms),
+not a bundle setting: the same bundle runs on boards of different speeds.
+
 **Rollback** switches the node to its shadow core. A node's activation scales are fixed for its life: an adapted
 core is exported with the scales of the core it replaces, so port units, calibration and heads keep their meaning
 and rollback restores the node exactly (as long as its heads were frozen).
@@ -445,6 +461,37 @@ heartbeat after `heartbeat ticks` silent ticks.
 Why one heartbeat per device: the nodes and resolvers of a device live and die together (one power supply, one
 radio, one program), so one proof of life serves them all, and it costs one frame instead of one per sender. A
 heartbeat also tells listeners which senders share a device: a correlated failure, as senders sharing a link are.
+
+## 16d. Timing and ownership
+
+**The tick length is the device's, from measurement.** A tick must fit its worst case: every hosted node's and
+resolver's tick, the radio's work and, where it runs inside the tick, a canary check (or the canary budget's share
+of it). The tick length is therefore set per device from the worst-case tick measured on its board with its bundles,
+with a margin, not taken as a constant; the application's reaction time then decides which cores a board can run.
+First measurement (ESP32-S3 at 240 MHz, portable kernels, one imagery node of `node_v1`): 13.8 ms median, 76 ms worst
+(a full canary check in the tick), so 100 ms holds one such node with 24 ms to spare and the full check in place.
+
+**Missed ticks (firm real time).** A tick that cannot start by its deadline is skipped, not queued: a late result is
+worth nothing, and a queue would make every later tick late too. The device tells its Rhythm Machine how many ticks
+it skipped (`missed`): the tick counter advances by that many (trace ids keep counting the device's time), every
+silent count too (so heartbeats stay on time and listeners do not suspect the device), and so does the device's
+count of missed ticks. No sender ticks in a skipped tick. When a heartbeat becomes due this way, the device sends
+it at its next tick. The count of missed ticks is to go on the wire with the format of the security step; until
+then it is local (logs, the recorder). A watchdog that resets a hung device belongs to the device, not to this spec.
+
+**Ownership.** The runtime has no global state and allocates nothing; what it reads and what it changes are
+separate:
+- a **bundle**, and what is opened from it (node, resolver, receiver), never changes after it is opened: any number
+  of tasks or cores may read it at once;
+- a **state** (node, resolver, liveness, Rhythm Machine) is changed by its functions and has **one owner at a time**,
+  the task that calls them. Ownership may move from task to task between calls; two tasks never call into the same
+  state at once. Calls on different states are independent.
+
+Other tasks reach a state through its owner: by message (the canary measurement's result, a new bundle), or by a
+copy (a node card). An application that must share a state guards it itself (a mutex); the runtime takes no locks,
+so a tick never waits for a task of lower priority. A Rust binding enforces the rule at compile time (a step takes
+the state mutably; a state may move between threads but not be shared); in C it is a contract, which a port layer
+may check (the owner task recorded, compared at each call, in debug builds).
 
 ## 17. Not yet specified
 

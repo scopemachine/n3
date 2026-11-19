@@ -132,9 +132,10 @@ def card_fields(card):
 
 
 class Network:
-    def __init__(self, members, receiver, tick_ms=TICK_MS, phases=None, jitter=0.0, rng=None, blame_rule="first alarm"):
+    def __init__(self, members, receiver, tick_ms=TICK_MS, phases=None, jitter=0.0, rng=None, blame_rule="first alarm",
+                 liveness=None):
         """phases: sender id -> its tick's phase in [0, 1); jitter: mean radio delay in ticks; blame_rule: one of
-        BLAME_RULES."""
+        BLAME_RULES; liveness: the receiver's Liveness settings (factor_q8, quiet_periods), default the spec's."""
         if blame_rule not in BLAME_RULES:
             raise ValueError(f"blame_rule is one of {BLAME_RULES}")
         self.blame_rule = blame_rule
@@ -152,7 +153,7 @@ class Network:
                            for r in d.resolvers}
         self._index = {m.id: k for k, m in enumerate(self.members)}
         self._link = {m.id: m.link for m in self.members}
-        self._liveness = Liveness([m.link for m in self.members])
+        self._liveness = Liveness([m.link for m in self.members], **(liveness or {}))
         self._last_codes = {}
         self._readable = {t.sender_id for t in receiver.senders}
         self._phase = {m.id: float((phases or {}).get(m.id, 0.0)) for m in self.members}

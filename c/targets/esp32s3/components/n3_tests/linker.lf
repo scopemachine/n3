@@ -1,0 +1,12 @@
+# The test harness's zero-initialised buffers go to PSRAM. The scheme is defined here: IDF's own "extram_bss" scheme
+# lives in esp_wifi, which this minimal build does not include (a mapping to a missing scheme is silently ignored).
+[scheme:n3_tests_psram_bss]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+
+[mapping:n3_tests]
+archive: libn3_tests.a
+entries:
+    if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        * (n3_tests_psram_bss)

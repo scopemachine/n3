@@ -25,11 +25,26 @@ def record_canaries(core, head, inputs, threshold=DRIFT_THRESHOLD):
     return Canaries(np.asarray(inputs, np.uint8), head_probabilities(core, head, inputs).astype(np.uint8), threshold)
 
 
+def drift_from_distance(distance, n):
+    """Section 14: D over n canaries as the drift byte (mean total-variation distance in 1/255)."""
+    return min(255, (distance + n) // (2 * n))
+
+
 def drift_byte(now, recorded):
     """Mean total-variation distance between probability rows, in 1/255."""
-    n = len(recorded)
-    return min(255, (int(np.abs(np.asarray(now, np.int64) - recorded).sum()) + n) // (2 * n))
+    return drift_from_distance(int(np.abs(np.asarray(now, np.int64) - recorded).sum()), len(recorded))
+
+
+def canary_distance(core, head, canaries, first, count):
+    """Section 14, the measurement: the part of D over canaries first .. first + count - 1, through `core`. Reads
+    only its arguments, so it can run anywhere (section 16d)."""
+    n = len(canaries.recorded)
+    if count < 1 or first < 0 or first + count > n:
+        raise ValueError(f"canaries {first} to {first + count - 1} are not among the {n}")
+    now = head_probabilities(core, head, canaries.inputs[first:first + count])
+    return int(np.abs(np.asarray(now, np.int64) - canaries.recorded[first:first + count]).sum())
 
 
 def canary_drift(core, head, canaries):
-    return drift_byte(head_probabilities(core, head, canaries.inputs), canaries.recorded)
+    n = len(canaries.recorded)
+    return drift_from_distance(canary_distance(core, head, canaries, 0, n), n)

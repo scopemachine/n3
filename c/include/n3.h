@@ -8,6 +8,11 @@
  * Requirements on the target: little-endian, two's complement, arithmetic right shift of signed values, and
  * bundles stored at a 4-byte aligned address. Both v0 targets (ESP32-S3, Cortex-M4) meet them; the open
  * functions return N3_ERR_UNSUPPORTED where they can detect that one is not met.
+ *
+ * Ownership (spec/arithmetic.md, section 16d): what is opened from a bundle (n3_node_t, n3_resolver_t, n3_receiver_t)
+ * never changes, and any number of tasks may read it at once. A state (n3_node_state_t, n3_resolver_state_t,
+ * n3_liveness_t, n3_rhythm_t) has one owner at a time: two tasks never call into the same state at once. The runtime
+ * takes no locks; calls on different states are independent.
  */
 #ifndef N3_H
 #define N3_H
@@ -315,7 +320,7 @@ uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted); /* retur
  * for each sender that sent something (or published between ticks); n3_rhythm_end_tick, and when it says so
  * n3_rhythm_heartbeat with every hosted sender's card. */
 typedef struct {
-    uint32_t ticks;
+    uint32_t ticks, missed; /* the device's ticks, skipped ones included; the ticks it skipped */
     uint16_t sequence, trace;
     uint8_t device_id, heartbeat_ticks, period_tenths, count;
     uint8_t ids[N3_MAX_HOSTED], types[N3_MAX_HOSTED], silent[N3_MAX_HOSTED], spoke[N3_MAX_HOSTED];
@@ -328,6 +333,9 @@ int n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t device_id, uint8_t heartbeat_ti
 uint16_t n3_rhythm_tick(n3_rhythm_t *rhythm); /* starts a device tick; returns its trace id */
 int n3_rhythm_transmitted(n3_rhythm_t *rhythm, uint8_t sender_id); /* N3_ERR_MISSING if the device does not host it */
 int n3_rhythm_end_tick(n3_rhythm_t *rhythm); /* 1 when a heartbeat is due, else 0 */
+/* n ticks were skipped (arithmetic.md, section 16d): the device's time, every silent count and the count of missed
+ * ticks advance by n; no sender ticks. 1 when a heartbeat is due (send it at the next tick), else 0. */
+int n3_rhythm_missed(n3_rhythm_t *rhythm, uint32_t n);
 /* The heartbeat: `cards` holds the hosted senders' cards one after the other (N3_CARD_BYTES each, in the order of
  * n3_rhythm_start). */
 int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t *out, size_t out_len, size_t *written);
@@ -381,6 +389,8 @@ typedef struct {
     uint32_t muted;
     uint8_t started, class_sent, on_shadow, canary_drift, canary_alarm, has_prev;
     uint8_t check_due; /* a canary check at the start of the next tick (arithmetic.md, section 14) */
+    uint8_t canary_budget, check_next, check_shadow; /* canaries per tick (0 = all); a spread check under way */
+    uint32_t check_distance;                          /* its D so far */
     uint32_t mark;     /* set by n3_node_start: a state that was never started, or was overwritten, is refused */
     uint16_t repeats;    /* ticks the input has repeated exactly */
     uint32_t input_hash;
@@ -424,6 +434,16 @@ void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t c
  * the node listens to and unmute takes it back; recalibrate makes every alarm calibrate again on site.
  * N3_ERR_MISSING if the node has no canaries, no shadow core or no such sender. */
 int n3_node_check_canaries(const n3_node_t *node, n3_node_state_t *state, uint8_t *scratch, size_t scratch_len);
+/* The two parts of a check (section 14). The measurement adds to *distance the part of D over canaries first to
+ * first + count - 1, through the shadow core if `shadow`, else the live one; it reads only the node and `scratch`,
+ * so any task may run it while the node ticks. N3_ERR_ARGUMENT for canaries the node does not keep. The decision
+ * takes D over every canary and returns the drift, or N3_ERR_IGNORED when the core measured is no longer the
+ * node's active one (nothing changes). n3_node_check_canaries runs both at once and answers a due check. */
+int n3_canary_measure(const n3_node_t *node, int shadow, uint8_t first, uint8_t count, uint8_t *scratch,
+                      size_t scratch_len, uint32_t *distance);
+int n3_node_decide_canaries(const n3_node_t *node, n3_node_state_t *state, int shadow, uint32_t distance);
+/* Canaries per tick for a due check, the device's choice from its tick time: 0 (the default) runs all at once. */
+int n3_node_canary_budget(const n3_node_t *node, n3_node_state_t *state, uint8_t budget);
 int n3_node_rollback(const n3_node_t *node, n3_node_state_t *state);
 int n3_node_mute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id);
 int n3_node_unmute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id);

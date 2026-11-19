@@ -4,6 +4,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from n3.maintain import canary_distance
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, SENDER_DEVICE, Header, parse_message
 from n3.monitor import input_hash
 from n3.rhythm import FLAG_CALIBRATING, FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK, Entry, NodeCard, build_heartbeat
@@ -303,3 +304,27 @@ def test_a_node_whose_listening_rule_has_a_readout_is_refused():
     readout = np.ones((parts.peers.weights.shape[0], 4), np.int8)
     with pytest.raises(ValueError):
         NodeRuntime(replace(parts, peers=replace(parts.peers, weights=readout, bias=np.zeros(4, np.int32))))
+
+
+def test_a_check_spread_over_ticks_decides_with_its_last_canary():
+    parts = demo()[0]                                                        # 3 canaries; starts on a damaged core
+    whole = NodeRuntime(parts).check_canaries()
+    runtime, scenes = NodeRuntime(parts), smooth_images(4, seed=26)
+    runtime.canary_budget = 1                                               # one canary per tick
+    shadow = []
+    for s in scenes:
+        runtime.step(s)
+        shadow.append(runtime.on_shadow)
+    assert shadow == [False, False, True, True] and runtime.canary_drift == whole
+
+
+def test_the_measurement_adds_up_and_the_decision_needs_the_core_it_measured():
+    parts = demo()[0]
+    runtime = NodeRuntime(parts)
+    head, canaries = parts.head, parts.canaries
+    whole = canary_distance(parts.core, head, canaries, 0, 3)
+    assert canary_distance(parts.core, head, canaries, 0, 1) + canary_distance(parts.core, head, canaries, 1, 2) == whole
+    with pytest.raises(ValueError):
+        canary_distance(parts.core, head, canaries, 2, 2)                    # beyond the canaries
+    assert runtime.decide_canaries(whole, shadow=True) is None and not runtime.on_shadow    # measured another core
+    assert runtime.decide_canaries(whole, shadow=False) == NodeRuntime(parts).check_canaries() and runtime.on_shadow

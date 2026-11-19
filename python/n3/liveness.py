@@ -18,9 +18,13 @@ class _Sender:
 
 
 class Liveness:
-    def __init__(self, links):
-        """links: the link id of each sender, by sender index."""
+    def __init__(self, links, factor_q8=FACTOR_Q8, quiet_periods=QUIET_PERIODS):
+        """links: the link id of each sender, by sender index. factor_q8 (Φ × ln 10 × 256) and quiet_periods are the
+        spec's settings, parameters here so their sensitivity can be measured (tools/sweep.py)."""
+        if factor_q8 <= 0 or quiet_periods <= 0:
+            raise ValueError("factor_q8 and quiet_periods must be positive")
         self.links = tuple(links)
+        self.factor_q8, self.quiet_periods = factor_q8, quiet_periods
         self.senders = [_Sender() for _ in self.links]
 
     def _elapsed(self, s, now):
@@ -40,7 +44,7 @@ class Liveness:
     def suspected(self, index, now):
         s = self.senders[index]
         base = s.mean if s.gaps >= MIN_HISTORY else 16 * s.period_ms
-        return s.heard and base > 0 and self._elapsed(s, now) * 4096 > FACTOR_Q8 * base
+        return s.heard and base > 0 and self._elapsed(s, now) * 4096 > self.factor_q8 * base
 
     def link_alarm(self, index, now):
         """True when the suspected sender's silence looks like its link's: at least half of the link's other
@@ -58,8 +62,8 @@ class Liveness:
         return recent > 0 and 2 * quiet >= recent
 
     def _quiet(self, index, now):
-        """Silent beyond 3 heartbeat periods; while no period is known, suspected on its own rhythm."""
+        """Silent beyond quiet_periods heartbeat periods; while no period is known, suspected on its own rhythm."""
         s = self.senders[index]
         if s.period_ms:
-            return self._elapsed(s, now) > QUIET_PERIODS * s.period_ms
+            return self._elapsed(s, now) > self.quiet_periods * s.period_ms
         return self.suspected(index, now)

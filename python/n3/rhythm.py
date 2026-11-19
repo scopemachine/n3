@@ -158,7 +158,7 @@ class RhythmMachine:
             raise ValueError("heartbeat ticks is at least 1")
         self.device_id, self.heartbeat_ticks, self.period_tenths = device_id, heartbeat_ticks, period_tenths
         self.hosted = dict(sorted(hosted.items()))
-        self.ticks = self.sequence = self._trace = 0
+        self.ticks = self.sequence = self._trace = self.missed_ticks = 0
         self._silent = {s: 0 for s in self.hosted}
         self._spoke = set()
 
@@ -180,6 +180,16 @@ class RhythmMachine:
             self._silent[s] = 0 if s in self._spoke else min(self._silent[s] + 1, 255)
         self._spoke.clear()
         return any(n >= self.heartbeat_ticks for n in self._silent.values())
+
+    def missed(self, n):
+        """n ticks were skipped (section 16d): the device's time and every silent count advance by n, and so does
+        the count of missed ticks; no sender ticks. True when a heartbeat is due (sent at the next tick)."""
+        if n < 1:
+            raise ValueError("at least one tick is missed")
+        self.ticks = (self.ticks + n) & 0xFFFFFFFF
+        self.missed_ticks = (self.missed_ticks + n) & 0xFFFFFFFF
+        self._silent = {s: min(c + n, 255) for s, c in self._silent.items()}
+        return any(c >= self.heartbeat_ticks for c in self._silent.values())
 
     def heartbeat(self, cards):
         """The heartbeat: cards is sender id -> card bytes for every hosted sender; each gets the device's period."""

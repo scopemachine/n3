@@ -88,6 +88,22 @@ int n3_rhythm_end_tick(n3_rhythm_t *rhythm)
     return due;
 }
 
+int n3_rhythm_missed(n3_rhythm_t *rhythm, uint32_t n)
+{
+    uint8_t k;
+    int due = 0;
+    if (rhythm == NULL || n == 0) {
+        return N3_ERR_ARGUMENT;
+    }
+    rhythm->ticks += n; /* both wrap, as the tick counter does */
+    rhythm->missed += n;
+    for (k = 0; k < rhythm->count && k < N3_MAX_HOSTED; k++) {
+        rhythm->silent[k] = (uint8_t)(n >= (uint32_t)(SILENT_MAX - rhythm->silent[k]) ? SILENT_MAX : rhythm->silent[k] + n);
+        due |= rhythm->silent[k] >= rhythm->heartbeat_ticks;
+    }
+    return due;
+}
+
 int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t *out, size_t out_len, size_t *written)
 {
     uint8_t k;

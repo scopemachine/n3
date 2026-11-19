@@ -253,6 +253,63 @@ static void test_a_bundle_without_a_nodes_parts_is_not_a_node(const char *root)
     CHECK(n3_node_open(&other, (const uint8_t *)words, len) == N3_ERR_MISSING);
 }
 
+static void test_a_check_spread_over_ticks_decides_with_its_last_canary(void)
+{
+    uint8_t scratch[4096], out[SLOT];
+    size_t written = 0;
+    n3_report_t report;
+    n3_node_state_t spread;
+    int t, drift;
+
+    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK && node.canaries.count == 5);
+    n3_node_start(&node, &spread);
+    drift = n3_node_check_canaries(&node, &spread, scratch, sizeof scratch); /* the vectors' damaged core: rolls back */
+    CHECK(drift > node.canaries.threshold && spread.on_shadow);
+    n3_node_start(&node, &spread);
+    CHECK(n3_node_canary_budget(&node, &spread, 2) == N3_OK); /* 2, 2, then 1 canary: decides in the third tick */
+    for (t = 0; t < 4; t++) {
+        CHECK(n3_node_step(&node, &spread, inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+                           &report) == N3_OK);
+        CHECK(spread.on_shadow == (t >= 2));
+    }
+    CHECK(spread.canary_drift == drift);
+    CHECK(n3_node_canary_budget(NULL, &spread, 1) == N3_ERR_ARGUMENT);
+}
+
+static void test_the_measurement_adds_up_and_the_decision_needs_the_core_it_measured(void)
+{
+    uint8_t scratch[4096];
+    n3_node_state_t fresh, checked;
+    uint32_t parts = 0, whole = 0;
+
+    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
+    CHECK(n3_canary_measure(&node, 0, 0, 2, scratch, sizeof scratch, &parts) == N3_OK);
+    CHECK(n3_canary_measure(&node, 0, 2, 3, scratch, sizeof scratch, &parts) == N3_OK);
+    CHECK(n3_canary_measure(&node, 0, 0, 5, scratch, sizeof scratch, &whole) == N3_OK && parts == whole);
+    CHECK(n3_canary_measure(&node, 0, 4, 2, scratch, sizeof scratch, &whole) == N3_ERR_ARGUMENT); /* beyond them */
+    CHECK(n3_canary_measure(&node, 0, 0, 0, scratch, sizeof scratch, &whole) == N3_ERR_ARGUMENT);
+    CHECK(n3_canary_measure(&node, 0, 0, 1, scratch, sizeof scratch, NULL) == N3_ERR_ARGUMENT);
+    n3_node_start(&node, &fresh);
+    n3_node_start(&node, &checked);
+    CHECK(n3_node_decide_canaries(&node, &fresh, 1, parts) == N3_ERR_IGNORED && !fresh.on_shadow); /* another core */
+    CHECK(n3_node_decide_canaries(&node, &fresh, 0, parts) ==
+          n3_node_check_canaries(&node, &checked, scratch, sizeof scratch));
+    CHECK(fresh.on_shadow && checked.on_shadow && !checked.check_due); /* a whole check answers the due one */
+}
+
+static void test_missed_ticks_count_as_silence_and_advance_the_devices_time(void)
+{
+    static const uint8_t ids[1] = {1}, types[1] = {N3_NODE_IMAGERY};
+    n3_rhythm_t rhythm;
+    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1) == N3_OK);
+    (void)n3_rhythm_tick(&rhythm);
+    CHECK(n3_rhythm_transmitted(&rhythm, 1) == N3_OK);
+    CHECK(n3_rhythm_end_tick(&rhythm) == 0);
+    CHECK(n3_rhythm_missed(&rhythm, 2) == 0 && rhythm.ticks == 3 && rhythm.missed == 2);
+    CHECK(n3_rhythm_missed(&rhythm, 1) == 1 && rhythm.ticks == 4 && rhythm.missed == 3); /* 3 silent: a heartbeat */
+    CHECK(n3_rhythm_missed(&rhythm, 0) == N3_ERR_ARGUMENT && n3_rhythm_missed(NULL, 1) == N3_ERR_ARGUMENT);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -273,5 +330,8 @@ int main(int argc, char **argv)
     test_the_rhythm_machine_refuses_what_it_cannot_carry();
     test_a_malformed_heartbeat_is_rejected();
     test_a_bundle_without_a_nodes_parts_is_not_a_node(argv[1]);
+    test_a_check_spread_over_ticks_decides_with_its_last_canary();
+    test_the_measurement_adds_up_and_the_decision_needs_the_core_it_measured();
+    test_missed_ticks_count_as_silence_and_advance_the_devices_time();
     return report("test_node");
 }

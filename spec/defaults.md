@@ -56,11 +56,11 @@ another domain or on other hardware, it should be known what it depends on. Four
 | Send threshold θ | derived | sensor noise against the size of a real change; the radio budget | from a send budget (messages per scene or per second), checked during calibration on site |
 | Tick length (100 ms) | derived | the board and the core: worst-case tick time; the application's reaction time | at least the measured worst-case tick on the target, with margin (ESP32-S3, portable kernels: 76 ms worst, 14 ms median) |
 | Heartbeat after | derived | the tick length; how fast a dead sender must be noticed | heartbeat period ≈ tolerated detection delay ÷ 7.6 (Φ × ln 10); stated in seconds, converted to ticks per device |
-| Liveness Φ | self-scaling | the radio's gap distribution (E2b's links) | relative to each sender's own mean gap; Φ itself re-measured on real links |
+| Liveness Φ | self-scaling | the radio's gap distribution (E2b's links) | relative to each sender's own mean gap, never within the quiet limit (3 heartbeat periods, `arithmetic.md` 15); Φ itself re-measured on real links |
 | Link grouping (half quiet, > 3 periods, 120 s) | self-scaling | heartbeat period; number of senders per link | relative already; the horizon should follow the heartbeat period |
 | Receiver pooling | exact | – | – |
 | Novelty directions, CCA dimensions (10) | per core | the message's effective dimension; the modality pair | at export, by explained variance, not a fixed count |
-| Alarm rule (window, k sd, hold, calibrate) | derived | the event rate (values per second); how fast faults develop; the cost of a false alarm | window and hold in values, chosen so that the false alarms per day on the calibration values and the detection delay (window fill + hold, ÷ event rate) meet the deployment's figures; the usual level and threshold stay self-scaling (calibrated on site) |
+| Alarm rule (window, k sd, hold, calibrate) | derived | the event rate (values per second); how fast faults develop; the cost of a false alarm | window and hold from the reaction time and the measured event rate (below); the usual level and threshold stay self-scaling (calibrated on site); k sd from a false-alarm budget (not yet specified) |
 | Canary drift threshold (26/255) | per core | the core, its canary set, the size of a harmful adaptation | at export: between the drift of benign adaptations and that of harmful ones, as E1c did, for each core |
 | Canary checks (when) | derived | the canary check's cost against the tick budget (61 ms on the ESP32-S3) | not inside a tick where it does not fit: see docs/N3_Beyond.md, section 9 |
 | Shim, protected adaptation | per core | the core and the shift | host side, per core |
@@ -69,3 +69,29 @@ another domain or on other hardware, it should be known what it depends on. Four
 | Resolver succession | exact | – | – |
 | Node-card health byte | self-scaling | the usual level | – |
 | Limits (N3_MAX_*, N3_MAX_KEPT) | derived | the board's RAM | per target (ESP32-S3: a node is 8.5 KB with 8 kept senders) |
+
+## Deriving settings
+
+Added 19 Nov 2026. A deployment states what it needs; the settings follow, computed where the bundle or a
+calibration update is made (host or fog node: `python/n3/derive.py`). The device keeps counting ticks and values.
+
+**What a deployment states:**
+- its **reaction time** R: how long a sustained fault, or a recovery, may take to be confirmed (seconds);
+- its **detection delay for a dead sender** (seconds);
+- its board's **worst-case tick**, measured with its bundles (the `bench` firmware), and its own reaction needs.
+
+**What is measured on site, during calibration:** each score's **event rate** r, values per second (novelty and peer
+deviation take a value per ports message of the node; cross-modal distance per message of its partner).
+
+**The rules:**
+
+| Setting | Rule |
+| --- | --- |
+| Tick length | at least the worst-case tick, with a margin (`arithmetic.md` 16d) |
+| Canary budget | the canaries that fit in a tick beside the worst-case tick; 0 (all at once) where the whole check fits |
+| Heartbeat period | detection delay for a dead sender ÷ 7.6 (Φ × ln 10), and not below what the radio budget allows; heartbeat ticks = period ÷ tick length. A dead sender is then suspected after at most the stated delay, and never before 3 periods (`arithmetic.md` 15) |
+| Alarm window W and hold H | budget = ⌊r × R⌋ values. When budget ≥ W₀ + H₀ (the fitted rule, 20 + 50 by default), keep W₀ and H₀. Otherwise W = max(4, W₀ × budget / (W₀ + H₀)) and H = max(2, budget − W), integer division. When 4 + 2 > budget, R cannot be met at this event rate: the tool reports the reaction it can give, (W + H) / r, and the deployment chooses (a longer R, or more events: a lower θ) |
+
+The floors (W ≥ 4, H ≥ 2) are judgement, not measurement: below them a level is no evidence. A shorter window and
+hold also raise the false alarms; a false-alarm budget per day (k sd chosen by replaying the calibration values) is
+the next rule to specify.

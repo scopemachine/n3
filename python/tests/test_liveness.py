@@ -97,3 +97,18 @@ def test_the_quiet_multiple_is_a_setting_of_its_own():
         return live.link_alarm(0, 20000 + 15290 + 1)         # sender 0 suspected; sender 1 silent 7.6 periods
     assert link_alarm(3) and not link_alarm(8)
 
+
+def test_a_silence_within_the_quiet_limit_is_never_evidence():
+    live = Liveness([0])
+    live.heard(0, 0, 20)                                     # a heartbeat: period 2 s
+    last = beating(live, 0, 20, start=100, period=100)       # then ports messages every 100 ms (a busy scene)
+    assert not live.suspected(0, last + 5000)                # 50 mean gaps, but within 3 periods: a still scene
+    assert not live.suspected(0, last + 6000) and live.suspected(0, last + 6001)
+
+
+def test_until_its_first_card_a_sender_is_expected_at_the_listeners_period():
+    live = Liveness([0], expected_period_ms=PERIOD)
+    last = beating(live, 0, 20, period=100)                  # ports messages only, every 100 ms: no card yet
+    assert not live.suspected(0, last + 6000) and live.suspected(0, last + 6001)
+    live.heard(0, last + 100, 40)                            # its card: period 4 s replaces the expected one
+    assert not live.suspected(0, last + 100 + 12000) and live.suspected(0, last + 100 + 12001)

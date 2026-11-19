@@ -87,6 +87,36 @@ static void test_the_quiet_vote_by_hand(void)
     CHECK(n3_liveness_suspected(&senders[2], last + 4587) && n3_liveness_link_alarm(senders, 3, 0, last + 4587));
 }
 
+/* A sender that sends on change may stay quiet for a heartbeat period, and one heartbeat may be lost: a silence within 3
+ * periods is never evidence, however busy its rhythm was. */
+static void test_a_silence_within_the_quiet_limit_is_never_evidence(void)
+{
+    n3_liveness_t sender;
+    const uint8_t link = 0;
+    uint32_t last;
+
+    n3_liveness_init(&sender, 1, &link);
+    n3_liveness_heard(&sender, 0, 20);         /* a heartbeat: period 2 s */
+    last = beat(&sender, 20, 100, 100, 0);     /* then ports messages every 100 ms */
+    CHECK(!n3_liveness_suspected(&sender, last + 5000));
+    CHECK(!n3_liveness_suspected(&sender, last + 6000) && n3_liveness_suspected(&sender, last + 6001));
+}
+
+/* Until its first card, a sender is expected at the period the listener expects (its own, by default). */
+static void test_until_its_first_card_a_sender_is_expected_at_the_listeners_period(void)
+{
+    n3_liveness_t sender;
+    const uint8_t link = 0;
+    uint32_t last;
+
+    n3_liveness_init(&sender, 1, &link);
+    n3_liveness_expect(&sender, 1, 2000);
+    last = beat(&sender, 20, 0, 100, 0); /* ports messages only, every 100 ms */
+    CHECK(!n3_liveness_suspected(&sender, last + 6000) && n3_liveness_suspected(&sender, last + 6001));
+    n3_liveness_heard(&sender, last + 100, 40); /* its card: 4 s replaces the expected period */
+    CHECK(!n3_liveness_suspected(&sender, last + 100 + 12000) && n3_liveness_suspected(&sender, last + 100 + 12001));
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -98,5 +128,7 @@ int main(int argc, char **argv)
     test_liveness_reproduces_the_golden_trace();
     test_the_threshold_by_hand();
     test_the_quiet_vote_by_hand();
+    test_a_silence_within_the_quiet_limit_is_never_evidence();
+    test_until_its_first_card_a_sender_is_expected_at_the_listeners_period();
     return report("test_liveness");
 }

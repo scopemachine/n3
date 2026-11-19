@@ -18,14 +18,15 @@ class _Sender:
 
 
 class Liveness:
-    def __init__(self, links, factor_q8=FACTOR_Q8, quiet_periods=QUIET_PERIODS):
+    def __init__(self, links, factor_q8=FACTOR_Q8, quiet_periods=QUIET_PERIODS, expected_period_ms=0):
         """links: the link id of each sender, by sender index. factor_q8 (Φ × ln 10 × 256) and quiet_periods are the
-        spec's settings, parameters here so their sensitivity can be measured (tools/sweep.py)."""
-        if factor_q8 <= 0 or quiet_periods <= 0:
-            raise ValueError("factor_q8 and quiet_periods must be positive")
+        spec's settings, parameters here so their sensitivity can be measured (tools/sweep.py). expected_period_ms:
+        the period assumed for a sender until its first card (the listener's own heartbeat period; 0 = none)."""
+        if factor_q8 <= 0 or quiet_periods <= 0 or expected_period_ms < 0:
+            raise ValueError("factor_q8 and quiet_periods must be positive, expected_period_ms not negative")
         self.links = tuple(links)
         self.factor_q8, self.quiet_periods = factor_q8, quiet_periods
-        self.senders = [_Sender() for _ in self.links]
+        self.senders = [_Sender(period_ms=expected_period_ms) for _ in self.links]
 
     def _elapsed(self, s, now):
         return (now - s.last) % _WRAP
@@ -44,7 +45,9 @@ class Liveness:
     def suspected(self, index, now):
         s = self.senders[index]
         base = s.mean if s.gaps >= MIN_HISTORY else 16 * s.period_ms
-        return s.heard and base > 0 and self._elapsed(s, now) * 4096 > self.factor_q8 * base
+        elapsed = self._elapsed(s, now)
+        within_quiet_limit = s.period_ms and elapsed <= self.quiet_periods * s.period_ms
+        return s.heard and base > 0 and elapsed * 4096 > self.factor_q8 * base and not within_quiet_limit
 
     def link_alarm(self, index, now):
         """True when the suspected sender's silence looks like its link's: at least half of the link's other

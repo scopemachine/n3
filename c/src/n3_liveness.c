@@ -19,6 +19,19 @@ void n3_liveness_init(n3_liveness_t *senders, size_t count, const uint8_t *links
     }
 }
 
+void n3_liveness_expect(n3_liveness_t *senders, size_t count, uint16_t period_ms)
+{
+    size_t i;
+    if (senders == NULL) {
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        if (senders[i].period_ms == 0) { /* a card already heard keeps its period */
+            senders[i].period_ms = period_ms;
+        }
+    }
+}
+
 void n3_liveness_heard(n3_liveness_t *sender, uint32_t now, uint8_t period_tenths)
 {
     if (sender->heard) {
@@ -39,7 +52,9 @@ void n3_liveness_heard(n3_liveness_t *sender, uint32_t now, uint8_t period_tenth
 int n3_liveness_suspected(const n3_liveness_t *sender, uint32_t now)
 {
     const uint32_t base = sender->gaps >= MIN_HISTORY ? sender->mean : 16u * sender->period_ms;
-    return sender->heard && base > 0 && (uint64_t)(now - sender->last) * 4096u > (uint64_t)FACTOR_Q8 * base;
+    const uint32_t elapsed = now - sender->last;
+    const int within_quiet_limit = sender->period_ms != 0 && elapsed <= QUIET_PERIODS * (uint32_t)sender->period_ms;
+    return sender->heard && base > 0 && (uint64_t)elapsed * 4096u > (uint64_t)FACTOR_Q8 * base && !within_quiet_limit;
 }
 
 /* Silent beyond 3 heartbeat periods; while no period is known, suspected on its own rhythm. */

@@ -17,6 +17,8 @@ from dataclasses import replace
 
 import numpy as np
 
+from n3.derive import alarm_for_reaction
+from n3.sim import TICK_MS
 from simulate import OUT, PHASES, SCENE_TICKS, Tuning, measure, simulate
 
 BASE = Tuning()
@@ -34,6 +36,18 @@ SETTINGS = (
     ("link quiet periods", replace(BASE, quiet_periods=BASE.quiet_periods / 2), replace(BASE, quiet_periods=BASE.quiet_periods * 2)),
 )
 HELD_OUT = (("slow scenes", (20, 60)), ("fast scenes", (1, 3)))      # scene lengths in ticks; the default is SCENE_TICKS
+REACTION_S = 25             # the tuned scenario's own reaction: its fitted window and hold take about 22 s of events
+
+
+def event_rate(scene_ticks):
+    """Values per second of a node's alarms on these scenes: one per scene change (a lower bound: θ gives 1.1 to 1.2
+    ports messages per scene), as a deployment would measure during calibration."""
+    return 1000 / (TICK_MS * (scene_ticks[0] + scene_ticks[1]) / 2)
+
+
+def derived(scene_ticks):
+    """The default settings with the alarm's window and hold derived for these scenes (spec/defaults.md)."""
+    return replace(BASE, alarm=alarm_for_reaction(BASE.alarm, event_rate(scene_ticks), REACTION_S)[0])
 EVENTS = ("camera 2 quarantined at", "camera 2 released at", "camera 4 suspected at", "first link alarm at", "camera 3 takes over at")
 ACCURACY_MARGIN = 3.0       # points of mean receiver accuracy: about the seeds' own spread over 5 seeds
 
@@ -119,7 +133,11 @@ def held_out_report(results, seeds):
     lines = [f"The default settings on scenarios they were not tuned on, seeds {seeds[0]}-{seeds[-1]}. Same verdict rule "
              f"as the sweep, against the scenario they were tuned on.", ""] + header("Scenario", "Scene ticks")
     lines.append(row("tuned on", f"{SCENE_TICKS[0]}-{SCENE_TICKS[1]}", base, base, n))
-    lines += [row(name, f"{lo}-{hi}", results[name], base, n) for name, (lo, hi) in HELD_OUT]
+    for name, (lo, hi) in HELD_OUT:
+        alarm = derived((lo, hi)).alarm
+        lines += [row(name, f"{lo}-{hi}", results[name], base, n),
+                  row(f"{name}, alarm derived (window {alarm.window}, hold {alarm.hold})", f"{lo}-{hi}",
+                      results[f"{name}, derived"], base, n)]
     return "\n".join(lines + footer(base)) + "\n"
 
 
@@ -138,7 +156,8 @@ def main(n_seeds, held_out):
     seeds = list(range(1, n_seeds + 1))
     variants = {"default": (BASE, SCENE_TICKS)}
     if held_out:
-        variants.update({name: (BASE, scenes) for name, scenes in HELD_OUT})
+        for name, scenes in HELD_OUT:
+            variants[name], variants[f"{name}, derived"] = (BASE, scenes), (derived(scenes), scenes)
     else:
         for setting, low, high in SETTINGS:
             variants[f"{setting} low"], variants[f"{setting} high"] = (low, SCENE_TICKS), (high, SCENE_TICKS)

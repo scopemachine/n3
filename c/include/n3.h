@@ -293,6 +293,9 @@ typedef struct {
 
 void n3_liveness_init(n3_liveness_t *senders, size_t count, const uint8_t *links);
 /* A message arrived at `now` (ms); period_tenths is the card's heartbeat period, or 0 if it brought none. */
+/* The period assumed for senders whose card was not heard yet (arithmetic.md, section 15): the listener's own
+ * heartbeat period, by default. A card's period replaces it. */
+void n3_liveness_expect(n3_liveness_t *senders, size_t count, uint16_t period_ms);
 void n3_liveness_heard(n3_liveness_t *sender, uint32_t now, uint8_t period_tenths);
 int n3_liveness_suspected(const n3_liveness_t *sender, uint32_t now);
 int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t index, uint32_t now);

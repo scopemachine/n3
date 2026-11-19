@@ -81,6 +81,7 @@ class Tuning:
     canary_threshold: int = DRIFT_THRESHOLD
     phi_q8: int = FACTOR_Q8
     quiet_periods: float = QUIET_PERIODS
+    preset_peer_levels: bool = True        # False: the peer-deviation alarm calibrates on the device's own values
 
     @property
     def period_tenths(self):
@@ -135,7 +136,7 @@ def build(img, snd, rng, tuning):
     first = assemble_node(camera, experience, head, CAMERAS[0], NODE_IMAGERY, **policy,
                           peers=[(c, camera) for c in CAMERAS[1:]], peer_views=views(experience, rng)[:, 1:],
                           partner=(MICROPHONE, microphone, pairs, clips_for(pair_digits, ~held_out)), alarm=tuning.alarm,
-                          preset_peer_levels=True, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
+                          preset_peer_levels=tuning.preset_peer_levels, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
     unseen = slice(EXPERIENCE + TRAIN, EXPERIENCE + TRAIN + PRESET)
     unseen_clips = clips_for(img["digits_y"][unseen], held_out)
     first = preset_in_place(first, camera, microphone, views(img["digits_X"][unseen], rng)[:, 0], unseen_clips)
@@ -316,7 +317,8 @@ def simulate(seed, skew=False, standout=False, quiet=False, tuning=Tuning(), sce
     phases = {m.id: float(r) for m, r in zip(members, np.random.default_rng(seed + 2).random(len(members)))} if skew else None
     net = Network(members, receiver, phases=phases, jitter=SKEW_JITTER if skew else 0.0, rng=np.random.default_rng(seed + 1),
                   blame_rule="standout" if standout else "first alarm",
-                  liveness={"factor_q8": tuning.phi_q8, "quiet_periods": tuning.quiet_periods})
+                  liveness={"factor_q8": tuning.phi_q8, "quiet_periods": tuning.quiet_periods,
+                            "expected_period_ms": tuning.heartbeat_ticks * TICK_MS})
     trace = Trace(net, classes=[str(d) for d in range(10)], receiver_position=RECEIVER_POSITION)
     digits, index = scenario(img, rng, scene_ticks)
     clips = clips_for(heard_digits(digits, index, rng), held_out)

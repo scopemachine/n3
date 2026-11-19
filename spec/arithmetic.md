@@ -361,14 +361,26 @@ and rollback restores the node exactly (as long as its heads were frozen).
 Time is in milliseconds, uint32, wrapping; `elapsed = now − last heard` in wrapping arithmetic. Any message from a
 sender is an arrival; a device heartbeat is an arrival for the device and for every sender it lists, each with
 its card's period (`protocol.md`, section 5). Per sender: `mean` (gap in 1/16 ms), `gaps` (count, at most 100), `period` (ms, from its
-card: heartbeat period × 100).
+card: heartbeat period × 100; until its first card, the period the listener expects: its own device's heartbeat
+period unless the deployment says otherwise, since a deployment normally shares one).
 
 ```
 at an arrival after the first:  gap = min(elapsed, 2^27 − 1);  gaps = min(gaps + 1, 100)
                                 mean = mean + (16 × gap − mean) / gaps        (division truncating toward zero)
 base      = mean if gaps ≥ 10, else 16 × period;  never suspected while base = 0 or before the first arrival
 suspected = elapsed × 4096 > 1957 × base                    (1957 / 256 = Φ × ln 10 with Φ = 3.32; 64-bit)
+            and, when the period is known, elapsed > 3 × period      (the quiet limit)
 ```
+
+Why the quiet limit: a sender that sends on change may stay silent for a whole heartbeat period while its scene is
+still, and one heartbeat may be lost, so a silence within 3 periods says nothing about its health, however busy its
+rhythm was before. Without it, a node whose scene changed every tick (a mean gap of 100 ms) was suspected 0.8 s into
+a still scene, and its link read as down (held-out scenarios, `docs/N3_Beyond.md`, section 10). Detection takes at
+least 3 periods (6 s with a heartbeat every 2 s).
+
+Why an expected period before the first card: a node whose scene changes every tick never falls silent for a
+heartbeat, so its card, and its period, may arrive only after its first still scene: too late for the quiet
+limit. A listener that joins late misses earlier heartbeats too. The expected period covers both until the card.
 
 The mean is exact for the first 100 gaps and then an exponential average with weight 1/100 (E2b used the last
 100 gaps; this keeps the state at a few bytes per sender, as the brief asks. **Not yet compared on E2b's links.**)

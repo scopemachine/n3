@@ -40,4 +40,8 @@ static inline int n3_open_section(n3_cursor_t *c, const uint8_t *bundle, size_t 
     return n3_bundle_section(bundle, len, tag, &c->data, &c->len);
 }
 
+/* arithmetic.md, sections 3, 7 and 10: a sum of `terms` products of at most `largest_term`, started at `bias`, stays in
+ * int32. Bundles that break it are refused. */
+int n3_bias_fits(int32_t bias, uint32_t terms, uint32_t largest_term);
+
 #endif /* N3_INTERNAL_H */

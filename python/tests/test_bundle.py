@@ -1,5 +1,6 @@
 """bundle.md: a node and a receiver as bytes, and back."""
 import struct
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -76,3 +77,35 @@ def test_damaged_bundles_are_rejected(damage):
         struct.pack_into("<H", data, 16 + length + (-length % 4), 1)
     with pytest.raises(ValueError):
         read_bundle(bytes(data))
+
+
+INT32_MAX = 2 ** 31 - 1
+
+
+def test_a_bias_that_could_overflow_the_accumulator_is_refused():
+    """arithmetic.md, sections 3, 7 and 10: a damaged or forged bias must not take an int32 sum out of range."""
+    core, ports, receiver = parts()
+    layer = core.layers[0]
+    kh, kw, ci = layer.weights.shape[1:]
+    edge = INT32_MAX - kh * kw * ci * 255 * 128
+    fits = replace(core, layers=(replace(layer, bias=np.full_like(layer.bias, -edge)),) + core.layers[1:])
+    read_bundle(write_bundle(core=fits, ports=ports))                                     # just inside: accepted
+    over = replace(core, layers=(replace(layer, bias=np.full_like(layer.bias, -edge - 1)),) + core.layers[1:])
+    with pytest.raises(ValueError, match="int32"):
+        read_bundle(write_bundle(core=over, ports=ports))
+    features = receiver.weights.shape[0]
+    loud = replace(receiver, bias=np.full_like(receiver.bias, INT32_MAX - features * 511 * 128 + 1))
+    with pytest.raises(ValueError, match="int32"):
+        read_bundle(write_bundle(receiver=loud))
+
+
+def test_a_head_bias_that_could_overflow_is_refused():
+    from n3.head import Head
+    units = 216
+    weights = np.ones((units, 3), np.int8)
+    ok = Head(weights, np.array([INT32_MAX - units * 255 * 128, 0, 0], np.int32), 1, 1)
+    over = Head(weights, np.array([INT32_MAX - units * 255 * 128 + 1, 0, 0], np.int32), 1, 1)
+    core, ports, _ = parts()
+    read_bundle(write_bundle(core=core, ports=ports, head=ok))
+    with pytest.raises(ValueError, match="int32"):
+        read_bundle(write_bundle(core=core, ports=ports, head=over))

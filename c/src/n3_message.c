@@ -144,6 +144,9 @@ int n3_message_check(const uint8_t *message, size_t len, n3_header_t *header)
     uint8_t seen[32] = {0};
     size_t at = N3_HEADER_BYTES;
 
+    if (header == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
     if (message == NULL || len < N3_HEADER_BYTES || message[5] == 0) {
         return N3_ERR_MESSAGE;
     }
@@ -175,6 +178,18 @@ int n3_message_check(const uint8_t *message, size_t len, n3_header_t *header)
 int n3_message_codes(const uint8_t *message, size_t len, uint8_t *codes, size_t codes_len, size_t *count)
 {
     size_t at = N3_HEADER_BYTES, n = 0;
+    n3_header_t header;
+    const int status = n3_message_check(message, len, &header); /* never walk a message that was not checked */
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (codes == NULL || count == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (header.kind != N3_KIND_PORTS) {
+        return N3_ERR_MESSAGE;
+    }
     while (at < len) {
         const uint8_t port_id = message[at], units = message[at + 1];
         uint8_t k;

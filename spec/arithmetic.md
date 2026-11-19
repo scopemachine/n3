@@ -62,6 +62,10 @@ out = clamp(out_zero_point + mbqm(acc, multiplier[c], shift[c]), out_zero_point,
 
 `acc` is int32. The lower clamp at the output zero point is the ReLU.
 
+A runtime rejects a bundle in which `acc` could leave int32: for every layer and channel,
+`|bias[c]| + kh × kw × ci × 255 × 128 ≤ 2^31 − 1` (inputs are at most 255 above their zero point, weights at most 128
+in magnitude). Exported cores are far inside this bound; only a damaged or forged bundle breaks it.
+
 ## 4. Max pooling
 
 2 × 2 windows, stride 2, no padding (an odd trailing row or column is dropped). The output keeps the input's scale
@@ -110,6 +114,8 @@ The features of the groups are concatenated in group order. The readout is
 logit[c] = bias[c] + Σ over features j of weight[j][c] × feature[j]          (int32; weights int8, bias int32)
 decision = the lowest c with the largest logit
 ```
+
+A runtime rejects a bundle in which a logit could leave int32: `|bias[c]| + features × 511 × 128 ≤ 2^31 − 1`.
 
 ## 7b. Published calibration and the sender table
 
@@ -178,6 +184,8 @@ The head reads the columnar port units u:
 logit[c] = bias[c] + Σ over units j of weight[j][c] × u[j]        (int32; weights int8, bias int32)
 class    = the lowest c with the largest logit
 ```
+
+A runtime rejects a bundle in which a logit could leave int32: `|bias[c]| + units × 255 × 128 ≤ 2^31 − 1`.
 
 Probabilities use a fixed table `EXP[t] = floor(65535 × exp(−t / 16) + 0.5)` for t = 0…255 (the same 256 numbers in
 every implementation: `python/n3/head.py`, `c/src/n3_exp_table.h`). With the head's `prob_mult` (uint16) and

@@ -24,6 +24,12 @@ int32_t n3_mbqm(int32_t x, int32_t multiplier, int shift)
 
 /* --- opening -------------------------------------------------------------------------------------------- */
 
+int n3_bias_fits(int32_t bias, uint32_t terms, uint32_t largest_term)
+{
+    const int64_t magnitude = bias < 0 ? -(int64_t)bias : (int64_t)bias;
+    return magnitude + (int64_t)terms * largest_term <= INT32_MAX;
+}
+
 static int open_layer(n3_layer_t *layer, n3_cursor_t *c, uint32_t channels)
 {
     const uint8_t *head = n3_take(c, 8, 4);
@@ -51,7 +57,7 @@ static int open_layer(n3_layer_t *layer, n3_cursor_t *c, uint32_t channels)
         return N3_ERR_BUNDLE;
     }
     for (i = 0; i < layer->co; i++) {
-        if (layer->multiplier[i] < 0 || layer->shift[i] < -31 || layer->shift[i] > 30) {
+        if (layer->multiplier[i] < 0 || layer->shift[i] < -31 || layer->shift[i] > 30 || !n3_bias_fits(layer->bias[i], (uint32_t)layer->kh * layer->kw * layer->ci, 255 * 128)) {
             return N3_ERR_BUNDLE;
         }
     }

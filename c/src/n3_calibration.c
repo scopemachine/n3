@@ -83,6 +83,9 @@ int n3_calibration_read(const uint8_t *message, size_t len, n3_header_t *header,
     if (message == NULL || len < N3_FRAGMENT_HEADER_BYTES || message[5] != N3_KIND_CALIBRATION) {
         return N3_ERR_MESSAGE;
     }
+    if (header == NULL || version == NULL || first == NULL || count == NULL || mean == NULL || spread == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
     *count = message[12];
     if (*count == 0 || *count > N3_FRAGMENT_UNITS || len != N3_FRAGMENT_HEADER_BYTES + 2u * *count ||
         n3_message_check(message, N3_HEADER_BYTES, header) != N3_OK) {

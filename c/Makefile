@@ -13,7 +13,7 @@ SOURCES := $(wildcard src/*.c)
 HEADERS := $(wildcard include/*.h src/*.h tests/*.h)
 TESTS := $(patsubst tests/%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: test size clean
+.PHONY: test analyze fuzz size clean
 test: $(foreach t,$(TESTS),$(BUILD)/$(t) $(BUILD)/$(t)_san)
 	@for t in $(TESTS); do $(BUILD)/$$t $(VECTORS) && $(BUILD)/$${t}_san $(VECTORS) || exit 1; done
 
@@ -24,6 +24,19 @@ $(BUILD)/%: tests/%.c $(SOURCES) $(HEADERS)
 $(BUILD)/%_san: tests/%.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
 	$(CC) $(WARNINGS) $(SANITIZE) -Iinclude -Isrc -o $@ $< $(SOURCES)
+
+# GCC's static analyser over the runtime (docs/Robustness.md): any finding fails the target.
+analyze:
+	@for s in $(SOURCES); do $(CC) $(WARNINGS) -fanalyzer -O1 -Iinclude -Isrc -c $$s -o /dev/null || exit 1; done
+	@echo "analyze: no findings"
+
+# A longer fuzzing campaign under the sanitisers, over several seeds (the test suite runs a short one).
+FUZZ_SEEDS ?= 1 7 42 1234 99991
+fuzz:
+	@mkdir -p $(BUILD)
+	$(CC) $(WARNINGS) $(SANITIZE) -DBUNDLE_MUTATIONS=20000 -DMESSAGE_MUTATIONS=60000 -Iinclude -Isrc \
+		-o $(BUILD)/fuzz_long tests/test_robust.c $(SOURCES)
+	@for seed in $(FUZZ_SEEDS); do $(BUILD)/fuzz_long $(VECTORS) $$seed || exit 1; done
 
 # Code and constant bytes of the runtime on this machine (a first idea; the boards' compilers will differ).
 size:

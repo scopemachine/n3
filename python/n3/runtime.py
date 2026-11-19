@@ -228,6 +228,14 @@ class NodeRuntime:
         """The input has stayed identical for heartbeat_ticks ticks or more (section 12b)."""
         return self.repeats >= self.parts.policy.heartbeat_ticks
 
+    def _check_frame(self, x_u8):
+        """The sensor frame the core expects: unsigned bytes, (h, w) or (h, w, c) with the core's input shape."""
+        h, w, c = self.parts.core.input_shape
+        expected = (h, w) if c == 1 else (h, w, c)
+        if not isinstance(x_u8, np.ndarray) or x_u8.dtype != np.uint8 or x_u8.shape not in {expected, (h, w, c)}:
+            raise ValueError(f"a frame is a uint8 array of shape {expected}, got "
+                             f"{getattr(x_u8, 'dtype', type(x_u8).__name__)} {getattr(x_u8, 'shape', '')}")
+
     def _check_input(self, x_u8):
         h = input_hash(x_u8)
         self.repeats = min(self.repeats + 1, 65535) if h == self.input_hash else 0
@@ -239,6 +247,7 @@ class NodeRuntime:
     def sense(self, x_u8):
         """Steps 1-4 of the tick and the send decision. Returns the ports message the node sends this tick (b"" if
         none): the only transmission its peers listen to."""
+        self._check_frame(x_u8)                                                 # refused before anything changes
         if self._check_due:                                                     # step 0 (section 14)
             if self.parts.canaries is not None:
                 self.check_canaries()

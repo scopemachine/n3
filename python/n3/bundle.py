@@ -82,12 +82,23 @@ def _write_core(core):
     return out
 
 
+_INT32_MAX = 2 ** 31 - 1
+
+
+def _check_accumulator(bias, terms, largest_term):
+    """arithmetic.md, sections 3, 7 and 10: an int32 sum of `terms` products of at most `largest_term`, started at a
+    bias, must not leave int32. Only a damaged or forged bundle breaks this."""
+    if np.abs(np.asarray(bias, np.int64)).max(initial=0) + terms * largest_term > _INT32_MAX:
+        raise ValueError("bundle: a bias lets an accumulator leave int32")
+
+
 def _read_core(r):
     template, n_layers, h, w, c, zero_point, _ = r.take(_CORE)
     layers = []
     for _ in range(n_layers):
         kh, kw, ci, co, pool, out_zp, _ = r.take(_LAYER)
         multiplier, bias, shift = r.array("i4", co), r.array("i4", co), r.array("i1", co)
+        _check_accumulator(bias, kh * kw * ci, 255 * 128)
         layers.append(ConvLayer(weights=r.array("i1", co * kh * kw * ci, (co, kh, kw, ci)), bias=bias,
                                 multiplier=multiplier, shift=shift, pool=bool(pool), out_zero_point=out_zp))
     return Core(input_shape=(h, w, c), input_zero_point=zero_point, layers=tuple(layers), template=template)
@@ -132,6 +143,7 @@ def _read_listener(r):
     senders = tuple(_read_table(r, *r.take(_SENDER)) for _ in range(n_senders))
     features = sum({s.group: len(s.gain) for s in senders}.values())
     bias = r.array("i4", n_classes)
+    _check_accumulator(bias, features, 511 * 128)
     return Receiver(senders, r.array("i1", features * n_classes).reshape(features, n_classes), bias)
 
 
@@ -145,6 +157,7 @@ def _write_head(head):
 def _read_head(r):
     classes, prob_shift, units, prob_mult = r.take(_HEAD)
     bias = r.array("i4", classes)
+    _check_accumulator(bias, units, 255 * 128)
     return Head(r.array("i1", units * classes, (units, classes)), bias, prob_mult, prob_shift)
 
 

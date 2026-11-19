@@ -27,6 +27,8 @@ extern "C" {
 #define N3_ERR_BUFFER (-4)      /* a caller's buffer is too small */
 #define N3_ERR_MESSAGE (-5)     /* malformed message: reject (spec/protocol.md, section 4) */
 #define N3_ERR_IGNORED (-6)     /* well-formed message that this receiver does not use */
+#define N3_ERR_ARGUMENT (-7)    /* a NULL pointer, or a count without its array, where the contract needs them */
+#define N3_ERR_STATE (-8)       /* a node state that was never started (n3_node_start), or was overwritten */
 
 #define N3_MAX_LAYERS 4
 #define N3_MAX_PORTS 4
@@ -350,6 +352,7 @@ typedef struct {
     uint32_t muted;
     uint8_t started, class_sent, on_shadow, canary_drift, canary_alarm, has_prev;
     uint8_t check_due; /* a canary check at the start of the next tick (arithmetic.md, section 14) */
+    uint32_t mark;     /* set by n3_node_start: a state that was never started, or was overwritten, is refused */
     uint16_t repeats;    /* ticks the input has repeated exactly */
     uint32_t input_hash;
     n3_alarm_t alarms[3];
@@ -371,6 +374,8 @@ typedef struct {
     uint8_t card[N3_CARD_BYTES];
 } n3_report_t;
 
+/* Every function checks its arguments: a NULL pointer it needs gives N3_ERR_ARGUMENT (or nothing, for those that return
+ * nothing), and a state that n3_node_start did not prepare gives N3_ERR_STATE. A refused call changes nothing. */
 int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len);
 void n3_node_start(const n3_node_t *node, n3_node_state_t *state);
 

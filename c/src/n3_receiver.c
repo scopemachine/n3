@@ -10,7 +10,7 @@ int n3_listener_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len,
     n3_cursor_t c;
     const uint8_t *head;
     uint32_t features = 0;
-    uint8_t s, g;
+    uint8_t s, g, k;
     int status = n3_open_section(&c, bundle, len, tag);
 
     if (status != N3_OK) {
@@ -64,7 +64,15 @@ int n3_listener_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len,
     receiver->n_features = (uint16_t)features;
     receiver->bias = (const int32_t *)(const void *)n3_take(&c, 4u * receiver->n_classes, 4);
     receiver->weights = (const int8_t *)n3_take(&c, (size_t)features * receiver->n_classes, 4);
-    return receiver->bias != NULL && receiver->weights != NULL ? N3_OK : N3_ERR_BUNDLE;
+    if (receiver->bias == NULL || receiver->weights == NULL) {
+        return N3_ERR_BUNDLE;
+    }
+    for (k = 0; k < receiver->n_classes; k++) { /* section 7: a logit cannot leave int32 */
+        if (!n3_bias_fits(receiver->bias[k], (uint32_t)features, 511 * 128)) {
+            return N3_ERR_BUNDLE;
+        }
+    }
+    return N3_OK;
 }
 
 int n3_receiver_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len)

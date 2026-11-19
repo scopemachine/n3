@@ -288,3 +288,11 @@ def test_a_muted_peer_is_left_out_of_the_kept_messages():
     runtime.mute(PEERS[0])
     runtime.mute(PEERS[1])
     assert not runtime.step(scenes[1]).valid & VALID_PEER
+
+
+def test_a_frame_of_the_wrong_shape_or_type_is_refused_and_changes_nothing():
+    runtime, scene = NodeRuntime(steady()), smooth_images(1, seed=52)[0]
+    for wrong in (scene[:10], scene.astype(np.float32), scene[..., None].repeat(2, axis=2), None):
+        with pytest.raises(ValueError):
+            runtime.step(wrong)
+    assert runtime.rhythm.ticks == 0 and runtime.step(scene).sent == SENT_PORTS

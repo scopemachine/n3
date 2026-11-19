@@ -7,6 +7,7 @@
 #define FNV_OFFSET 2166136261u
 #define FNV_PRIME 16777619u
 #define REPEATS_MAX 65535
+#define STATE_MARK 0x6E33A11Cu /* "n3", then a pattern a blank or random state is unlikely to hold */
 
 /* --- opening -------------------------------------------------------------------------------------------- */
 
@@ -214,6 +215,9 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len)
 {
     int status;
 
+    if (node == NULL || bundle == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
     memset(node, 0, sizeof *node);
     if ((status = n3_core_open(&node->core, bundle, len, N3_TAG_CORE)) != N3_OK ||
         (status = n3_ports_open(&node->ports, bundle, len)) != N3_OK ||
@@ -250,15 +254,28 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len)
 void n3_node_start(const n3_node_t *node, n3_node_state_t *state)
 {
     uint8_t i;
+    if (node == NULL || state == NULL) {
+        return;
+    }
     memset(state, 0, sizeof *state);
     n3_rhythm_start(&state->rhythm, node->heartbeat_ticks);
     state->check_due = 1;
+    state->mark = STATE_MARK;
     for (i = 0; i < 3; i++) {
         n3_alarm_rebase(&state->alarms[i], &node->alarms[i], node->alarms[i].n_levels ? 0 : -1);
     }
 }
 
 /* --- maintenance -------------------------------------------------------------------------------------------- */
+
+/* The arguments every maintenance call and the tick need: a node, and a state that n3_node_start prepared. */
+static int usable(const n3_node_t *node, const n3_node_state_t *state)
+{
+    if (node == NULL || state == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    return state->mark == STATE_MARK ? N3_OK : N3_ERR_STATE;
+}
 
 static const n3_core_t *active_core(const n3_node_t *node, const n3_node_state_t *state)
 {
@@ -267,6 +284,10 @@ static const n3_core_t *active_core(const n3_node_t *node, const n3_node_state_t
 
 int n3_node_rollback(const n3_node_t *node, n3_node_state_t *state)
 {
+    const int status = usable(node, state);
+    if (status != N3_OK) {
+        return status;
+    }
     if (!node->has_shadow) {
         return N3_ERR_MISSING;
     }
@@ -276,16 +297,24 @@ int n3_node_rollback(const n3_node_t *node, n3_node_state_t *state)
 
 int n3_node_check_canaries(const n3_node_t *node, n3_node_state_t *state, uint8_t *scratch, size_t scratch_len)
 {
-    const n3_canaries_t *canaries = &node->canaries;
+    const n3_canaries_t *canaries;
     uint8_t now[N3_MAX_CLASSES], confidence;
     int32_t wide[N3_MAX_WIDE];
     const uint8_t *columnar;
     uint32_t distance = 0, drift;
     uint8_t i, c;
+    int usable_status = usable(node, state);
 
+    if (usable_status != N3_OK) {
+        return usable_status;
+    }
+    if (scratch == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
     if (!node->has_canaries) {
         return N3_ERR_MISSING;
     }
+    canaries = &node->canaries;
     for (i = 0; i < canaries->count; i++) {
         const uint8_t *recorded = canaries->recorded + (size_t)i * canaries->n_classes;
         const int status = n3_core_run(active_core(node, state), canaries->inputs + (size_t)i * canaries->input_bytes,
@@ -335,8 +364,13 @@ static void rebase_peer_alarm(const n3_node_t *node, n3_node_state_t *state)
 
 static int set_muted(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id, int muted)
 {
-    const uint8_t index = listened_index(node, sender_id);
+    const int status = usable(node, state);
+    uint8_t index;
     uint32_t bit;
+    if (status != N3_OK) {
+        return status;
+    }
+    index = listened_index(node, sender_id);
     if (index >= N3_MAX_SENDERS) {
         return N3_ERR_MISSING;
     }
@@ -364,6 +398,9 @@ int n3_node_unmute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender
 void n3_node_recalibrate(const n3_node_t *node, n3_node_state_t *state)
 {
     uint8_t i;
+    if (usable(node, state) != N3_OK) {
+        return;
+    }
     for (i = 0; i < 3; i++) {
         n3_alarm_rebase(&state->alarms[i], &node->alarms[i], -1);
     }
@@ -373,8 +410,14 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
                     size_t *written)
 {
     n3_header_t header;
-    int status;
+    int status = usable(node, state);
 
+    if (status != N3_OK) {
+        return status;
+    }
+    if (out == NULL || written == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
     header.sender_id = node->sender_id;
     header.node_type = node->node_type;
     header.sequence = state->rhythm.sequence;
@@ -401,9 +444,15 @@ static int calibrating(const n3_node_t *node, const n3_node_state_t *state)
 
 void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t card[N3_CARD_BYTES])
 {
-    const uint16_t version = state->on_shadow ? node->shadow_version : node->core_version;
-    const n3_alarm_t *alarms = state->alarms;
+    uint16_t version;
+    const n3_alarm_t *alarms;
     uint8_t i;
+
+    if (usable(node, state) != N3_OK || card == NULL) {
+        return;
+    }
+    version = state->on_shadow ? node->shadow_version : node->core_version;
+    alarms = state->alarms;
 
     card[0] = (uint8_t)(version & 0xFF);
     card[1] = (uint8_t)(version >> 8);
@@ -515,6 +564,9 @@ static void hear(const n3_node_t *node, n3_node_state_t *state, const uint8_t *c
     for (i = 0; i < n_heard; i++) {
         const uint32_t before = round->heard;
         n3_header_t header;
+        if (heard[i] == NULL) {
+            continue; /* nothing arrived in this slot */
+        }
         if (n3_receiver_hear(peers, round, state->features, heard[i], heard_len[i]) == N3_OK) {
             uint8_t index = 0;
             while (!((round->heard & ~before) & ((uint32_t)1 << index))) {
@@ -649,8 +701,15 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
     uint16_t trace;
     int32_t wide[N3_MAX_WIDE];
     uint16_t j;
-    int status, sends_ports;
+    int status = usable(node, state), sends_ports;
 
+    if (status != N3_OK && node != NULL && state != NULL) {
+        return status;
+    }
+    if (status != N3_OK || input == NULL || scratch == NULL || out == NULL || written == NULL || report == NULL ||
+        (n_heard != 0 && (heard == NULL || heard_len == NULL))) {
+        return N3_ERR_ARGUMENT;
+    }
     if (scratch_len < node->scratch_bytes || out_len < n3_message_size(&node->ports) || out_len < N3_HEARTBEAT_BYTES) {
         return N3_ERR_BUFFER;
     }

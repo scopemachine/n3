@@ -9,6 +9,7 @@ int n3_head_open(n3_head_t *head, const uint8_t *bundle, size_t len)
 {
     n3_cursor_t c;
     const uint8_t *fields;
+    uint8_t k;
     int status = n3_open_section(&c, bundle, len, N3_TAG_HEAD);
 
     if (status != N3_OK) {
@@ -27,7 +28,15 @@ int n3_head_open(n3_head_t *head, const uint8_t *bundle, size_t len)
     head->prob_mult = n3_rd16(fields + 4);
     head->bias = (const int32_t *)(const void *)n3_take(&c, 4u * head->n_classes, 4);
     head->weights = (const int8_t *)n3_take(&c, (size_t)head->units * head->n_classes, 4);
-    return head->bias != NULL && head->weights != NULL ? N3_OK : N3_ERR_BUNDLE;
+    if (head->bias == NULL || head->weights == NULL) {
+        return N3_ERR_BUNDLE;
+    }
+    for (k = 0; k < head->n_classes; k++) { /* section 10: a logit cannot leave int32 */
+        if (!n3_bias_fits(head->bias[k], head->units, 255 * 128)) {
+            return N3_ERR_BUNDLE;
+        }
+    }
+    return N3_OK;
 }
 
 int n3_head_read(const n3_head_t *head, const uint8_t *columnar, uint8_t *probabilities, uint8_t *confidence)

@@ -43,7 +43,9 @@ The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out
 
 Tests are written before the code. A rule that a device computes is specified in `spec/` before it is
 implemented, in integers only. Every default carries its source and whether it was fitted on the float or the
-integer pipeline.
+integer pipeline. The code follows the robustness rules in [docs/Robustness.md](docs/Robustness.md): trust no input,
+refuse a caller's mistakes without changing anything, bound every value, and check it all with sanitisers, fuzzing
+and static analysis (`make -C c analyze`, `make -C c fuzz`).
 
 ## Licence
 

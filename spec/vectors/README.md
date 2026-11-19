@@ -40,7 +40,7 @@ trace id = (event × 257) mod 65536. A sender's message is built even when the r
 
 One imagery node (sender 1) for 360 ticks, with two peers of its kind (senders 2 and 3), a sound partner
 (sender 9), canaries and a shadow core (`arithmetic.md`, section 16). The node starts on a disturbed copy of its
-core. Scenes stay 1 to 6 ticks; ticks 110–164 are perfectly still; from tick 200 the camera is brighter; from
+core, which the canary check of its first tick catches and rolls back. Scenes stay 1 to 6 ticks; ticks 110–164 are perfectly still; from tick 200 the camera is brighter; from
 tick 225 the partner's microphone is dead (silent clips). The still stretch repeats exactly, so it shows the stuck
 flag (`arithmetic.md`, section 12b). While the standard is pre-alpha the set keeps its name when the rules change;
 it is regenerated with them (last on 18 Nov 2026: novelty and peer deviation on the node's own ports messages, kept
@@ -51,7 +51,7 @@ Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 2.
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
 | `inputs.bin` | uint8 | 360 × 14 × 14 | The node's input at each tick |
-| `ops.bin` | uint8 | 360 | Before the tick: 0 nothing, 1 check the canaries, 2 roll back, 3 mute the sender in `mute` |
+| `ops.bin` | uint8 | 360 | Before the tick: 0 nothing, 1 check the canaries, 2 roll back, 3 mute the sender in `mute`, 4 recalibrate, 5 unmute the sender in `mute` |
 | `heard.bin` | uint8 | 360 × 3 × 140 | Message slots that arrive for the tick: byte 0 = length (0 = none), then the bytes, zero padded. Some are lost, cut short, of another kind, from a stranger, or repeated |
 | `out.bin` | uint8 | 360 × 140 | The node's transmission as a slot: a ports message (138), a heartbeat (24) or nothing |
 | `report.bin` | uint8 | 360 × 36 | class, confidence, sent kind, valid bits, fired bits, 3 zero bytes; novelty, peer deviation, cross-modal distance (uint32 each); the 16-byte node card |

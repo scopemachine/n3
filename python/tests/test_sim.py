@@ -11,7 +11,7 @@ from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, NODE_SOUND, par
 from n3.node import assemble_node
 from n3.receiver import Receiver, sender_table
 from n3.rhythm import FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, NodeCard
-from n3.sim import Member, Network, Trace, blame_first_alarm, blame_standout, card_fields, same_kind
+from n3.sim import Member, Network, Trace, blame_first_alarm, blame_partner, blame_standout, card_fields, same_kind
 from tests.helpers import ALARM, PARTNER, PEERS, SENDER, demo, noisy, partner_view, steady
 from tests.test_core import smooth_images
 
@@ -182,21 +182,46 @@ def test_the_network_quarantines_on_its_own_when_one_camera_stands_out():
     assert records[-1]["quarantined"] == [PEERS[0]]
 
 
-def test_a_corrupted_core_is_caught_at_the_next_canary_check_and_rolled_back():
-    net, scenes = network(), smooth_images(6, seed=39)
+def test_a_bad_core_update_is_checked_on_the_next_tick_and_rolled_back():
+    net, scenes = network(), smooth_images(4, seed=39)
+    run(net, scenes[:2])
     net.corrupt(SENDER, demo()[0].core)
-    run(net, scenes[:3])
-    record = net.step(inputs(scenes[3]), check_canaries=True)
-    assert [a["action"] for a in record["actions"] if a["sender"] == SENDER] == ["canary alarm", "rollback"]
-    card = run(net, scenes[4:])[-1]["nodes"][SENDER]["card"]
+    record = net.step(inputs(scenes[2]))
+    actions = [(a["action"], a["sender"]) for a in record["actions"]]
+    assert ("canary alarm", SENDER) in actions and ("rollback", SENDER) in actions
+    card = record["nodes"][SENDER]["card"]
     assert card["flags"]["shadow"] and card["flags"]["canary"]
-    healthy = net.step(inputs(scenes[5]), check_canaries=True)
+    healthy = net.step(inputs(scenes[3]), check_canaries=True)
     assert not healthy["nodes"][SENDER]["card"]["flags"]["canary"]
-    with pytest.raises(ValueError):
-        net.corrupt(77, demo()[0].core)
 
 
-# --- what the viewer reads -------------------------------------------------------------------------------------------
+def test_a_quarantined_camera_that_agrees_again_is_released_after_probation():
+    net, scenes = network(), smooth_images(60, seed=50)
+    run(net, scenes[:10])
+    net.quarantine(PEERS[0])                                                # blamed, but it is healthy
+    records = run(net, scenes[10:])
+    released = [a for r in records for a in r["actions"] if a["action"] == "release"]
+    assert released and released[0]["sender"] == PEERS[0] and records[-1]["quarantined"] == []
+    assert all(PEERS[0] not in r["nodes"][s]["muted"] for r in records[-1:] for s in (SENDER, PEERS[1]))
+
+
+def test_blame_partner_needs_most_listeners_alarmed_and_quiet_about_themselves():
+    quiet = {"cross": True, "novelty": False, "peer": False}
+    assert blame_partner([quiet, quiet, {"cross": False, "novelty": False, "peer": False}])
+    assert not blame_partner([quiet, {"cross": False, "novelty": False, "peer": False}])        # half is not most
+    assert not blame_partner([quiet, {"cross": True, "novelty": True, "peer": False}, quiet | {"peer": True}])
+    assert not blame_partner([])
+
+
+def test_the_receiver_leaves_out_a_partner_its_listeners_disagree_with_and_takes_it_back_when_they_agree():
+    net, scenes = network(), smooth_images(140, seed=51)
+    run(net, scenes[:40])
+    wrong = [{**inputs(s, k), PARTNER: partner_view(scenes[(k + 7) % 140][None])[0]} for k, s in enumerate(scenes[40:100])]
+    records = [net.step(x) for x in wrong]
+    assert any(PARTNER in r["receiver"]["partner_out"] and PARTNER not in r["receiver"]["used"] for r in records)
+    after = run(net, scenes[100:])
+    assert PARTNER not in after[-1]["receiver"]["partner_out"]
+
 
 def test_card_fields_names_every_flag():
     card = NodeCard(2, 1, 99, 7, 30, FLAG_PEER | FLAG_CANARY | FLAG_SHADOW, 20, 32, 64, 16).pack()

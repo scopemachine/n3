@@ -9,8 +9,11 @@ Each member is a full NodeRuntime; the receiver pools the last ports message of 
   listeners in that same tick;
 - the receiver listens all the time: it gets every transmission in the tick it is sent;
 - a link that is down carries nothing either way; the receiver hears every link;
-- maintenance on top of the nodes: a blamed camera is quarantined at every listener and at the receiver, as long as
-  two cameras stay in; a canary alarm triggers a rollback. Two blame rules (provisional): "first alarm" (E7b, the
+- maintenance on top of the nodes (a supervisor's view): a blamed camera is quarantined at every listener and at the
+  receiver, as long as two cameras stay in, and released after probation (its own peer-deviation level stays at or
+  below its threshold for `hold` values); the receiver leaves a cross-modal partner out while most of its listeners
+  have the cross-modal alarm active and are quiet about themselves, and takes it back when none has. Canary checks
+  and rollbacks are the nodes' own (arithmetic.md, section 14); the network only asks for timed checks. Two blame rules (provisional): "first alarm" (E7b, the
   default), the first camera whose alarm fires (simultaneous ones: the furthest above its usual level); "standout",
   the camera whose peer-deviation level, relative to its usual level, is at least twice every other's, once its own
   alarm is active. E7b's rule needs every node's alarm to take values at its own event rate, which peer deviation on
@@ -28,7 +31,7 @@ from n3.message import KIND_HEARTBEAT, KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, Hea
 from n3.receiver import decide, pool
 from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK,
                        NodeCard, parse_heartbeat)
-from n3.runtime import ALARM_PEER, PEER_GROUP, NodeRuntime
+from n3.runtime import ALARM_CROSS, ALARM_NOVELTY, ALARM_PEER, PARTNER_GROUP, PEER_GROUP, VALID_PEER, NodeRuntime
 
 TICK_MS = 100
 MIN_PEERS_IN = 2
@@ -73,6 +76,14 @@ def blame_standout(levels, active, ratio=BLAME_RATIO):
     return top if top in active and all(above[top] >= ratio * v for s, v in above.items() if s != top) else None
 
 
+def blame_partner(listeners):
+    """N3_Beyond 2.5: a partner is left out when most of its listeners have the cross-modal alarm active while their
+    own novelty and peer-deviation alarms are quiet (a pair score cannot say which side is wrong; the listeners'
+    quiet own alarms say it is not them). listeners: [{"cross", "novelty", "peer": alarm active}]."""
+    blaming = sum(1 for a in listeners if a["cross"] and not a["novelty"] and not a["peer"])
+    return 2 * blaming > len(listeners) > 0
+
+
 def blame_first_alarm(fired, levels):
     """E7b's rule: the sender to quarantine among those whose peer-deviation alarm fired this tick; when several fired
     at once, the one whose running level is furthest above its usual level. levels: sender -> (run, usual)."""
@@ -105,7 +116,8 @@ class Network:
         self.receiver = receiver
         self.tick_ms = tick_ms
         self.tick = 0
-        self.quarantined = []
+        self.quarantined, self.partner_out = [], []
+        self._calm = {}                                     # quarantined sender -> values in a row at or below threshold
         self._runtimes = {m.id: NodeRuntime(m.parts) for m in self.members}
         self._index = {m.id: k for k, m in enumerate(self.members)}
         self._link = {m.id: m.link for m in self.members}
@@ -124,32 +136,79 @@ class Network:
         return self._runtimes[sender_id]
 
     def corrupt(self, sender_id, core):
-        """The node's core is replaced (damaged weights, a bad update); the core it ran until now is its shadow."""
-        runtime = self._runtime(sender_id)
-        runtime.parts = replace(runtime.parts, core=core, shadow=runtime.core)
-        runtime.on_shadow = False
+        """A bad core update reaches the node: the core it ran until now becomes its shadow, and the node checks the new
+        one at the start of its next tick (arithmetic.md, section 14)."""
+        self._runtime(sender_id).install(core)
 
     def quarantine(self, sender_id):
         self._runtime(sender_id)
         if sender_id in self.quarantined:
             return
         self.quarantined.append(sender_id)
-        for runtime in self._runtimes.values():
-            if runtime.parts.peers and sender_id in {t.sender_id for t in runtime.parts.peers.senders}:
-                runtime.mute(sender_id)
+        self._calm[sender_id] = 0
+        for runtime in self._listeners_of(sender_id):
+            runtime.mute(sender_id)
+
+    def release(self, sender_id):
+        """The end of probation: every listener and the receiver take the sender back."""
+        if sender_id not in self.quarantined:
+            return
+        self.quarantined.remove(sender_id)
+        self._calm.pop(sender_id, None)
+        for runtime in self._listeners_of(sender_id):
+            runtime.unmute(sender_id)
+
+    def _listeners_of(self, sender_id):
+        return [r for r in self._runtimes.values() if r.parts.peers and sender_id in {t.sender_id for t in r.parts.peers.senders}]
 
     def _check_canaries(self, alive):
-        actions = []
         for sender_id in alive:
             runtime = self._runtimes[sender_id]
-            if runtime.parts.canaries is None:
+            if runtime.parts.canaries is not None:
+                runtime.check_canaries()                      # a failed check rolls back on its own
+
+    def _repairs(self, before):
+        """What the nodes did to themselves this tick: canary alarms raised and rollbacks."""
+        actions = []
+        for sender_id, (alarm, shadow) in before.items():
+            runtime = self._runtimes[sender_id]
+            if runtime.canary_alarm and not alarm:
+                actions.append(self._action("canary alarm", sender_id, drift=int(runtime.canary_drift)))
+            if runtime.on_shadow and not shadow:
+                actions.append(self._action("rollback", sender_id))
+        return actions
+
+    def _probation(self, reports):
+        """Releases a quarantined camera whose own peer-deviation level has stayed at or below its threshold for
+        `hold` values in a row."""
+        actions = []
+        for sender_id in list(self.quarantined):
+            report, alarm = reports.get(sender_id), self._runtimes[sender_id].alarms[ALARM_PEER]
+            if report is None or not report.valid & VALID_PEER or not alarm.calibrated:
                 continue
-            drift = int(runtime.check_canaries())
-            if runtime.canary_alarm:
-                actions.append(self._action("canary alarm", sender_id, drift=drift))
-                if runtime.parts.shadow is not None and not runtime.on_shadow:
-                    runtime.rollback()
-                    actions.append(self._action("rollback", sender_id))
+            self._calm[sender_id] = self._calm[sender_id] + 1 if alarm.run <= alarm.threshold else 0
+            if self._calm[sender_id] >= alarm.params.hold:
+                self.release(sender_id)
+                actions.append(self._action("release", sender_id))
+        return actions
+
+    def _partners(self, alive):
+        """Leaves out, at the receiver, a partner its listeners disagree with (blame_partner); takes it back when no
+        listener's cross-modal alarm is active any more."""
+        actions = []
+        for partner in sorted({t.sender_id for r in self._runtimes.values() if r.parts.peers
+                               for t in r.parts.peers.senders if t.group == PARTNER_GROUP}):
+            listeners = [self._runtimes[s].alarms for s in alive if s not in self.quarantined
+                         and self._runtimes[s].parts.projections is not None
+                         and partner in {t.sender_id for t in self._runtimes[s].parts.peers.senders if t.group == PARTNER_GROUP}]
+            states = [{"cross": a[ALARM_CROSS].active, "novelty": a[ALARM_NOVELTY].active, "peer": a[ALARM_PEER].active}
+                      for a in listeners]
+            if partner not in self.partner_out and blame_partner(states):
+                self.partner_out.append(partner)
+                actions.append(self._action("partner out", partner))
+            elif partner in self.partner_out and not any(state["cross"] for state in states):
+                self.partner_out.remove(partner)
+                actions.append(self._action("partner back", partner))
         return actions
 
     def _blamed(self, reports):
@@ -188,7 +247,9 @@ class Network:
         """inputs: sender id -> (h, w) unsigned bytes for every member that is up; down: ids of members that are
         off; links_down: link ids that carry nothing. Returns the tick's record (plain Python values)."""
         alive = [m.id for m in self.members if m.id not in down]
-        actions = self._check_canaries(alive) if check_canaries else []
+        before = {s: (self._runtimes[s].canary_alarm, self._runtimes[s].on_shadow) for s in alive}
+        if check_canaries:
+            self._check_canaries(alive)
         for s in alive:
             ports = self._runtimes[s].sense(inputs[s])
             if ports and self._link[s] not in links_down:
@@ -203,8 +264,8 @@ class Network:
             nodes[s] = self._node_record(runtime, report, [sender for sender, _ in got])
             if report.out and self._link[s] not in links_down:
                 delivered[s] = report.out
+        actions = self._repairs(before) + self._probation(reports) + self._blame(reports) + self._partners(alive)
         receiver = self._receive(delivered)
-        actions += self._blame(reports)
         record = {"tick": self.tick, "nodes": nodes, "receiver": receiver, "actions": actions,
                   "quarantined": list(self.quarantined), "down": sorted(down), "links_down": sorted(links_down)}
         self.tick += 1
@@ -231,13 +292,14 @@ class Network:
                 self._last_codes[s] = np.concatenate([ports[p] for p in sorted(ports)])
         suspected = [m.id for m in self.members if self._liveness.suspected(self._index[m.id], now)]
         link_alarm = [m.id for m in self.members if self._liveness.link_alarm(self._index[m.id], now)]
-        used = sorted(s for s in self._last_codes
-                      if s in self._readable and s not in suspected and s not in self.quarantined)
+        used = sorted(s for s in self._last_codes if s in self._readable and s not in suspected
+                      and s not in self.quarantined and s not in self.partner_out)
         decision, logits = None, []
         if used:
             decisions, all_logits = decide(self.receiver, pool(self.receiver, {s: self._last_codes[s][None] for s in used}))
             decision, logits = int(decisions[0]), [int(v) for v in all_logits[0]]
         return {"heard": sorted(delivered), "used": used, "suspected": suspected, "link_alarm": link_alarm,
+                "partner_out": list(self.partner_out),
                 "decision": decision, "logits": logits}
 
 

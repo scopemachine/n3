@@ -25,6 +25,8 @@ float cores with v0 messages; it is used as is and still has to be re-measured o
 | Adapted core's activation scales | the old core's, for life | design (arithmetic.md, section 14) | int8: old heads lose the same on the integer pipeline as in float (0.8 / 0.9 points) |
 | Newcomer shim | shared + wide, 20 anchors | E2c addendum | **float** (host side; not on devices yet) |
 | Stuck input | identical for `heartbeat_ticks` ticks | design, 18 Nov 2026 (N3_Beyond 2.1) | – |
+| Canary checks | at the first tick, at the tick after a peer-deviation or cross-modal alarm fired, on request; a failed check rolls back | design, 19 Nov 2026 (N3_Beyond 2.4; E1c, E3 step 5) | – |
+| Release from quarantine (probation) | own peer-deviation level at or below its threshold for `hold` values in a row; decided above the node | design, 19 Nov 2026 (N3_Beyond 2.6) | **float**, provisional |
 | Quarantine | leave the blamed sender out, move to the level without it, restart the window | E7b (2 of 5 seeds) | **float**, provisional |
 | Node-card health byte | level × 32 / usual level | proposed with the spec | – |
 

@@ -12,7 +12,7 @@
 #define INPUT 196
 #define REPORT 36
 #define MUTED_SENDER 2
-enum { OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE };
+enum { OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE };
 
 static uint32_t bundle_words[16384];
 static uint8_t inputs[TICKS][INPUT], ops[TICKS], heard[TICKS][SLOTS][SLOT], expected_out[TICKS][SLOT];
@@ -59,6 +59,10 @@ static void test_the_node_reproduces_the_golden_stream(void)
             CHECK(n3_node_rollback(&node, &state) == N3_OK);
         } else if (ops[t] == OP_MUTE) {
             CHECK(n3_node_mute(&node, &state, MUTED_SENDER) == N3_OK);
+        } else if (ops[t] == OP_RECALIBRATE) {
+            n3_node_recalibrate(&node, &state);
+        } else if (ops[t] == OP_UNMUTE) {
+            CHECK(n3_node_unmute(&node, &state, MUTED_SENDER) == N3_OK);
         }
         for (n = 0, s = 0; s < SLOTS; s++) {
             if (heard[t][s][0] != 0) {

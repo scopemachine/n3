@@ -9,8 +9,9 @@ Four cameras (ids 1-4) watch the same scene, a handwritten digit; a microphone (
 link 0; cameras 3-4 and the microphone share link 1. Every node is the integer pipeline of the fixtures' cores.
 
     tick 150  camera 2 is covered                   -> peer deviation, quarantine
+    tick 330  camera 2 is uncovered                 -> probation, released
     tick 260  camera 4 dies                         -> the receiver's liveness suspects it
-    tick 360  camera 1 receives a bad core update   -> canaries at the next check (every 50 ticks), rollback
+    tick 360  camera 1 receives a bad core update   -> the node checks it before using it and rolls back
     405-445   the scene stays still (sensor noise)  -> the nodes fall silent and send heartbeats
     405-460   camera 3's driver freezes             -> its input repeats exactly: the stuck flag
     tick 460  the microphone hears something else   -> cross-modal distance at the cameras
@@ -49,6 +50,7 @@ LINK = {1: 0, 2: 0, 3: 1, 4: 1, MICROPHONE: 1}
 POSITION = {1: (0.16, 0.22), 2: (0.84, 0.22), 3: (0.16, 0.62), 4: (0.84, 0.62), MICROPHONE: (0.5, 0.13)}
 RECEIVER_POSITION, VIEW_NOISE = (0.5, 0.88), 0.05
 COVERED, DEAD_CAMERA, BAD_UPDATE, STILL, WRONG_SOUND, OUTAGE = (150, 2), (260, 4), (360, 1), (405, 445), 460, (630, 710)
+UNCOVERED = 330
 FROZEN = (3, 405, 460)                                      # camera, first and last tick of its frozen driver
 SKEW_JITTER = 0.02                                          # mean radio delay with --skew: 2 ms
 
@@ -148,7 +150,7 @@ def flicker(x_u8, rng):
 
 def inputs_at(tick, shown, clip, rng):
     seen = {c: second_view(shown[None], rng, VIEW_NOISE)[0] for c in CAMERAS}
-    if tick >= COVERED[0]:
+    if COVERED[0] <= tick < UNCOVERED:
         seen[COVERED[1]] = to_u8(0.08 * seen[COVERED[1]] / 255.0 + 0.03 * rng.standard_normal(shown.shape))
     return {**seen, MICROPHONE: flicker(clip, rng)}
 
@@ -179,7 +181,8 @@ def summary(trace, index):
     early = {s: [name for t in ticks[:COVERED[0]] for name in t["nodes"][s]["fired"]] for s in CAMERAS + (MICROPHONE,)}
     print("alarms before the first fault (none expected): " + ", ".join(f"node {s} {v or '-'}" for s, v in early.items()))
     right = [t["receiver"]["decision"] == t["truth"] for t in ticks]
-    phases = [(0, COVERED[0]), (COVERED[0], BAD_UPDATE[0]), (BAD_UPDATE[0], WRONG_SOUND), (WRONG_SOUND, TICKS)]
+    phases = [(0, COVERED[0]), (COVERED[0], UNCOVERED), (UNCOVERED, BAD_UPDATE[0]), (BAD_UPDATE[0], WRONG_SOUND),
+              (WRONG_SOUND, TICKS)]
     print("receiver accuracy: " + ", ".join(f"ticks {a}-{b} {100 * np.mean(right[a:b]):.0f}%" for a, b in phases))
     actions = [a for t in ticks for a in t["actions"]]
     print("actions: " + "; ".join(f"{a['tick']} {a['action']} {a['sender']}" for a in actions))
@@ -195,7 +198,10 @@ def summary(trace, index):
     checks = {"camera 2 quarantined": any(a["action"] == "quarantine" and a["sender"] == COVERED[1] for a in actions),
               "no quarantine of a healthy camera": all(a["sender"] in (COVERED[1], FROZEN[0]) for a in actions if a["action"] == "quarantine"),
               f"stuck input reported by camera 3 only (by {sorted(stuck)})": stuck == {FROZEN[0]},
-              "camera 1 rolled back": any(a["action"] == "rollback" and a["sender"] == BAD_UPDATE[1] for a in actions),
+              f"camera 2 released after it is uncovered (tick {next((a['tick'] for a in actions if a['action'] == 'release'), None)})":
+                  any(a["action"] == "release" and a["sender"] == COVERED[1] and a["tick"] > UNCOVERED for a in actions),
+              "camera 1 rolls back at once after the bad update": any(a["action"] == "rollback" and a["sender"] == BAD_UPDATE[1]
+                                                                      and a["tick"] <= BAD_UPDATE[0] + 1 for a in actions),
               f"camera 4 suspected (tick {suspected})": suspected is not None,
               "link alarm for link 0 during its outage": any(set(t["receiver"]["link_alarm"]) & {c for c in CAMERAS if LINK[c] == 0}
                                                                for t in ticks[OUTAGE[0]:OUTAGE[1]]),
@@ -222,7 +228,7 @@ def main(skew=False, standout=False):
     for k in range(1, TICKS):                                   # one utterance per scene, heard for as long as it stays
         if index[k] == index[k - 1]:
             clips[k] = clips[k - 1]
-    for tick, text in ((COVERED[0], "câmera 2 tapada"), (DEAD_CAMERA[0], "câmera 4 morre"),
+    for tick, text in ((COVERED[0], "câmera 2 tapada"), (UNCOVERED, "câmera 2 destapada"), (DEAD_CAMERA[0], "câmera 4 morre"),
                        (BAD_UPDATE[0], "câmera 1 recebe uma atualização de core defeituosa"),
                        (STILL[0], "a cena fica parada"), (STILL[1], "a cena volta a mudar"),
                        (FROZEN[1], "o driver da câmera 3 congela (a mesma imagem)"), (FROZEN[2], "câmera 3 volta a ver"),

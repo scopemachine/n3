@@ -252,6 +252,7 @@ void n3_node_start(const n3_node_t *node, n3_node_state_t *state)
     uint8_t i;
     memset(state, 0, sizeof *state);
     n3_rhythm_start(&state->rhythm, node->heartbeat_ticks);
+    state->check_due = 1;
     for (i = 0; i < 3; i++) {
         n3_alarm_rebase(&state->alarms[i], &node->alarms[i], node->alarms[i].n_levels ? 0 : -1);
     }
@@ -300,38 +301,72 @@ int n3_node_check_canaries(const n3_node_t *node, n3_node_state_t *state, uint8_
     drift = (distance + canaries->count) / (2u * canaries->count);
     state->canary_drift = (uint8_t)(drift < 255u ? drift : 255u);
     state->canary_alarm = state->canary_drift > canaries->threshold;
+    if (state->canary_alarm && node->has_shadow && !state->on_shadow) {
+        state->on_shadow = 1; /* a failed check rolls back at once */
+    }
     return state->canary_drift;
+}
+
+static uint8_t sender_index(const n3_receiver_t *peers, uint8_t sender_id);
+
+/* The listening index of sender_id, or N3_MAX_SENDERS if the node does not listen to it. */
+static uint8_t listened_index(const n3_node_t *node, uint8_t sender_id)
+{
+    return node->has_peers ? sender_index(&node->peers, sender_id) : N3_MAX_SENDERS;
+}
+
+/* The peer-deviation alarm moves to the level for the peers now muted: level 0 with everyone in, level i with only the
+ * i-th peer out, calibration again otherwise or when no such level is known (section 13). */
+static void rebase_peer_alarm(const n3_node_t *node, n3_node_state_t *state)
+{
+    const n3_receiver_t *peers = &node->peers;
+    uint8_t s, rank = 0, out = 0, out_rank = 0;
+    for (s = 0; s < peers->n_senders; s++) {
+        if (peers->senders[s].group == 0) {
+            rank++;
+            if ((state->muted >> s) & 1u) {
+                out++;
+                out_rank = rank;
+            }
+        }
+    }
+    n3_alarm_rebase(&state->alarms[N3_ALARM_PEER], &node->alarms[N3_ALARM_PEER], out == 0 ? 0 : out == 1 ? out_rank : -1);
+}
+
+static int set_muted(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id, int muted)
+{
+    const uint8_t index = listened_index(node, sender_id);
+    uint32_t bit;
+    if (index >= N3_MAX_SENDERS) {
+        return N3_ERR_MISSING;
+    }
+    bit = (uint32_t)1 << index;
+    if (((state->muted & bit) != 0) == (muted != 0)) {
+        return N3_OK;
+    }
+    state->muted = muted ? state->muted | bit : state->muted & ~bit;
+    if (node->peers.senders[index].group == 0) {
+        rebase_peer_alarm(node, state);
+    }
+    return N3_OK;
 }
 
 int n3_node_mute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id)
 {
-    const n3_receiver_t *peers = &node->peers;
-    uint8_t s, index = 0, found = 0, rank = 0, out = 0;
+    return set_muted(node, state, sender_id, 1);
+}
 
-    for (s = 0; node->has_peers && s < peers->n_senders; s++) {
-        if (peers->senders[s].id == sender_id) {
-            index = s;
-            found = 1;
-        }
+int n3_node_unmute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id)
+{
+    return set_muted(node, state, sender_id, 0);
+}
+
+void n3_node_recalibrate(const n3_node_t *node, n3_node_state_t *state)
+{
+    uint8_t i;
+    for (i = 0; i < 3; i++) {
+        n3_alarm_rebase(&state->alarms[i], &node->alarms[i], -1);
     }
-    if (!found) {
-        return N3_ERR_MISSING;
-    }
-    if (state->muted & ((uint32_t)1 << index)) {
-        return N3_OK;
-    }
-    state->muted |= (uint32_t)1 << index;
-    if (peers->senders[index].group != 0) {
-        return N3_OK;
-    }
-    for (s = 0; s < peers->n_senders; s++) { /* its place among the peers of the node's kind, and how many are out */
-        if (peers->senders[s].group == 0) {
-            rank = (uint8_t)(rank + (s <= index));
-            out = (uint8_t)(out + ((state->muted >> s) & 1u));
-        }
-    }
-    n3_alarm_rebase(&state->alarms[N3_ALARM_PEER], &node->alarms[N3_ALARM_PEER], out == 1 ? rank : -1);
-    return N3_OK;
 }
 
 int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, uint8_t *out, size_t out_len,
@@ -356,6 +391,14 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 
 /* --- the tick ---------------------------------------------------------------------------------------------------- */
 
+/* An alarm that has a source is still calibrating (protocol.md, flag bit 5). */
+static int calibrating(const n3_node_t *node, const n3_node_state_t *state)
+{
+    const int has_peer_group = node->has_peers && node->peers.group_units[0] != 0;
+    return !state->alarms[N3_ALARM_NOVELTY].calibrated || (has_peer_group && !state->alarms[N3_ALARM_PEER].calibrated) ||
+           (node->has_projections && !state->alarms[N3_ALARM_CROSS].calibrated);
+}
+
 void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t card[N3_CARD_BYTES])
 {
     const uint16_t version = state->on_shadow ? node->shadow_version : node->core_version;
@@ -376,7 +419,7 @@ void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t c
                          (n3_alarm_active(&alarms[N3_ALARM_PEER]) ? N3_FLAG_PEER : 0) |
                          (n3_alarm_active(&alarms[N3_ALARM_CROSS]) ? N3_FLAG_CROSS : 0) |
                          (state->canary_alarm ? N3_FLAG_CANARY : 0) | (state->on_shadow ? N3_FLAG_SHADOW : 0) |
-                         (alarms[N3_ALARM_NOVELTY].calibrated ? 0 : N3_FLAG_CALIBRATING) |
+                         (calibrating(node, state) ? N3_FLAG_CALIBRATING : 0) |
                          (state->repeats >= node->heartbeat_ticks ? N3_FLAG_STUCK : 0));
     card[12] = node->period_tenths;
     for (i = 0; i < 3; i++) {
@@ -601,7 +644,7 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
                  const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
                  size_t out_len, size_t *written, n3_report_t *report)
 {
-    const n3_core_t *core = active_core(node, state);
+    const n3_core_t *core;
     const uint8_t *columnar;
     uint16_t trace;
     int32_t wide[N3_MAX_WIDE];
@@ -611,6 +654,13 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
     if (scratch_len < node->scratch_bytes || out_len < n3_message_size(&node->ports) || out_len < N3_HEARTBEAT_BYTES) {
         return N3_ERR_BUFFER;
     }
+    if (state->check_due) { /* step 0 (section 14) */
+        if (node->has_canaries && (status = n3_node_check_canaries(node, state, scratch, scratch_len)) < 0) {
+            return status;
+        }
+        state->check_due = 0;
+    }
+    core = active_core(node, state);
     status = n3_core_run(core, input, scratch, scratch_len, &columnar, wide);
     if (status == N3_OK) {
         status = n3_ports_encode(&node->ports, columnar, core->columnar_units, wide, core->wide_units, state->codes,
@@ -630,6 +680,9 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
     sends_ports = wants_ports(node, state, report);
     if (node->has_peers) {
         listen(node, state, heard, heard_len, n_heard, sends_ports, report);
+        if (report->fired & ((1u << N3_ALARM_PEER) | (1u << N3_ALARM_CROSS))) {
+            state->check_due = 1; /* the network noticed: check at the next tick */
+        }
     }
     status = transmit(node, state, trace, sends_ports, out, out_len, written, report);
     n3_node_card(node, state, report->card);

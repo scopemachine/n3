@@ -84,7 +84,7 @@
         <span><i style="background:var(--ports)"></i>novidade</span>
         <span><i style="background:var(--quarantine)"></i>desvio dos pares</span>
         <span><i style="background:var(--shadow)"></i>cross-modal</span>
-        <span>▲ ações (quarentena, canary, rollback) · traços verticais: eventos do cenário · clique/arraste para navegar</span>
+        <span>▲ ações (quarentena e libertação, canary, rollback, parceiro fora) · traços verticais: eventos do cenário · clique/arraste para navegar</span>
       </div>
     </div>
   </section>
@@ -486,7 +486,8 @@ function explainer() {
     que o alarme ainda calibra ou não tem valor (o microfone não escuta ninguém, por isso P e C ficam cinza).</p>`;
 }
 
-const ACTION = { "quarantine": "quarentena de", "canary alarm": "alarme de canary em", "rollback": "rollback em" };
+const ACTION = { "quarantine": "quarentena de", "canary alarm": "alarme de canary em", "rollback": "rollback em",
+  "release": "fim da quarentena de", "partner out": "recetor deixa de fora o parceiro", "partner back": "recetor volta a usar o parceiro" };
 
 function renderLog() {
   const tick = tickNow(), items = [];

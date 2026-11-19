@@ -69,7 +69,7 @@ without any transmission (`arithmetic.md`, sections 11 and 16).
 | 0, 1, 2 | The novelty / peer deviation / cross-modal alarm is active |
 | 3 | The canary alarm is set |
 | 4 | Running on the shadow core (rolled back) |
-| 5 | The novelty alarm is still calibrating |
+| 5 | An alarm is still calibrating: novelty; peer deviation if the node has peers; cross-modal distance if it has a partner |
 | 6 | The input is stuck: identical for `heartbeat_ticks` ticks or more (`arithmetic.md`, section 12b) |
 | 7 | Reserved (0) |
 

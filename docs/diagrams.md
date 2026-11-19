@@ -1,7 +1,7 @@
 # n³ in diagrams
 
 Seven views, from the idea down to the bits. Each level adds detail to the one before it. The spec in `spec/` is
-the authority; these diagrams follow it as of 16 Nov 2026.
+the authority; these diagrams follow it as of 19 Nov 2026.
 
 1. [The idea](#1-the-idea): what a network of n³ nodes does
 2. [The library](#2-the-library): one spec, one bundle, several implementations
@@ -55,6 +55,7 @@ flowchart TB
         train["train, adapt, fit: calibration, heads, shims, projections, alarm levels"]
         export["export a node"]
         ref["reference implementation of the integer rules"]
+        sim["simulation: real runtimes in a network, a trace for the viewer"]
     end
     bundle[["bundle .n3b: int8 weights, ports, calibration, head, checks"]]
     vectors[("spec/vectors/: golden vectors")]
@@ -66,6 +67,7 @@ flowchart TB
     fixtures --> train --> export --> bundle
     Spec -. "defines" .-> ref & c
     ref -- "generates" --> vectors
+    ref --> sim
     bundle --> c & cpp & rust
     vectors -- "bit-exact checks" --> c & rust
 ```
@@ -95,7 +97,7 @@ flowchart LR
     tables --> mean --> readout --> decision
     i1 & i2 & i3 & s1 -- "heartbeat 24 B after 20 silent ticks" --> live
     i1 -- "calibration update, 3 fragments, when its core changes" --> tables
-    i2 -. "peers hear each other: peer deviation" .-> i1
+    i2 -. "peers hear each other: each keeps its peers' last messages (peer deviation)" .-> i1
     s1 -. "cross-modal partner: projection distance" .-> i1
 ```
 
@@ -107,7 +109,10 @@ flowchart LR
 
 ## 4. Inside a node: one tick
 
-What `n3_node_step` (C) and `NodeRuntime.step` (Python) do every tick, in this order (`arithmetic.md`, section 16).
+What `n3_node_step` (C) and `NodeRuntime.step` (Python) do every tick, in this order (`arithmetic.md`, sections 12,
+12b, 14 and 16). Python also runs the tick in three phases, `sense` (up to the send decision and the novelty alarm),
+`listen` (the listening steps) and `finish` (the transmission and the card), so a simulation can deliver what a node
+sends before its peers listen. Mermaid reads a semicolon as the end of a line, so the messages below avoid them.
 
 ```mermaid
 sequenceDiagram
@@ -120,29 +125,55 @@ sequenceDiagram
     participant L as Listening
     participant P as Send policy
     participant Radio
+    opt a canary check is due (first tick, or a peer or cross-modal alarm fired last tick)
+        M->>C: run the canaries, compare with their recorded probabilities
+        M->>M: drift above 26/255 means canary alarm and rollback to the shadow core at once
+    end
     R->>R: tick: trace id = ticks, uptime + 1
+    S->>M: input check: FNV-1a of the frame, repeats counted (stuck after heartbeat ticks)
     S->>C: 14 x 14 unsigned bytes
     C->>C: conv, ReLU, pool, twice: columnar 216 + wide 36 units
     C->>M: int4 codes, then z = standardised (own table)
     C->>H: columnar units
     H-->>P: class, confidence (head margin)
-    M->>M: novelty of z, alarm rule
+    M->>M: novelty of z
+    P->>P: decide: ports message if first tick, change above threshold or class changed
+    opt a ports message this tick
+        P->>M: novelty alarm takes the value (one value per real change)
+    end
     Radio->>L: messages heard since the last tick
-    L->>M: peer mean, partner z
-    M->>M: peer deviation, cross-modal distance, alarm rules
-    alt first tick, or change above threshold, or class changed
-        P->>R: transmitted (ports message)
+    L->>L: keep each peer's last ports message, renewed by any message from it (a heartbeat too)
+    L->>M: partner z, if the partner was heard
+    M->>M: cross-modal distance (closer of this tick's and last tick's z), alarm rule
+    opt a ports message this tick
+        L->>M: mean of the peers' kept messages (not muted, heard within 2 x heartbeat ticks)
+        M->>M: peer deviation (closer of this tick's and last tick's z), alarm rule
+    end
+    alt a ports message
         P->>Radio: ports message 138 B
     else silent for heartbeat ticks
         R-->>P: heartbeat due
-        P->>Radio: heartbeat 24 B with node card
+        P->>Radio: heartbeat 24 B with the node card, as after listening
     else
         P->>R: stayed silent
     end
+    M->>M: last tick's z = this tick's z
+    opt a peer-deviation or cross-modal alarm fired
+        M->>M: a canary check is due at the next tick
+    end
 ```
 
-Between ticks a node keeps about 3.5 KB of state: the Rhythm Machine, three alarm states, its last z and the z it
-last sent, and the listening buffers.
+Peer deviation takes a value only when the node itself sends, so every node's alarm samples at its own event rate: a
+faulty node that chatters cannot feed its healthy peers' alarms faster than its own. Comparing with the closer of
+the node's last two messages keeps a peer message that arrives a tick late (nodes share no clock) from reading as a
+disagreement.
+
+Between ticks a node keeps about 4 KB of state (the Rhythm Machine, three alarm states, its z this tick and last
+tick, the z it last sent, the input hash, the listening buffers), plus 254 B for each kept peer message (up to 8 in C,
+`N3_MAX_PEERS`).
+
+The node card's flags: bits 0 to 2 the novelty / peer / cross-modal alarm is active, 3 canary alarm, 4 on the shadow
+core, 5 novelty still calibrating, 6 input stuck, 7 reserved.
 
 ## 5. The integer data path
 
@@ -186,22 +217,40 @@ the host for now; everything else runs on the device.
 ```mermaid
 stateDiagram-v2
     [*] --> Calibrating: node starts
-    Calibrating --> Running: alarm levels known (preset or after 500 events)
+    Calibrating --> Running: alarm levels known (preset in place, or after 500 values)
+    Running --> Calibrating: recalibrate on site
     Running --> Alarmed: novelty, peer deviation or cross-modal alarm fires
     Alarmed --> Running: level drops back (re-armed)
-    Running --> Suspect: canary drift > 26/255
-    Alarmed --> Suspect: canary check
-    Suspect --> RolledBack: rollback to the shadow core (exact)
+    Alarmed --> Suspect: peer deviation or cross-modal alarm, canaries checked at the next tick, drift above 26/255
+    Running --> Suspect: canary check at the first tick or on request, drift above 26/255
+    Suspect --> RolledBack: the node rolls back to the shadow core at once (exact)
     RolledBack --> Running
-    Running --> Muted: a peer is blamed (quarantine)
-    Muted --> Running: peer alarm rebased to the level without that peer
+    Running --> Muted: a peer is blamed (quarantine, above the node)
+    Muted --> Running: peer alarm rebased to the level for who is still out (also when probation ends and it is unmuted)
+    Running --> Stuck: input identical for heartbeat ticks (flag bit 6)
+    Stuck --> Running: the input changes again
 
     Adapting: Host - protected adaptation, self-distillation from the shadow
     Exporting: Host - quantise with the old scales, fit the shim on the canaries, fold it into the calibration
     Running --> Adapting: new task, or drift
     Adapting --> Exporting
-    Exporting --> Installed: new core, old core as shadow, version + 1
-    Installed --> Running: calibration update sent, receivers rebuild their tables
+    Exporting --> Installed: new bundle, the old core as shadow, version + 1
+    Installed --> Suspect: canary check at its first tick fails
+    Installed --> Running: canaries pass, calibration update sent, receivers rebuild their tables
+```
+
+Above the nodes, a supervisor (the simulation plays it) decides what no single node can see:
+
+```mermaid
+flowchart LR
+    first["first peer-deviation alarm to fire (E7b), as long as two cameras stay in"] --> q["quarantine: every listener and the receiver mute it"]
+    q --> probation{"its own peer-deviation level at or below its threshold for hold values?"}
+    probation -- yes --> release["release: unmute everywhere"]
+    probation -- no --> q
+    cross["most of a partner's listeners: cross-modal alarm on, own novelty and peer alarms quiet"] --> out["the receiver leaves the partner out (listeners keep comparing)"]
+    out --> back{"no listener's cross-modal alarm active?"}
+    back -- yes --> in["the receiver takes it back"]
+    back -- no --> out
 ```
 
 On the listening side, liveness runs alongside:
@@ -240,6 +289,8 @@ flowchart BT
         bundle --> runtime
         liveness --> conformance
         runtime --> conformance
+        runtime --> sim
+        liveness --> sim
         adapt
         shim --> node
         recorder
@@ -263,11 +314,19 @@ flowchart BT
         make_vectors --> conformance
         adapt_check --> adapt
         accuracy_slice
+        simulate --> sim
+        simulate --> make_vectors
+        viewer["viewer/index.html"]
     end
+    trace[("out/sim/trace.js")]
+    simulate -- writes --> trace
+    trace -- replayed by --> viewer
     vectors[("spec/vectors")]
     conformance -- writes --> vectors
     vectors -- checked by --> c
 ```
 
 `adapt` (training) and `recorder` (influence, blame, reports) are host only. `liveness` sits on the receiving side
-and is independent of the node.
+and is independent of the node. `sim` runs real `NodeRuntime`s as a network (tick phases per node, delivery, the
+receiver, and above the nodes quarantine, probation and the partner rule); `tools/simulate.py` builds the scenario and
+the viewer replays it.

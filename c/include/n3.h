@@ -349,6 +349,7 @@ typedef struct {
     n3_rhythm_t rhythm;
     uint32_t muted;
     uint8_t started, class_sent, on_shadow, canary_drift, canary_alarm, has_prev;
+    uint8_t check_due; /* a canary check at the start of the next tick (arithmetic.md, section 14) */
     uint16_t repeats;    /* ticks the input has repeated exactly */
     uint32_t input_hash;
     n3_alarm_t alarms[3];
@@ -382,12 +383,16 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
 
 void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
-/* Maintenance. The canary check returns the drift (0-255) and sets or clears the canary alarm; rollback switches
- * to the shadow core; mute quarantines a sender the node listens to. N3_ERR_MISSING if the node has no canaries,
- * no shadow core or no such sender. */
+/* Maintenance (arithmetic.md, sections 13 and 14). The canary check returns the drift (0-255) and sets or clears the
+ * canary alarm; a failed check rolls back to the shadow core. The node also checks on its own at its first tick and
+ * after a peer-deviation or cross-modal alarm fires. Rollback switches to the shadow core; mute quarantines a sender
+ * the node listens to and unmute takes it back; recalibrate makes every alarm calibrate again on site.
+ * N3_ERR_MISSING if the node has no canaries, no shadow core or no such sender. */
 int n3_node_check_canaries(const n3_node_t *node, n3_node_state_t *state, uint8_t *scratch, size_t scratch_len);
 int n3_node_rollback(const n3_node_t *node, n3_node_state_t *state);
 int n3_node_mute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id);
+int n3_node_unmute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id);
+void n3_node_recalibrate(const n3_node_t *node, n3_node_state_t *state);
 
 /* Fragment k of the node's calibration update (n3_calibration_fragments(&node->calibration) of them). Each one is a
  * transmission: it takes a sequence number and resets the Rhythm Machine's silent count. */

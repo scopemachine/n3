@@ -7,7 +7,8 @@ import pytest
 
 from n3.bundle import read_bundle, write_bundle
 from n3.calibration import publish
-from n3.conformance import (KINDS, NO_SENDER, OP_CANARIES, OP_MUTE, OP_ROLLBACK, check_vectors, liveness_events, run_liveness,
+from n3.conformance import (KINDS, NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, check_vectors,
+                            liveness_events, run_liveness,
                             run_node, run_slice, slots, write_vectors)
 from n3.node import build_node
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
@@ -67,7 +68,7 @@ def test_written_vectors_check_clean_and_any_changed_byte_is_caught(tmp_path):
 def node_case(n=40):
     scenes = np.repeat(smooth_images(n // 4, seed=30), 4, 0)
     ops = np.zeros(n, np.uint8)
-    ops[10], ops[20], ops[30] = OP_MUTE, OP_CANARIES, OP_ROLLBACK
+    ops[10], ops[15], ops[20], ops[25], ops[30] = OP_MUTE, OP_UNMUTE, OP_CANARIES, OP_RECALIBRATE, OP_ROLLBACK
     heard = np.stack([slots(messages) for messages in heard_for(scenes)])
     heard[5:8, 0, 0] = 0                                                 # a peer drops out for three ticks
     return {"node.n3b": to_bundle(demo()[0])}, {"inputs": scenes, "ops": ops, "heard": heard}, {"mute": PEERS[0]}
@@ -79,7 +80,9 @@ def test_the_node_set_records_every_tick(tmp_path):
     assert out["out"].shape == (40, 140) and out["report"].shape == (40, 36)
     assert set(out["out"][:, 0]) <= {0, 24, 138} and out["out"][0, 0] == 138
     flags = out["report"][:, 20 + 11]                                    # the card follows 20 bytes of scores
-    assert not flags[19] & 8 and flags[20] & 8 and not flags[29] & 16 and flags[30] & 16      # canary alarm; shadow core
+    assert flags[0] & 8 and flags[0] & 16                     # the first tick's check catches the adapted core, rolls back
+    assert not flags[20] & 8 and flags[30] & 16               # on the shadow core the canaries pass; rollback stays
+    assert flags[25] & 32                                       # recalibrating
     write_vectors(tmp_path, "node", given, settings, bundles)
     assert check_vectors(tmp_path) == []
 

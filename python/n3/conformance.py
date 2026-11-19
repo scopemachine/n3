@@ -25,7 +25,7 @@ MANIFEST = "manifest.json"
 SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
 SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
 FRAGMENT_SLOT = 250                            # slice: a calibration fragment's slot
-OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE = 0, 1, 2, 3
+OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE = 0, 1, 2, 3, 4, 5
 NO_SENDER = 255
 _EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender index or NO_SENDER, card period or 0
 
@@ -93,6 +93,10 @@ def run_node(bundles, given, settings):
             runtime.rollback()
         elif op == OP_MUTE:
             runtime.mute(settings["mute"])
+        elif op == OP_RECALIBRATE:
+            runtime.recalibrate()
+        elif op == OP_UNMUTE:
+            runtime.unmute(settings["mute"])
         result = runtime.step(x, [bytes(slot[1:1 + slot[0]]) for slot in arrived if slot[0]])
         out.append(result.out)
         report.append(np.frombuffer(result.pack(), np.uint8))

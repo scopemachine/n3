@@ -291,6 +291,15 @@ firing until re-armed.
 **Rebase** (when the score's reference group changes, as in quarantine): set `usual` and `threshold` (or start
 calibrating again if none are known), empty the window, `streak = 0`, armed.
 
+**Mute and unmute** (quarantine and the end of probation, decided above the node). The node leaves a muted sender out
+of its listening, or takes it back. When the set of muted peers of its own kind changes, the peer-deviation alarm
+rebases to the level for the new set: level 0 with every peer in, level i with only the i-th peer (in the bundle's
+order) out, and calibration again otherwise or when no such level is known.
+
+**Recalibrate** (calibration in place, at deployment): every alarm starts calibrating again on its next values, from
+the node's own site (its speaker, lighting, noise), ignoring preset levels. Presets stay possible and are recorded
+as such in the bundle (`bundle.md`, section 11: the number of preset levels).
+
 **Health byte** (node card): `min(255, (run × 32 + usual / 2) / usual)`, 0 while calibrating: 32 means "as usual".
 
 Note: the experiments let a streak begin during calibration; here it begins when calibration ends.
@@ -305,6 +314,18 @@ drift = min(255, (D + n) / (2 × n))               (mean total-variation distanc
 ```
 
 The canary alarm is set when `drift > threshold` (26 = 0.103 × 255, E1c, **fitted on the float pipeline**).
+
+**A failed check rolls back:** when the alarm is set and the node has a shadow core it is not already running, it
+switches to it at once (the alarm stays set until the next check, so the node card shows what happened).
+
+**When the node checks** (each check costs one core run per canary):
+- at the start of its first tick: a newly installed core (a new core always arrives in a new bundle, with the core
+  it replaces as its shadow) or a reboot is checked before it is used;
+- at the start of the tick after its peer-deviation or cross-modal alarm fired: the network notices a damaged core
+  before the node's own scores do (E3, step 5);
+- on request (`check`, for example a supervisor's timer, for damage that nothing else shows).
+
+The novelty alarm does not trigger a check: it watches the node's input, not its core.
 
 **Rollback** switches the node to its shadow core. A node's activation scales are fixed for its life: an adapted
 core is exported with the scales of the core it replaces, so port units, calibration and heads keep their meaning
@@ -332,7 +353,8 @@ least one such sender and at least half of them are quiet.
 
 ## 16. The node's tick
 
-In this order: (1) the tick counter t (from 0) gives the trace id `t mod 65536`; uptime becomes t + 1.
+In this order: (0) a canary check, when one is due (section 14). (1) The tick counter t (from 0) gives the trace id
+`t mod 65536`; uptime becomes t + 1.
 (2) Core, codes, z; the input check (section 12b). (3) Head. (4) Novelty; its alarm takes the value **only on ticks
 where (6) sends a ports message** (the send decision depends only on z, the class and the policy's state, so it can
 be taken first). (5) Listening: the messages heard this tick update the kept peer messages (section 12); peer

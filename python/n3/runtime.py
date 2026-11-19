@@ -93,6 +93,7 @@ class NodeRuntime:
         self.alarms = [Alarm(p) for p in parts.alarms]
         self.z_sent = self.class_sent = self.z_prev = None
         self.input_hash, self.repeats, self._tick = None, 0, None
+        self._check_due = True                          # section 14: the first tick checks the canaries
         self._kept, self._heard_at = {}, {}             # peer -> its last ports message's codes; sender -> tick last heard
         self.muted, self.on_shadow, self.canary_drift, self.canary_alarm = set(), False, 0, False
         self._tables = {s.sender_id: s for s in parts.peers.senders} if parts.peers else {}
@@ -113,26 +114,54 @@ class NodeRuntime:
             raise ValueError("no shadow core to roll back to")
         self.on_shadow = True
 
+    def install(self, core):
+        """A new core arrives (on a device, in a new bundle): the core running until now becomes its shadow, and the
+        canaries are checked at the start of the next tick, before the new core is used (section 14)."""
+        self.parts = replace(self.parts, core=core, shadow=self.core)
+        self.on_shadow, self._check_due = False, True
+
     def check_canaries(self):
+        """Section 14: the drift of the canaries; a failed check rolls back to the shadow core at once."""
         if self.parts.canaries is None:
             raise ValueError("this node keeps no canaries")
         self.canary_drift = canary_drift(self.core, self.parts.head, self.parts.canaries)
         self.canary_alarm = self.canary_drift > self.parts.canaries.threshold
+        if self.canary_alarm and self.parts.shadow is not None and not self.on_shadow:
+            self.on_shadow = True
         return self.canary_drift
 
+    def recalibrate(self):
+        """Calibration in place (section 13): every alarm calibrates again on its next values, ignoring presets."""
+        for alarm in self.alarms:
+            alarm.rebase(None)
+
     def mute(self, sender_id):
-        """Quarantine: leave a blamed sender out. The peer-deviation alarm moves to the level it has without
-        that peer (or calibrates again if none is known) and starts its window afresh."""
+        """Quarantine: leave a blamed sender out (section 13)."""
+        self._listened(sender_id)
+        if sender_id not in self.muted:
+            self.muted.add(sender_id)
+            self._rebase_peer_alarm(sender_id)
+
+    def unmute(self, sender_id):
+        """The end of probation: listen to the sender again (section 13)."""
+        self._listened(sender_id)
+        if sender_id in self.muted:
+            self.muted.discard(sender_id)
+            self._rebase_peer_alarm(sender_id)
+
+    def _listened(self, sender_id):
         if sender_id not in self._tables:
             raise ValueError(f"sender {sender_id} is not one this node listens to")
-        if sender_id in self.muted:
+
+    def _rebase_peer_alarm(self, changed):
+        """The peer-deviation alarm moves to the level for the peers now muted: level 0 with everyone in, level i with
+        only the i-th peer out, calibration again otherwise or when no such level is known."""
+        if changed not in self._peer_ids:
             return
-        self.muted.add(sender_id)
-        if sender_id in self._peer_ids:
-            out = [i for i in self._peer_ids if i in self.muted]
-            levels = self.parts.alarms[ALARM_PEER].levels
-            index = self._peer_ids.index(sender_id) + 1
-            self.alarms[ALARM_PEER].rebase(levels[index] if len(out) == 1 and index < len(levels) else None)
+        out = [i for i in self._peer_ids if i in self.muted]
+        levels = self.parts.alarms[ALARM_PEER].levels
+        index = 0 if not out else self._peer_ids.index(out[0]) + 1 if len(out) == 1 else None
+        self.alarms[ALARM_PEER].rebase(levels[index] if index is not None and index < len(levels) else None)
 
     def publish_calibration(self):
         """The calibration update (protocol.md, section 6): one transmission per fragment."""
@@ -181,11 +210,18 @@ class NodeRuntime:
     def card(self):
         policy, a = self.parts.policy, self.alarms
         flags = (a[ALARM_NOVELTY].active * FLAG_NOVELTY | a[ALARM_PEER].active * FLAG_PEER | a[ALARM_CROSS].active * FLAG_CROSS
-                 | self.canary_alarm * FLAG_CANARY | self.on_shadow * FLAG_SHADOW | (not a[ALARM_NOVELTY].calibrated) * FLAG_CALIBRATING
+                 | self.canary_alarm * FLAG_CANARY | self.on_shadow * FLAG_SHADOW | self.calibrating * FLAG_CALIBRATING
                  | self.stuck * FLAG_STUCK)
         return NodeCard(policy.shadow_version if self.on_shadow else policy.core_version, policy.shadow_version,
                         self.rhythm.ticks, self.rhythm.messages_sent, self.canary_drift, flags, policy.period_tenths,
                         a[ALARM_NOVELTY].health, a[ALARM_PEER].health, a[ALARM_CROSS].health)
+
+    @property
+    def calibrating(self):
+        """An alarm that has a source is still calibrating (protocol.md, flag bit 5)."""
+        a = self.alarms
+        return (not a[ALARM_NOVELTY].calibrated or (bool(self._peer_ids) and not a[ALARM_PEER].calibrated)
+                or (self.parts.projections is not None and not a[ALARM_CROSS].calibrated))
 
     @property
     def stuck(self):
@@ -203,6 +239,10 @@ class NodeRuntime:
     def sense(self, x_u8):
         """Steps 1-4 of the tick and the send decision. Returns the ports message the node sends this tick (b"" if
         none): the only transmission its peers listen to."""
+        if self._check_due:                                                     # step 0 (section 14)
+            if self.parts.canaries is not None:
+                self.check_canaries()
+            self._check_due = False
         parts, policy = self.parts, self.parts.policy
         trace = self.rhythm.tick()
         self._check_input(x_u8)
@@ -248,6 +288,8 @@ class NodeRuntime:
             valid |= VALID_CROSS
             fired |= int(self.alarms[ALARM_CROSS].update(cross)) << ALARM_CROSS
         tick.report = replace(report, valid=valid, fired=fired, peer_deviation=peer, cross_distance=cross)
+        if fired & (1 << ALARM_PEER | 1 << ALARM_CROSS):
+            self._check_due = True                                              # the network noticed: check next tick
 
     def finish(self):
         """Step 6's heartbeat (its card shows the state after listening) and step 7. Returns the tick's Report."""

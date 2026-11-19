@@ -13,7 +13,7 @@ from tests.test_core import smooth_images
 
 
 def test_the_first_tick_sends_and_an_unchanged_scene_stays_silent_until_the_heartbeat():
-    parts = demo()[0]
+    parts = steady()
     runtime, scene = NodeRuntime(parts), smooth_images(1, seed=20)[0]
     reports = [runtime.step(scene) for _ in range(22)]
     assert [r.sent for r in reports] == [SENT_PORTS] + [SENT_NOTHING] * 19 + [SENT_HEARTBEAT, SENT_NOTHING]
@@ -79,20 +79,82 @@ def test_a_faulty_peer_raises_the_alarm_and_muting_it_moves_to_the_level_without
         runtime.mute(77)
 
 
-def test_canaries_notice_the_adapted_core_and_rollback_restores_the_node_exactly():
-    parts = demo()[0]
+def test_the_first_tick_checks_the_canaries_and_a_failed_check_rolls_back_exactly():
+    parts = demo()[0]                                                        # starts on an adapted (damaged) core
     runtime, scenes = NodeRuntime(parts), smooth_images(5, seed=25)
-    for scene in scenes:
-        runtime.step(scene)
-    assert runtime.check_canaries() > parts.canaries.threshold and NodeCard.unpack(runtime.card().pack()).flags & FLAG_CANARY
-    runtime.rollback()
-    assert runtime.check_canaries() == 0
-    original = NodeRuntime(replace(parts, core=parts.shadow))
     restored = [runtime.step(s) for s in scenes]
+    assert runtime.on_shadow and runtime.canary_drift > parts.canaries.threshold
+    card = NodeCard.unpack(restored[0].card)
+    assert card.flags & FLAG_SHADOW and card.flags & FLAG_CANARY            # the card shows what happened
+    original = NodeRuntime(replace(parts, core=parts.shadow))
     reference = [original.step(s) for s in scenes]
     assert [(r.cls, r.novelty) for r in restored] == [(r.cls, r.novelty) for r in reference]
-    card = NodeCard.unpack(restored[-1].card)
-    assert card.flags & FLAG_SHADOW and not card.flags & FLAG_CANARY and card.core_version == card.shadow_version == 1
+    assert runtime.check_canaries() == 0 and not NodeCard.unpack(runtime.card().pack()).flags & FLAG_CANARY
+    assert NodeCard.unpack(runtime.card().pack()).core_version == 1
+
+
+def test_an_installed_core_is_checked_before_it_is_used():
+    runtime, scenes = NodeRuntime(steady()), smooth_images(3, seed=48)
+    runtime.step(scenes[0])
+    good = runtime.core
+    runtime.install(demo()[0].core)                                         # a bad update arrives
+    assert runtime.core is not good and runtime.parts.shadow is good and not runtime.on_shadow
+    runtime.step(scenes[1])
+    assert runtime.on_shadow and runtime.core is good
+
+
+def test_a_peer_alarm_makes_the_node_check_its_canaries_on_the_next_tick():
+    parts = steady()
+    runtime, scenes = NodeRuntime(parts), smooth_images(60, seed=24)
+    runtime.step(scenes[0])                                                 # the first check passes
+    runtime.parts = replace(runtime.parts, core=demo()[0].core)             # silent damage: nothing checks it yet
+    good = heard_for(scenes)
+    bad = [[m] + h[1:] for m, h in zip([h[0] for h in heard_for(255 - scenes)], good)]
+    on_shadow = []
+    for s, h in zip(scenes[1:], good[1:20] + bad[20:]):
+        report = runtime.step(s, h)
+        on_shadow.append((report.fired & 6 != 0, runtime.on_shadow))
+        if runtime.on_shadow:
+            break
+    first_alarm = next(k for k, (fired, _) in enumerate(on_shadow) if fired)
+    assert not any(shadow for _, shadow in on_shadow[:first_alarm + 1])     # not before the alarm
+    assert on_shadow[first_alarm + 1][1]                                    # checked and rolled back on the next tick
+
+
+def test_recalibrate_makes_every_alarm_calibrate_again_on_site():
+    runtime = NodeRuntime(steady())                                         # its peer levels are preset
+    assert runtime.alarms[1].calibrated
+    runtime.recalibrate()
+    assert not any(a.calibrated for a in runtime.alarms)
+    assert NodeCard.unpack(runtime.card().pack()).flags & FLAG_CALIBRATING
+
+
+def test_the_calibrating_flag_counts_only_alarms_that_have_a_source():
+    lone = NodeRuntime(replace(steady(), peers=None, projections=None))
+    lone.recalibrate()                                                      # its bundle had preset peer levels
+    scenes = smooth_images(31, seed=49)
+    reports = [lone.step(s) for s in scenes]                                # novelty calibrates on 30 sends
+    assert lone.alarms[0].calibrated and not lone.alarms[1].calibrated
+    assert not NodeCard.unpack(reports[-1].card).flags & FLAG_CALIBRATING   # no peers: nothing left to calibrate
+
+
+def test_unmute_takes_a_peer_back_and_rebases_to_the_level_for_whoever_is_still_out():
+    parts = steady()
+    runtime, levels = NodeRuntime(parts), parts.alarms[1].levels
+    peer = runtime.alarms[1]
+    runtime.mute(PEERS[0])
+    assert (runtime.alarms[1].usual, runtime.alarms[1].threshold) == levels[1]
+    runtime.unmute(PEERS[0])
+    assert (runtime.alarms[1].usual, runtime.alarms[1].threshold) == levels[0] and runtime.muted == set()
+    runtime.mute(PEERS[0])
+    runtime.mute(PEERS[1])
+    assert not runtime.alarms[1].calibrated                                 # two out: no level is known
+    runtime.unmute(PEERS[1])
+    assert (runtime.alarms[1].usual, runtime.alarms[1].threshold) == levels[1]
+    runtime.unmute(PARTNER)                                                 # not muted: nothing happens
+    with pytest.raises(ValueError):
+        runtime.unmute(77)
+    assert peer is runtime.alarms[1]
 
 
 def test_a_node_survives_its_bundle():
@@ -123,10 +185,10 @@ def test_the_novelty_alarm_takes_a_value_only_on_ticks_that_send_a_ports_message
     runtime, scenes = NodeRuntime(parts), smooth_images(31, seed=40)
     held = [runtime.step(noisy(scenes[0], k, sd=0.5)) for k in range(40)]
     assert sum(r.sent == SENT_PORTS for r in held) < 30
-    assert NodeCard.unpack(held[-1].card).flags & FLAG_CALIBRATING      # 40 ticks, but fewer than 30 values
+    assert not runtime.alarms[0].calibrated                              # 40 ticks, but fewer than 30 values
     changing = [runtime.step(s) for s in scenes[1:]]
     assert all(r.sent == SENT_PORTS for r in changing)
-    assert not NodeCard.unpack(changing[-1].card).flags & FLAG_CALIBRATING
+    assert runtime.alarms[0].calibrated
 
 
 def test_a_peer_message_that_arrives_a_tick_late_reads_as_if_it_had_come_on_time():

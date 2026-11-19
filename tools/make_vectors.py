@@ -6,7 +6,9 @@
                calibration update and the tables a receiver rebuilds from it
   node_v1      360 ticks of one imagery node with two peers and a sound partner: scenes that stay and change,
                lost and broken messages, a brightened camera from tick 200, the partner's microphone dead from
-               225, a peer muted at 250, a canary check and a rollback at 300-301. The node starts on an adapted (perturbed) core; its shadow is the developed one.
+               225, a peer muted at 250 and unmuted at 280, canary checks and a rollback at 300-320, a
+               recalibration at 340. The node starts on an adapted (perturbed) core, which its first tick's canary
+               check rolls back to the shadow (the developed core).
   liveness_v1  heartbeats of four senders on two links over a jittery link: one sender dies, one link has an outage
 """
 import datetime
@@ -20,7 +22,8 @@ import data
 from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
 from n3.calibration import publish
-from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_ROLLBACK, liveness_events, run_liveness, run_node, run_slice,
+from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, liveness_events, run_liveness,
+                            run_node, run_slice,
                             slots, write_vectors)
 from n3.core import quantise_core
 from n3.maintain import canary_drift
@@ -33,6 +36,7 @@ OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors"
 EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS, VERSION = 2000, 5000, 56, 0.1, (1, 2), 1
 TICKS, PEERS, PARTNER, PAIRS = 360, (2, 3), 9, 3000
 STILL, FAULT_AT, MISMATCH_AT, MUTE_AT, CANARY_AT, BRIGHTER, LOST = (110, 165), 200, 225, 250, 300, 0.3, 0.1
+UNMUTE_AT, RECALIBRATE_AT = 280, 340
 NODE_ALARM = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)      # the rule on a short stream
 NOVELTY_CALIBRATE = 40     # novelty takes one value per ports message: fewer values in the short stream
 
@@ -139,6 +143,7 @@ def node_set(img, snd):
     heard[53, 1] = heard[53, 0]                                                       # the same sender twice
     ops = np.zeros(TICKS, np.uint8)
     ops[MUTE_AT], ops[CANARY_AT], ops[CANARY_AT + 1], ops[CANARY_AT + 20] = OP_MUTE, OP_CANARIES, OP_ROLLBACK, OP_CANARIES
+    ops[UNMUTE_AT], ops[RECALIBRATE_AT] = OP_UNMUTE, OP_RECALIBRATE
     bundles, given, settings = {"node.n3b": to_bundle(parts)}, {"inputs": own, "ops": ops, "heard": heard}, {"mute": PEERS[0]}
     write_vectors(OUT / "node_v1", "node", given, settings, bundles, provenance(
         core=f"developed imagery core, weights disturbed by {strength} sd (canary drift {drift}/255); shadow: the developed core",
@@ -153,7 +158,9 @@ def node_set(img, snd):
     # The adapted core disagrees with its peers from the start; the brighter camera (tick 200) must show in novelty,
     # the dead microphone (tick 225) in the cross-modal distance.
     assert {0, 24, 138} == set(lengths.tolist()) and all(ticks.values()) and min(ticks["novelty"]) >= FAULT_AT and min(ticks["cross-modal"]) >= MISMATCH_AT
-    assert flags[CANARY_AT] & 8 and flags[CANARY_AT + 1] & 16 and not flags[CANARY_AT + 20] & 8
+    assert flags[0] & 8 and flags[0] & 16                     # the first tick's check catches the adapted core and rolls back
+    assert not flags[CANARY_AT] & 8 and flags[CANARY_AT + 1] & 16  # on the shadow core the canaries pass
+    assert flags[RECALIBRATE_AT] & 32 and not flags[RECALIBRATE_AT - 1] & 32
     stuck = np.flatnonzero(flags & 64)                                                # the still stretch repeats exactly
     assert len(stuck) and stuck.min() >= STILL[0] + 20 and stuck.max() < STILL[1]
     assert (report[:, 3] == 0).any() and (report[:, 3] == 3).any()

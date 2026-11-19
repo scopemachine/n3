@@ -7,6 +7,10 @@ SHA-256 per file and the provenance. `python/n3/conformance.py` (`check_vectors`
 
 All files are raw arrays, C order, little-endian, without headers.
 
+Licence: the inputs of `slice_v1` and `node_v1` are MNIST digits and FSDD clips (through `fixtures/`), so these sets
+are shared under CC BY-SA, unlike the rest of the spec (Apache-2.0). Planned: regenerate them from procedural inputs
+(the shapes and counting generators), so that the spec can travel under one licence.
+
 ## slice_v1
 
 The vertical slice: 64 events, 2 senders (ids 1 and 2) running `node.n3b`; the receiver in `receiver.n3b`

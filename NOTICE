@@ -1,0 +1,10 @@
+N³ (neuronodal network)
+Copyright 2026 SCOPE MACHINE
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE), except for the data listed below.
+
+Third-party data, not covered by the Apache License:
+
+- fixtures/ and spec/vectors/ contain data derived from MNIST (Y. LeCun, C. Cortes, C. J. C. Burges;
+  CC BY-SA 3.0) and from the Free Spoken Digit Dataset (Z. Jackson and contributors; CC BY-SA 4.0). These files
+  are shared under CC BY-SA as well. Sources and processing: fixtures/README.md.

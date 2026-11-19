@@ -2,7 +2,8 @@
 
 A library for local intelligent systems on edge and tiny hardware: small nodes that share one message format,
 learn locally and watch their own health. One spec, one bundle format, three implementations (Python reference,
-C99 runtime, Rust `no_std` crate). In code the name is `n3`.
+C99 runtime, Rust `no_std` crate). N³ stands for **neuronodal network** (its three n's); in code the name
+is `n3`.
 
 ## Layout
 
@@ -43,3 +44,9 @@ The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out
 Tests are written before the code. A rule that a device computes is specified in `spec/` before it is
 implemented, in integers only. Every default carries its source and whether it was fitted on the float or the
 integer pipeline.
+
+## Licence
+
+The code, the spec and the documentation are licensed under the [Apache License 2.0](LICENSE), copyright SCOPE
+MACHINE. The data in `fixtures/` and `spec/vectors/` is derived from MNIST and from the Free Spoken Digit Dataset and
+is shared under CC BY-SA, as those datasets require ([NOTICE](NOTICE), [fixtures/README.md](fixtures/README.md)).

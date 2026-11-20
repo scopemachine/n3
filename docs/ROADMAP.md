@@ -17,7 +17,9 @@ from by itself. Anything else moves only when a project needs it.
    slowly, and on slow scenes the fitted alarm never recovers (20 of 20 runs; serial-experiments
    `mogo-wont-socialize`, held-out).
 2. **A resolver per LED that learns from the buttons**: "on when dark" until the first press, then its readout refit on
-   the board from the corrections (the contextual bandit of the notebook, section 7).
+   the board from the corrections (the contextual bandit of the notebook, section 7). How it learns, when a press only
+   says "wrong", is settled in simulation first: serial-experiments `lift-your-skinny-fingers` (four candidate
+   learners, simulated users, the soak's day of light).
 3. **The FreeRTOS port layer**: pacemaker, watchdog, missed ticks, ownership check (notebook, 9.1).
 4. **The photoresistor's extremes and the desk lamp's flicker**, recorded per tick (night, lamp, covered, torch): the
    training data for 1, and whether the stuck check needs a variance floor.

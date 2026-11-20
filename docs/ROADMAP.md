@@ -13,7 +13,9 @@ from by itself. Anything else moves only when a project needs it.
 
 1. **A node type for a scalar time series** (the photoresistor): a window of readings into a tiny core trained on the
    PC from recorded light; its own head (light situations); send on change, alarms, the stuck check, canaries as for
-   any node.
+   any node. Its alarm is derived from a reaction time (`n3/derive.py`), not the fitted window and hold: light changes
+   slowly, and on slow scenes the fitted alarm never recovers (20 of 20 runs; serial-experiments
+   `mogo-wont-socialize`, held-out).
 2. **A resolver per LED that learns from the buttons**: "on when dark" until the first press, then its readout refit on
    the board from the corrections (the contextual bandit of the notebook, section 7).
 3. **The FreeRTOS port layer**: pacemaker, watchdog, missed ticks, ownership check (notebook, 9.1).

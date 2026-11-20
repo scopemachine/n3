@@ -32,9 +32,13 @@ from by itself. Anything else moves only when a project needs it.
 A walking skeleton first (a thin version of 1 to 3, end to end on the board) is an option; to decide when the work
 starts.
 
-## Running
+## Done since the scope was set
 
-The 24-hour soak on the board (`n3-soak` user unit, `tools/soak_report.py out/hw/soak_1.log`).
+**The soak on the board** (19-20 Nov 2026, 23 hours, `tools/soak_report.py out/hw/soak_1.log`): 1.65 million ticks
+on two cores, no error, no missed tick, no reset. Worst ticks 75.6 ms for the golden stream (the whole canary check
+each time) and 27.5 ms for the long-lived node (canary budget 1), both set in the first hour and never exceeded, through
+32.8-37.8 °C inside the chip; free stack and heap did not creep; the trace id wrapped 12 times without error. Its light
+log is the day of light of serial-experiments `lift-your-skinny-fingers`.
 
 ## Parked
 

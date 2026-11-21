@@ -194,7 +194,7 @@ class    = the lowest c with the largest logit
 A runtime rejects a bundle in which a logit could leave int32: `|bias[c]| + units × 255 × 128 ≤ 2^31 − 1`.
 
 Probabilities use a fixed table `EXP[t] = floor(65535 × exp(−t / 16) + 0.5)` for t = 0…255 (the same 256 numbers in
-every implementation: `python/n3/head.py`, `c/src/n3_exp_table.h`). With the head's `prob_mult` (uint16) and
+every implementation: `python/n3/head.py`, `c/n3/src/n3_exp_table.h`). With the head's `prob_mult` (uint16) and
 `prob_shift` (1–31):
 
 ```

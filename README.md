@@ -22,7 +22,8 @@ python/n3/   quant, core, message, calibration, node, receiver, bundle, head, po
              liveness, maintain, adapt, shim, recorder, runtime (a node's tick), resolver, device, sim,
              conformance
 python/tests/
-c/           include/n3.h, src/, tests/, Makefile
+c/           n3/ (the runtime, portable: include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake),
+             tests/, Makefile, apps/esp-idf/ (n3's firmware for any ESP chip)
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, adapt_check.py,
              make_vectors.py, make_fixtures.py, simulate.py, viewer/index.html
 out/         logs and generated files (not versioned)

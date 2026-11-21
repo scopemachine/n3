@@ -1,0 +1,8 @@
+# ESP32-S3 (the boards so far: ESP32-S3R8, 8 MB flash, embedded octal PSRAM).
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# The PSRAM holds the test harness's buffers, never the runtime's state in timing runs.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

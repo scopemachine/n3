@@ -1,6 +1,6 @@
 # The host tests (c/tests), unchanged: each one's main() is renamed test_<name>_main. Their vector buffers (about
 # 400 KB for test_node) do not fit in internal RAM, so linker.lf places this component's static buffers in PSRAM.
-include(${CMAKE_CURRENT_LIST_DIR}/../../n3_flags.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../../n3_flags.cmake)
 set(n3_tests liveness node resolver robust slice)
 set(test_sources "")
 foreach(name ${n3_tests})
@@ -10,5 +10,5 @@ idf_component_register(SRCS ${test_sources} PRIV_REQUIRES n3 LDFRAGMENTS linker.
 foreach(name ${n3_tests})
     set_source_files_properties(${N3_C}/tests/test_${name}.c PROPERTIES COMPILE_DEFINITIONS main=test_${name}_main)
 endforeach()
-target_include_directories(${COMPONENT_LIB} PRIVATE ${N3_C}/tests ${N3_C}/src)
+target_include_directories(${COMPONENT_LIB} PRIVATE ${N3_C}/tests ${N3_RUNTIME}/src)
 target_compile_options(${COMPONENT_LIB} PRIVATE ${N3_TEST_WARNINGS})

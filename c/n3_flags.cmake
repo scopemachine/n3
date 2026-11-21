@@ -1,5 +1,6 @@
-# The host build's flags (c/Makefile), so the board compiles n3 under the same rules.
-set(N3_C ${CMAKE_CURRENT_LIST_DIR}/../..)
+# The host build's flags (c/Makefile), so every CMake build compiles n3 under the same rules.
+set(N3_C ${CMAKE_CURRENT_LIST_DIR})                 # c/: the runtime (n3/), its tests (tests/), the apps (apps/)
+set(N3_RUNTIME ${N3_C}/n3)
 set(N3_WARNINGS -std=c99 -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Werror)
 # The tests include libc headers, and ESP-IDF's stdio.h uses #include_next, which -Wpedantic rejects. The runtime
 # includes no libc header that does, so it keeps the full set.

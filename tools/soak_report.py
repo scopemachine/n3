@@ -1,4 +1,4 @@
-"""Summarise a soak log written by tools/serial_log.py from the soak firmware (c/targets/esp32s3, N3_APP=soak).
+"""Summarise a soak log written by tools/serial_log.py from the soak firmware (c/apps/esp-idf, N3_APP=soak).
 
   python3 tools/soak_report.py out/hw/soak_1.log
 

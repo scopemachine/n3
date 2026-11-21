@@ -53,6 +53,6 @@ def test_equal_leaders_have_no_confidence_and_the_lowest_wins():
 
 
 def test_the_c_runtime_carries_the_same_table():
-    header = Path(__file__).resolve().parents[2] / "c" / "src" / "n3_exp_table.h"
+    header = Path(__file__).resolve().parents[2] / "c" / "n3" / "src" / "n3_exp_table.h"
     body = header.read_text().split("{", 1)[1].split("}", 1)[0]
     assert [int(v) for v in re.findall(r"\d+", body)] == EXP_TABLE.tolist()

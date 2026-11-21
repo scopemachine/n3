@@ -370,7 +370,7 @@ flowchart BT
         shim --> node
         recorder
     end
-    subgraph c["c/src"]
+    subgraph c["c/n3/src"]
         n3_bundle --> n3_core
         n3_bundle --> n3_message
         n3_bundle --> n3_receiver

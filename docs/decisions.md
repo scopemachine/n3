@@ -44,3 +44,10 @@ cited by section) and the rules in `spec/`. Newest last.
     experimental instead (19 Nov).
 20. **v0 is scoped to the light-habit project, one board** (19 Nov): each LED on/off, light only, learning on the
     board. Everything else is parked until a project needs it. `docs/ROADMAP.md`.
+21. **n³ owns rules and their parameters; a project owns its values** (21 Nov). A project lives in its own
+    repository, pins n³ by commit and states what it needs in a deployment file (`spec/deployment.md`); n³'s tools
+    derive its settings and bundles from that file, and never substitute a default for what it does not state. A
+    finding from one project enters n³ only as a general rule whose parameters a deployment sets, with n³'s present
+    behaviour when they are unset; the project's numbers stay in the project. Why: the stuck rule needed values only
+    a photoresistor has (serial-experiments `lift-your-skinny-fingers`), and n³ has to carry the next project without
+    carrying light-habit's numbers. First project: `light-habit`, in its own repository.

@@ -4,10 +4,24 @@ into the bundle or a calibration update; the device keeps counting in values.
 The alarm rule counts values (window, hold), so its time depends on the score's event rate: a deployment whose events
 are rare reacts slowly with the fitted rule. Given the reaction time it can accept and the event rate measured on site,
 the window and hold shrink together to fit, down to floors below which a level is no evidence.
+
+From a deployment file (spec/deployment.md, n3.deployment): the functions taking a deployment never substitute a
+default for what it does not state; they raise NotStated, and whoever builds the bundle decides whether n³'s default
+behaviour stands.
 """
-from dataclasses import replace
+import math
+from dataclasses import dataclass, replace
 
 WINDOW_MIN, HOLD_MIN = 4, 2
+STUCK_TICKS_MAX = 65535         # the bundle's field (bundle.md, section 6)
+
+
+@dataclass(frozen=True)
+class Stuck:
+    """An input's stuck rule (arithmetic.md, section 12b): ticks unchanged, and the range of input bytes at which the
+    sensor rests (None: it has no resting value)."""
+    ticks: int
+    rest: tuple = None
 
 
 def alarm_for_reaction(params, rate_per_s, reaction_s):
@@ -23,3 +37,33 @@ def alarm_for_reaction(params, rate_per_s, reaction_s):
     window = max(WINDOW_MIN, params.window * budget // fitted)
     hold = max(HOLD_MIN, budget - window)
     return replace(params, window=window, hold=hold), (window + hold) / rate_per_s
+
+
+def tick_s(deployment):
+    """The device's tick length in seconds, as the project states it (arithmetic.md, section 16d)."""
+    return deployment.board.require("tick_ms", "every setting counted in ticks") / 1000
+
+
+def alarm_for_deployment(params, rate_per_s, deployment):
+    """alarm_for_reaction with the deployment's stated reaction time."""
+    return alarm_for_reaction(params, rate_per_s,
+                              deployment.needs.require("reaction_s", "the alarm's window and hold"))
+
+
+def stuck_ticks(seconds, tick_length_s):
+    """The whole ticks that cover `seconds`: a sensor is never called stuck sooner than stated."""
+    if seconds <= 0 or tick_length_s <= 0:
+        raise ValueError("the stuck time and the tick length must be positive")
+    ticks = math.ceil(seconds / tick_length_s - 1e-9)
+    if ticks > STUCK_TICKS_MAX:
+        raise ValueError(f"{seconds} s is {ticks} ticks of {tick_length_s} s, more than {STUCK_TICKS_MAX}")
+    return max(ticks, 1)
+
+
+def stuck_for_input(deployment, name, to_input):
+    """The stuck rule of input `name`: its stuck time in ticks, and its resting range mapped into the node's input
+    bytes by `to_input` (the node's encoding of one reading of this sensor)."""
+    found = deployment.input(name)
+    seconds = found.require("stuck_after_s", "its stuck rule")
+    rest = None if found.rest is None else (to_input(found.rest[0]), to_input(found.rest[1]))
+    return Stuck(ticks=stuck_ticks(seconds, tick_s(deployment)), rest=rest)

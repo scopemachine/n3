@@ -2,7 +2,9 @@
 import pytest
 
 from n3.alarm import AlarmParams
-from n3.derive import HOLD_MIN, WINDOW_MIN, alarm_for_reaction
+from n3.deployment import NotStated, parse
+from n3.derive import (HOLD_MIN, STUCK_TICKS_MAX, WINDOW_MIN, Stuck, alarm_for_deployment, alarm_for_reaction,
+                       stuck_for_input, stuck_ticks, tick_s)
 
 FITTED = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)
 
@@ -28,3 +30,65 @@ def test_the_floors_hold_and_the_reaction_says_what_is_possible():
 def test_rates_and_reactions_are_positive(rate, reaction):
     with pytest.raises(ValueError):
         alarm_for_reaction(FITTED, rate, reaction)
+
+
+DEPLOYMENT = """
+project = "example"
+format = 0
+[board]
+target = "esp32s3"
+tick_ms = 100
+[needs]
+reaction_s = 30
+[[inputs]]
+name = "light"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+[[inputs]]
+name = "camera"
+kind = "camera"
+range = [0, 255]
+"""
+
+
+def test_the_tick_is_the_projects():
+    assert tick_s(parse(DEPLOYMENT)) == pytest.approx(0.1)
+    with pytest.raises(NotStated, match=r"board\.tick_ms"):
+        tick_s(parse(DEPLOYMENT.replace("tick_ms = 100", "")))
+
+
+def test_the_alarm_follows_the_stated_reaction_and_needs_it():
+    d = parse(DEPLOYMENT)
+    assert alarm_for_deployment(FITTED, 0.5, d) == alarm_for_reaction(FITTED, 0.5, 30)
+    with pytest.raises(NotStated, match=r"needs\.reaction_s"):
+        alarm_for_deployment(FITTED, 0.5, parse(DEPLOYMENT.replace("reaction_s = 30", "")))
+
+
+def test_stuck_after_seconds_is_whole_ticks_never_sooner():
+    assert stuck_ticks(300, 0.1) == 3000
+    assert stuck_ticks(0.25, 0.1) == 3
+    assert stuck_ticks(0.05, 0.1) == 1
+
+
+@pytest.mark.parametrize("seconds, tick", [(0, 0.1), (300, 0), (STUCK_TICKS_MAX * 0.1 + 1, 0.1)])
+def test_stuck_ticks_must_be_positive_and_fit(seconds, tick):
+    with pytest.raises(ValueError):
+        stuck_ticks(seconds, tick)
+
+
+def test_an_inputs_stuck_rule_comes_in_ticks_and_in_the_nodes_input_bytes():
+    d = parse(DEPLOYMENT)
+    to_byte = lambda reading: reading * 255 // 4095              # how the node encodes this sensor's readings
+    assert stuck_for_input(d, "light", to_byte) == Stuck(ticks=3000, rest=(0, 0))
+    assert stuck_for_input(parse(DEPLOYMENT.replace("rest = [0, 5]", "rest = [0, 400]")), "light", to_byte) == \
+        Stuck(ticks=3000, rest=(0, 24))
+
+
+def test_an_input_that_states_no_stuck_time_or_rest_says_so():
+    d = parse(DEPLOYMENT)
+    with pytest.raises(NotStated, match=r"inputs\.camera\.stuck_after_s"):
+        stuck_for_input(d, "camera", lambda v: v)
+    no_rest = parse(DEPLOYMENT.replace("rest = [0, 5]", ""))
+    assert stuck_for_input(no_rest, "light", lambda v: v).rest is None

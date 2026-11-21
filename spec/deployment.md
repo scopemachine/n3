@@ -35,6 +35,7 @@ in its bundles.
 | `inputs.rest` | [low, high] within `range` | readings at which the sensor rests and may stay constant while healthy (a photoresistor in the dark) | the stuck rule (`arithmetic.md` 12b) |
 | `inputs.stuck_after_s` | number > 0 | how long a constant reading, outside `rest`, means the sensor is stuck | the stuck rule |
 | `[resolver]` | table | reserved for n³ (the resolver's learning, experimental); not read yet | |
+| `[[nodes]]`, `[[resolvers]]`, `[device]` | tables | reserved for n³: the project's nodes, resolvers and device (below); not read yet | |
 
 ## Derived settings
 
@@ -43,6 +44,33 @@ in its bundles.
 | Tick length | `board.tick_ms` | as stated; refused when `worst_tick_ms` is larger |
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
+
+## Planned: the project's nodes, resolvers and device
+
+Not read yet: to be specified with the first node a project designs (light-habit's light node, `docs/ROADMAP.md`,
+Now, 1). Decision 23: the project designs its node architectures and its device configuration, within what n³
+allows, and n³'s tools check them and build the bundles. A sketch of what it is to carry:
+
+```toml
+[[nodes]]
+name = "light"
+type = "scalar-series"            # a node type n³ offers; n³ refuses one it does not
+input = "light"                   # an [[inputs]] name
+architecture = "nodes/light.toml" # the project's file: input window and encoding, layers of kinds n³ supports;
+                                  # trained by the project's own scripts with n³'s Python package
+
+[[resolvers]]
+name = "led-1"
+task = 1
+listens_to = ["light"]            # node names: relations the protocol can carry
+corrections = "button-1"          # where its feedback comes from (the resolver's learning, experimental)
+
+[device]
+hosts = ["light", "led-1", "led-2"]   # checked against the board's RAM and the tick's budget
+```
+
+What n³'s tools are to refuse: a node type, layer kind or relation the spec does not have; a node or device beyond
+the board's limits (`N3_MAX_*`, RAM, the measured tick); names that do not resolve.
 
 ## Example
 

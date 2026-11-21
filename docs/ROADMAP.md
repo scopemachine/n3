@@ -15,7 +15,8 @@ from by itself. Anything else moves only when a project needs it.
    PC from recorded light; its own head (light situations); send on change, alarms, the stuck check, canaries as for
    any node. Its alarm is derived from a reaction time (`n3/derive.py`), not the fitted window and hold: light changes
    slowly, and on slow scenes the fitted alarm never recovers (20 of 20 runs; serial-experiments
-   `mogo-wont-socialize`, held-out).
+   `mogo-wont-socialize`, held-out). Split by decision 23: n³ adds the node type, the layer kinds it needs and the
+   checks; light-habit designs, trains and states its light node (`deployment.md`, planned sections).
 2. **A resolver per LED that learns from the buttons**: "on when dark" until the first press, then its readout refit on
    the board from the corrections (the contextual bandit of the notebook, section 7). How it learns, when a press only
    says "wrong", is settled in simulation first: serial-experiments `lift-your-skinny-fingers` (four candidate

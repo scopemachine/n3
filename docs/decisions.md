@@ -51,3 +51,17 @@ cited by section) and the rules in `spec/`. Newest last.
     behaviour when they are unset; the project's numbers stay in the project. Why: the stuck rule needed values only
     a photoresistor has (serial-experiments `lift-your-skinny-fingers`), and n³ has to carry the next project without
     carrying light-habit's numbers. First project: `light-habit`, in its own repository.
+22. **The C runtime is one portable library; platform code goes per platform, never per chip** (21 Nov). `c/n3/`
+    builds as an ESP-IDF component named n3 on any ESP chip (the chip from `set-target`) and as a static library for
+    any other CMake build; Zephyr joins the same file when needed (18). Firmware and port layers are organised by
+    platform (`c/apps/esp-idf/`, later `c/port/freertos/`), with chip and board settings in ESP-IDF's
+    `sdkconfig.defaults.<target>`. Why: a folder per chip does not scale, and a project should use n³ the same way
+    on any chip it picks. Checked: the runtime builds for the ESP32-S3 (Xtensa) and the ESP32-C3 (RISC-V).
+23. **Projects design their own nodes and device configuration, within n³'s spec** (21 Nov). Beyond its values
+    (21), a project owns its node architectures (layers, input window and encoding, from the kinds n³'s arithmetic
+    supports), their training data and training (its own scripts, with n³'s Python package), and its device
+    configuration: which nodes and resolvers a device hosts and who listens to whom. n³ owns the building blocks,
+    the limits and the tools that check, quantise and export, and refuses what its spec does not allow (an
+    unsupported layer, a node too large for the board, a relation the protocol cannot carry). Architectures and the
+    device are data in the project, so they can be checked; training is code. First use: light-habit's light node
+    (roadmap, Now, 1), from serial-experiments `lift-your-skinny-fingers`, stage 2.

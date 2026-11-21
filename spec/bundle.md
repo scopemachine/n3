@@ -147,6 +147,9 @@ Senders of one group have the same d. The number of features F is the sum of d o
 | 4 | change threshold T (uint32) |
 | 2 | core version |
 | 2 | shadow version |
+| 2 | stuck ticks: identical input ticks that mean stuck; 0 = heartbeat ticks (`arithmetic.md`, section 12b) |
+| 1 | rest low: the lowest input byte of the rest range |
+| 1 | rest high: the highest; rest low > rest high = no rest range (written 255, 0) |
 
 ## 7. CALIBRATION (tag 6)
 

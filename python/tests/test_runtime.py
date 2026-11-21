@@ -215,6 +215,22 @@ def test_an_input_that_stays_identical_raises_the_stuck_flag_and_a_living_one_ne
     assert not any(NodeCard.unpack(living.step(noisy(scene, k, sd=0.5)).card).flags & FLAG_STUCK for k in range(30))
 
 
+def test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone():
+    stuck = lambda report: bool(NodeCard.unpack(report.card).flags & FLAG_STUCK)
+    parts, scene = steady(), smooth_images(1, seed=42)[0]
+    five = replace(parts, policy=replace(parts.policy, stuck_ticks=5))
+    runtime = NodeRuntime(five)
+    assert [stuck(runtime.step(scene)) for _ in range(7)] == [False] * 5 + [True] * 2
+    resting = replace(five, policy=replace(five.policy, rest_low=0, rest_high=10))
+    dark = np.full_like(scene, 3)                                     # a sensor resting in the dark: constant, healthy
+    runtime = NodeRuntime(resting)
+    assert not any(stuck(runtime.step(dark)) for _ in range(30))
+    almost = dark.copy()
+    almost.flat[0] = 11                                               # one byte outside the rest range: not resting
+    runtime = NodeRuntime(resting)
+    assert [stuck(runtime.step(almost)) for _ in range(7)] == [False] * 5 + [True] * 2
+
+
 def test_the_input_hash_is_fnv_1a_over_the_bytes_in_order():
     assert input_hash(np.zeros((0,), np.uint8)) == 2166136261
     assert input_hash(np.frombuffer(b"a", np.uint8)) == 0xE40C292C          # the published FNV-1a 32 test value

@@ -353,7 +353,7 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
 #define N3_FLAG_CANARY 8
 #define N3_FLAG_SHADOW 16
 #define N3_FLAG_CALIBRATING 32
-#define N3_FLAG_STUCK 64 /* the input stayed identical for heartbeat_ticks ticks (arithmetic.md, 12b) */
+#define N3_FLAG_STUCK 64 /* the input stayed identical, not resting, for the stuck ticks (arithmetic.md, 12b) */
 #define N3_ALARM_NOVELTY 0
 #define N3_ALARM_PEER 1
 #define N3_ALARM_CROSS 2
@@ -381,6 +381,8 @@ typedef struct {
     int16_t offset[N3_MAX_UNITS];
     uint32_t change_threshold, scratch_bytes;
     uint16_t units, core_version, shadow_version;
+    uint16_t stuck_ticks;          /* identical input ticks that mean stuck; 0 = heartbeat_ticks (arithmetic.md, 12b) */
+    uint8_t rest_low, rest_high;   /* the input bytes at which the sensor rests; none when rest_low > rest_high */
     uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
     uint8_t has_shadow, has_peers, has_projections, has_canaries;
     uint8_t kept_slot[N3_MAX_SENDERS]; /* listening sender index -> its kept-message slot, or N3_NOT_KEPT */

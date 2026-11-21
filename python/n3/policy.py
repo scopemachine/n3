@@ -18,6 +18,19 @@ class Policy:
     change_threshold: int
     core_version: int = 1
     shadow_version: int = 0
+    stuck_ticks: int = 0                # identical input ticks that mean stuck; 0: heartbeat_ticks (arithmetic.md, 12b)
+    rest_low: int = 255                 # the input bytes at which the sensor rests; none when rest_low > rest_high
+    rest_high: int = 0
+
+    @property
+    def rests(self):
+        """Whether the input has a rest range."""
+        return self.rest_low <= self.rest_high
+
+    @property
+    def stuck_after(self):
+        """Identical input ticks that mean stuck."""
+        return self.stuck_ticks or self.heartbeat_ticks
 
 
 @dataclass(frozen=True)

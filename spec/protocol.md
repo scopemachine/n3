@@ -91,7 +91,7 @@ card (byte 12 in both cards).
 | 3 | The canary alarm is set |
 | 4 | Running on the shadow core (rolled back) |
 | 5 | An alarm is still calibrating: novelty; peer deviation if the node has peers; cross-modal distance if it has a partner |
-| 6 | The input is stuck: identical for `heartbeat_ticks` ticks or more (`arithmetic.md`, section 12b) |
+| 6 | The input is stuck: identical, and not resting, for the policy's stuck ticks or more (`arithmetic.md`, section 12b) |
 | 7 | Reserved (0) |
 
 The health-byte scale and the flags are a proposal (the brief left the quantisation open).

@@ -24,9 +24,9 @@ from by itself. Anything else moves only when a project needs it.
 4. **The photoresistor's extremes and the desk lamp's flicker**, recorded per tick (night, lamp, covered, torch): the
    training data for 1. **The stuck check needs a floor:** in the soak's night the photoresistor read a constant 0 for
    326 minutes, in runs of up to 40, so the present rule (identical readings for 20 ticks, `spec/defaults.md`) would
-   flag it about 5.4 hours a night (serial-experiments `lift-your-skinny-fingers`, trial). Proposed there: readings
-   constant for 5 minutes while the level is above a night floor; specified here first, with the recordings to set
-   the floor.
+   flag it about 5.4 hours a night (serial-experiments `lift-your-skinny-fingers`). **Done, 21 Nov 2026:** the rule takes
+   a stuck time and a rest range from the deployment (`arithmetic.md` 12b, `deployment.md`; decision 21); light-habit
+   states 300 s and readings 0 to 5, and the recordings check the floor.
 5. **Live view and recording over USB.**
 
 A walking skeleton first (a thin version of 1 to 3, end to end on the board) is an option; to decide when the work

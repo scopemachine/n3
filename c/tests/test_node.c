@@ -297,6 +297,40 @@ static void test_the_measurement_adds_up_and_the_decision_needs_the_core_it_meas
     CHECK(fresh.on_shadow && checked.on_shadow && !checked.check_due); /* a whole check answers the due one */
 }
 
+/* Steps the node `ticks` times on one constant frame of `value` (one byte of it `odd`) from a fresh state; returns
+ * the stuck flags as bits, tick 0 lowest. */
+static uint32_t stuck_flags(uint8_t value, uint8_t odd, int ticks)
+{
+    static uint8_t frame[INPUT];
+    uint8_t scratch[4096], out[SLOT];
+    const uint8_t *messages[1] = {NULL};
+    size_t lengths[1] = {0}, written = 0;
+    n3_report_t report;
+    uint32_t flags = 0;
+    int t;
+    memset(frame, value, sizeof frame);
+    frame[0] = odd;
+    n3_node_start(&node, &state);
+    for (t = 0; t < ticks; t++) {
+        CHECK(n3_node_step(&node, &state, frame, messages, lengths, 0, scratch, sizeof scratch, out, sizeof out,
+                           &written, &report) == N3_OK);
+        flags |= (report.card[11] & N3_FLAG_STUCK) ? (1u << t) : 0;
+    }
+    return flags;
+}
+
+static void test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone(void)
+{
+    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
+    CHECK(node.stuck_ticks == 0 && node.rest_low > node.rest_high); /* node_v1: n3's default rule */
+    node.stuck_ticks = 5;
+    CHECK(stuck_flags(200, 200, 7) == 0x60); /* stuck from the sixth identical tick */
+    node.rest_low = 0;
+    node.rest_high = 10;
+    CHECK(stuck_flags(3, 3, 30) == 0);       /* constant, but resting */
+    CHECK(stuck_flags(3, 11, 7) == 0x60);    /* one byte outside the rest range: not resting */
+}
+
 static void test_missed_ticks_count_as_silence_and_advance_the_devices_time(void)
 {
     static const uint8_t ids[1] = {1}, types[1] = {N3_NODE_IMAGERY};
@@ -333,5 +367,6 @@ int main(int argc, char **argv)
     test_a_check_spread_over_ticks_decides_with_its_last_canary();
     test_the_measurement_adds_up_and_the_decision_needs_the_core_it_measured();
     test_missed_ticks_count_as_silence_and_advance_the_devices_time();
+    test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone();
     return report("test_node");
 }

@@ -271,14 +271,21 @@ regularisation 1e-3 × mean variance, on standardised messages): `scale = max|P|
 
 ## 12b. Input check (a stuck sensor)
 
-A working sensor always has noise, so its input never repeats exactly. At each tick, over the input bytes in their
-stored order (row by row, channels last):
+A working sensor always has noise, so its input never repeats exactly, except where the sensor rests: a
+photoresistor in the dark reads a constant 0 for many minutes, healthy. Two parameters of the policy (`bundle.md`,
+section 6) say so, from what the deployment states (`deployment.md`): `stuck_ticks`, how many identical ticks mean
+stuck (0: `heartbeat_ticks`), and the rest range [`rest_low`, `rest_high`] of input bytes (none when
+`rest_low` > `rest_high`). An input whose every byte lies in the rest range is resting and never counts as
+repeating. At each tick, over the input bytes in their stored order (row by row, channels last):
 
 ```
 h = 2166136261;  for each byte b: h = (h XOR b) × 16777619 mod 2^32         (FNV-1a, 32 bits)
-repeats = (t > 0 and h = h_prev) ? min(repeats + 1, 65535) : 0;  h_prev = h
-stuck   = repeats ≥ heartbeat_ticks
+resting = rest_low ≤ rest_high and rest_low ≤ b ≤ rest_high for every byte b
+repeats = (t > 0 and h = h_prev and not resting) ? min(repeats + 1, 65535) : 0;  h_prev = h
+stuck   = repeats ≥ (stuck_ticks > 0 ? stuck_ticks : heartbeat_ticks)
 ```
+
+With the parameters unset (`stuck_ticks` 0, no rest range) this is the rule as it was before 21 Nov 2026.
 
 `stuck` is the node card's flag bit 6 (`protocol.md`, section 5). A node whose input stays identical stops sending
 ports messages and sends only heartbeats, so the flag shows in its first heartbeat after it gets stuck. Two

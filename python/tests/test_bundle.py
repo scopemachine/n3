@@ -36,6 +36,14 @@ def test_a_bundle_reads_back_what_was_written():
     assert np.array_equal(receiver.weights, back.receiver.weights) and np.array_equal(receiver.bias, back.receiver.bias)
 
 
+def test_a_policy_reads_back_with_its_stuck_rule():
+    from n3.policy import Policy
+    for policy in (Policy(4, 1, 20, 20, 1234), Policy(4, 1, 20, 20, 1234, 2, 1, stuck_ticks=3000, rest_low=0,
+                                                       rest_high=2)):
+        assert read_bundle(write_bundle(policy=policy)).policy == policy
+    assert (Policy(4, 1, 20, 20, 1).stuck_ticks, Policy(4, 1, 20, 20, 1).rests) == (0, False)   # n³'s default rule
+
+
 def test_the_container_is_as_specified():
     core, ports, _ = parts()
     data = write_bundle(core=core, ports=ports)

@@ -19,7 +19,7 @@ _CONTAINER, _SECTION = struct.Struct("<4sHH"), struct.Struct("<HHI")
 _CORE, _LAYER = struct.Struct("<BBBBBbH"), struct.Struct("<BBBBBbH")
 _PORTS, _PORT, _SEGMENT = struct.Struct("<B3x"), struct.Struct("<BBH"), struct.Struct("<HHB3x")
 _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
-_HEAD, _POLICY, _SELF = struct.Struct("<BBHH2x"), struct.Struct("<BBBBIHH"), struct.Struct("<H2x")
+_HEAD, _POLICY, _SELF = struct.Struct("<BBHH2x"), struct.Struct("<BBBBIHHHBB"), struct.Struct("<H2x")
 _NOVELTY, _COUNT, _PROJECTION = struct.Struct("<BxH"), struct.Struct("<B3x"), struct.Struct("<BbHi")
 _ALARM, _LEVEL, _CANARIES = struct.Struct("<BBBBHBx"), struct.Struct("<II"), struct.Struct("<BBBx")
 _RESOLVER = struct.Struct("<BBBB")
@@ -165,12 +165,11 @@ def _read_head(r):
 
 def _write_policy(p):
     return _POLICY.pack(p.sender_id, p.node_type, p.heartbeat_ticks, p.period_tenths, p.change_threshold,
-                        p.core_version, p.shadow_version)
+                        p.core_version, p.shadow_version, p.stuck_ticks, p.rest_low, p.rest_high)
 
 
 def _read_policy(r):
-    sender_id, node_type, ticks, period, threshold, core_version, shadow_version = r.take(_POLICY)
-    return Policy(sender_id, node_type, ticks, period, threshold, core_version, shadow_version)
+    return Policy(*r.take(_POLICY))
 
 
 def _write_calibration(published):

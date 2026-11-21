@@ -19,7 +19,7 @@ static int open_policy(n3_node_t *node, const uint8_t *bundle, size_t len)
     if (status != N3_OK) {
         return status;
     }
-    f = n3_take(&c, 12, 4);
+    f = n3_take(&c, 16, 4);
     if (f == NULL || f[2] == 0) {
         return N3_ERR_BUNDLE;
     }
@@ -30,6 +30,9 @@ static int open_policy(n3_node_t *node, const uint8_t *bundle, size_t len)
     node->change_threshold = n3_rd32(f + 4);
     node->core_version = n3_rd16(f + 8);
     node->shadow_version = n3_rd16(f + 10);
+    node->stuck_ticks = n3_rd16(f + 12);
+    node->rest_low = f[14];
+    node->rest_high = f[15];
     return N3_OK;
 }
 
@@ -523,6 +526,12 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 
 /* --- the tick ---------------------------------------------------------------------------------------------------- */
 
+/* Section 12b: the input has repeated, not resting, for the stuck ticks (heartbeat_ticks when they are 0). */
+static int stuck(const n3_node_t *node, const n3_node_state_t *state)
+{
+    return state->repeats >= (node->stuck_ticks != 0 ? node->stuck_ticks : node->heartbeat_ticks);
+}
+
 /* An alarm that has a source is still calibrating (protocol.md, flag bit 5). */
 static int calibrating(const n3_node_t *node, const n3_node_state_t *state)
 {
@@ -558,7 +567,7 @@ void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t c
                          (n3_alarm_active(&alarms[N3_ALARM_CROSS]) ? N3_FLAG_CROSS : 0) |
                          (state->canary_alarm ? N3_FLAG_CANARY : 0) | (state->on_shadow ? N3_FLAG_SHADOW : 0) |
                          (calibrating(node, state) ? N3_FLAG_CALIBRATING : 0) |
-                         (state->repeats >= node->heartbeat_ticks ? N3_FLAG_STUCK : 0));
+                         (stuck(node, state) ? N3_FLAG_STUCK : 0));
     card[12] = node->period_tenths;
     for (i = 0; i < 3; i++) {
         card[13 + i] = n3_alarm_health(&alarms[i]);
@@ -600,15 +609,18 @@ static uint32_t projected_distance(const int32_t *a, const int32_t *b, uint8_t d
     return sum;
 }
 
-/* Section 12b: FNV-1a over the input; `repeats` counts the ticks it came back identical. */
+/* Section 12b: FNV-1a over the input; `repeats` counts the ticks it came back identical, unless it is resting (every
+ * byte in the rest range). */
 static void check_input(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input)
 {
     const uint32_t bytes = (uint32_t)node->core.in_h * node->core.in_w * node->core.in_c;
     uint32_t h = FNV_OFFSET, i;
+    int resting = node->rest_low <= node->rest_high;
     for (i = 0; i < bytes; i++) {
         h = (h ^ input[i]) * FNV_PRIME;
+        resting = resting && input[i] >= node->rest_low && input[i] <= node->rest_high;
     }
-    if (state->has_prev && h == state->input_hash) { /* not on the first tick */
+    if (state->has_prev && h == state->input_hash && !resting) { /* not on the first tick */
         if (state->repeats < REPEATS_MAX) {
             state->repeats++;
         }

@@ -267,8 +267,8 @@ class NodeRuntime:
 
     @property
     def stuck(self):
-        """The input has stayed identical for heartbeat_ticks ticks or more (section 12b)."""
-        return self.repeats >= self.parts.policy.heartbeat_ticks
+        """The input has stayed identical, and not resting, for the policy's stuck ticks or more (section 12b)."""
+        return self.repeats >= self.parts.policy.stuck_after
 
     def check_frame(self, x_u8):
         """The sensor frame the core expects: unsigned bytes, (h, w) or (h, w, c) with the core's input shape."""
@@ -279,8 +279,9 @@ class NodeRuntime:
                              f"{getattr(x_u8, 'dtype', type(x_u8).__name__)} {getattr(x_u8, 'shape', '')}")
 
     def _check_input(self, x_u8):
-        h = input_hash(x_u8)
-        self.repeats = min(self.repeats + 1, 65535) if h == self.input_hash else 0
+        h, p = input_hash(x_u8), self.parts.policy
+        resting = p.rests and bool(((x_u8 >= p.rest_low) & (x_u8 <= p.rest_high)).all())
+        self.repeats = min(self.repeats + 1, 65535) if h == self.input_hash and not resting else 0
         self.input_hash = h
 
     def _wants_ports(self, z, cls):

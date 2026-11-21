@@ -21,7 +21,10 @@ from by itself. Anything else moves only when a project needs it.
    the board from the corrections (the contextual bandit of the notebook, section 7). How it learns, when a press only
    says "wrong", is settled in simulation first: serial-experiments `lift-your-skinny-fingers` (four candidate
    learners, simulated users, the soak's day of light).
-3. **The FreeRTOS port layer**: pacemaker, watchdog, missed ticks, ownership check (notebook, 9.1).
+3. **The FreeRTOS port layer**: pacemaker, watchdog, missed ticks, ownership check (notebook, 9.1). **Started, 21
+   Nov 2026:** `c/port/n3_port` (deadlines, missed ticks, ownership; host-tested) and `c/port/n3_freertos` (the
+   pacemaker task's calls, the clock, the watchdog through ESP-IDF hooks); the soak runs on it with the 23-hour
+   soak's worst ticks. Next: the radio queue and the maintenance task when a project needs them.
 4. **The photoresistor's extremes and the desk lamp's flicker**, recorded per tick (night, lamp, covered, torch): the
    training data for 1. **The stuck check needs a floor:** in the soak's night the photoresistor read a constant 0 for
    326 minutes, in runs of up to 40, so the present rule (identical readings for 20 ticks, `spec/defaults.md`) would

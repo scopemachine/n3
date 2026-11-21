@@ -23,7 +23,8 @@ python/n3/   quant, core, message, calibration, node, receiver, bundle, head, po
              conformance
 python/tests/
 c/           n3/ (the runtime, portable: include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake),
-             tests/, Makefile, apps/esp-idf/ (n3's firmware for any ESP chip)
+             port/ (n3_port: what every OS's port shares; n3_freertos: the FreeRTOS port), tests/, Makefile,
+             apps/esp-idf/ (n3's firmware for any ESP chip)
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, adapt_check.py,
              make_vectors.py, make_fixtures.py, simulate.py, viewer/index.html
 out/         logs and generated files (not versioned)

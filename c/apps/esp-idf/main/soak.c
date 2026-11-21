@@ -3,8 +3,9 @@
  *  - core 0: the golden node, restarted at every pass of node_v1's 360 ticks, every output checked against the stream;
  *  - core 1: a long-lived node, never restarted, on the same inputs in a loop, with a canary budget of 1; every message
  *    it sends must carry its tick count mod 65,536 as trace id, across the wraps (one every 1.8 h).
- * A tick that ends past its deadline skips the ticks it overran (firm real time) and counts them. Both tasks feed the
- * task watchdog: a hung tick resets the board (the uptime shows it). A low-priority reporter reads the photoresistor
+ * Both are paced by n³'s FreeRTOS port (n3_freertos): a tick that ends past its deadline skips the ticks it overran
+ * (firm real time) and counts them, each task feeds the watchdog (a hung tick resets the board: the uptime shows it),
+ * and each checks at every tick that it owns its runner (debug builds). A low-priority reporter reads the photoresistor
  * (GPIO8) every second and prints one line a minute; the counters are cumulative, so a gap in the host's log loses only
  * light samples. Lines start with "n3-soak:"; the first names the fields. */
 #include <stdio.h>
@@ -13,11 +14,11 @@
 #include "esp_adc/adc_oneshot.h"
 #include "esp_heap_caps.h"
 #include "esp_partition.h"
-#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "golden.h"
+#include "n3_freertos.h"
 
 #define TICK_MS 100
 #define REPORT_SECONDS 60
@@ -32,6 +33,7 @@ typedef struct { /* written by its task only; read by the reporter (32-bit value
 static n3_node_t node; /* opened once, never changed: both tasks read it */
 static golden_t golden;
 static golden_runner_t golden_runner, long_runner; /* each owned by its task */
+static n3_owner_t golden_owner, long_owner;
 static task_stats_t golden_stats, long_stats;
 static volatile uint32_t error_lines;
 
@@ -42,41 +44,47 @@ static void report_error(const char *what, uint32_t pass, int t)
     }
 }
 
-/* Ends a tick: its time, then waits for the next deadline; returns the ticks skipped because this one overran. */
-static uint32_t end_tick(task_stats_t *st, int64_t started_us, TickType_t *wake)
+/* Ends a tick through the pacemaker (which waits for the next one) and counts it; returns the ticks skipped. */
+static uint32_t end_tick(task_stats_t *st, n3_pacemaker_t *pm)
 {
-    const uint32_t took = (uint32_t)(esp_timer_get_time() - started_us);
-    const TickType_t period = pdMS_TO_TICKS(TICK_MS);
-    uint32_t skipped = 0;
+    const uint32_t skipped = n3_pacemaker_end(pm);
+    const uint32_t took = pm->took_us;
     st->worst_us = took > st->worst_us ? took : st->worst_us;
     st->minute_worst_us = took > st->minute_worst_us ? took : st->minute_worst_us;
     st->ticks++;
-    esp_task_wdt_reset();
-    const TickType_t now = xTaskGetTickCount();
-    if ((TickType_t)(now - *wake) >= period) { /* the next deadline has passed: skip, do not queue */
-        skipped = (uint32_t)((TickType_t)(now - *wake) / period);
-        *wake += (TickType_t)(skipped * period);
-        st->missed += skipped;
-    }
-    vTaskDelayUntil(wake, period);
+    st->missed += skipped;
     return skipped;
+}
+
+/* A node task's start: owns its runner and is paced at TICK_MS, or reports why not and ends. */
+static int start_task(n3_owner_t *owner, n3_pacemaker_t *pm, const char *name)
+{
+    n3_owner_init(owner);
+    if (!n3_owner_claim(owner, n3_task_id()) || n3_pacemaker_start(pm, TICK_MS) != 0) {
+        printf("n3-soak: ERROR %s task cannot start its pacemaker\n", name);
+        return 0;
+    }
+    return 1;
 }
 
 static void golden_task(void *arg)
 {
     (void)arg;
-    TickType_t wake = xTaskGetTickCount();
+    n3_pacemaker_t pm;
     uint32_t cycles;
-    esp_task_wdt_add(NULL);
+    if (!start_task(&golden_owner, &pm, "golden")) {
+        vTaskDelete(NULL);
+    }
     for (;;) {
         golden_restart(&node, &golden_runner);
         for (int t = 0; t < GOLDEN_TICKS; t++) {
-            const int64_t started = esp_timer_get_time();
+            n3_pacemaker_begin(&pm);
+            N3_OWNED(&golden_owner);
             if (!golden_tick(&node, &golden_runner, &golden, t, &cycles)) {
                 golden_stats.errors++;
                 report_error("golden output differs", golden_stats.passes, t);
             }
-            (void)end_tick(&golden_stats, started, &wake);
+            (void)end_tick(&golden_stats, &pm);
         }
         golden_stats.passes++;
         golden_stats.stack_free = uxTaskGetStackHighWaterMark(NULL);
@@ -86,16 +94,19 @@ static void golden_task(void *arg)
 static void long_task(void *arg)
 {
     golden_runner_t *r = &long_runner;
-    TickType_t wake = xTaskGetTickCount();
+    n3_pacemaker_t pm;
     n3_report_t report;
     size_t written;
     (void)arg;
-    esp_task_wdt_add(NULL);
+    if (!start_task(&long_owner, &pm, "long-lived")) {
+        vTaskDelete(NULL);
+    }
     golden_restart(&node, r);
     (void)n3_node_canary_budget(&node, &r->state, 1);
     for (uint32_t k = 0;; k++) {
         const int t = (int)(k % GOLDEN_TICKS);
-        const int64_t started = esp_timer_get_time();
+        n3_pacemaker_begin(&pm);
+        N3_OWNED(&long_owner);
         const uint32_t before = r->state.counters.ticks;
         golden_feed(r, &golden, t);
         (void)n3_rhythm_tick(&r->rhythm);
@@ -122,7 +133,7 @@ static void long_task(void *arg)
             long_stats.passes++;
             long_stats.stack_free = uxTaskGetStackHighWaterMark(NULL);
         }
-        const uint32_t skipped = end_tick(&long_stats, started, &wake);
+        const uint32_t skipped = end_tick(&long_stats, &pm);
         if (skipped != 0) {
             (void)n3_rhythm_missed(&r->rhythm, skipped); /* its device's time and heartbeats stay on time */
         }

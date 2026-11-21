@@ -54,7 +54,8 @@ cited by section) and the rules in `spec/`. Newest last.
 22. **The C runtime is one portable library; platform code goes per platform, never per chip** (21 Nov). `c/n3/`
     builds as an ESP-IDF component named n3 on any ESP chip (the chip from `set-target`) and as a static library for
     any other CMake build; Zephyr joins the same file when needed (18). Firmware and port layers are organised by
-    platform (`c/apps/esp-idf/`, later `c/port/freertos/`), with chip and board settings in ESP-IDF's
+    platform (`c/apps/esp-idf/`, `c/port/n3_freertos/`; folders named `n3_*`, since a project's ESP-IDF component
+    named `freertos` would replace FreeRTOS), with chip and board settings in ESP-IDF's
     `sdkconfig.defaults.<target>`. Why: a folder per chip does not scale, and a project should use n³ the same way
     on any chip it picks. Checked: the runtime builds for the ESP32-S3 (Xtensa) and the ESP32-C3 (RISC-V).
 23. **Projects design their own nodes and device configuration, within n³'s spec** (21 Nov). Beyond its values

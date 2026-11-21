@@ -6,8 +6,9 @@
 #   idf.py -C c/apps/esp-idf -B out/esp32s3 -D SDKCONFIG=$PWD/out/esp32s3/sdkconfig -D N3_APP=bench build flash monitor
 # SDKCONFIG must be absolute: with -C, a relative one is taken from c/apps/esp-idf.
 cmake_minimum_required(VERSION 3.22)
-# The runtime, unchanged and portable (c/n3), as any project uses it.
-set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/../../n3)
+# The runtime, unchanged and portable (c/n3), and n³'s FreeRTOS port (c/port), as any project uses them.
+set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/../../n3 ${CMAKE_CURRENT_LIST_DIR}/../../port/n3_port
+                         ${CMAKE_CURRENT_LIST_DIR}/../../port/n3_freertos)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(MINIMAL_BUILD ON)
 project(n3_conformance)

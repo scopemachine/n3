@@ -6,3 +6,6 @@ set(N3_WARNINGS -std=c99 -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -
 # includes no libc header that does, so it keeps the full set.
 set(N3_TEST_WARNINGS ${N3_WARNINGS})
 list(REMOVE_ITEM N3_TEST_WARNINGS -Wpedantic)
+# An OS's port includes the OS's headers, written in GNU C (FreeRTOS's asm): n3's warnings in the build's own dialect.
+set(N3_PORT_WARNINGS ${N3_TEST_WARNINGS})
+list(REMOVE_ITEM N3_PORT_WARNINGS -std=c99)

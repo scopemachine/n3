@@ -9,8 +9,8 @@ WARNINGS := -std=c99 -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcas
 CFLAGS ?= -O2
 SANITIZE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 
-SOURCES := $(wildcard n3/src/*.c)
-HEADERS := $(wildcard n3/include/*.h n3/src/*.h tests/*.h)
+SOURCES := $(wildcard n3/src/*.c) $(wildcard port/n3_port/*.c)
+HEADERS := $(wildcard n3/include/*.h n3/src/*.h port/n3_port/*.h tests/*.h)
 TESTS := $(patsubst tests/%.c,%,$(wildcard tests/test_*.c))
 
 .PHONY: test analyze fuzz size clean
@@ -19,29 +19,29 @@ test: $(foreach t,$(TESTS),$(BUILD)/$(t) $(BUILD)/$(t)_san)
 
 $(BUILD)/%: tests/%.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
-	$(CC) $(WARNINGS) $(CFLAGS) -In3/include -In3/src -o $@ $< $(SOURCES)
+	$(CC) $(WARNINGS) $(CFLAGS) -In3/include -In3/src -Iport/n3_port -o $@ $< $(SOURCES)
 
 $(BUILD)/%_san: tests/%.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
-	$(CC) $(WARNINGS) $(SANITIZE) -In3/include -In3/src -o $@ $< $(SOURCES)
+	$(CC) $(WARNINGS) $(SANITIZE) -In3/include -In3/src -Iport/n3_port -o $@ $< $(SOURCES)
 
 # GCC's static analyser over the runtime (docs/Robustness.md): any finding fails the target.
 analyze:
-	@for s in $(SOURCES); do $(CC) $(WARNINGS) -fanalyzer -O1 -In3/include -In3/src -c $$s -o /dev/null || exit 1; done
+	@for s in $(SOURCES); do $(CC) $(WARNINGS) -fanalyzer -O1 -In3/include -In3/src -Iport/n3_port -c $$s -o /dev/null || exit 1; done
 	@echo "analyze: no findings"
 
 # A longer fuzzing campaign under the sanitisers, over several seeds (the test suite runs a short one).
 FUZZ_SEEDS ?= 1 7 42 1234 99991
 fuzz:
 	@mkdir -p $(BUILD)
-	$(CC) $(WARNINGS) $(SANITIZE) -DBUNDLE_MUTATIONS=20000 -DMESSAGE_MUTATIONS=60000 -In3/include -In3/src \
+	$(CC) $(WARNINGS) $(SANITIZE) -DBUNDLE_MUTATIONS=20000 -DMESSAGE_MUTATIONS=60000 -In3/include -In3/src -Iport/n3_port \
 		-o $(BUILD)/fuzz_long tests/test_robust.c $(SOURCES)
 	@for seed in $(FUZZ_SEEDS); do $(BUILD)/fuzz_long $(VECTORS) $$seed || exit 1; done
 
 # Code and constant bytes of the runtime on this machine (a first idea; the boards' compilers will differ).
 size:
 	@mkdir -p $(BUILD)/size
-	@for s in $(SOURCES); do $(CC) $(WARNINGS) -Os -In3/include -In3/src -c $$s -o $(BUILD)/size/$$(basename $$s .c).o; done
+	@for s in $(SOURCES); do $(CC) $(WARNINGS) -Os -In3/include -In3/src -Iport/n3_port -c $$s -o $(BUILD)/size/$$(basename $$s .c).o; done
 	@size $(BUILD)/size/*.o
 
 clean:

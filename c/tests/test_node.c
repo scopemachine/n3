@@ -54,7 +54,8 @@ static void device_tick_ends(n3_rhythm_t *rhythm, uint8_t sender, const uint8_t 
 
 static void test_the_node_reproduces_the_golden_stream(void)
 {
-    uint8_t scratch[4096], out[SLOT], packed[REPORT];
+    static uint8_t scratch[4096]; /* static: the board's 16 KB main task cannot hold the tests' buffers (PSRAM there) */
+    uint8_t out[SLOT], packed[REPORT];
     const uint8_t *messages[SLOTS];
     size_t lengths[SLOTS], written = 0, n;
     n3_report_t report;
@@ -255,10 +256,11 @@ static void test_a_bundle_without_a_nodes_parts_is_not_a_node(const char *root)
 
 static void test_a_check_spread_over_ticks_decides_with_its_last_canary(void)
 {
-    uint8_t scratch[4096], out[SLOT];
+    static uint8_t scratch[4096];
+    static n3_node_state_t spread; /* static, as above */
+    uint8_t out[SLOT];
     size_t written = 0;
     n3_report_t report;
-    n3_node_state_t spread;
     int t, drift;
 
     CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK && node.canaries.count == 5);
@@ -278,8 +280,8 @@ static void test_a_check_spread_over_ticks_decides_with_its_last_canary(void)
 
 static void test_the_measurement_adds_up_and_the_decision_needs_the_core_it_measured(void)
 {
-    uint8_t scratch[4096];
-    n3_node_state_t fresh, checked;
+    static uint8_t scratch[4096];
+    static n3_node_state_t fresh, checked; /* about 6 KB each: static, as above */
     uint32_t parts = 0, whole = 0;
 
     CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
@@ -302,7 +304,8 @@ static void test_the_measurement_adds_up_and_the_decision_needs_the_core_it_meas
 static uint32_t stuck_flags(uint8_t value, uint8_t odd, int ticks)
 {
     static uint8_t frame[INPUT];
-    uint8_t scratch[4096], out[SLOT];
+    static uint8_t scratch[4096];
+    uint8_t out[SLOT];
     const uint8_t *messages[1] = {NULL};
     size_t lengths[1] = {0}, written = 0;
     n3_report_t report;

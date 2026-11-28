@@ -27,7 +27,7 @@ import numpy as np
 
 from n3.device import Device
 from n3.liveness import Liveness
-from n3.message import KIND_HEARTBEAT, KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, Header, parse_message
+from n3.message import KIND_HEARTBEAT, KIND_PORTS, PORT_IDS, Header, parse_message
 from n3.receiver import decide, pool
 from n3.resolver import Resolver
 from n3.rhythm import (CARD_PERIOD, FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW,
@@ -320,7 +320,7 @@ class Network:
                 if header.kind == KIND_PORTS:
                     self._liveness.heard(self._index[s], now)
                     heard.add(s)
-                    ports = parse_message(data, known_ports=(PORT_COLUMNAR, PORT_WIDE))[1]
+                    ports = parse_message(data, known_ports=PORT_IDS)[1]
                     self._last_codes[s] = np.concatenate([ports[p] for p in sorted(ports)])
                 elif header.kind == KIND_HEARTBEAT:
                     for entry in parse_heartbeat(data)[1]:

@@ -18,7 +18,7 @@ from n3.bundle import read_bundle
 from n3.calibration import apply_fragment, fragments, parse_fragment
 from n3.front import run_front
 from n3.liveness import Liveness
-from n3.message import KIND_CALIBRATION, KIND_PORTS, NODE_IMAGERY, Header, build_message, encode_codes, parse_message
+from n3.message import KIND_CALIBRATION, KIND_PORTS, SENDER_NODE, Header, build_message, encode_codes, parse_message
 from n3.receiver import SenderTable, decide, pool
 from n3.device import Device
 from n3.resolver import REPORT_BYTES as RESOLVER_REPORT_BYTES, Resolver, from_bundle as resolver_from_bundle
@@ -45,7 +45,7 @@ def run_slice(bundles, given, settings):
     for k, sender_id in enumerate(sender_ids):
         units = run_front(node.front, inputs[:, k])
         codes = [encode_codes(port, u) for port, u in zip(node.ports, units)]
-        sent = [build_message(Header(sender_id, NODE_IMAGERY, (SEQUENCE_START + e) % 65536, 0, KIND_PORTS, (e * TRACE_STEP) % 65536),
+        sent = [build_message(Header(sender_id, SENDER_NODE, (SEQUENCE_START + e) % 65536, 0, KIND_PORTS, (e * TRACE_STEP) % 65536),
                               [(p.port_id, c[e]) for p, c in zip(node.ports, codes)]) for e in range(len(inputs))]
         parsed = [parse_message(m)[1] for m in sent]
         heard[sender_id] = np.stack([np.concatenate([ports[p.port_id] for p in node.ports]) for ports in parsed])
@@ -63,7 +63,7 @@ def calibration_update(published, sender_ids, events, version):
     """Each sender's calibration update after its messages, and the tables a receiver rebuilds from it."""
     sent, gains, offsets = [], [], []
     for sender_id in sender_ids:
-        header = Header(sender_id, NODE_IMAGERY, 0, 0, KIND_CALIBRATION, events % 65536)
+        header = Header(sender_id, SENDER_NODE, 0, 0, KIND_CALIBRATION, events % 65536)
         parts = fragments(header, version, published, first_sequence=(SEQUENCE_START + events) % 65536)
         table = SenderTable(sender_id, 0, np.zeros(len(published.mean), np.uint16), np.zeros(len(published.mean), np.int16))
         for data in parts:

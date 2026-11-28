@@ -48,7 +48,7 @@ from n3.front import run_front
 from n3.plugins.conv import real_ports
 from n3.liveness import FACTOR_Q8, QUIET_PERIODS
 from n3.maintain import DRIFT_THRESHOLD
-from n3.message import KIND_HEARTBEAT, NODE_IMAGERY, NODE_SOUND
+from n3.message import KIND_HEARTBEAT, SENDER_NODE
 from n3.node import assemble_node, build_node, node_codes
 from n3.monitor import novelty, project, squared_distance
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, DEFAULT_THETA, ResolverPolicy
@@ -132,7 +132,7 @@ def build(img, snd, rng, tuning):
     microphone = build_node(data.sound_core(), clips[~held_out])
     pairs, pair_digits = img["digits_X"][-PAIRS:], img["digits_y"][-PAIRS:]
     policy = dict(theta=tuning.theta, heartbeat_ticks=tuning.heartbeat_ticks, period_tenths=tuning.period_tenths)
-    first = assemble_node(camera, experience, head, CAMERAS[0], NODE_IMAGERY, **policy,
+    first = assemble_node(camera, experience, head, CAMERAS[0], SENDER_NODE, **policy,
                           peers=[(c, camera) for c in CAMERAS[1:]], peer_views=views(experience, rng)[:, 1:],
                           partner=(MICROPHONE, microphone, pairs, clips_for(pair_digits, ~held_out)), alarm=tuning.alarm,
                           preset_peer_levels=True, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
@@ -140,7 +140,7 @@ def build(img, snd, rng, tuning):
     unseen_clips = clips_for(img["digits_y"][unseen], held_out)
     first = preset_in_place(first, camera, microphone, views(img["digits_X"][unseen], rng)[:, 0], unseen_clips)
     sound = assemble_node(microphone, clips[~held_out], sound_head(microphone, clips[~held_out], clip_digit[~held_out]),
-                          MICROPHONE, NODE_SOUND, alarm=tuning.alarm, **policy)
+                          MICROPHONE, SENDER_NODE, alarm=tuning.alarm, **policy)
     sound = preset_in_place(sound, microphone, None, unseen_clips, None)
     receiver = fit_receiver(img, camera, microphone, clips_for, held_out, rng)
     bad_front = adapted_front(trunk, camera, first.head, first.canaries, experience, rng)[0]   # chosen under the default threshold

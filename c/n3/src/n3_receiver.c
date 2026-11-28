@@ -123,7 +123,7 @@ static uint32_t walk_codes(const uint8_t *message, size_t len, const n3_sender_t
         const uint8_t port_id = message[at], units = message[at + 1];
         uint8_t k;
         at += SECTION_BYTES;
-        if (port_id == N3_PORT_COLUMNAR || port_id == N3_PORT_WIDE) {
+        if (n3_is_port(port_id)) {
             for (k = 0; into != NULL && k < units; k++) {
                 const uint8_t byte = message[at + k / 2];
                 const uint8_t code = (k & 1) ? (uint8_t)(byte & 0x0F) : (uint8_t)(byte >> 4);

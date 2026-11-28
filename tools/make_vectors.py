@@ -31,7 +31,7 @@ from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
 from n3.plugins.conv import CONV, ConvLayer, ConvParams, quantise
 from n3.maintain import canary_drift
-from n3.message import KIND_DECISION, KIND_HEARTBEAT, NODE_IMAGERY, NODE_SOUND, SENDER_DEVICE, SENDER_RESOLVER, Header
+from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
 from n3.policy import ResolverPolicy
 from n3.resolver import ResolverParts, to_bundle as resolver_bundle
 from n3.rhythm import Entry, NodeCard, ResolverCard, build_decision, build_heartbeat
@@ -128,7 +128,7 @@ def node_set(img, snd):
     node = build_node(trunk, images[:EXPERIENCE])
     partner = build_node(data.sound_core(), clips[~held_out])
     views = np.stack([second_view(images[:EXPERIENCE], rng, 0.05) for _ in PEERS], 1)
-    parts = assemble_node(node, images[:EXPERIENCE], head, NODE_ID, NODE_IMAGERY, peers=[(p, node) for p in PEERS], peer_views=views,
+    parts = assemble_node(node, images[:EXPERIENCE], head, NODE_ID, SENDER_NODE, peers=[(p, node) for p in PEERS], peer_views=views,
                           partner=(PARTNER, partner, images, clips[clip_for(image_digit, ~held_out)]), alarm=NODE_ALARM,
                           preset_peer_levels=True, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
     front, strength, drift = adapted_front(trunk, node, parts.head, parts.canaries, images[:EXPERIENCE], rng)
@@ -141,15 +141,15 @@ def node_set(img, snd):
     own = to_u8(shown / 255.0 + 0.02 * rng.standard_normal(shown.shape))
     own[STILL[0]:STILL[1]] = shown[STILL[0]]                                          # a perfectly still stretch
     own[FAULT_AT:] = to_u8(own[FAULT_AT:] / 255.0 + BRIGHTER)                         # the camera turns brighter
-    heard = [node_messages(node, second_view(shown, rng, 0.05), p, NODE_IMAGERY) for p in PEERS]
+    heard = [node_messages(node, second_view(shown, rng, 0.05), p, SENDER_NODE) for p in PEERS]
     heard_clips = clips[clip_for(digits, held_out)]
     heard_clips[MISMATCH_AT:] = 0                                                     # the partner's microphone dies
-    heard.append(node_messages(partner, heard_clips, PARTNER, NODE_SOUND))
+    heard.append(node_messages(partner, heard_clips, PARTNER, SENDER_NODE))
     beats = [b""] * TICKS                                                             # the peers' device, every 20 ticks
     for t in range(10, TICKS, 20):
         card = NodeCard(1, 0, t + 1, t // 2, 0, 0, 20, 32, 32, 32).pack()
         beats[t] = build_heartbeat(Header(PEERS_DEVICE, SENDER_DEVICE, t // 20, 0, KIND_HEARTBEAT, t),
-                                   [Entry(p, NODE_IMAGERY, card) for p in PEERS])
+                                   [Entry(p, SENDER_NODE, card) for p in PEERS])
     heard.append(beats)
     heard = np.stack([slots(m) for m in heard], 1)
     heard[rng.random(heard.shape[:2]) < LOST, 0] = 0                                  # lost messages

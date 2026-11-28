@@ -127,7 +127,8 @@ same contract and holds no kind in its own source.
 **n³ checks**, at the boundary:
 
 - a conformance harness runs the plug-in on its vectors in every runtime it claims, bit for bit;
-- at run time, an output outside its declared range is an error and an alarm, never a crash (robustness rules);
+- at run time, an output outside its declared range is an error, never a crash, and the node's card flags the front
+  until it changes front (decision 33);
 - the worst tick is measured with the plug-ins in place, as now;
 - parameters and state are **opaque**: n³ versions, signs, stores and rolls them back without reading them.
 
@@ -321,7 +322,10 @@ Each step is spec, vectors, Python, C, tests first.
    its reader and its device from it.
 3. **The standard plug-ins that need no training:** leaky bank and random features, with `propose`; the standard
    samplers.
-4. **The reader:** rebasing by running statistics, corrections on mistakes, one reader per declared output.
+4. **The reader:** rebasing by running statistics, corrections on mistakes, one reader per declared output. In the
+   runtimes it grows from the receiver, not from the per-node head: a sender's gain and offset tables already
+   standardise its codes unit by unit, and rebasing changes only what fills them (running statistics instead of a
+   published calibration).
 5. **Relations and the self predictor:** peer deviation and cross-modal distance re-expressed as relations, their
    vectors unchanged; the delay; the surprise byte; send on self error.
 6. **Membership:** structured novelty over candidates from `propose`, one step a night, through the safety machinery;

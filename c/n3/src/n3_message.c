@@ -29,10 +29,10 @@ int n3_ports_open(n3_ports_t *ports, const uint8_t *bundle, size_t len)
         n3_port_t *port = &ports->ports[p];
         uint32_t port_units = 0;
         head = n3_take(&c, 4, 4);
-        if (head == NULL || head[1] == 0 || (p > 0 && head[0] <= ports->ports[p - 1].port_id)) {
+        if (head == NULL || head[1] == 0 || !n3_is_port(head[0]) || (p > 0 && head[0] <= ports->ports[p - 1].port_id)) {
             return N3_ERR_BUNDLE;
         }
-        if (head[1] > N3_MAX_SEGMENTS || (head[0] != N3_PORT_COLUMNAR && head[0] != N3_PORT_WIDE)) {
+        if (head[1] > N3_MAX_SEGMENTS) {
             return N3_ERR_UNSUPPORTED;
         }
         port->port_id = head[0];
@@ -191,7 +191,7 @@ int n3_message_codes(const uint8_t *message, size_t len, uint8_t *codes, size_t 
         const uint8_t port_id = message[at], units = message[at + 1];
         uint8_t k;
         at += SECTION_BYTES;
-        if (port_id == N3_PORT_COLUMNAR || port_id == N3_PORT_WIDE) {
+        if (n3_is_port(port_id)) {
             if (units > codes_len - n) {
                 return N3_ERR_BUFFER;
             }

@@ -14,16 +14,16 @@ import numpy as np
 from n3.alarm import Alarm
 from n3.bundle import read_bundle, write_bundle
 from n3.calibration import Published, fragments, table_of
-from n3.front import Front, port_units, run_front
+from n3.front import Front, FrontError, port_units, run_front
 from n3.head import Head, head_logits, read_head
 from n3.maintain import Canaries, canary_distance, drift_from_distance
-from n3.message import (KIND_CALIBRATION, KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, RADIO_FRAME_BYTES, Header, build_message,
+from n3.message import (KIND_CALIBRATION, KIND_PORTS, PORT_IDS, RADIO_FRAME_BYTES, Header, build_message,
                         encode_codes, parse_message)
 from n3.monitor import Novelty, input_hash, novelty, project, squared_distance
 from n3.policy import Policy, squared_change
 from n3.receiver import Receiver, SenderTable, pool, standardise
-from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK,
-                       Counters, NodeCard, senders_alive)
+from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_FRONT, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW,
+                       FLAG_STUCK, Counters, NodeCard, senders_alive)
 
 SENT_NOTHING, SENT_PORTS = 0, KIND_PORTS
 VALID_PEER, VALID_CROSS = 1, 2
@@ -101,6 +101,7 @@ class NodeRuntime:
         self._check = None                              # a spread check under way: (next canary, D so far, shadow?)
         self._kept, self._heard_at = {}, {}             # sender -> its last ports message's codes; sender -> tick last heard
         self.muted, self.on_shadow, self.canary_drift, self.canary_alarm = set(), False, 0, False
+        self.front_fault = False                        # the front in use failed a step (protocol.md, flag bit 7)
         self._tables = {s.sender_id: s for s in parts.peers.senders} if parts.peers else {}
         self._peer_ids = [s.sender_id for s in self._tables.values() if s.group == PEER_GROUP]
         sizes = parts.peers.group_sizes if parts.peers else []
@@ -117,13 +118,26 @@ class NodeRuntime:
     def rollback(self):
         if self.parts.shadow is None:
             raise ValueError("no shadow front to roll back to")
-        self.on_shadow = True
+        self._use_shadow()
+
+    def _use_shadow(self):
+        if not self.on_shadow:
+            self.on_shadow, self.front_fault = True, False              # the flag described the front it leaves
+
+    def _run(self, run, *args):
+        """A run of the front in use (front.md, 4): one that breaks the contract flags it until the node changes front;
+        nothing else changes."""
+        try:
+            return run(*args)
+        except FrontError:
+            self.front_fault = True
+            raise
 
     def install(self, front):
         """A new front arrives (on a device, in a new bundle): the front running until now becomes its shadow, and
         the canaries are checked at the start of the next tick, before the new front is used (section 14)."""
         self.parts = replace(self.parts, front=front, shadow=self.front)
-        self.on_shadow, self._check_due, self._check = False, True, None
+        self.on_shadow, self._check_due, self._check, self.front_fault = False, True, None, False
 
     def check_canaries(self):
         """Section 14: the whole check at once (whatever the budget): the drift of the canaries; a failed check rolls
@@ -131,7 +145,8 @@ class NodeRuntime:
         if self.parts.canaries is None:
             raise ValueError("this node keeps no canaries")
         n = len(self.parts.canaries.recorded)
-        drift = self.decide_canaries(canary_distance(self.front, self.parts.head, self.parts.canaries, 0, n), self.on_shadow)
+        drift = self.decide_canaries(self._run(canary_distance, self.front, self.parts.head, self.parts.canaries, 0, n),
+                                     self.on_shadow)
         self._check_due, self._check = False, None
         return drift
 
@@ -145,8 +160,8 @@ class NodeRuntime:
             return None
         self.canary_drift = drift_from_distance(distance, len(canaries.recorded))
         self.canary_alarm = self.canary_drift > canaries.threshold
-        if self.canary_alarm and self.parts.shadow is not None and not self.on_shadow:
-            self.on_shadow = True
+        if self.canary_alarm and self.parts.shadow is not None:
+            self._use_shadow()
         return self.canary_drift
 
     def _step_canaries(self):
@@ -161,7 +176,7 @@ class NodeRuntime:
             self._check = (0, 0, self.on_shadow)
         first, distance, shadow = self._check
         count = min(self.canary_budget, len(canaries.recorded) - first)
-        distance += canary_distance(self.front, self.parts.head, canaries, first, count)
+        distance += self._run(canary_distance, self.front, self.parts.head, canaries, first, count)
         if first + count < len(canaries.recorded):
             self._check = (first + count, distance, shadow)
             return False
@@ -225,7 +240,7 @@ class NodeRuntime:
                 if sender in self._tables:
                     self._heard_at[sender] = now
             try:
-                header, ports = parse_message(data, known_ports=(PORT_COLUMNAR, PORT_WIDE))
+                header, ports = parse_message(data, known_ports=PORT_IDS)
             except ValueError:
                 continue
             table = self._tables.get(header.sender_id)
@@ -253,7 +268,7 @@ class NodeRuntime:
         policy, a = self.parts.policy, self.alarms
         flags = (a[ALARM_NOVELTY].active * FLAG_NOVELTY | a[ALARM_PEER].active * FLAG_PEER | a[ALARM_CROSS].active * FLAG_CROSS
                  | self.canary_alarm * FLAG_CANARY | self.on_shadow * FLAG_SHADOW | self.calibrating * FLAG_CALIBRATING
-                 | self.stuck * FLAG_STUCK)
+                 | self.stuck * FLAG_STUCK | self.front_fault * FLAG_FRONT)
         return NodeCard(policy.shadow_version if self.on_shadow else policy.front_version, policy.shadow_version,
                         self.counters.ticks, self.counters.sent, self.canary_drift, flags, policy.period_tenths,
                         a[ALARM_NOVELTY].health, a[ALARM_PEER].health, a[ALARM_CROSS].health)
@@ -294,7 +309,7 @@ class NodeRuntime:
         if self._check_due and self._step_canaries():                           # step 0 (section 14)
             self._check_due = False
         parts, policy = self.parts, self.parts.policy
-        units = run_front(self.front, np.asarray(x_u8)[None])                 # a FrontError leaves the tick undone
+        units = self._run(run_front, self.front, np.asarray(x_u8)[None])      # a FrontError leaves the tick undone
         trace = self.counters.tick()
         self._check_input(x_u8)
         codes = np.hstack([encode_codes(port, u) for port, u in zip(parts.ports, units)])

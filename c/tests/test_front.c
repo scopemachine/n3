@@ -1,6 +1,7 @@
 /* The front contract (spec/front.md) as the C runtime holds it: a FRONT section opens only with a plug-in the runtime
- * offers, a blob that has its digest and a header equal to what the plug-in declares; a step's units stay within their
- * declared ranges or the step fails.
+ * offers, a blob that has its digest and a header equal to what the plug-in declares; its ports may have any id 1-254
+ * (protocol.md, 2); a step's units stay within their declared ranges or the step fails, and the node's card flags the
+ * front until the node changes front.
  *
  *   test_front <vectors root>
  */
@@ -13,8 +14,8 @@
 #define TICKS 360
 #define INPUT 196
 #define FRONT_AT 16       /* the FRONT payload: a node bundle's first section */
-#define DIGEST_AT (FRONT_AT + 28)
-#define BLOB_AT (FRONT_AT + 76 + 2 * 8)
+#define DIGEST_AT (FRONT_AT + N3_FRONT_DIGEST_AT)
+#define BLOB_AT (FRONT_AT + N3_FRONT_HEADER_BYTES + 2 * N3_FRONT_PORT_BYTES)
 
 static uint32_t bundle_words[16384], copy_words[16384], blob_words[16384], given_words[16384], expected_words[16384];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
@@ -44,9 +45,39 @@ static int failing_step(const void *params, const uint8_t *input, uint8_t *work,
     return N3_ERR_BUNDLE;
 }
 
+static int breaking; /* while set, the flaky plug-in gives a unit below its range */
+
+static int flaky_step(const void *params, const uint8_t *input, uint8_t *work, int32_t *out)
+{
+    const int status = n3_conv_plugin.step(params, input, work, out);
+    if (breaking) {
+        out[0] = -1;
+    }
+    return status;
+}
+
+/* conv under other port ids, as another plug-in might declare them. */
+static int renumbered_open(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
+{
+    const int status = n3_conv_plugin.open(params, blob, len, declared);
+    declared->ports[0].port_id = 3;
+    declared->ports[1].port_id = 254;
+    return status;
+}
+
+static int conv_step(const void *params, const uint8_t *input, uint8_t *work, int32_t *out)
+{
+    return n3_conv_plugin.step(params, input, work, out);
+}
+
 static const n3_front_plugin_t liar = {"conv", 1, liar_open, liar_step};
 static const n3_front_plugin_t failing = {"conv", 1, liar_open, failing_step};
+static const n3_front_plugin_t flaky = {"conv", 1, liar_open, flaky_step};
+static const n3_front_plugin_t renumbered = {"conv", 1, renumbered_open, conv_step};
 static const n3_front_plugin_t conv2 = {"conv", 2, NULL, NULL}; /* never called: no bundle names it */
+
+static n3_node_t node;        /* static: whole node states do not belong on a test's stack */
+static n3_node_state_t state;
 
 static void test_conv_opens_node_v1_and_declares_its_ports(void)
 {
@@ -57,8 +88,8 @@ static void test_conv_opens_node_v1_and_declares_its_ports(void)
     CHECK(front.plugin == &n3_conv_plugin && front.units == 252);
     CHECK(memcmp(front.digest, bundle + DIGEST_AT, N3_DIGEST_BYTES) == 0); /* its identity, with name and version */
     CHECK(d->in_h == 14 && d->in_w == 14 && d->in_c == 1 && d->n_ports == 2);
-    CHECK(d->ports[0].port_id == N3_PORT_COLUMNAR && d->ports[0].units == 216 && d->ports[0].largest == 255);
-    CHECK(d->ports[1].port_id == N3_PORT_WIDE && d->ports[1].units == 36 && d->ports[1].largest == 196 * 255);
+    CHECK(d->ports[0].port_id == N3_CONV_COLUMNAR && d->ports[0].units == 216 && d->ports[0].largest == 255);
+    CHECK(d->ports[1].port_id == N3_CONV_WIDE && d->ports[1].units == 36 && d->ports[1].largest == 196 * 255);
     CHECK(d->scratch_bytes == 2352 && d->cost == 14 * 14 * 12 * 9 + 7 * 7 * 24 * 9 * 12);
     CHECK(n3_front_open(&front, &n3_standard_plugins, bundle, bundle_len, N3_TAG_SHADOW) == N3_OK);
 }
@@ -177,6 +208,102 @@ static void test_a_unit_outside_its_range_fails_the_step_not_the_runtime(void)
     CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, units) == N3_ERR_FRONT);
 }
 
+/* The offset of a section's payload in `bytes`. */
+static size_t section_at(const uint8_t *bytes, uint16_t tag)
+{
+    const uint8_t *payload;
+    size_t payload_len;
+    CHECK(n3_bundle_section(bytes, bundle_len, tag, &payload, &payload_len) == N3_OK);
+    return (size_t)(payload - bytes);
+}
+
+/* The node bundle in `copy` with its two ports renamed, in the FRONT and SHADOW headers and in PORTS. */
+static void rename_ports(uint8_t first, uint8_t second)
+{
+    const uint16_t fronts[] = {N3_TAG_FRONT, N3_TAG_SHADOW};
+    size_t at, k;
+
+    memcpy(copy, bundle, bundle_len);
+    for (k = 0; k < 2; k++) {
+        at = section_at(copy, fronts[k]) + N3_FRONT_HEADER_BYTES;
+        copy[at] = first;
+        copy[at + N3_FRONT_PORT_BYTES] = second;
+    }
+    at = section_at(copy, N3_TAG_PORTS) + 4; /* past the count: the first port, then its segments of 8 bytes */
+    copy[at] = first;
+    copy[at + 4u + 8u * copy[at + 1]] = second;
+}
+
+static int tick(int t)
+{
+    uint8_t out[N3_RADIO_FRAME_BYTES];
+    n3_report_t report;
+    size_t written;
+    return n3_node_step(&node, &state, inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+                        &report);
+}
+
+static uint8_t card_flags(void)
+{
+    uint8_t card[N3_CARD_BYTES];
+    n3_node_card(&node, &state, card);
+    return card[11];
+}
+
+/* protocol.md, 2: a port id is whatever the front declares, 1 to 254; 255 marks an extension and is no port. */
+static void test_a_node_sends_the_port_ids_its_front_declares(void)
+{
+    static const n3_front_plugin_t *const set[] = {&renumbered};
+    const n3_plugins_t offered = {set, 1};
+    uint8_t out[N3_RADIO_FRAME_BYTES];
+    n3_report_t report;
+    size_t written = 0;
+
+    rename_ports(3, 254);
+    CHECK(n3_node_open(&node, copy, bundle_len, &offered) == N3_OK);
+    n3_node_start(&node, &state);
+    CHECK(n3_node_step(&node, &state, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+                       &report) == N3_OK);
+    CHECK(report.sent == N3_KIND_PORTS && written == 138 && out[8] == 3 && out[118] == 254); /* each port's section */
+    rename_ports(3, 255);
+    CHECK(n3_node_open(&node, copy, bundle_len, &offered) == N3_ERR_BUNDLE);
+    memcpy(copy, bundle, bundle_len);
+    copy[section_at(copy, N3_TAG_PORTS) + 4] = 0; /* PORTS alone: 0 is no port id either */
+    CHECK(n3_node_open(&node, copy, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
+}
+
+/* front.md, 4: a failed step changes nothing but the flag, which stays while that front is in use. */
+static void test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_front(void)
+{
+    static const n3_front_plugin_t *const set[] = {&flaky};
+    const n3_plugins_t offered = {set, 1};
+    uint32_t ticks;
+
+    breaking = 0;
+    CHECK(n3_node_open(&node, bundle, bundle_len, &offered) == N3_OK && node.has_shadow);
+    n3_node_start(&node, &state);
+    breaking = 1;
+    CHECK(n3_node_check_canaries(&node, &state, scratch, sizeof scratch) == N3_ERR_FRONT); /* on a canary */
+    CHECK((card_flags() & (N3_FLAG_FRONT | N3_FLAG_SHADOW)) == N3_FLAG_FRONT);
+    CHECK(n3_node_rollback(&node, &state) == N3_OK);
+    CHECK((card_flags() & (N3_FLAG_FRONT | N3_FLAG_SHADOW)) == N3_FLAG_SHADOW); /* another front: not flagged */
+    breaking = 0;
+    CHECK(tick(0) == N3_OK && (card_flags() & N3_FLAG_FRONT) == 0); /* the due check passes on the shadow */
+    breaking = 1;
+    ticks = state.counters.ticks;
+    CHECK(tick(1) == N3_ERR_FRONT && state.counters.ticks == ticks); /* the tick did not happen */
+    CHECK(card_flags() & N3_FLAG_FRONT);
+    breaking = 0;
+    CHECK(tick(2) == N3_OK && (card_flags() & N3_FLAG_FRONT)); /* the front in use broke its contract once */
+    CHECK(n3_node_rollback(&node, &state) == N3_OK && (card_flags() & N3_FLAG_FRONT)); /* already on it: same front */
+    n3_node_start(&node, &state);
+    CHECK((card_flags() & N3_FLAG_FRONT) == 0);
+    CHECK(n3_node_canary_budget(&node, &state, 1) == N3_OK);
+    breaking = 1;
+    CHECK(tick(0) == N3_ERR_FRONT && (card_flags() & N3_FLAG_FRONT)); /* in a check spread over ticks */
+    breaking = 0;
+}
+
 /* front.md, 5: the conv plug-in alone, outside any bundle, gives the units of its own vectors (spec/vectors/conv_v1). */
 static void test_the_conv_plugin_reproduces_its_vectors(const char *root)
 {
@@ -231,6 +358,8 @@ int main(int argc, char **argv)
     test_a_header_that_disagrees_with_its_blob_is_damaged();
     test_a_step_fills_every_port_within_its_range();
     test_a_unit_outside_its_range_fails_the_step_not_the_runtime();
+    test_a_node_sends_the_port_ids_its_front_declares();
+    test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_front();
     test_the_conv_plugin_reproduces_its_vectors(argv[1]);
     return report("test_front");
 }

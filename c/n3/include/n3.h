@@ -51,17 +51,14 @@ extern "C" {
 #define N3_NOT_KEPT 255
 
 /* Registries (spec/protocol.md, section 2). */
-#define N3_NODE_IMAGERY 1
-#define N3_NODE_SOUND 2
-#define N3_NODE_SOUND_BAND 3
-#define N3_SENDER_DEVICE 4   /* sender types: the three above are nodes */
+#define N3_SENDER_NODE 1     /* sender types: a node, whatever its front (2 and 3 are retired) */
+#define N3_SENDER_DEVICE 4
 #define N3_SENDER_RESOLVER 5
 #define N3_KIND_PORTS 1
 #define N3_KIND_HEARTBEAT 2
 #define N3_KIND_CALIBRATION 3
 #define N3_KIND_DECISION 5
-#define N3_PORT_COLUMNAR 1
-#define N3_PORT_WIDE 2
+#define N3_PORT_LAST 254     /* port ids are the front's, 1 to 254 (front.md, 2); 255 marks an extension */
 #define N3_HEADER_BYTES 8
 
 /* Bundle tags (spec/bundle.md). */
@@ -388,6 +385,7 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
 #define N3_FLAG_SHADOW 16
 #define N3_FLAG_CALIBRATING 32
 #define N3_FLAG_STUCK 64 /* the input stayed identical, not resting, for the stuck ticks (arithmetic.md, 12b) */
+#define N3_FLAG_FRONT 128 /* the front in use failed a step (front.md, 4); cleared when the node changes front */
 #define N3_ALARM_NOVELTY 0
 #define N3_ALARM_PEER 1
 #define N3_ALARM_CROSS 2
@@ -427,6 +425,7 @@ typedef struct {
     n3_counters_t counters;
     uint32_t muted;
     uint8_t started, class_sent, on_shadow, canary_drift, canary_alarm, has_prev;
+    uint8_t front_fault; /* the front in use failed a step (N3_FLAG_FRONT) */
     uint8_t check_due; /* a canary check at the start of the next tick (arithmetic.md, section 14) */
     uint8_t canary_budget, check_next, check_shadow; /* canaries per tick (0 = all); a spread check under way */
     uint32_t check_distance;                          /* its D so far */

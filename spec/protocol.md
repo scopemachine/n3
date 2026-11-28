@@ -1,6 +1,6 @@
 # n³ wire protocol (v0, message part)
 
-Status: draft 4 (19 Nov 2026). Covers the v0 ports message, the device heartbeat with its cards, the resolver's
+Status: draft 5 (28 Nov 2026). Covers the v0 ports message, the device heartbeat with its cards, the resolver's
 decision and the calibration update. Who sends what: nodes send ports messages and calibration updates, resolvers
 decisions, devices heartbeats (`arithmetic.md`, sections 16 to 16c).
 
@@ -15,7 +15,7 @@ All multi-byte fields are **little-endian**. There is no CRC (E2c); lost message
 | Offset | Size | Field | Meaning |
 | --- | --- | --- | --- |
 | 0 | 1 | sender id | Unique within a network |
-| 1 | 1 | sender type | Registry below: a kind of node, a device or a resolver |
+| 1 | 1 | sender type | Registry below: a node, a device or a resolver |
 | 2 | 2 | sequence number | Counts the sender's messages; wraps at 65,536 |
 | 4 | 1 | confidence | The node's own head margin (top-1 minus top-2 probability) in 1/255 (`arithmetic.md`, section 10); 0 if the node has no head |
 | 5 | 1 | kind | Registry below |
@@ -25,13 +25,18 @@ All multi-byte fields are **little-endian**. There is no CRC (E2c); lost message
 
 In every registry 0 is reserved (never sent) and 255 means "unknown / extension".
 
-| Sender type | Value | | Kind | Value | | Port id | Value |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| imagery node | 1 | | ports (v0) | 1 | | columnar | 1 |
-| sound node, imagery template | 2 | | heartbeat (device) | 2 | | wide-field | 2 |
-| sound node, band template | 3 | | calibration update | 3 | | | |
-| device | 4 | | projected (candidate) | 4 | | | |
-| resolver | 5 | | decision (resolver) | 5 | | | |
+| Sender type | Value | | Kind | Value |
+| --- | --- | --- | --- | --- |
+| node | 1 | | ports (v0) | 1 |
+| retired, never sent | 2, 3 | | heartbeat (device) | 2 |
+| device | 4 | | calibration update | 3 |
+| resolver | 5 | | projected (candidate) | 4 |
+| | | | decision (resolver) | 5 |
+
+**Port ids** are not a registry: a port's id is the one its node's front declares (`front.md`, 2), 1 to 254, and 255
+marks an extension section. The wire names no kind of front, and a node's sender type says only that it is a node:
+what kind it is belongs to its front's identity (`front.md`, 1). Conv, for example, declares its columnar port as 1
+and its wide-field port as 2 (`plugins/conv.md`).
 
 ## 3. Ports message (kind 1)
 
@@ -46,12 +51,14 @@ Header, then one section per port in ascending port id:
 Codes come from `arithmetic.md`, section 6. A receiver reads a code as `code × port_scale / 15`, with the
 sender's published `port_scale`.
 
-**Sizes:** imagery node 8 + (2 + 108) + (2 + 18) = **138 bytes**; band node 8 + (2 + 96) + (2 + 18) = 126 bytes.
+**Size:** 8 + the sum over the ports of 2 + ceil(n / 2): **138 bytes** for the node of `node_v1`, whose conv front
+declares 216 and 36 units.
 
 ## 4. What a receiver must reject
 
 A message shorter than its header, a section running past the end of the message, a count of 0, a repeated port
-id, or kind 0. A receiver ignores kinds and port ids it does not know (it skips the section using its count).
+id, or kind 0. A receiver reads every section whose port id is 1 to 254 as the sender's codes, in the order sent,
+and skips sections of port id 0 or 255 and kinds it does not know, using the count.
 
 ## 5. Heartbeat (kind 2) and cards
 
@@ -70,7 +77,7 @@ carries). A receiver rejects one whose length is not 9 + 18 n, with n = 0 or n >
 For liveness it is an arrival for the device and for every sender it lists, each with the heartbeat period of its
 card (byte 12 in both cards).
 
-**Node card** (sender types 1 to 3):
+**Node card** (sender type 1):
 
 | Offset | Size | Field | Meaning |
 | --- | --- | --- | --- |
@@ -92,7 +99,7 @@ card (byte 12 in both cards).
 | 4 | Running on the shadow front (rolled back) |
 | 5 | An alarm is still calibrating: novelty; peer deviation if the node has peers; cross-modal distance if it has a partner |
 | 6 | The input is stuck: identical, and not resting, for the policy's stuck ticks or more (`arithmetic.md`, section 12b) |
-| 7 | Reserved (0) |
+| 7 | The front in use has failed a step: a unit outside its port's declared range, or the plug-in's error (`front.md`, 4). It stays set until the node changes front (a rollback, an installed front, a restart) |
 
 The health-byte scale and the flags are a proposal (the brief left the quantisation open).
 
@@ -136,7 +143,7 @@ packet and a receiver needs no reassembly buffer:
 | n | spread bytes |
 
 A fragment is 13 + 2n bytes. A node's units go out in consecutive fragments of 118 units, the last one shorter:
-the imagery node's 252 units take 3 fragments (249 + 249 + 45 = 543 bytes); the band node's 228 take 2. Each
+a node of 252 units (as in `node_v1`) takes 3 fragments (249 + 249 + 45 = 543 bytes). Each
 fragment is a transmission of the node: it takes a sequence number, and the device's Rhythm Machine counts it as the
 node not being silent. Its trace id is the node's tick count (ticks so far) mod 65,536.
 

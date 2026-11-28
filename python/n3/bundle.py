@@ -11,7 +11,7 @@ from n3.front import Declarations, Front, FrontPort, check_name, open_front
 from n3.head import Head
 from n3.layout import Cursor, array_bytes, pad
 from n3.maintain import Canaries
-from n3.message import PortCode, Segment
+from n3.message import PORT_IDS, PortCode, Segment
 from n3.monitor import Novelty, Projection
 from n3.policy import Policy, ResolverPolicy
 from n3.receiver import Receiver, SenderTable
@@ -110,6 +110,8 @@ def _read_ports(r):
     ports = []
     for _ in range(r.take(_PORTS)[0]):
         port_id, n_segments, _ = r.take(_PORT)
+        if port_id not in PORT_IDS:
+            raise ValueError(f"bundle: port id {port_id} is outside 1-254 (protocol.md, section 2)")
         ports.append(PortCode(port_id, tuple(Segment(*r.take(_SEGMENT)) for _ in range(n_segments))))
     return tuple(ports)
 

@@ -1,10 +1,15 @@
 # n³ front contract (v0, draft)
 
-Status: draft 1 (27 Nov 2026), decision 30. A node's **front** turns what it senses into **units**; everything from
+Status: draft 2 (28 Nov 2026), decisions 30, 32 and 33. A node's **front** turns what it senses into **units**; everything from
 the units on is n³'s (`arithmetic.md`, 5 onward). A front is a **plug-in**: anyone can write one, and a runtime runs
 it once it is registered, with no change to n³. n³ holds no front in its own rules; the plug-ins it ships (conv, and
 later the leaky bank and random features) are registered like any other, each with its rule under `spec/plugins/`
 and its vectors under `spec/vectors/` (conv: `conv_v1`).
+
+A front is a **sampler** and then an **encoder**: the sampler turns the sensor's bytes into the view the node sees (a
+crop, one colour channel, a frame difference), the encoder turns the view into units, and the two are chosen
+separately. This draft specifies the encoder; until samplers are specified (section 6), a front is its encoder and
+reads the sensor's bytes as they come.
 
 This document says what a plug-in must declare, provide and guarantee, and what n³ checks. It is normative for every
 runtime and every plug-in.
@@ -25,7 +30,7 @@ apart (section 4); it is not a signature, which the bundle's security will add.
 | Declaration | Meaning |
 | --- | --- |
 | input shape | height, width and channels of the unsigned bytes it takes per step (a scalar stream's window, an image), each 1-255 |
-| ports | for each port, in ascending port id (`protocol.md`, 2): its units (1 or more) and the largest value a unit can take (1 to 2³¹ − 1) |
+| ports | for each port, in ascending port id from 1 to 254 (`protocol.md`, 2): its units (1 or more) and the largest value a unit can take (1 to 2³¹ − 1) |
 | scratch bytes | the working memory a step needs, which the runtime provides |
 | cost | the worst-case operations of one step, as the plug-in counts them; 0 = not stated (the measured worst tick decides) |
 
@@ -55,7 +60,7 @@ The declarations follow from the parameters alone: the same blob always declares
 | a bundle is opened | the SHA-256 of the blob equals the header's | refused as damaged |
 | a bundle is opened | the plug-in opens the blob, and its declarations equal the header's (input shape, ports, scratch bytes, cost) | refused as damaged |
 | a bundle is opened | every declared port fits the runtime's limits (units, ports) | refused as unsupported |
-| every step | every unit lies within its port's declared range | an error for that step, never a crash; the node treats it as a failed step |
+| every step | every unit lies within its port's declared range | an error for that step, never a crash: the step changes nothing else, and the node's card flags the front in use until the node changes front (`protocol.md`, 5) |
 | before a plug-in is trusted | its vectors give their units bit for bit in every runtime it claims (the conformance harness) | the plug-in is not registered in that runtime |
 | on the board | the worst tick, measured with the plug-ins in place (`arithmetic.md`, 16d) | the deployment is refused (`deployment.md`) |
 
@@ -73,6 +78,10 @@ A directory with:
 The conformance harness opens each blob, runs every input and compares every unit, in each runtime.
 
 ## 6. Not yet specified
+
+**Samplers**: a sampler will be a plug-in under this contract whose one output is bytes of a declared shape, the
+encoder's input, and the FRONT section will carry its identity (name, version, digest) and blob before the encoder's.
+Many samplers keep state (a frame difference keeps the last frame), so they come with stateful fronts.
 
 Stateful fronts (a leaky bank keeps its integrators between steps: its state and how the shadow and canaries treat
 it), the input kinds a deployment names (`deployment.md`: which plug-ins can serve an input), `propose` and `learn`.

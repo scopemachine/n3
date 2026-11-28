@@ -7,7 +7,7 @@ from functools import lru_cache
 import numpy as np
 import pytest
 
-from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, NODE_SOUND, parse_message
+from n3.message import KIND_HEARTBEAT, KIND_PORTS, SENDER_NODE, parse_message
 from n3.node import assemble_node
 from n3.receiver import Receiver, sender_table
 from n3.rhythm import FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, NodeCard
@@ -25,7 +25,7 @@ def members():
     base, node, partner, experience = steady(), *demo()[1:]
     rng = np.random.default_rng(3)
     sound = assemble_node(partner, partner_view(experience), (0.3 * rng.normal(size=(216, 4)), np.zeros(4)), PARTNER,
-                          NODE_SOUND, alarm=ALARM)
+                          SENDER_NODE, alarm=ALARM)
     cameras = tuple(Member(f"camera {s}", same_kind(base, s) if s != SENDER else base, LINK_OF[s], (0.1 * s, 0.2))
                     for s in CAMERAS)
     return cameras + (Member("microphone", sound, LINK_OF[PARTNER], (0.5, 0.9)),)
@@ -72,7 +72,7 @@ def test_the_first_tick_everyone_sends_and_every_camera_hears_its_peers_and_its_
         assert record["nodes"][s]["valid"] == 3 and record["nodes"][s]["scores"]["peer"] > 0
     assert sorted(record["receiver"]["heard"]) == sorted(CAMERAS + (PARTNER,))
     header, _ = parse_message(bytes.fromhex(record["nodes"][SENDER]["bytes"]))
-    assert (header.sender_id, header.node_type, header.kind) == (SENDER, NODE_IMAGERY, KIND_PORTS)
+    assert (header.sender_id, header.node_type, header.kind) == (SENDER, SENDER_NODE, KIND_PORTS)
 
 
 def test_a_sender_whose_tick_comes_later_is_heard_one_tick_later_and_one_whose_comes_earlier_at_once():

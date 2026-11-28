@@ -7,9 +7,9 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-11-19",
+  "date": "2026-11-28",
   "data": "fixtures/",
-  "arithmetic": "spec/arithmetic.md draft 2",
+  "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "readout": "random int8, 10 classes, seed of node_v1's generator",
   "heard": "node_v1's heard slots; slot 3: resolver 20"
@@ -32,7 +32,7 @@
     4,
     140
    ],
-   "sha256": "d5509dd8a107f71f1d18d198a89a4bc8a4c75b4ff15c3b2aa5c3ab0e70bb13a1"
+   "sha256": "b8883fa71e53c923621021718f3446f80f86bf4164e42f69b0c0a0d39824b182"
   },
   "out": {
    "dtype": "u1",

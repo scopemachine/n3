@@ -49,7 +49,14 @@ FRONT section, a header n³ reads and a blob only the plug-in reads (`bundle.md`
 `arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`spec/plugins/conv.md`), in C against the public
 header alone; the conformance harness and conv's own vectors (`conv_v1`). Every output of every vector set is
 unchanged bit for bit; only the bundles' bytes changed (decision 19). Still open: input kinds (with the project
-boundary), `propose` and `learn`, stateful fronts, and the conformance firmware run on the board with the new sets.
+boundary), `propose` and `learn`, stateful fronts, and the conformance firmware run on the board with the new sets,
+reading each task's stack high-water mark: the tick holds a front's units as int32 (1 KB) since the contract.
+
+**A wire for any front** (28 Nov 2026, decision 33): a node's sender type is 1 whatever its front, a port's id is the
+one its front declares (1 to 254), and receivers read every port section; a front step that breaks its contract sets
+flag bit 7 of the node's card until the node changes front. The tick lends its units to the canary check, so the two
+no longer stack (about 1 KB less at the deepest point). Only the inputs of `node_v1` and `resolver_v1` changed (the
+partner's sender type, 2 before); every output is unchanged bit for bit.
 
 **The soak on the board** (19-20 Nov 2026, 23 hours, `tools/soak_report.py out/hw/soak_1.log`): 1.65 million ticks
 on two cores, no error, no missed tick, no reset. Worst ticks 75.6 ms for the golden stream (the whole canary check

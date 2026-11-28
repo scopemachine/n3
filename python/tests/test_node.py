@@ -2,8 +2,8 @@
 import numpy as np
 
 from n3.front import run_front
-from n3.plugins.conv import port_segments, real_ports
-from n3.message import KIND_PORTS, NODE_IMAGERY, PORT_COLUMNAR, PORT_WIDE, Header, parse_message
+from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE, port_segments, real_ports
+from n3.message import KIND_PORTS, SENDER_NODE, Header, parse_message
 from n3.node import build_node, node_codes, node_messages
 from tests.test_plugin_conv import random_trunk, smooth_images
 
@@ -29,9 +29,9 @@ def test_codes_use_the_whole_range_and_match_the_real_rule():
 def test_messages_carry_the_codes_in_138_bytes_with_running_sequence_numbers():
     experience = smooth_images(200)
     node = build_node(random_trunk(), experience)
-    messages = node_messages(node, experience[:3], sender_id=4, node_type=NODE_IMAGERY, first_sequence=65535, trace_ids=[7, 8, 9])
+    messages = node_messages(node, experience[:3], sender_id=4, node_type=SENDER_NODE, first_sequence=65535, trace_ids=[7, 8, 9])
     codes = node_codes(node, experience[:3])
     for k, data in enumerate(messages):
         header, ports = parse_message(data)
-        assert len(data) == 138 and header == Header(4, NODE_IMAGERY, (65535 + k) % 65536, 0, KIND_PORTS, 7 + k)
+        assert len(data) == 138 and header == Header(4, SENDER_NODE, (65535 + k) % 65536, 0, KIND_PORTS, 7 + k)
         assert np.array_equal(np.concatenate([ports[PORT_COLUMNAR], ports[PORT_WIDE]]), codes[k])

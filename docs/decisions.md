@@ -115,7 +115,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
 30. **A node's front is a plug-in; n³ starts at the units** (27 Nov). How a node turns what it senses into units (a
     sampler, then an encoder) is a plug-in under one contract: it declares its identity (name, version, the hash of
     its parameters), its input kind, its ports (units, largest value), its sizes and its worst-case cost; it provides
-    `init` and `step` (deterministic, integer at its output, within its declared ranges, in buffers n³ hands it),
+    `open` and `step` (deterministic, integer at its output, within its declared ranges, in buffers n³ hands it),
     optionally `propose` (a candidate from a seed) and `learn` (towards a code n³ supplies), and its own golden
     vectors. n³ checks it at the boundary (a conformance harness in every runtime it claims, ranges at run time, the
     measured worst tick) and treats its parameters and state as opaque blobs that it versions and rolls back. No kind
@@ -144,7 +144,20 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     it offers: the C runtime takes them as a set when it opens a node, so it keeps no global state (`arithmetic.md`,
     16d); Python registers the ones it ships on import.
     A front's units are int32 on every port, and a step whose units leave their declared ranges fails whole: an
-    error that leaves the node as step 0 left it. The plug-ins' own vectors sit with the others in `spec/vectors`,
+    error that leaves the node as it was, but for the card's flag of decision 33. The plug-ins' own vectors sit with the others in `spec/vectors`,
     so the board's conformance firmware runs them too. Why: a registry inside the runtime would be shared state on a
     device, and a step that broke its ranges and went on would hand the codes, the head and the checks values their
     bounds were never checked for. `spec/front.md`, 4.
+33. **The wire names no kind of front; a front that breaks its contract shows on the card** (28 Nov). A node's sender
+    type is 1, whatever its front; 2 and 3, which named kinds of node, are retired. A port's id is the one its front
+    declares, 1 to 254 (255 marks an extension), and receivers read every port section, in the order sent. A front
+    step that breaks its contract sets flag bit 7 of the node's card, which stays until the node changes front
+    (a rollback, an installed front, a restart); nothing else changes. A front is a sampler and then an encoder,
+    chosen separately; v0 specifies the encoder, and the FRONT section will carry a sampler's identity before the
+    encoder's. Refines 30 and 32. Why: with conv's port ids and kinds of node in the protocol, a second plug-in could
+    not open in a node or be heard, yet a colony mixes kinds by design (`genomes`: the kind follows the input) and its
+    reader reads units per sender, never what a port means. A front is deterministic, so one that broke its contract
+    once is faulty, and the card is where the colony's diagnosis looks; what to do about it (rollback, quarantine,
+    resampling) stays with `diagnosis`. Views and encoders are chosen separately because what a node sees decides
+    what it adds (`scaling`) and turnover's gain was a new view (`audit`). `protocol.md`, 2 and 5; `front.md`, 1, 4
+    and 6.

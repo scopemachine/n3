@@ -4,10 +4,10 @@ import pytest
 
 from n3.calibration import (FRAGMENT_UNITS, POW, Published, apply_fragment, fragments, parse_fragment, publish,
                             table_of)
-from n3.message import KIND_CALIBRATION, NODE_IMAGERY, Calibration, Header, fit_calibration
+from n3.message import KIND_CALIBRATION, SENDER_NODE, Calibration, Header, fit_calibration
 from n3.receiver import SenderTable, sender_table, standardise
 
-HEADER = Header(5, NODE_IMAGERY, 0, 0, KIND_CALIBRATION, 0)
+HEADER = Header(5, SENDER_NODE, 0, 0, KIND_CALIBRATION, 0)
 
 
 def spec_table(m, e):

@@ -105,6 +105,7 @@ def test_a_version_is_a_uint16_and_a_taken_name_and_version_is_refused():
     Declarations((2, 3, 1), (FrontPort(2, 3, 9), FrontPort(1, 3, 9)), 0, 0),   # not in ascending id
     Declarations((2, 3, 1), (FrontPort(1, 3, 9), FrontPort(1, 3, 9)), 0, 0),   # an id twice
     Declarations((2, 3, 1), (FrontPort(0, 6, 9),), 0, 0),        # 0 is not a port id
+    Declarations((2, 3, 1), (FrontPort(255, 6, 9),), 0, 0),      # nor 255, which marks an extension
     Declarations((2, 3, 1), (FrontPort(1, 0, 9),), 0, 0),        # no units
     Declarations((2, 3, 1), (FrontPort(1, 65536, 9),), 0, 0),    # more than a uint16
     Declarations((2, 3, 1), (FrontPort(1, 6, 0),), 0, 0),        # largest value 0

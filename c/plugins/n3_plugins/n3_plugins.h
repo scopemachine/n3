@@ -9,6 +9,9 @@
 extern "C" {
 #endif
 
+#define N3_CONV_COLUMNAR 1 /* conv's port ids (spec/plugins/conv.md) */
+#define N3_CONV_WIDE 2
+
 extern const n3_front_plugin_t n3_conv_plugin; /* spec/plugins/conv.md */
 extern const n3_plugins_t n3_standard_plugins;
 

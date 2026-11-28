@@ -148,10 +148,10 @@ static int conv_open(void *params, const uint8_t *blob, size_t len, n3_front_dec
     declared->in_w = head[2];
     declared->in_c = head[3];
     declared->n_ports = 2;
-    declared->ports[0].port_id = N3_PORT_COLUMNAR;
+    declared->ports[0].port_id = N3_CONV_COLUMNAR;
     declared->ports[0].units = conv->columnar_units;
     declared->ports[0].largest = ACT_MAX;
-    declared->ports[1].port_id = N3_PORT_WIDE;
+    declared->ports[1].port_id = N3_CONV_WIDE;
     declared->ports[1].units = (uint16_t)wide;
     declared->ports[1].largest = (uint32_t)head[1] * head[2] * ACT_MAX; /* the first map is the largest */
     declared->scratch_bytes = conv->scratch_bytes;

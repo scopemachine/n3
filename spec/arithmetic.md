@@ -470,7 +470,7 @@ heartbeat also tells listeners which senders share a device: a correlated failur
 resolver's tick, the radio's work and, where it runs inside the tick, a canary check (or the canary budget's share
 of it). The tick length is therefore set per device from the worst-case tick measured on its board with its bundles,
 with a margin, not taken as a constant; the application's reaction time then decides which fronts a board can run.
-First measurement (ESP32-S3 at 240 MHz, portable kernels, one imagery node of `node_v1`): 13.8 ms median, 76 ms worst
+First measurement (ESP32-S3 at 240 MHz, portable kernels, the node of `node_v1`): 13.8 ms median, 76 ms worst
 (a full canary check in the tick), so 100 ms holds one such node with 24 ms to spare and the full check in place.
 
 **Missed ticks (firm real time).** A tick that cannot start by its deadline is skipped, not queued: a late result is

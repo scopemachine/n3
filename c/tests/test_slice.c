@@ -88,7 +88,7 @@ static void test_the_slice_reproduces_the_golden_vectors(void)
         for (s = 0; s < SENDERS; s++) {
             n3_header_t header;
             header.sender_id = sender_ids[s];
-            header.node_type = N3_NODE_IMAGERY;
+            header.node_type = N3_SENDER_NODE;
             header.sequence = (uint16_t)(65530 + e);
             header.confidence = 0;
             header.kind = N3_KIND_PORTS;
@@ -132,7 +132,7 @@ static void test_the_calibration_update_reproduces_the_golden_vectors(void)
     CHECK(n3_receiver_open(&receiver, receiver_bundle, RECEIVER_BYTES) == N3_OK);
     for (s = 0; s < SENDERS; s++) {
         header.sender_id = sender_ids[s];
-        header.node_type = N3_NODE_IMAGERY;
+        header.node_type = N3_SENDER_NODE;
         header.confidence = 0;
         header.kind = N3_KIND_PORTS; /* build sets the kind */
         header.trace_id = EVENTS;
@@ -200,7 +200,7 @@ static void test_malformed_messages_are_rejected(void)
     bad[9] = 0; /* a section with no values */
     CHECK(n3_receiver_hear(&receiver, &round, sums, bad, MESSAGE) == N3_ERR_MESSAGE);
     memcpy(bad, messages[0][0], MESSAGE);
-    bad[118] = N3_PORT_COLUMNAR; /* the columnar port twice */
+    bad[118] = N3_CONV_COLUMNAR; /* the columnar port twice */
     CHECK(n3_receiver_hear(&receiver, &round, sums, bad, MESSAGE) == N3_ERR_MESSAGE);
     memcpy(bad, messages[0][0], MESSAGE);
     bad[5] = 0; /* kind 0 is reserved */
@@ -215,6 +215,36 @@ static void test_malformed_messages_are_rejected(void)
     CHECK(round.heard == 0); /* nothing above was counted */
 }
 
+/* protocol.md, 4: every section with a port id of 1 to 254 holds codes, whatever plug-in declared it; 0 and 255
+ * (an extension) are skipped. */
+static void test_any_port_id_is_read_and_0_and_255_are_skipped(void)
+{
+    n3_receiver_t receiver;
+    n3_round_t round;
+    int32_t as_sent[FEATURES], renamed[FEATURES];
+    uint8_t message[MESSAGE + 3], codes[FEATURES], again[FEATURES];
+    size_t count = 0, n = 0;
+
+    CHECK(n3_receiver_open(&receiver, receiver_bundle, RECEIVER_BYTES) == N3_OK);
+    n3_receiver_begin(&receiver, &round, as_sent);
+    CHECK(n3_receiver_hear(&receiver, &round, as_sent, messages[0][0], MESSAGE) == N3_OK);
+    memcpy(message, messages[0][0], MESSAGE);
+    message[8] = 3;
+    message[118] = 254;
+    message[MESSAGE] = 255; /* an extension section after the ports */
+    message[MESSAGE + 1] = 2;
+    message[MESSAGE + 2] = 0xAB;
+    n3_receiver_begin(&receiver, &round, renamed);
+    CHECK(n3_receiver_hear(&receiver, &round, renamed, message, sizeof message) == N3_OK);
+    CHECK(memcmp(as_sent, renamed, sizeof as_sent) == 0);
+    CHECK(n3_message_codes(messages[0][0], MESSAGE, codes, sizeof codes, &count) == N3_OK && count == FEATURES);
+    CHECK(n3_message_codes(message, sizeof message, again, sizeof again, &n) == N3_OK && n == FEATURES);
+    CHECK(memcmp(codes, again, FEATURES) == 0);
+    message[8] = 0; /* skipped: the sender's units then fall short */
+    n3_receiver_begin(&receiver, &round, renamed);
+    CHECK(n3_receiver_hear(&receiver, &round, renamed, message, sizeof message) == N3_ERR_IGNORED);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -227,5 +257,6 @@ int main(int argc, char **argv)
     test_the_calibration_update_reproduces_the_golden_vectors();
     test_damaged_bundles_are_rejected();
     test_malformed_messages_are_rejected();
+    test_any_port_id_is_read_and_0_and_255_are_skipped();
     return report("test_slice");
 }

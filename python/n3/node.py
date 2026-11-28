@@ -9,9 +9,8 @@ from n3.calibration import publish
 from n3.front import Front, run_front
 from n3.head import quantise_head
 from n3.maintain import record_canaries
-from n3.message import (KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, Header, build_message, encode_codes, fit_calibration,
-                        fit_port_code)
-from n3.plugins.conv import port_segments, quantise, real_ports
+from n3.message import KIND_PORTS, Header, build_message, encode_codes, fit_calibration, fit_port_code
+from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE, port_segments, quantise, real_ports
 from n3.monitor import fit_novelty, fit_projections, novelty, project, squared_distance
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, DEFAULT_THETA, Policy, change_threshold
 from n3.receiver import Z_ONE, Receiver, pool, sender_table, standardise

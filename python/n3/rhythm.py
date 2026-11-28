@@ -14,6 +14,7 @@ from dataclasses import astuple, dataclass
 from n3.message import HEADER_BYTES, KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, Header
 
 FLAG_NOVELTY, FLAG_PEER, FLAG_CROSS, FLAG_CANARY, FLAG_SHADOW, FLAG_CALIBRATING, FLAG_STUCK = 1, 2, 4, 8, 16, 32, 64
+FLAG_FRONT = 128                 # the front in use failed a step (front.md, section 4)
 _CARD, _RESOLVER_CARD, _ENTRY = struct.Struct("<HHIHBBBBBB"), struct.Struct("<BBBBIH2xB3x"), struct.Struct("<BB")
 CARD_BYTES = _CARD.size
 CARD_PERIOD = 12                                    # byte of the heartbeat period, in both cards

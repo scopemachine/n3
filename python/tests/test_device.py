@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from n3.device import Device
-from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, SENDER_DEVICE, SENDER_RESOLVER, Header
+from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
 from n3.policy import ResolverPolicy
 from n3.receiver import decide, pool
 from n3.resolver import Resolver
@@ -31,7 +31,7 @@ def test_a_device_with_one_node_sends_its_ports_and_a_heartbeat_after_twenty_sil
     header, entries = parse_heartbeat(ticks[20].frames[0])
     assert (header.sender_id, header.node_type, header.sequence, header.confidence, header.kind, header.trace_id) == (
         DEVICE, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, 20)
-    assert len(ticks[20].frames[0]) == 27 and [(e.sender_id, e.sender_type) for e in entries] == [(SENDER, NODE_IMAGERY)]
+    assert len(ticks[20].frames[0]) == 27 and [(e.sender_id, e.sender_type) for e in entries] == [(SENDER, SENDER_NODE)]
     card = NodeCard.unpack(entries[0].card)
     assert (card.uptime, card.messages_sent, card.heartbeat_period) == (21, 1, 20) and entries[0].card == ticks[20].nodes[SENDER].card
     assert [t.nodes[SENDER].sent for t in ticks] == [SENT_PORTS] + [SENT_NOTHING] * 21
@@ -74,7 +74,7 @@ def test_the_device_beats_at_the_quickest_rhythm_it_hosts():
     beats = [k for k, t in enumerate(ticks) if KIND_HEARTBEAT in kinds(t.frames)]
     assert beats == [10]                                                     # ten ticks after the decision went out
     entries = parse_heartbeat(ticks[10].frames[-1])[1]
-    assert [(e.sender_id, e.sender_type, e.card[12]) for e in entries] == [(SENDER, NODE_IMAGERY, 7), (21, SENDER_RESOLVER, 7)]
+    assert [(e.sender_id, e.sender_type, e.card[12]) for e in entries] == [(SENDER, SENDER_NODE, 7), (21, SENDER_RESOLVER, 7)]
 
 
 def test_a_calibration_update_counts_as_its_node_speaking():

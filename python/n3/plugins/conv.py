@@ -18,8 +18,9 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 from n3.front import Declarations, FrontPort, make_front
 from n3.layout import Cursor, array_bytes
-from n3.message import PORT_COLUMNAR, PORT_WIDE
 from n3.quant import INT32_MAX, mbqm, quantize_multiplier, round_half_away
+
+PORT_COLUMNAR, PORT_WIDE = 1, 2                 # conv's port ids (spec/plugins/conv.md)
 
 ZERO_POINT, ACT_LEVELS, INPUT_SCALE, MAX_LAYERS = -128, 255, 1.0 / 255.0, 4
 _TOP = 127 - ZERO_POINT                        # the largest value of an activation minus its zero point

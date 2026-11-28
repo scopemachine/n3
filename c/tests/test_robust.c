@@ -192,16 +192,16 @@ static void forge_front(uint8_t *bytes, size_t len, uint16_t tag)
     const uint8_t *payload;
     size_t payload_len, at, blob_at;
 
-    if (n3_bundle_section(bytes, len, tag, &payload, &payload_len) != N3_OK || payload_len < 76) {
+    if (n3_bundle_section(bytes, len, tag, &payload, &payload_len) != N3_OK || payload_len < N3_FRONT_HEADER_BYTES) {
         return;
     }
     at = (size_t)(payload - bytes);
-    blob_at = 76u + 8u * payload[63];
+    blob_at = N3_FRONT_HEADER_BYTES + (size_t)N3_FRONT_PORT_BYTES * payload[N3_FRONT_N_PORTS_AT];
     if (blob_at >= payload_len) {
         return;
     }
     mutate(bytes + at + blob_at, payload_len - blob_at);
-    n3_sha256(payload + blob_at, payload_len - blob_at, bytes + at + 28);
+    n3_sha256(payload + blob_at, payload_len - blob_at, bytes + at + N3_FRONT_DIGEST_AT);
 }
 
 static void test_forged_fronts_are_refused_or_run_safely(void)

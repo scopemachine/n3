@@ -19,6 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
+from n3.message import PORT_IDS
+
 UINT16_MAX, UINT32_MAX, LARGEST_MAX = 0xFFFF, 0xFFFFFFFF, 2 ** 31 - 1
 _NAME = re.compile(r"[A-Za-z0-9-]{1,24}")
 _registry = {}                                     # (name, version) -> plug-in
@@ -94,7 +96,7 @@ def _check_declarations(where, d):
     ids = [p.port_id for p in d.ports]
     problems = [
         (len(d.input_shape) == 3 and all(1 <= s <= 255 for s in d.input_shape), "an input side outside 1-255"),
-        (ids and ids == sorted(set(ids)) and 1 <= ids[0] and ids[-1] <= 255, "ports not in ascending id 1-255"),
+        (ids and ids == sorted(set(ids)) and all(i in PORT_IDS for i in ids), "ports not in ascending id 1-254"),
         (all(1 <= p.units <= UINT16_MAX for p in d.ports), "a port with units outside 1-65535"),
         (all(1 <= p.largest <= LARGEST_MAX for p in d.ports), "a port whose largest value is outside 1 to 2^31 - 1"),
         (0 <= d.scratch_bytes <= UINT32_MAX and 0 <= d.cost <= UINT32_MAX, "scratch or cost outside a uint32"),

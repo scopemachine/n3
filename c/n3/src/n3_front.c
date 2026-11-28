@@ -4,9 +4,6 @@
 
 #include "n3_internal.h"
 
-#define HEADER_BYTES 76
-#define DIGEST_AT 28
-#define PORT_BYTES 8
 #define LARGEST_MAX 0x7FFFFFFFu
 
 static int is_name_byte(uint8_t b)
@@ -52,8 +49,8 @@ static int declarations_hold(const n3_front_declared_t *d)
     }
     for (i = 0; i < d->n_ports; i++) {
         const n3_front_port_t *p = &d->ports[i];
-        if (p->port_id == 0 || (i > 0 && p->port_id <= d->ports[i - 1].port_id) || p->units == 0 || p->largest == 0 ||
-            p->largest > LARGEST_MAX) {
+        if (!n3_is_port(p->port_id) || (i > 0 && p->port_id <= d->ports[i - 1].port_id) || p->units == 0 ||
+            p->largest == 0 || p->largest > LARGEST_MAX) {
             return 0;
         }
     }
@@ -81,17 +78,17 @@ static int read_header(n3_cursor_t *c, const uint8_t *f, n3_front_declared_t *he
 {
     uint8_t i;
     memset(header, 0, sizeof *header);
-    if (f[63] > N3_MAX_PORTS) {
+    if (f[N3_FRONT_N_PORTS_AT] > N3_MAX_PORTS) {
         return N3_ERR_UNSUPPORTED;
     }
     header->in_h = f[60];
     header->in_w = f[61];
     header->in_c = f[62];
-    header->n_ports = f[63];
+    header->n_ports = f[N3_FRONT_N_PORTS_AT];
     header->scratch_bytes = n3_rd32(f + 64);
     header->cost = n3_rd32(f + 68);
     for (i = 0; i < header->n_ports; i++) {
-        const uint8_t *p = n3_take(c, PORT_BYTES, 4);
+        const uint8_t *p = n3_take(c, N3_FRONT_PORT_BYTES, 4);
         if (p == NULL || p[1] != 0) {
             return N3_ERR_BUNDLE;
         }
@@ -119,7 +116,7 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
     if ((status = n3_open_section(&c, bundle, len, tag)) != N3_OK) {
         return status;
     }
-    f = n3_take(&c, HEADER_BYTES, 4);
+    f = n3_take(&c, N3_FRONT_HEADER_BYTES, 4);
     if (f == NULL || f[3] != 0 || !well_formed_name(f + 4, f[2])) {
         return N3_ERR_BUNDLE;
     }
@@ -129,7 +126,7 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
     blob = c.data + c.at;
     blob_len = c.len - c.at;
     n3_sha256(blob, blob_len, front->digest);
-    if (blob_len != n3_rd32(f + 72) || memcmp(front->digest, f + DIGEST_AT, N3_DIGEST_BYTES) != 0) {
+    if (blob_len != n3_rd32(f + 72) || memcmp(front->digest, f + N3_FRONT_DIGEST_AT, N3_DIGEST_BYTES) != 0) {
         return N3_ERR_BUNDLE;
     }
     front->plugin = offered(plugins, f + 4, f[2], n3_rd16(f));

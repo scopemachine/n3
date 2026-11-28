@@ -172,7 +172,7 @@ static void test_a_senders_counters(void)
 /* As python/tests/test_rhythm.py. */
 static void test_the_devices_rhythm_machine(void)
 {
-    static const uint8_t ids[3] = {1, 3, 21}, types[3] = {N3_NODE_IMAGERY, N3_NODE_IMAGERY, N3_SENDER_RESOLVER};
+    static const uint8_t ids[3] = {1, 3, 21}, types[3] = {N3_SENDER_NODE, N3_SENDER_NODE, N3_SENDER_RESOLVER};
     uint8_t cards[3][N3_CARD_BYTES], out[N3_HEARTBEAT_BYTES(N3_MAX_HOSTED)], count = 0;
     n3_rhythm_t rhythm;
     n3_header_t header;
@@ -266,9 +266,9 @@ static void test_a_head_reads_a_port_the_front_declares_with_its_units(void)
     memcpy(changed, bundle, bundle_len);
     CHECK(n3_bundle_section(changed, bundle_len, N3_TAG_HEAD, &head, &head_len) == N3_OK);
     port_at = (size_t)(head - changed) + 6;
-    changed[port_at] = N3_PORT_COLUMNAR; /* the first port by its id: as 0 */
+    changed[port_at] = N3_CONV_COLUMNAR; /* the first port by its id: as 0 */
     CHECK(n3_node_open(&other, changed, bundle_len, &n3_standard_plugins) == N3_OK);
-    changed[port_at] = N3_PORT_WIDE; /* 36 units, not the head's 216 */
+    changed[port_at] = N3_CONV_WIDE; /* 36 units, not the head's 216 */
     CHECK(n3_node_open(&other, changed, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
     changed[port_at] = 7; /* a port the front does not declare */
     CHECK(n3_node_open(&other, changed, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
@@ -356,7 +356,7 @@ static void test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alon
 
 static void test_missed_ticks_count_as_silence_and_advance_the_devices_time(void)
 {
-    static const uint8_t ids[1] = {1}, types[1] = {N3_NODE_IMAGERY};
+    static const uint8_t ids[1] = {1}, types[1] = {N3_SENDER_NODE};
     n3_rhythm_t rhythm;
     CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1) == N3_OK);
     (void)n3_rhythm_tick(&rhythm);

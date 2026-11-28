@@ -219,8 +219,8 @@ flowchart LR
 | Calibration update (kind 3) | 3 fragments, at most 249 B each | When the node's front changes, or on demand |
 | Decision (kind 5), from a resolver | 24 B: header + resolver card (task, decision, role, senders used, uptime, decisions sent, period) | From an active resolver: when its decision changes, when it becomes active |
 
-Sender types: imagery node 1, sound node 2 (imagery template) and 3 (band template), device 4, resolver 5 (`protocol.md`,
-section 2).
+Sender types: node 1 (2 and 3 retired), device 4, resolver 5; a port's id is the one its front declares, 1 to 254
+(`protocol.md`, section 2).
 
 ## 5. Inside a node: one tick
 

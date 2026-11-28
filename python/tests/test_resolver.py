@@ -4,7 +4,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.message import (KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, SENDER_DEVICE, SENDER_RESOLVER, Header,
+from n3.message import (KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header,
                         parse_message)
 from n3.policy import ResolverPolicy
 from n3.receiver import Receiver, decide, pool, sender_table
@@ -78,7 +78,7 @@ def test_a_kept_message_expires_after_twice_the_heartbeat_ticks_and_a_heartbeat_
     silent, beating = Resolver(parts), Resolver(parts)
     silent.step(messages)
     beating.step(messages)
-    entries = [Entry(s, NODE_IMAGERY, NodeCard(1, 0, 5, 1, 0, 0, 20, 32, 32, 32).pack()) for s in CAMERAS + (PARTNER,)]
+    entries = [Entry(s, SENDER_NODE, NodeCard(1, 0, 5, 1, 0, 0, 20, 32, 32, 32).pack()) for s in CAMERAS + (PARTNER,)]
     beat = build_heartbeat(Header(60, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, 0), entries)
     for k in range(1, 11):
         assert silent.step().used == 4                                       # fresh up to 10 ticks

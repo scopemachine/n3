@@ -5,9 +5,8 @@ import numpy as np
 import pytest
 
 from n3.front import FrontPort, make_front, open_front, run_front
-from n3.message import PORT_COLUMNAR, PORT_WIDE
-from n3.plugins.conv import (CONV, ZERO_POINT, ConvLayer, ConvParams, float_ports, load_trunk, port_segments, quantise,
-                             real_ports, save_trunk)
+from n3.plugins.conv import (CONV, PORT_COLUMNAR, PORT_WIDE, ZERO_POINT, ConvLayer, ConvParams, float_ports, load_trunk,
+                             port_segments, quantise, real_ports, save_trunk)
 from tests.test_quant import spec_mbqm
 
 INT32_MAX = 2 ** 31 - 1

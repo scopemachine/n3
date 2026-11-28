@@ -4,10 +4,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from n3.front import FrontError
 from n3.maintain import canary_distance
-from n3.message import KIND_HEARTBEAT, KIND_PORTS, NODE_IMAGERY, SENDER_DEVICE, Header, parse_message
+from n3.message import KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, Header, build_message, parse_message
 from n3.monitor import input_hash
-from n3.rhythm import FLAG_CALIBRATING, FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK, Entry, NodeCard, build_heartbeat
+from n3.plugins.conv import CONV, PORT_COLUMNAR, PORT_WIDE
+from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_FRONT, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK, Entry, NodeCard,
+                       build_heartbeat)
 from n3.runtime import SENT_NOTHING, SENT_PORTS, VALID_CROSS, VALID_PEER, NodeRuntime, from_bundle, to_bundle
 from tests.helpers import PARTNER, PEERS, SENDER, demo, heard_for, noisy, steady
 from tests.test_plugin_conv import smooth_images
@@ -19,7 +22,7 @@ def test_the_first_tick_sends_and_an_unchanged_scene_stays_silent():
     reports = [runtime.step(scene) for _ in range(22)]
     assert [r.sent for r in reports] == [SENT_PORTS] + [SENT_NOTHING] * 21     # heartbeats are the device's (16c)
     header, ports = parse_message(reports[0].out)
-    assert len(reports[0].out) == 138 and (header.sender_id, header.node_type, header.sequence, header.kind, header.trace_id) == (SENDER, NODE_IMAGERY, 0, KIND_PORTS, 0)
+    assert len(reports[0].out) == 138 and (header.sender_id, header.node_type, header.sequence, header.kind, header.trace_id) == (SENDER, SENDER_NODE, 0, KIND_PORTS, 0)
     assert header.confidence == reports[0].confidence and reports[1].out == b""
     card = NodeCard.unpack(reports[20].card)
     assert (card.uptime, card.messages_sent, card.heartbeat_period, card.front_version, card.shadow_version) == (21, 1, 20, 2, 1)
@@ -286,7 +289,7 @@ def test_a_kept_message_expires_when_its_peer_falls_silent_and_a_heartbeat_keeps
     silent.step(scenes[0], heard)
     beating.step(scenes[0], heard)
     card = NodeCard(1, 0, 21, 1, 0, 0, 20, 32, 32, 32).pack()
-    beats = [build_heartbeat(Header(50, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, 20), [Entry(p, NODE_IMAGERY, card) for p in PEERS])]
+    beats = [build_heartbeat(Header(50, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, 20), [Entry(p, SENDER_NODE, card) for p in PEERS])]
     for k, scene in enumerate(scenes[1:41], start=1):
         assert silent.step(scene).valid & VALID_PEER                        # still fresh up to 40 ticks
         beating.step(scene, beats if k == 30 else ())
@@ -349,7 +352,6 @@ def test_the_measurement_adds_up_and_the_decision_needs_the_front_it_measured():
 def test_the_head_reads_the_port_its_bundle_names():
     from n3.front import port_units, run_front
     from n3.head import Head, head_logits, read_head
-    from n3.message import PORT_WIDE
     parts = steady()
     wide = parts.front.declared.ports[1]
     rng = np.random.default_rng(3)
@@ -358,3 +360,59 @@ def test_the_head_reads_the_port_its_bundle_names():
     report = runtime.step(scene)
     units = run_front(parts.front, scene[None])
     assert report.cls == int(read_head(head, head_logits(head, port_units(parts.front, units, PORT_WIDE)))[0][0])
+
+
+class Flaky:
+    """conv, but while `breaking` its first unit falls below its range."""
+    name, version, breaking = CONV.name, CONV.version, False
+
+    def step(self, params, x_u8):
+        units = [np.array(u) for u in CONV.step(params, x_u8)]
+        if self.breaking:
+            units[0][:, 0] = -1
+        return units
+
+
+def flags(runtime):
+    return NodeCard.unpack(runtime.card().pack()).flags
+
+
+def test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_front():
+    flaky, parts = Flaky(), demo()[0]
+    parts = replace(parts, front=replace(parts.front, plugin=flaky), shadow=replace(parts.shadow, plugin=flaky))
+    runtime, scenes = NodeRuntime(parts), smooth_images(3, seed=60)
+    flaky.breaking = True
+    with pytest.raises(FrontError):
+        runtime.check_canaries()                                             # on a canary
+    assert flags(runtime) & (FLAG_FRONT | FLAG_SHADOW) == FLAG_FRONT
+    runtime.rollback()
+    assert flags(runtime) & (FLAG_FRONT | FLAG_SHADOW) == FLAG_SHADOW         # another front: not flagged
+    flaky.breaking = False
+    runtime.step(scenes[0])
+    assert not flags(runtime) & FLAG_FRONT
+    flaky.breaking, ticks = True, runtime.counters.ticks
+    with pytest.raises(FrontError):
+        runtime.step(scenes[1])
+    assert runtime.counters.ticks == ticks and flags(runtime) & FLAG_FRONT   # the tick did not happen
+    flaky.breaking = False
+    runtime.step(scenes[2])
+    assert flags(runtime) & FLAG_FRONT                                       # the front in use broke its contract once
+    runtime.rollback()
+    assert flags(runtime) & FLAG_FRONT                                       # already on it: the same front
+    runtime.install(parts.front)
+    assert not flags(runtime) & FLAG_FRONT
+
+
+def renamed(data, ids):
+    header, ports = parse_message(data)
+    return build_message(header, [(ids[p], codes) for p, codes in ports.items()])
+
+
+def test_a_peer_is_heard_whatever_port_ids_its_front_declares():
+    scenes = smooth_images(3, seed=61)
+    heard = heard_for(scenes)
+    other_ids = [[renamed(m, {PORT_COLUMNAR: 3, PORT_WIDE: 254}) for m in tick] for tick in heard]
+    as_sent = [NodeRuntime(steady()).step(s, h) for s, h in zip(scenes, heard)]
+    as_renamed = [NodeRuntime(steady()).step(s, h) for s, h in zip(scenes, other_ids)]
+    assert as_renamed[0].valid == VALID_PEER | VALID_CROSS
+    assert [(r.peer_deviation, r.cross_distance) for r in as_renamed] == [(r.peer_deviation, r.cross_distance) for r in as_sent]

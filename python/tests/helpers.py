@@ -6,7 +6,7 @@ import numpy as np
 
 from n3.alarm import AlarmParams
 from n3.front import run_front
-from n3.message import NODE_IMAGERY, NODE_SOUND
+from n3.message import SENDER_NODE
 from n3.node import assemble_node, build_node, node_messages
 from n3.plugins.conv import quantise, real_ports
 from tests.test_plugin_conv import random_trunk, smooth_images
@@ -36,7 +36,7 @@ def demo():
     head = (w, -usual @ w)                                  # centred, so the classes vary with the scene
     views = np.stack([noisy(experience, 10 + k) for k in range(len(PEERS))], 1)
     drifted = [{"w": layer["w"] + 0.15 * rng.normal(size=layer["w"].shape), "b": layer["b"]} for layer in trunk]
-    parts = assemble_node(node, experience, head, SENDER, NODE_IMAGERY, peers=[(p, node) for p in PEERS], peer_views=views,
+    parts = assemble_node(node, experience, head, SENDER, SENDER_NODE, peers=[(p, node) for p in PEERS], peer_views=views,
                           partner=(PARTNER, partner, experience, partner_view(experience)), alarm=ALARM,
                           preset_peer_levels=True, canary_inputs=experience[:3], versions=(2, 1))
     adapted = quantise(drifted, experience, act_scales=node.act_scales)[0]
@@ -52,6 +52,6 @@ def steady():
 def heard_for(scenes, seed=0, peers=PEERS):
     """Per scene, the messages of the peers and of the partner."""
     _, node, partner, _ = demo()
-    by_peer = [node_messages(node, noisy(scenes, seed + 100 + k), p, NODE_IMAGERY) for k, p in enumerate(peers)]
-    by_partner = node_messages(partner, partner_view(scenes), PARTNER, NODE_SOUND)
+    by_peer = [node_messages(node, noisy(scenes, seed + 100 + k), p, SENDER_NODE) for k, p in enumerate(peers)]
+    by_partner = node_messages(partner, partner_view(scenes), PARTNER, SENDER_NODE)
     return [list(m) for m in zip(*by_peer, by_partner)]

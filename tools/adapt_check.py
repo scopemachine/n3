@@ -29,7 +29,7 @@ from n3.plugins.conv import float_ports
 from n3.head import quantise_head
 from n3.maintain import DRIFT_THRESHOLD, canary_drift, record_canaries
 from n3.calibration import apply_fragment, fragments, parse_fragment
-from n3.message import KIND_CALIBRATION, NODE_IMAGERY, Header
+from n3.message import KIND_CALIBRATION, SENDER_NODE, Header
 from n3.node import adaptation_calibration, adapted_node, build_node, fit_adaptation_shim, node_codes
 from n3.receiver import Receiver, SenderTable, decide, fit_readout, quantise_readout, sender_table, standardise
 from n3.shim import shim_table
@@ -68,7 +68,7 @@ def receiver_check(old, new, img, anchors):
         return float(np.mean(decide(r, standardise(t, node_codes(node, x_te)))[0] == y_te))
     fitted = receiver(old, table)
     shimmed = shim_table(table, fit_adaptation_shim(old, new, anchors))
-    update = fragments(Header(1, NODE_IMAGERY, 0, 0, KIND_CALIBRATION, 0), 2, adaptation_calibration(old, new, anchors))
+    update = fragments(Header(1, SENDER_NODE, 0, 0, KIND_CALIBRATION, 0), 2, adaptation_calibration(old, new, anchors))
     heard = table
     for data in update:
         heard = apply_fragment(heard, *parse_fragment(data)[1:])

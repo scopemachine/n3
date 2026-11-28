@@ -9,9 +9,9 @@ import pytest
 from n3.bundle import read_bundle, write_bundle
 from n3.front import Unsupported, make_front
 from n3.head import Head
-from n3.message import PORT_COLUMNAR, PORT_WIDE, fit_port_code
+from n3.message import fit_port_code
 from n3.receiver import Receiver, SenderTable
-from n3.plugins.conv import CONV, ConvParams
+from n3.plugins.conv import CONV, PORT_COLUMNAR, PORT_WIDE, ConvParams
 from tests.test_plugin_conv import random_layer, tiny_front
 
 
@@ -82,6 +82,13 @@ def test_damaged_bundles_are_rejected(damage):
         struct.pack_into("<H", data, 16 + length + (-length % 4), 1)
     with pytest.raises(ValueError):
         read_bundle(bytes(data))
+
+
+@pytest.mark.parametrize("port_id", [0, 255])
+def test_a_port_id_outside_1_to_254_is_damaged(port_id):
+    front, ports, _ = parts()
+    with pytest.raises(ValueError, match="port id"):
+        read_bundle(write_bundle(front=front, ports=(replace(ports[0], port_id=port_id), ports[1])))
 
 
 INT32_MAX = 2 ** 31 - 1

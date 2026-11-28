@@ -1,33 +1,37 @@
 # n³ in diagrams
 
-Seven views, from the idea down to the bits. Each level adds detail to the one before it. The spec in `spec/` is
-the authority; these diagrams follow it as of 19 Nov 2026.
+Nine views, from the idea down to the bits. Each level adds detail to the one before it. The spec in `spec/` is
+the authority; these diagrams follow it as of 21 Nov 2026.
 
 1. [The idea](#1-the-idea): what a network of n³ nodes does
-2. [The library](#2-the-library): one spec, one bundle, several implementations
-3. [The network](#3-the-network): devices, nodes, resolvers and what travels between them
-4. [Inside a node: one tick](#4-inside-a-node-one-tick), and a device's tick
-5. [The integer data path](#5-the-integer-data-path): number formats from sensor to decision
-6. [Maintenance](#6-maintenance): detect, roll back, adapt, re-announce
-7. [The code](#7-the-code): modules and how they depend on each other
+2. [Framework and core](#2-framework-and-core): what n³ is, what a node's core is, and where they are bound today
+3. [The library and its projects](#3-the-library-and-its-projects): one spec, one bundle, several implementations,
+   projects on top
+4. [The network](#4-the-network): devices, nodes, resolvers and what travels between them
+5. [Inside a node: one tick](#5-inside-a-node-one-tick), and a device's tick
+6. [The integer data path](#6-the-integer-data-path): number formats from sensor to decision
+7. [Maintenance](#7-maintenance): detect, roll back, adapt, re-announce
+8. [On a board](#8-on-a-board): the FreeRTOS port that paces the ticks
+9. [The code](#9-the-code): modules and how they depend on each other
 
 ## 1. The idea
 
-Small nodes each sense one thing and share what they sense in one common message format. Each node learns
-locally and checks its own health. The network notices faults and repairs itself without a central server.
+Small nodes each sense one thing and share what they sense in one common message format. Each node decides on its
+own, checks its own health and learns locally. No gradients cross the network. Neighbours add a second opinion and
+pooled decisions, but a node alone still works. A node is data (a bundle), so it can move between devices.
 
 ```mermaid
 flowchart LR
     subgraph World
-        scene["A scene: something seen and heard"]
+        scene["A scene: something seen, heard, or a light level over time"]
     end
     subgraph Nodes["Small nodes, each with its own sense"]
         cam1["Imagery node"]
         cam2["Imagery node"]
         mic["Sound node"]
     end
-    subgraph Use["Nodes that use the messages"]
-        rx["Receiver: decides what is happening"]
+    subgraph Use["Parts that use the messages"]
+        rx["Resolver: decides for the network"]
         obs["Observer: records what the network did"]
     end
     scene --> cam1 & cam2 & mic
@@ -37,42 +41,113 @@ flowchart LR
     cam1 -. "watches its own health, repairs itself" .-> cam1
 ```
 
-## 2. The library
+## 2. Framework and core
+
+**What n³ is meant to be:** a framework whose contract starts at a node's **port units**. From there on it owns the
+codes, the shared message, standardisation, receivers and resolvers, the node's health checks, the device's rhythm,
+and the bundle that carries all of it. A node's **core**, the feature extractor that turns the sensor's bytes into
+port units, is meant to be something a project adds on top: whatever architecture fits its problem, within integer
+rules n³ can check.
+
+**What n³ is today:** the core is fixed to one kind of network: conv layers with ReLU, each optionally followed by
+max pooling (2 × 2). That network came from `k-winners-taking-all`, where it did well on images and sound. It is a
+limit, not a design choice: n³ is moving to encoders of any kind behind a declared port (decision 24, roadmap Now 1). In the diagram, the
+red parts are where today's conv core is bound to the framework.
+
+```mermaid
+flowchart LR
+    sensor["Sensor"] --> fe["Front end (the project's): bytes 0..255, an image or a sound"]
+    subgraph corebox["The core: today, conv layers only"]
+        conv["conv + ReLU, max pool (2x2)"]
+    end
+    fe --> conv
+    conv -- "port units: columnar = last map, wide-field = sums per channel" --> codes
+    conv -- "columnar units" --> head["Own head: class, confidence"]
+    subgraph framework["The framework: from the port units on"]
+        codes["codes 0..15, per port segment"] --> z["standardised z: own table, published calibration"]
+        z --> policy["send policy"]
+        policy --> msg[["ports message"]]
+        z --> checks["novelty, peer deviation, cross-modal distance, alarms"]
+        msg --> rx["receivers and resolvers: pooled int8 readout"]
+        input["input check: stuck, rest range"]
+        canary["canaries, shadow rollback"]
+        rhythm["device: Rhythm Machine, heartbeats, liveness"]
+        bundle[["bundle: tagged sections"]]
+    end
+    head --> policy
+    fe --> input
+    canary -. "runs the core on canary inputs, compares the head's probabilities" .-> conv
+    adapt["Host: training and adaptation (JAX, conv trunks)"] -. "a new core, the old scales" .-> conv
+    classDef bound fill:#fde2e1,stroke:#c0392b,color:#000
+    class conv,head,adapt bound
+```
+
+| Where the conv core is bound to the framework | Today | What a core added on top would need |
+| --- | --- | --- |
+| Bundle: CORE (tag 1) and SHADOW (tag 12) | A template byte, then conv layers in one fixed layout | A core section that names its kind and lists its layers, each kind with its integer rule and its vectors |
+| Ports (`arithmetic.md` 5, `core.port_segments`) | Exactly two, defined on conv maps: columnar (the last map) and wide-field (each layer's sums per channel) | Ports the core declares: units, segments, the largest value of each. The framework uses nothing else |
+| Head (`arithmetic.md` 10) | Reads the columnar port | Reads a port the bundle names |
+| Shim (`shim.py`, shared + wide) | One 24 × 24 channel map shared by 9 columnar positions: node_v1's shape | Only kinds that assume no layout (the affine shim already does not) |
+| Training and adaptation (`adapt.py`) | A conv trunk in JAX, requantised with the old per-layer scales. It cannot train a core from scratch | One interface per core kind: float model and calibration inputs in, integer core and scales out |
+| C node (`n3_node.c`) | `n3_core_run` returns columnar and wide units, and the head's units must equal the columnar's | The same call behind a core interface: open, scratch size, run to port units |
+
+**Already independent of the core:** codes, calibration and z, the send policy, novelty, peer deviation, cross-modal
+distance, the alarm rule, the input check (it hashes the input bytes), the canaries' comparison (the head's
+probabilities), receivers, resolvers, the device and its Rhythm Machine, liveness, and the protocol (message sizes
+follow the number of units).
+
+## 3. The library and its projects
 
 A node is described as **data** (a bundle), not as code. Python designs, trains and exports it. The C runtime (and
 later C++ and Rust) runs the same bundle and must reproduce the golden vectors **bit for bit**.
 
+A **project** lives in its own repository and pins n³ by commit (decision 21). It states what it needs in a
+deployment file, from which n³'s tools derive the settings, never substituting a default for what it does not state.
+It designs and trains its own nodes with n³'s Python package, and configures its own device (decision 23). The first
+project is light-habit.
+
 ```mermaid
 flowchart TB
+    subgraph Project["A project, in its own repository (light-habit)"]
+        dep["deployment.toml: board, tick, reaction time, inputs and their rest range"]
+        designs["its node designs, training data and scripts"]
+        fw["its firmware: front end, device loop, actuators"]
+    end
     subgraph Spec["spec/ (the contract)"]
         arith["arithmetic.md: integer rules"]
         proto["protocol.md: messages"]
         bundlemd["bundle.md: a node as bytes"]
+        deploymd["deployment.md: what a project states"]
         defaults["defaults.md: every default with its source"]
     end
-    fixtures[("fixtures/: trained cores and data")]
-    subgraph Host["Python, on the host"]
+    subgraph Host["Python, on the host (python/n3)"]
+        derive["deployment, derive: settings from what the project states"]
         train["train, adapt, fit: calibration, heads, shims, projections, alarm levels"]
         export["export a node"]
         ref["reference implementation of the integer rules"]
         sim["simulation: real runtimes in a network, a trace for the viewer"]
     end
-    bundle[["bundle .n3b: int8 weights, ports, calibration, head, checks"]]
-    vectors[("spec/vectors/: golden vectors")]
-    subgraph Devices["Runtimes, on the device"]
-        c["C99: no malloc, fixed buffers"]
+    bundle[["bundle .n3b: core, ports, calibration, head, policy, checks"]]
+    vectors[("spec/vectors/: slice, node, resolver, liveness")]
+    subgraph Devices["On the device (c/)"]
+        c["c/n3: the runtime, portable C99, no malloc, one library for any chip"]
+        port["c/port: n3_port (deadlines, missed ticks, ownership), n3_freertos (pacemaker, clock, watchdog)"]
+        apps["c/apps/esp-idf: conformance, bench, soak"]
         cpp["C++ wrapper (planned)"]
         rust["Rust no_std (planned)"]
     end
-    fixtures --> train --> export --> bundle
+    dep --> derive --> export
+    designs --> train --> export --> bundle
     Spec -. "defines" .-> ref & c
     ref -- "generates" --> vectors
     ref --> sim
     bundle --> c & cpp & rust
     vectors -- "bit-exact checks" --> c & rust
+    fw --> c & port
+    apps --> c & port
 ```
 
-## 3. The network
+## 4. The network
 
 Three kinds of part (`arithmetic.md`, sections 16 to 16c):
 
@@ -107,6 +182,9 @@ flowchart LR
     D1 & D3 & D9 -- "one heartbeat per device, a card per sender" --> rx
 ```
 
+A device can also stand alone, with no radio. light-habit's board is to host its light node and a resolver per LED,
+which hears the node locally, in the same tick.
+
 Redundant nodes see the same scene. A receiver averages each group's messages and reads them out with its own
 weights; no gradients cross the network. The devices' heartbeats feed liveness on the listening side.
 
@@ -136,24 +214,28 @@ flowchart LR
 
 | Message | Size | When |
 | --- | --- | --- |
-| Ports (kind 1) | 138 B (imagery), 126 B (band) | On a change above θ, or when the node's own class changes |
-| Heartbeat (kind 2), from a device | 9 + 18 n B: header, count, then per hosted sender its id, type and card (27 B for one node) | When any sender on the device has been silent for 20 ticks; one for all of them |
-| Calibration update (kind 3) | 3 fragments, at most 249 B each | When the node's code changes, or on demand |
+| Ports (kind 1) | 8 B header + the codes, two per byte: 138 B for node_v1's 252 units, 126 B for the band template | On a change above θ, or when the node's own class changes |
+| Heartbeat (kind 2), from a device | 9 + 18 n B: header, count, then per hosted sender its id, type and card (27 B for one node) | When any sender on the device has been silent for its heartbeat ticks; one for all of them |
+| Calibration update (kind 3) | 3 fragments, at most 249 B each | When the node's core changes, or on demand |
 | Decision (kind 5), from a resolver | 24 B: header + resolver card (task, decision, role, senders used, uptime, decisions sent, period) | From an active resolver: when its decision changes, when it becomes active |
 
-## 4. Inside a node: one tick
+Sender types: imagery node 1, sound node 2 (imagery template) and 3 (band template), device 4, resolver 5 (`protocol.md`,
+section 2).
+
+## 5. Inside a node: one tick
 
 What `n3_node_step` (C) and `NodeRuntime.step` (Python) do every tick, in this order (`arithmetic.md`, sections 12,
-12b, 14 and 16). A node decides only for itself and sends no heartbeat: those are its device's. Python also runs the tick in three phases, `sense` (up to the send decision and the novelty alarm),
-`listen` (the listening steps) and `finish` (the transmission and the card), so a simulation can deliver what a node
-sends before its peers listen. Mermaid reads a semicolon as the end of a line, so the messages below avoid them.
+12b, 14 and 16). A node decides only for itself and sends no heartbeat: those are its device's. Python also runs the
+tick in three phases, `sense` (up to the send decision and the novelty alarm), `listen` (the listening steps) and
+`finish` (the transmission and the card), so a simulation can deliver what a node sends before its peers listen.
+Mermaid reads a semicolon as the end of a line, so the messages below avoid them.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant S as Sensor
+    participant S as Front end
     participant R as Counters
-    participant C as Core (int8)
+    participant C as Core (today conv, int8)
     participant H as Head
     participant M as Own checks
     participant L as Listening
@@ -164,9 +246,9 @@ sequenceDiagram
         M->>M: drift above 26/255 means canary alarm and rollback to the shadow core at once
     end
     R->>R: tick: trace id = the node's ticks, uptime + 1
-    S->>M: input check: FNV-1a of the frame, repeats counted (stuck after heartbeat ticks)
-    S->>C: 14 x 14 unsigned bytes
-    C->>C: conv, ReLU, pool, twice: columnar 216 + wide 36 units
+    S->>M: input check: FNV-1a of the input bytes, repeats counted unless resting (stuck after stuck ticks)
+    S->>C: the input bytes (an image or a spectrogram)
+    C->>C: the core's layers, to port units (node_v1: columnar 216 + wide 36)
     C->>M: int4 codes, then z = standardised (own table)
     C->>H: columnar units
     H-->>P: class, confidence (head margin)
@@ -184,7 +266,7 @@ sequenceDiagram
         M->>M: peer deviation (closer of this tick's and last tick's z), alarm rule
     end
     alt a ports message
-        P->>Radio: ports message 138 B
+        P->>Radio: ports message
     else
         P->>P: a silent tick (the device counts it)
     end
@@ -198,6 +280,10 @@ Peer deviation takes a value only when the node itself sends, so every node's al
 faulty node that chatters cannot feed its healthy peers' alarms faster than its own. Comparing with the closer of
 the node's last two messages keeps a peer message that arrives a tick late (nodes share no clock) from reading as a
 disagreement.
+
+**The input check** (`arithmetic.md` 12b): an input whose bytes all lie in the rest range (a photoresistor's dark
+floor) never counts as repeating. Any other input identical for `stuck_ticks` ticks is stuck. Both come from the
+deployment (`stuck_after_s`, `rest`); with them unset, the rule is the old one (heartbeat ticks, no rest range).
 
 Between ticks a node keeps about 4 KB of state (its counters, three alarm states, its z this tick and last
 tick, the z it last sent, the input hash, the listening buffers), plus 254 B for each kept peer message (up to 8 in C,
@@ -216,7 +302,7 @@ sequenceDiagram
     participant N as Nodes (ascending id)
     participant RS as Resolvers (ascending id)
     participant Radio
-    RM->>RM: tick: the device's trace id
+    RM->>RM: tick: the device's trace id, advanced by any missed ticks
     Radio->>N: messages heard, and what the device's other parts sent last tick
     N->>N: each node's tick (above)
     N->>RS: this tick's ports messages, locally, at once
@@ -230,33 +316,38 @@ sequenceDiagram
     end
 ```
 
-One tick for everything on a device; nodes that need another rate would tick every k device ticks (not specified
-yet). Entrainment, the Rhythm Machine following other devices' rhythms, waits for the hardware milestone's
+One tick for everything on a device; nodes that need another rate would tick every k device ticks (sub-rhythms, not
+specified yet). Entrainment, the Rhythm Machine following other devices' rhythms, waits for the hardware milestone's
 measurements of clock skew and radio delay.
 
-## 5. The integer data path
+## 6. The integer data path
 
 No float on the device. Every step is integer and specified to the bit, following the TensorFlow Lite int8
-conventions, so ESP-NN and CMSIS-NN kernels can replace the portable ones.
+conventions, so ESP-NN and CMSIS-NN kernels can replace the portable ones. The core's part (red) is today's only
+core: conv layers. Everything after the port units is the framework's.
 
 ```mermaid
 flowchart TB
-    px["Sensor: uint8 0..255"] -->|"q = p − 128"| qin["Core input: int8, zero point −128, scale 1/255"]
-    qin --> conv1["conv 3x3 x12: int8 weights per channel, int32 accumulator"]
-    conv1 -->|"mbqm: fixed-point multiplier + rounding shift, ReLU clamp"| a1["int8 activations, zero point −128"]
-    a1 --> wide1["wide-field: int32 sum per channel"]
-    a1 --> pool1["2x2 max pool"] --> conv2["conv 3x3 x24"]
-    conv2 -->|"mbqm, ReLU"| a2["int8 activations"]
-    a2 --> wide2["wide-field: int32 sums"]
-    a2 --> pool2["2x2 max pool"] --> col["columnar: 216 units 0..255"]
-    col & wide1 & wide2 -->|"code = min(15, (u × mult + round) >> shift)"| codes["252 int4 codes"]
-    codes -->|"two per byte, high nibble first"| msg[["v0 message: 8 B header + 2 sections = 138 B"]]
+    px["Front end: uint8 0..255 (an image or a spectrogram)"] -->|"q = p − 128"| qin["Core input: int8, zero point −128, scale 1/255"]
+    subgraph core["Today's core: conv layers"]
+        conv["conv k x k (or 1 x k): int8 weights per channel, int32 accumulator"]
+        conv -->|"mbqm: fixed-point multiplier + rounding shift, ReLU clamp"| act["int8 activations, zero point −128"]
+        act --> wide["wide-field: int32 sum per channel"]
+        act --> poolk["max pool: none or 2x2"]
+        poolk -->|"next layer"| conv
+        poolk -->|"last layer"| col["columnar: the last map, units 0..255"]
+    end
+    qin --> conv
+    col & wide -->|"code = min(15, (u × mult + round) >> shift)"| codes["int4 codes, one per unit"]
+    codes -->|"two per byte, high nibble first"| msg[["v0 message: 8 B header + one section per port"]]
     msg --> std["Receiver: z = (code × gain + offset + 8) >> 4, in 1/64 sd, clamp ±511"]
     cal[["published calibration: mean, spread bytes per unit"]] -->|"POW table, shifts"| tbl["gain uint16, offset int16"]
     tbl --> std
     std --> pool["mean over senders present: floor((2 Σz + n) / 2n)"]
     pool --> lin["readout: int32 logits = bias + Σ int8 w × feature"]
     lin --> dec(["decision: lowest class among the largest logits"])
+    classDef bound fill:#fde2e1,stroke:#c0392b,color:#000
+    class conv,act,wide,poolk,col bound
 ```
 
 | Quantity | Type | Unit |
@@ -268,10 +359,10 @@ flowchart TB
 | Probabilities, confidence, drift, health | uint8 | 1/255 (health: 32 = usual level) |
 | Time (liveness) | uint32, wrapping | ms |
 
-## 6. Maintenance
+## 7. Maintenance
 
 How a node detects a problem, repairs itself, and how an adapted core re-enters the network. Adaptation runs on
-the host for now; everything else runs on the device.
+the host for now (and only for conv cores); everything else runs on the device.
 
 ```mermaid
 stateDiagram-v2
@@ -286,7 +377,7 @@ stateDiagram-v2
     RolledBack --> Running
     Running --> Muted: a peer is blamed (quarantine, above the node)
     Muted --> Running: peer alarm rebased to the level for who is still out (also when probation ends and it is unmuted)
-    Running --> Stuck: input identical for heartbeat ticks (flag bit 6)
+    Running --> Stuck: input identical for stuck ticks, outside the rest range (flag bit 6)
     Stuck --> Running: the input changes again
 
     Adapting: Host - protected adaptation, self-distillation from the shadow
@@ -335,9 +426,42 @@ flowchart LR
     link -- no --> dead["this sender is down"]
 ```
 
-## 7. The code
+## 8. On a board
 
-Python (reference and host tools) and C (device runtime). Arrows point from a module to what it uses.
+The runtime never calls the operating system. The application's ticking task calls n³'s port around its n³ calls
+(`arithmetic.md` 16d, decision 22). `n3_port` is the pure part, tested on the host: deadline arithmetic, missed ticks,
+the ownership check. `n3_freertos` holds the FreeRTOS calls and reaches the chip through three hooks (clock,
+watchdog add, watchdog feed), implemented for ESP-IDF in `esp_idf.c`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant T as Ticking task
+    participant PM as n3_pacemaker (n3_freertos)
+    participant P as n3_pace (n3_port)
+    participant RT as n3 runtime (states owned by T)
+    participant WD as Task watchdog (hook)
+    T->>PM: n3_pacemaker_start(tick_ms): first tick now, task under the watchdog
+    loop every tick
+        T->>PM: n3_pacemaker_begin
+        T->>RT: Rhythm Machine, nodes, resolvers (owner checked in debug builds)
+        T->>PM: n3_pacemaker_end
+        PM->>P: n3_pace_end: the tick's time, the next start that can make its deadline
+        P-->>PM: ticks skipped (firm real time: late ticks are skipped, never queued)
+        PM->>WD: feed
+        PM-->>T: ticks skipped, for n3_rhythm_missed
+        PM->>PM: xTaskDelayUntil the next start
+    end
+```
+
+Measured on the ESP32-S3 (the soak on this port, two tasks, one per core): 600 ticks a minute, none missed. The
+worst tick was 75.6 ms for the golden node, whose first tick of each pass runs a full canary check, and 27.6 ms for the
+long-lived node, whose canary check is spread over ticks. A project's tick length comes from its own bundles' worst
+case, measured with the bench firmware (decision 13).
+
+## 9. The code
+
+Python (reference and host tools) and C (device runtime and ports). Arrows point from a module to what it uses.
 
 ```mermaid
 flowchart BT
@@ -366,8 +490,10 @@ flowchart BT
         device --> conformance
         device --> sim
         liveness --> sim
-        adapt
+        core --> adapt
         shim --> node
+        deployment
+        derive
         recorder
     end
     subgraph c["c/n3/src"]
@@ -387,12 +513,24 @@ flowchart BT
         n3_rhythm --> n3_resolver
         n3_liveness
     end
+    subgraph cport["c/port"]
+        n3_port
+        n3_freertos --> n3_port
+        esp_idf["n3_freertos/esp_idf.c: the hooks"] --> n3_freertos
+    end
+    subgraph apps["c/apps/esp-idf"]
+        conformance_app["conformance"] --> c
+        bench --> c
+        soak --> c
+        soak --> n3_freertos
+    end
     subgraph tools
         make_vectors --> conformance
         adapt_check --> adapt
         accuracy_slice
         simulate --> sim
         simulate --> make_vectors
+        serial_log["serial_log: a board's lines, for days"]
         viewer["viewer/index.html"]
     end
     trace[("out/sim/trace.js")]
@@ -403,7 +541,9 @@ flowchart BT
     vectors -- checked by --> c
 ```
 
-`adapt` (training) and `recorder` (influence, blame, reports) are host only. `liveness` sits on the receiving side
-and is independent of the node. `sim` runs real `NodeRuntime`s as a network (tick phases per node, delivery, the
-receiver, and above the nodes quarantine, probation and the partner rule); `tools/simulate.py` builds the scenario and
-the viewer replays it.
+`adapt` (training) and `recorder` (influence, blame, reports) are host only. `deployment` reads a project's
+deployment file, and `derive` turns what it states into settings (the tick, the alarm from a reaction time, the stuck
+rule); neither depends on the rest. `liveness` sits on the receiving side and is independent of the node. `sim` runs real `NodeRuntime`s as a
+network (tick phases per node, delivery, the receiver, and above the nodes quarantine, probation and the partner
+rule); `tools/simulate.py` builds the scenario and the viewer replays it. The C tests (`c/tests`) check the runtime
+against every vector set, under the sanitisers too, and `n3_port` on the host.

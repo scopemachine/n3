@@ -1,45 +1,42 @@
 # n³ decisions
 
-Short records: what was decided, when, and why. Details and measurements are in `docs/N3_Beyond.md` (the notebook,
-cited by section) and the rules in `spec/`. Newest last.
+Short records: what was decided, when, and why, each complete in itself. The rules are in `spec/`, the direction in
+`docs/architecture.md`. Newest last.
 
 1. **The simulation drives the real runtime** (17 Nov 2026). The bytes and alarms it shows are a device's, so what it
-   teaches transfers to hardware. Notebook 1.
+   teaches transfers to hardware.
 2. **Each node ticks at its own phase in the simulation** (18 Nov). Real devices share no tick; a change made to fix a
-   simulation artifact would be paid on every device. Notebook 2.0.
+   simulation artifact would be paid on every device.
 3. **Alarms take values on the node's own transmissions, not every tick** (18 Nov). E3 fitted the rule on events;
-   per-tick values made near-copies and false alarms. Notebook 2.2, 2.6.
+   per-tick values made near-copies and false alarms.
 4. **Calibration counts values and can run in place** (19 Nov). A score's level depends on where the node is; values
-   arrive at the event rate, not the tick rate. Notebook 2.3.
+   arrive at the event rate, not the tick rate.
 5. **Canaries are checked on a core change and when the network notices**, not on a timer (19 Nov). Canary drift is
-   reliable but not early; peers notice first. Notebook 2.4.
+   reliable but not early; peers notice first.
 6. **A stuck input is flagged by the node itself** (18 Nov): identical raw input for a heartbeat's worth of ticks. A
-   real sensor always has noise; held on the board's photoresistor in normal light. Notebook 2.1, 9.
-7. **Blame by E7b's first-alarm rule only** (19 Nov). The "standout" alternative was slower and is removed. Notebook 2.6.
+   real sensor always has noise; held on the board's photoresistor in normal light.
+7. **Blame by E7b's first-alarm rule only** (19 Nov). The "standout" alternative was slower and is removed.
 8. **The resolver is a component of its own**, with its own id and bundle, hosted by a device; per task the lowest id
-   acts (19 Nov). A node perceives, a resolver decides; a role that can move. Notebook 3.2.
+   acts (19 Nov). A node perceives, a resolver decides; a role that can move.
 9. **A device has one tick and one heartbeat for everything it hosts** (19 Nov). Its senders live and die together.
-   Notebook 3.3.
 10. **The fog tier accelerates and is never a dependency; a node alone is complete** (17 Nov). "No central server" is
-    what n³ is. Notebook 4.5, 6.1.
+    what n³ is.
 11. **No CRC; protection decided per transport; security before anything goes over the air** (18 Nov). A MAC drops a
-    whole message on one flipped bit. Notebook 5.
+    whole message on one flipped bit.
 12. **Firm real time** (19 Nov): a late result is dropped, an occasional miss is tolerated; not safety-critical.
-    Notebook 6.2.
 13. **The tick length comes from the board's measured worst case**, and a late tick is skipped, not queued (19 Nov).
-    On the ESP32-S3 a full canary check took 61 of 100 ms. `arithmetic.md` 16d; notebook 9.
+    On the ESP32-S3 a full canary check took 61 of 100 ms. `arithmetic.md` 16d.
 14. **The canary check is split into a pure measurement and a short decision, with a per-node budget** (19 Nov). Its
     cost can go where the device has time; the soak's worst tick fell from 76 to 27 ms. `arithmetic.md` 14.
 15. **Bundles are shared read-only; each state has one owner; the runtime takes no locks** (19 Nov). No priority
     inversion; enforced by the Rust binding, checked by the port layer in C. `arithmetic.md` 16d.
 16. **Settings are derived from what a deployment states** (reaction time, detection delay, board), not fixed (19 Nov).
-    The sweep showed each fixed setting breaks where it meets the events, the core or the sensor. `defaults.md`;
-    notebook 10.
+    The sweep showed each fixed setting breaks where it meets the events, the core or the sensor. `defaults.md`.
 17. **Liveness never treats a silence within 3 heartbeat periods as evidence, and expects the listener's own period
     until a sender's first card** (19 Nov). Send-on-change traffic follows the scene, not the sender's health.
-    `arithmetic.md` 15; notebook 10.
+    `arithmetic.md` 15.
 18. **FreeRTOS (ESP-IDF) through a thin port layer; Zephyr later** (19 Nov). ESP-NOW and ESP-NN live there; the port
-    layer keeps the choice cheap. Notebook 9.1.
+    layer keeps the choice cheap.
 19. **Pre-alpha: no version bumps**; vectors are regenerated in place (18 Nov). Spec sections are labelled stable or
     experimental instead (19 Nov).
 20. **v0 is scoped to the light-habit project, one board** (19 Nov): each LED on/off, light only, learning on the
@@ -66,3 +63,52 @@ cited by section) and the rules in `spec/`. Newest last.
     unsupported layer, a node too large for the board, a relation the protocol cannot carry). Architectures and the
     device are data in the project, so they can be checked; training is code. First use: light-habit's light node
     (roadmap, Now, 1), from serial-experiments `lift-your-skinny-fingers`, stage 2.
+24. **The framework starts at the units, prediction error is its currency, and a node's encoder is fixed once
+    published** (21 Nov, rewritten 27 Nov). A node is a sampler, an encoder of any kind whose integer rule n³ can
+    check (conv is one kind, beside a leaky bank, random features and prototypes), its declared port, and predictors:
+    of its own next state, and of its neighbours' states with a delay (relations). The errors decide sending, feed
+    the alarms and train the predictors. What a node sends keeps its meaning: its encoder needs no training on the
+    device (leaky bank, random features) or is trained once on the host (conv), and is fixed once published. Today's
+    checks are special cases of prediction errors: send on change, novelty, the stuck input, peer deviation,
+    cross-modal distance, canaries, liveness. Why: the core had been fixed to the conv network of
+    `k-winners-taking-all`, and the first scalar sensor was about to be bent into it; the light probe of 21 Nov
+    covered the light with a leaky bank of 40 bytes and no training. In serial-experiments, cheap untrained nodes
+    beat trained ones of the same bytes (`scaling`), and node learning has not paid under a reader a device could
+    have (`audit`, `meaning`). `docs/architecture.md`, 2-3.
+25. **Degeneracy, not redundancy: nodes differ by default** (21 Nov). Nodes declare their view (placement and
+    transformation), and the receiver averages codes unit by unit only within a declared group of clones. Different
+    senders are concatenated, projected into a shared space, or combined at their decisions. Why: averaging codes
+    needs one code space, so the receiver, peer deviation and the shim forced clones. Checked since: 32 different
+    cheap nodes read 0.665 against 0.521 for 32 siblings (`scaling`), and averaging features across different nodes
+    cost in every growing colony that tried it (`adapt`). Peer deviation stays for clone groups.
+    `docs/architecture.md`, 5.
+26. **The colony adapts through its reader and its membership** (27 Nov). Per event, the reader standardises each
+    sender's units by their recent statistics (rebasing) and learns its readout from corrections on its mistakes;
+    predictors and relations learn by integer LMS. Per night, the colony adds and removes whole nodes by structured
+    novelty (predicted by its own past, not by its neighbours), one step a night. Feedback goes to the reader first.
+    Encoders that learn on the device are parked until a run shows they pay there; a node that learns distils
+    towards its published self, and the shadow serves rollback. Why: in serial-experiments, under readers a device
+    could have, a fixed colony read through a rebased readout fitted once matched a readout refitted daily on
+    thousands of labels, and 20 corrections a task a day beat it on 14 times fewer labels; node learning gained on
+    conditions that came back, lost where the whole world shifted, about zero overall, and drifted out of every
+    reader when anchored to last night's self (`audit`, `meaning`). Structured novelty grew colonies 4.8 points over a
+    fixed population and 7.4 over random structure, and removed nodes on blind and worn sensors with no labels
+    (`assembly`, `sweep`, `adapt`). `docs/architecture.md`, 3.5, 4 and 5.
+27. **Every change can be undone; the canaries bound change** (21 Nov, rewritten 27 Nov). A structural step makes a
+    new version, keeps the old one as its shadow, stays within the canaries' drift and publishes a calibration
+    update, or it is rolled back. The canaries bound how far a change moves the outputs; telling a harmful change from
+    a useful one is a separate question, between nodes. Why: the maintenance machinery is what makes changing
+    structure safe on a device nobody watches; the canary guard measured change, not harm (`life`, `adapt`).
+    `docs/architecture.md`, 2 and 4.
+28. **Links are random and kept** (27 Nov). Each node relates to k neighbours drawn at random (k = 2 to start), kept,
+    and redrawn when one leaves. Why: learned wiring read at or below random in every test, while hearing some
+    sources mattered (two random sources 3.4 points over none) (`assembly`, `sweep`, `adapt`, `audit`).
+    `docs/architecture.md`, 4.
+29. **Work is chosen by what leads somewhere new, and measured as a device would read it** (21 Nov, rewritten
+    27 Nov). Every step and every series answers four questions before it starts: does it make a node more flexible
+    alone or the network more of a whole; does it run on a device or end on real data; is it something nobody else
+    has, or a step that such a thing needs; is it read by a reader a device could have, beside any oracle. Supersedes
+    20's scope: v0 is the architecture of 24 to 28 working on a board, with light-habit as the test bed of a node
+    alone. Why: experiments had been chosen because they were easy to measure, and every accuracy before
+    serial-experiments `audit` came from a readout refitted daily on hundreds of labels, under which most of node
+    learning's gain was found that a device could not read.

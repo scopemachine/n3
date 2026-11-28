@@ -10,8 +10,28 @@ Three kinds of part: a **node** perceives (one sensor stream in, one small messa
 one radio and one clock, and its **Rhythm Machine** gives them one tick and one heartbeat. A device with one node is
 a complete system; the network is an extension (`docs/diagrams.md`, section 3).
 
-Where things stand: [docs/ROADMAP.md](docs/ROADMAP.md) (what v0 is for, now and parked) and
+Where it is going: [docs/architecture.md](docs/architecture.md) (the direction: small fixed encoders of any kind,
+prediction error as the currency, nodes that differ and relate, and a colony that adapts through its reader and its
+membership). Where
+things stand: [docs/ROADMAP.md](docs/ROADMAP.md) (what v0 is for, now and parked) and
 [docs/decisions.md](docs/decisions.md) (what was decided and why). Spec sections are labelled stable or experimental.
+
+## Documentation
+
+Each kind of knowledge has one home, and nothing in n³ cites anything but the spec.
+
+| What | Where |
+| --- | --- |
+| The rules, the authority for everything that runs | `spec/` |
+| The direction and the design, current only | `docs/architecture.md` |
+| What was decided and why, each record complete in itself | `docs/decisions.md` |
+| What is being done, what waits | `docs/ROADMAP.md` |
+| Views of the spec as it is; the coding rules | `docs/diagrams.md`; `docs/robustness.md` |
+| Measurements, runs, failed and null results | serial-experiments, one series README per question |
+| History | git |
+
+Code and spec cite spec sections; where the spec says why a rule exists, it names the decision. No notebooks in
+n³: a measurement goes to a series, a rule to the spec, a choice to the decisions.
 
 ## Layout
 
@@ -55,7 +75,7 @@ The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out
 
 Tests are written before the code. A rule that a device computes is specified in `spec/` before it is
 implemented, in integers only. Every default carries its source and whether it was fitted on the float or the
-integer pipeline. The code follows the robustness rules in [docs/Robustness.md](docs/Robustness.md): trust no input,
+integer pipeline. The code follows the robustness rules in [docs/robustness.md](docs/robustness.md): trust no input,
 refuse a caller's mistakes without changing anything, bound every value, and check it all with sanitisers, fuzzing
 and static analysis (`make -C c analyze`, `make -C c fuzz`).
 

@@ -5,12 +5,12 @@ they are: `docs/decisions.md`; the rules themselves: `spec/`.
 
 ## v0 is ready when the architecture works on a board
 
-The direction is `docs/architecture.md` (decisions 24 to 29). v0 is ready when a board runs nodes with encoders of
-more than one kind behind a declared port, read by a reader that rebases what they send and learns from corrections,
-relating to each other instead of being averaged as clones, and a colony that adds and removes nodes by structured
-novelty through the shadow and the canaries. light-habit's board (an ESP32-S3, a photoresistor, two LEDs, two
-buttons) is the first test bed, for a node alone. A second board, with a camera or a second sensor, is the test bed
-for relations and membership.
+The direction is `docs/architecture.md` (decisions 24 to 31). v0 is ready when n³ builds a colony on a board from a
+project's deployment file alone: nodes whose fronts are plug-ins of more than one kind behind one contract, a reader
+per declared output that rebases what it hears and learns from corrections, nodes that relate instead of being
+averaged as clones, and a membership that adds and removes nodes through the shadow and the canaries. light-habit's
+board (an ESP32-S3, a photoresistor, two LEDs, two buttons) is the first test bed, for a node alone. A second board,
+with a camera or a second sensor, is the test bed for relations and membership.
 
 Every item below passes decision 29's test: it makes a node more flexible alone or the network more of a whole, it
 runs on a device or ends on real data, it is new or a step something new needs, and it is measured as a device would
@@ -18,26 +18,29 @@ read it.
 
 ## Now
 
-1. **The encoder interface** (Architecture 3.2, 7.1): a core section that names its kind and declares its port.
-   Conv moves behind it with `node_v1` unchanged bit for bit. The head becomes an optional readout on a declared
-   port. Spec and Python first, then C.
-2. **Encoder kinds that need no training** (3.2, 7.2): the leaky bank first (the light probe of 21 Nov 2026 covers
-   both of the light's time scales with 40 bytes), then random features. Conv stays as it is.
-3. **The reader** (3.5, 5, 7.3): rebasing of each sender's units by running statistics, and a readout learnt from
-   corrections on its mistakes (the reader per LED learns from presses this way). A newcomer gets weights of its
-   own, learnt the same way.
-4. **Relations and the self predictor** (3.3-3.4, 7.4): peer deviation and cross-modal distance re-expressed as
-   relations, their vectors unchanged; the delay; the surprise byte in the ports message; send on self error, with
-   today's rule as its zero-order case. Integer LMS, bounded per tick; first measure: fixed-point stability over
-   months of a recorded stream.
-5. **Membership** (4, 7.5): structured novelty per node, one structural step a night, through the shadow and the
-   canaries. Its scope and the action on a failing node wait for serial-experiments `diagnosis`; new nodes for new
+1. **The front contract and its registry** (Architecture 4, 8.1): the contract (identity, input kind, ports, sizes,
+   cost; `init`, `step`, optional `propose` and `learn`; the plug-in's own vectors), the generic front header and
+   opaque blob in the bundle, the conformance harness, registration in Python and C. Conv moves out of n³'s source
+   behind it as the first plug-in, its units unchanged bit for bit (the bundle's bytes change with the header; the
+   vectors are regenerated, decision 19).
+2. **The project boundary** (3, 8.2): the deployment file's outputs, feedback, budget, devices and plug-ins offered;
+   n³'s tools build a node, its reader and its device from it.
+3. **The standard plug-ins that need no training** (4, 8.3): the leaky bank first (the light probe of 21 Nov 2026
+   covers both of the light's time scales with 40 bytes), then random features, both with `propose`; the standard
+   samplers.
+4. **The reader** (6.2, 8.4): rebasing of each sender's units by running statistics, corrections on its mistakes
+   (the reader per LED learns from presses this way), one reader per declared output; a newcomer gets weights of its
+   own.
+5. **Relations and the self predictor** (5.2-5.3, 8.5): peer deviation and cross-modal distance re-expressed as
+   relations, their vectors unchanged; the delay; the surprise byte; send on self error. Integer LMS, bounded per
+   tick; first measure: fixed-point stability over months of a recorded stream.
+6. **Membership** (6.5, 8.6): structured novelty over candidates from `propose`, one step a night, through the safety
+   machinery. Its scope and the action on a failing node wait for serial-experiments `diagnosis`; new nodes for new
    things wait for `budding`.
-6. **The network** (5, 7.6): links drawn at random and kept; where the reader sits (one reader of every code, or
-   each device reading its own nodes and the devices voting) waits for `diagnosis`.
+7. **The network** (6.1, 8.7): links drawn at random and kept; where the reader sits waits for `diagnosis`.
 
-On the board, in parallel, as each step lands: light-habit's leaky-bank light node and a reader per LED learning
-from presses, end to end, logged over USB. Live use of the board, with real presses.
+On the board, in parallel, as each step lands: light-habit built by n³ from its deployment file (its leaky-bank
+light node, a reader per LED learning from presses), end to end, logged over USB, with real presses.
 
 **Kept from before:** the FreeRTOS port layer (done: pacemaker, watchdog, missed ticks, ownership; next the radio
 queue when a second board needs it); the stuck rule with a stuck time and a rest range (done); the recordings
@@ -55,9 +58,9 @@ log is the day of light of serial-experiments `lift-your-skinny-fingers`.
 
 | Item | Moves when |
 | --- | --- |
-| Encoders that learn on the device; units grown inside a node | serial-experiments `budding`, `gate` or `transfer` show that changing a published encoder pays on a device |
+| Fronts that learn on the device (`learn`) | serial-experiments `budding`, `gate` or `transfer` show that changing a published front pays on a device |
 | Nodes that divide across devices | membership works on two boards, and `budding` decides how something new is learnt |
-| Training a conv core from scratch on the host | an experiment needs a conv encoder that no existing core gives |
+| Training a conv front from scratch on the host | an experiment needs a conv front that no existing one gives |
 | Peers in fast-changing scenes (time alignment) | relations with a delay (Now 4) may subsume it; re-check then |
 | False-alarm budget (k sd from the calibration values) | false alarms matter on a board |
 | The cross-modal miss | re-measured as a relation once Now 4 lands |

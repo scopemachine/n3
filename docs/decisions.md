@@ -112,3 +112,26 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     alone. Why: experiments had been chosen because they were easy to measure, and every accuracy before
     serial-experiments `audit` came from a readout refitted daily on hundreds of labels, under which most of node
     learning's gain was found that a device could not read.
+30. **A node's front is a plug-in; n³ starts at the units** (27 Nov). How a node turns what it senses into units (a
+    sampler, then an encoder) is a plug-in under one contract: it declares its identity (name, version, the hash of
+    its parameters), its input kind, its ports (units, largest value), its sizes and its worst-case cost; it provides
+    `init` and `step` (deterministic, integer at its output, within its declared ranges, in buffers n³ hands it),
+    optionally `propose` (a candidate from a seed) and `learn` (towards a code n³ supplies), and its own golden
+    vectors. n³ checks it at the boundary (a conformance harness in every runtime it claims, ranges at run time, the
+    measured worst tick) and treats its parameters and state as opaque blobs that it versions and rolls back. No kind
+    is written into n³'s source or spec: conv, the leaky bank, random features and prototypes are plug-ins n³ ships.
+    Refines 24: n³ checks a front's behaviour, not its rule. Why: with kinds in n³'s source, every new kind of node
+    meant changing n³, and its first implementation kept shaping the whole; nothing n³ does after the encoder reads
+    anything but units, and every mechanism the experiments kept (the reader, the structure rule, relations, health)
+    works on codes alone. `docs/architecture.md`, 2 and 4.
+31. **A project states its boundary; n³ builds the inside** (27 Nov). A project's deployment file states its inputs
+    (kind, range, rate, placement), the outputs it wants (decisions, classes or values, when, where), the feedback that
+    exists (which corrections, for which output), its timing, its budget per device, its devices, and the plug-ins it
+    offers. n³ builds the nodes, the readers (one per declared output, over one or more nodes' codes, in place of a
+    head per node), the links and the membership. A project may offer a plug-in of its own as one more candidate.
+    Supersedes 23. Why: a node is no longer an artifact a project designs, trains and ships: the colony chooses its
+    members among candidates with no labels (within 1-1.5 points of a rule with labels: serial-experiments
+    `assembly`), cheap untrained fronts beat trained ones of the same bytes (`scaling`), and a reader learns from
+    corrections what a project used to train (`meaning`). The boundary is what a project knows; the inside is what
+    the experiments keep changing, so fixing the boundary early leaves the inside free to follow them.
+    `docs/architecture.md`, 3.

@@ -103,8 +103,9 @@ later C++ and Rust) runs the same bundle and must reproduce the golden vectors *
 
 A **project** lives in its own repository and pins n³ by commit (decision 21). It states what it needs in a
 deployment file, from which n³'s tools derive the settings, never substituting a default for what it does not state.
-It designs and trains its own nodes with n³'s Python package, and configures its own device (decision 23). The first
-project is light-habit.
+Today the file carries its inputs, its timing and its board; the rest of its boundary (outputs, feedback, budget,
+devices, the plug-ins it offers) is planned, and n³ is to build the inside from it (decision 31). The first project is
+light-habit.
 
 ```mermaid
 flowchart TB

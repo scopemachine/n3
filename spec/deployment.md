@@ -30,12 +30,11 @@ in its bundles.
 | `needs.reaction_s` | number > 0 | how long a sustained change, or a recovery, may take to be confirmed | the alarm's window and hold (`defaults.md`, "Deriving settings") |
 | `[[inputs]]` | table per input | what the device senses | |
 | `inputs.name` | text, required, unique | the input's name | finding it |
-| `inputs.kind` | text, required | what it is (`photoresistor`, `camera`, ...) | provenance; choosing a node type |
+| `inputs.kind` | text, required | what it is (`photoresistor`, `camera`, ...) | provenance; which plug-ins can serve it |
 | `inputs.range` | [low, high], whole numbers, required | the raw readings it gives | checking the values below |
 | `inputs.rest` | [low, high] within `range` | readings at which the sensor rests and may stay constant while healthy (a photoresistor in the dark) | the stuck rule (`arithmetic.md` 12b) |
 | `inputs.stuck_after_s` | number > 0 | how long a constant reading, outside `rest`, means the sensor is stuck | the stuck rule |
-| `[resolver]` | table | reserved for n³ (the resolver's learning, experimental); not read yet | |
-| `[[nodes]]`, `[[resolvers]]`, `[device]` | tables | reserved for n³: the project's nodes, resolvers and device (below); not read yet | |
+| `[[outputs]]`, `[[feedback]]`, `[budget]`, `[[devices]]`, `plugins` | tables and a list | reserved for n³: the rest of the project's boundary (below); not read yet | |
 
 ## Derived settings
 
@@ -45,32 +44,47 @@ in its bundles.
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
 
-## Planned: the project's nodes, resolvers and device
+## Planned: the rest of the project's boundary
 
-Not read yet: to be specified with the first node a project designs (light-habit's light node, `docs/ROADMAP.md`,
-Now, 1). Decision 23: the project designs its node architectures and its device configuration, within what n³
-allows, and n³'s tools check them and build the bundles. A sketch of what it is to carry:
+Not read yet: to be specified with the front contract and the first colony n³ builds from a deployment file
+(light-habit's, `docs/ROADMAP.md`, Now, 2). Decision 31: a project states its boundary and n³ builds the inside: the
+nodes (fronts from the plug-ins offered), a reader per output, the links and the membership. A project does not
+design, wire or train nodes. A sketch of what the file is to carry beyond today's keys:
 
 ```toml
-[[nodes]]
+plugins = ["leaky-bank", "random-features"]   # fronts n³ may build nodes from; a project's own plug-in by name
+
+[[inputs]]
 name = "light"
-type = "scalar-series"            # a node type n³ offers; n³ refuses one it does not
-input = "light"                   # an [[inputs]] name
-architecture = "nodes/light.toml" # the project's file: input window and encoding, layers of kinds n³ supports;
-                                  # trained by the project's own scripts with n³'s Python package
+kind = "photoresistor"
+range = [0, 4095]
+rate_hz = 10                      # how often it gives a reading (planned)
 
-[[resolvers]]
+[[outputs]]
 name = "led-1"
-task = 1
-listens_to = ["light"]            # node names: relations the protocol can carry
-corrections = "button-1"          # where its feedback comes from (the resolver's learning, experimental)
+classes = ["off", "on"]           # or a range, for a value
+when = "on-change"                # or every so many seconds
+to = "led-1"                      # the project's own name for where it goes
 
-[device]
-hosts = ["light", "led-1", "led-2"]   # checked against the board's RAM and the tick's budget
+[[feedback]]
+output = "led-1"
+from = "button-1"                 # a correction: "this decision was wrong"
+expected = "a few a day"          # sets how the reader learns; never a promise
+
+[budget]
+bytes = 65536                     # for n³ on this device: nodes, readers, shadows
+tick_share = 0.2                  # of each tick
+
+[[devices]]
+name = "board-a"
+inputs = ["light"]
+outputs = ["led-1", "led-2"]
+
 ```
 
-What n³'s tools are to refuse: a node type, layer kind or relation the spec does not have; a node or device beyond
-the board's limits (`N3_MAX_*`, RAM, the measured tick); names that do not resolve.
+What n³'s tools are to refuse: an output with no input that could serve it; feedback for an output not stated; a
+plug-in not registered, or none that takes an input's kind; a budget that cannot hold one node and its reader; names
+that do not resolve.
 
 ## Example
 

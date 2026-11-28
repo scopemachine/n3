@@ -1,305 +1,353 @@
 # n³'s architecture: the direction
 
-Written 21 Nov 2026, after a review of where n³ had drifted; rewritten 27 Nov 2026 from what serial-experiments had
-settled since. This is the direction, not the spec: `spec/` stays the authority for what runs, and each part below
-becomes spec through its experiment, spec first and tests before code. Decisions 24 to 29 (`docs/decisions.md`)
-record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every part is marked by how it stands:
-**settled** (runs agree, under a reader a device could have where accuracy is the claim), **open** (with the
-serial-experiments job that decides it) or **parked**.
+Rewritten 27 Nov 2026 around one split: **n³ starts at the units.** How a node turns what it senses into units is a
+plug-in's business; everything from the units on is n³'s. This is the direction, not the spec: `spec/` stays the
+authority for what runs, and each part becomes spec through its experiment, spec first and tests before code.
+Decisions 24 to 31 (`docs/decisions.md`) record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every
+part is marked by how it stands: **settled** (runs agree, under a reader a device could have where accuracy is the
+claim), **open** (with the serial-experiments job that decides it) or **parked**.
 
 ## 0. Why this document
 
-n³ was meant to be networks of small nodes that perceive, learn and repair themselves, and that together do more than
-any of them alone. What it had become, by 21 Nov 2026:
+n³ was meant to be networks of small nodes that perceive, adapt and repair themselves, and that together do more
+than any of them alone. It is still shaped by its first implementation: a conv classifier from
+`k-winners-taking-all`. Its kinds of encoder are written into n³'s source and spec, so a new kind of node means
+changing n³. Projects were to design and train their nodes, and ship them as bundles n³ checks layer by layer. Every
+node carries a head of its own, and nodes are typed by what the first ones were (imagery, sound).
 
-- **A conv classifier with operations around it.** The core was fixed to conv layers, inherited from
-  `k-winners-taking-all`, where they did well on digits and sound, and the first sensor that was not an image (the
-  photoresistor) was about to be bent into that core as an image of one row.
-- **A network that assumes clones.** The receiver averages codes unit by unit (`arithmetic.md` 7), peer deviation
-  compares them unit by unit (12) and the shim translates a newcomer into the group's code. All three need every
-  sender to share one code space, so different cores looked no better than clones: the architecture, not the
-  evidence, kept them cloned.
-- **Learning that happens on the host.** Cores, heads, calibrations and projections were all fitted on a PC.
-- **Experiments chosen because they were measurable, not because they led somewhere.**
+Nothing n³ does after the encoder needs any of that. The reader rescales and reads **units**; the structure rule
+scores **units**; relations predict **units**; the alarms, the stuck rule and the canaries watch **units**. The runs
+since 21 Nov say the same from the other side: the parts of a colony that adapt and hold up on a device are its
+reader and its membership, never the inside of its encoders. So n³ draws its line at the units, and holds it.
 
-The runs since (27 Nov 2026) moved the centre of gravity further than the first redirect did. The adapting parts of
-a colony that survive a reader a device could have are **its reader and its membership**, not its nodes' encoders:
-cheap, different, fixed nodes; a reader that rescales what they send and learns from corrections; and a structure
-rule that adds and removes whole nodes. So conv is one encoder kind, frozen as it is, and n³'s work goes to what
-comes after the units.
-
-**The test for every piece of work** (decision 29):
-
-1. Does it make a node more flexible on its own, or the network more of a whole?
-2. Does it run on a device, or end on real data?
-3. Is it something nobody else has, or a step that a thing nobody else has needs?
-4. Is it measured as a device would read it? A readout refitted every day on hundreds of labels is an oracle; it
-   may stand beside a device's reader, never instead of it.
+**The test for every piece of work** (decision 29): does it make a node more flexible alone or the network more of a
+whole; does it run on a device or end on real data; is it something nobody else has, or a step that such a thing
+needs; is it measured as a device would read it.
 
 ## 1. The claim
 
 > A network of small devices in which every node is a complete perceiver, and whose competence as a whole exceeds
 > the sum of its nodes because they **differ** and **relate**. The network adapts by changing **who is in it** and
-> **how it is read**, on the devices, with no gradients crossing it and no central trainer.
+> **how it is read**, on the devices, with no gradients crossing it and no central trainer. **Any way of sensing can
+> join**, because n³ asks of a node only what it sends.
 
-What would be new, as far as the literature checked on 21 Nov 2026 shows (section 9):
+What would be new, as far as the literature checked on 21 Nov 2026 shows (section 10):
 
-- **Structure decided by relations between physically separate nodes.** A node that its neighbours already explain,
-  or that no longer explains itself, leaves; a candidate that adds what the network lacks joins. Growth and pruning
-  are known within one network (SET, RigL, Growing Neural Gas); driving them by relations between devices is not.
-- **Diversity as a first-class property: degeneracy, not redundancy.** Many nodes that sample one world
-  differently, as a fly's ommatidia do. Clones are a special case.
-- **A node's published code as a contract.** What a node sends keeps its meaning; something new is learned by a new
-  node, not by rewriting a published one (open: `budding`).
+- **Structure decided by relations between physically separate nodes**: a node its neighbours already explain, or
+  that no longer explains itself, leaves; a candidate that adds what the network lacks joins.
+- **Degeneracy, not redundancy**: many nodes that sample one world differently, as a fly's ommatidia do.
+- **An open front**: encoders of any kind, by anyone, under one contract, in one colony.
+- **A node's published code as a contract**: what it sends keeps its meaning.
 - **Prediction error as the one currency** for sending, health and structure.
-- **Safety as what makes adaptation on the device possible**: the shadow core, the canaries and rollback.
+- **Safety as what makes adaptation on the device possible**: versions, the shadow, the canaries and rollback.
 
-## 2. Principles
-
-1. **Prediction error is the currency.** A node predicts its own next state and its neighbours' states. Its errors
-   decide when it sends, feed its alarms and train its predictors. Every check n³ has is already one of these
-   (section 3.4).
-2. **The architecture is the project's; the framework starts at the units.** A node's encoder is any kind whose
-   integer rule n³ can check. n³ owns what comes after the units: codes, standardisation, predictors, relations,
-   alarms, the reader, structure rules, safety, the device and the protocol.
-3. **Degeneracy, not redundancy.** Nodes differ in where and how they sample. Combining them keeps what each one
-   alone throws away. Codes are averaged only within a declared group of clones (settled: section 5).
-4. **Encoders are small and fixed; the colony adapts around them.** A node's encoder needs no training on the device
-   (leaky bank, random features) or is trained once on the host (conv), and is fixed once published. What adapts:
-   the reader (rebasing, corrections), the predictors and relations (integer LMS), and the membership (nodes added
-   and removed). No backpropagation on the device, none through the network (settled: sections 3.5, 4, 5).
-5. **Every change can be undone.** A structural step makes a new version, keeps the old one as its shadow, stays
-   within the canaries' drift and publishes a calibration update; otherwise it is rolled back. The canaries bound
-   how much a change moves the outputs; they do not tell a harmful change from a useful one (settled: section 4).
-6. **A node alone is complete.** Every feature works with zero neighbours. Neighbours add relations, which add
-   information, diagnosis and structure signals.
-7. **Bounded.** Every node has a byte budget and a per-tick operation budget, from its deployment. Growth is paid for
-   by pruning. Slow work is spread over ticks, as the canary check already is (decision 14).
-8. **Measured on a device's budget.** A claim about accuracy holds when a reader a device could have reads it: fitted
-   once, then rebased, corrected by the feedback that exists, or nothing.
-
-## 3. A node
+## 2. The split
 
 ```mermaid
 flowchart LR
-    world["World"] --> sampler["Sampler: where and how it looks (the node's view)"]
-    sampler --> enc["Encoder: any kind with a checked integer rule, fixed once published"]
-    enc --> units["Units (declared port)"] --> z["codes, z (standardised)"]
-    z --> self["Self predictor: next z"]
-    z --> rel["Relation predictors: a neighbour's z, with a delay"]
-    heard["Neighbours' messages"] --> rel
-    self & rel --> err["Prediction errors"]
-    err --> send["Send: when the self error is large"]
-    err --> alarms["Alarms: the alarm rule on each error"]
-    err --> fast["Fast learning: predictors and relations (integer LMS)"]
-    z --> readout["Readouts (optional): the node's own decisions, learnt from corrections"]
-    send --> msg[["ports message: codes and a surprise byte"]]
-    err --> worth["Its worth to the colony: structured novelty (section 4)"]
+    subgraph PROJECT["A project states: its deployment file"]
+        IN["inputs: kind, range, rate, place"]
+        OUT["outputs: the decisions it wants, when, where"]
+        FB["feedback: corrections, for which output"]
+        TB["timing and budget, per device"]
+    end
+    subgraph FRONT["Plug-ins, by anyone: a node's front"]
+        SA["sampler: bytes to bytes (a view)"]
+        EN["encoder: bytes to units (a declared port)"]
+    end
+    subgraph N3["n³: everything from the units on"]
+        Z["codes: standardised, rebased"]
+        PR["predictors and relations: the errors"]
+        HE["health: alarms, stuck, liveness, canaries"]
+        RE["the reader: decisions from codes, learnt from feedback"]
+        ME["membership: which nodes exist"]
+        SF["safety: versions, shadow, rollback"]
+        PC["protocol and clock"]
+    end
+    IN --> SA --> EN --> Z
+    Z --> PR & HE & RE & ME
+    FB --> RE
+    RE --> OUT
+    ME -. "proposes and retires nodes" .-> EN
+    TB -. "budgets" .-> ME
 ```
 
-### 3.1 The sampler: the node's view
-
-What part of the world the node sees and how: its placement, and a transformation (a crop, a blur, a log-polar warp,
-one colour channel, a time constant for a scalar stream). The bundle declares it, so a reader and the node's
-neighbours know how this node differs from them. **Settled:** the view decides what a node adds (colour views and two
-eyes bring what one luminance view cannot: serial-experiments `scaling`). Later the sampler can be active: the fly's
-photoreceptors contract to sample finer than their spacing (Juusola 2017) and in mirror image between the eyes to see
-depth (Kemppainen 2022).
-
-### 3.2 The encoder: any kind n³ can check, fixed once published
-
-The encoder turns the sampler's bytes into units. It declares its port (units, segments, the largest value of
-each), and n³ uses nothing else. **Settled:** cheap kinds compete and none wins everywhere (digits pick prototypes,
-sound the leaky bank, glyphs conv: `genomes`); cheap untrained nodes beat trained ones of the same bytes, and
-differences scale where numbers do not (`scaling`).
-
-| Kind | Rule | Training | Fits |
+| Party | Owns | Through | n³ checks |
 | --- | --- | --- | --- |
-| leaky bank | integrators `m += (x − m) >> s` at several time constants, and jitter around them | none | scalar streams, counters |
-| random features | fixed int8 random projections with ReLU | none | any stream |
-| prototype | units are stored prototypes, activation from an integer distance | open: fixed, or move the winner on the device | any vector stream |
-| conv | today's layers (`arithmetic.md` 3-4) | on the host, once; frozen as it is | images, spectrograms |
+| **n³** | standardisation, codes, rebasing, predictors and relations, health, the reader, membership, safety, the protocol, the clock | its spec, its runtimes (Python, C), its golden vectors | itself, bit for bit across runtimes |
+| **A plug-in author** | how bytes become a view (a sampler) or units (an encoder): conv, a leaky bank, random features, prototypes, anything | the **front contract** (section 4), registered without changing n³ | its behaviour at the boundary: declared port and ranges, budget, determinism, its own vectors |
+| **A project** | what is sensed, what is decided, what feedback exists, how fast, within what budget, on which devices | the **deployment file** (section 3) | the file: stated, in range, within the boards' limits |
 
-A probe on the board's real light (21 Nov 2026) ran a leaky bank of 8 integrators and 2 jitter measures: 40 bytes of
-state, no training, no window buffer. It caught every switch and covering, marked dawn as hours of gradual change
-and separated lamp from daylight by its jitter. A probe, not a result: its thresholds were set looking at the data.
-It is why the light node is a leaky bank.
+**Settled** that n³'s side needs nothing but units: every mechanism the runs kept reads codes alone (sections 5-6).
+What a plug-in can and cannot be trusted to do is the price of the split (section 4, "What the split costs").
 
-### 3.3 Predictors and relations
+## 3. What a project states
 
-- **Self predictor:** the node's next z from its present z (and a few past ones): int8 linear, fitted on the device.
-  With the predictor "z stays as last sent" its error is today's send-on-change distance (`arithmetic.md` 11), so the
-  present rule is the zero-order case.
-- **Relation:** a predictor of a neighbour's z from the node's own z, with a delay d (0 for the same moment): int8
-  linear, `mean`, `matrix`, `mult`, `shift` as the cross-modal projection already has (12). One primitive for every
-  kind of relation:
+The deployment file is the project's whole interface to n³. Rules as now (`spec/deployment.md`): TOML, times in
+seconds, never ticks; what is not stated is absent, never defaulted; n³ reads only its own keys.
+
+| The project states | For example | n³ derives |
+| --- | --- | --- |
+| **inputs**: kind, range, rate, rest range, placement | a photoresistor, 0-4095, 10 Hz, on board A | which samplers and encoders can serve it; the stuck rule; rebasing's window |
+| **outputs**: each decision wanted, its classes or values, when it is needed, where it goes | LED 1 on or off, on change, to its pin | a reader per output |
+| **feedback**: which corrections exist, for which output, how often | button 1 corrects LED 1, a few presses a day | how the reader learns |
+| **timing**: reaction time, tick | confirm a change within 30 s; 100 ms ticks | alarm windows, step budgets |
+| **budget**: bytes, operations per tick (later energy), per device | 64 KB, 20 ms of 100 | how many nodes, which candidates fit |
+| **devices**: which board has which inputs and outputs | board A: light, LED 1, LED 2 | where nodes and readers run |
+| **plug-ins** offered | `leaky-bank`, `random-features` | the candidates membership may try |
+
+A project does not design nodes, wire them or train them. It may offer a plug-in of its own (an encoder trained on
+its data, say) as one more candidate; n³ treats it as any other.
+
+## 4. The front contract: samplers and encoders as plug-ins
+
+A node's front is a sampler and an encoder. Both are plug-ins under one contract; n³ ships a standard set under the
+same contract and holds no kind in its own source.
+
+**A plug-in declares:**
+
+- its identity: a name, a version, and the hash of its parameters (a published front is a contract: same identity,
+  same behaviour);
+- what it takes: an input kind (scalar stream, vector, image, sound) and shape;
+- what it gives: a sampler, bytes of a declared shape; an encoder, its **ports** (units per port, the largest value
+  of each);
+- its sizes: parameter bytes and state bytes, fixed;
+- its cost: operations per step, worst case.
+
+**A plug-in provides:**
+
+- `init(parameters, state)`; `step(input, state) → output`: deterministic, integer at its output, within the declared
+  ranges, using only the buffers n³ hands it, no allocation;
+- optionally `propose(seed) → parameters`: a new candidate of its kind, so membership can try nodes on the device (a
+  leaky bank's time constants, random features' projections; a trained conv can only offer variants it shipped with);
+- optionally `learn(target, input, state, parameters)`: move towards a code n³ supplies. Used only if budding or
+  teaching show they pay (section 6.5); n³ decides when and towards what, the plug-in how;
+- its own golden vectors: inputs and the outputs they must give.
+
+**n³ checks**, at the boundary:
+
+- a conformance harness runs the plug-in on its vectors in every runtime it claims, bit for bit;
+- at run time, an output outside its declared range is an error and an alarm, never a crash (robustness rules);
+- the worst tick is measured with the plug-ins in place, as now;
+- parameters and state are **opaque**: n³ versions, signs, stores and rolls them back without reading them.
+
+In the bundle, a node's front is a generic header (identity, ports, sizes, cost) and an opaque blob; a runtime that
+lacks the plug-in refuses the bundle, naming it. In C a plug-in registers as a table of functions linked in; in Python
+by a registration call. No plug-in needs a change to n³.
+
+**The standard set** (n³ ships them; all **settled** as worth having by the runs, none as best everywhere: `genomes`,
+`scaling`):
+
+| Plug-in | Front | Trained | `propose` |
+| --- | --- | --- | --- |
+| leaky bank | integrators `m += (x − m) >> s` at several time constants, and jitter | none | time constants from a seed |
+| random features | fixed int8 random projections with ReLU | none | projections from a seed |
+| prototype | integer distance to stored prototypes | open | prototypes drawn from recent input |
+| conv | today's layers, frozen as they are | once, on a host | variants it shipped with |
+| standard samplers | crop, blur, one colour channel, log-polar, frame difference; for a scalar stream, time constants and differences | none | parameters from a seed |
+
+**Settled** for fronts: cheap untrained fronts beat trained ones of the same bytes, and differences scale where
+numbers do not (32 different cheap nodes 0.665 against 32 siblings 0.521, `scaling`); the view decides what a node
+adds (`scaling`). A probe on the board's light (21 Nov 2026) ran a leaky bank of 40 bytes with no training that
+caught every switch and covering; a probe, not a result.
+
+**What the split costs.** n³ promised bit-exact runtimes and robustness for every kind because it owned every rule.
+Now it promises them for its own side, and for a plug-in only what the boundary enforces: declared ranges, n³'s
+buffers, a measured budget, the plug-in's own vectors. A careless plug-in can still overrun a tick; the watchdog and
+the measured worst tick catch it, nothing prevents it outright. That is the price of an open front, and the reason
+the standard set ships with n³.
+
+## 5. A node, as n³ sees it
+
+```mermaid
+flowchart LR
+    front["Front (plug-ins): sampler and encoder"] --> units["Units (declared ports)"]
+    units --> z["Codes, z: standardised by the published calibration"]
+    z --> self["Self predictor: next z"]
+    z --> rel["Relation predictors: a neighbour's z, with a delay"]
+    heard["Neighbours' codes"] --> rel
+    self & rel --> err["Prediction errors"]
+    err --> send["Send when the self error is large"]
+    err --> alarms["Alarms: the alarm rule on each error"]
+    z --> msg[["Message: codes and a surprise byte"]]
+    z --> worth["Its worth to the colony (section 6.5)"]
+```
+
+### 5.1 Codes
+
+Units become codes by the node's published calibration (decision 4): standardised, packed two per byte, sent as now.
+The calibration is part of the node's published contract; it changes only through a structural step, with a
+calibration update so receivers rebuild their tables.
+
+### 5.2 Predictors and relations
+
+- **Self predictor:** the node's next z from its present z: int8 linear, fitted on the device. With "z stays as last
+  sent" its error is today's send-on-change distance (`arithmetic.md` 11), its zero-order case.
+- **Relation:** a predictor of a neighbour's z from the node's own z, with a delay d: int8 linear (`mean`, `matrix`,
+  `mult`, `shift`, as the cross-modal projection has, 12). One primitive for every relation:
 
 | Relation | The predictor | Today |
 | --- | --- | --- |
 | redundant (clones) | identity, d = 0 | peer deviation |
-| same event, another view or sense | learned projection into a shared space, d = 0 | cross-modal distance (CCA) |
+| same event, another view or sense | learned projection into a shared space, d = 0 | cross-modal distance |
 | linked in time or by cause | learned map, d > 0 | not specified |
 | independent | none | the node's own checks |
 
-**Settled:** predicting only its own future teaches a node only what changes slowly (`currency`); signals between
-nodes carry what a node alone cannot. Relations, not self-prediction, are the learning signal between nodes.
+**Settled:** predicting only its own future teaches only what changes slowly (`currency`); signals between nodes
+carry what a node alone cannot. Predictors learn by integer LMS, one step per event, bounded per tick; **open**: its
+stability in fixed point over months (a measurement before the spec).
 
-### 3.4 What the errors do
+### 5.3 What the errors do
 
-| Mechanism today | As a prediction error | What it measures (settled) |
+| Mechanism | As a prediction error | What it measures (settled) |
 | --- | --- | --- |
 | send on change | self error against "as last sent" | change |
-| novelty | residual of z outside its own subspace | new input structure: it jumps for a view given back, stays flat for a sensor wearing out, and does not move for a kind of thing the node codes like the others (`adapt`, `budding`'s probe). Not damage, not "something new" |
+| novelty | residual of z outside its own subspace | new input structure: it jumps for a view given back, stays flat for a sensor wearing out and for a kind of thing coded like the others (`adapt`, `budding`'s probe) |
 | stuck input | error exactly zero against "as the last input" | a stuck sensor |
 | peer deviation | relation error, identity | a clone that departs |
 | cross-modal distance | relation error, projection | a sense that departs |
-| canaries | error against recorded outputs | how far a change moved the outputs, not whether it hurt (`life`, `adapt`) |
+| canaries | error against recorded codes | how far a change moved what a node sends, not whether it hurt (`life`, `adapt`) |
 | liveness | error predicting a sender's next gap | silence |
 
-The alarm rule (13) stays as it is and runs on any of them.
+The alarm rule (13) runs on any of them, unchanged.
 
-### 3.5 Fast learning on the device
+### 5.4 A node alone
 
-- **Readouts from corrections:** mistake-driven, as the perceptron: a correction ("wrong") is a mistake with a known
-  right answer, silence is no update. **Settled:** a readout fitted once and corrected on its mistakes, 20
-  corrections a task a day, read better than a readout refitted every day on 600 labelled moments a task (`meaning`).
-  Feedback goes to the reader first: sent to the nodes it added 0.2 points and drift (`system`).
-- **Predictors and relations:** integer least mean squares on z, one step per event, a step size from the deployment,
-  bounded and spread over ticks. **Open:** stability in fixed point over months of a stream (measure first).
-- **Calibration in place:** as now (decision 4); the receiver's rebasing (section 5) is its counterpart on the side
-  that reads.
+Every feature works with zero neighbours (decision 10): a node with a reader over its own codes is a complete
+perceiver, with its self predictor, its alarms and its safety. Neighbours add relations, which add information,
+diagnosis and structure signals.
 
-### 3.6 The message
+## 6. The colony, as n³ runs it
 
-As now (header, codes, two per byte), plus a surprise byte: the self error, scaled like confidence, as information
-a reader may use. When a node's published code changes (a structural step), it publishes a calibration update and
-receivers rebuild their tables, as after any core change today (protocol kind 3).
+### 6.1 Relations replace groups (settled)
 
-## 4. Structure: membership, not units
+The receiver averages codes unit by unit only within a declared group of clones. Different senders are combined by
+concatenation, by projection into a shared space, or at the level of decisions. Never by averaging codes that mean
+different things: averaging features across different nodes cost in every growing colony that tried it (`adapt`).
+Links are drawn at random (k neighbours, 2 to start), kept, and redrawn when one leaves: learned wiring read at or
+below random in every test, while hearing some sources mattered (`assembly`, `sweep`, `adapt`, `audit`).
 
-The colony's slow time scale. A node's encoder stays as published; the colony changes which nodes it has.
+### 6.2 The reader: outputs from codes, learnt from feedback
+
+A reader per declared output reads the codes of the nodes it hears and decides. **Settled** (`meaning`):
+
+- **rebasing**: it standardises each sender's units by their recent statistics before reading, so a change that
+  moves every moment alike (dim light, a sensor's gain) is taken away; with it a readout fitted once read a fixed
+  colony as well as one refitted every day on thousands of labels, and lost nothing on ordinary days. 32 numbers a
+  node;
+- **corrections**: it learns from corrections on its mistakes (mistake-driven, as the perceptron: a correction is a
+  mistake with a known right answer, silence is no update); 20 corrections a task a day read better than a readout
+  refitted daily on 600 labelled moments a task. A newcomer gets weights of its own, learnt the same way. **Feedback
+  goes to the reader first**: sent to the nodes, it added little and moved them.
+
+**Open:** rebasing by running statistics (a device's, trailing a change) against a day's batch; and **where the
+reader sits**: one reader of every code, every node voting, or each device reading its own nodes and the devices
+voting (`diagnosis`).
+
+### 6.3 Health
+
+The alarm rule on every error (5.3), liveness, the stuck rule, quarantine and blame as specified, all on codes and
+gaps. Health is an output too: events and a health card, for the project and for the colony.
+
+### 6.4 Safety
+
+Every change to what a node sends (a new front, a new calibration, a structural step) makes a new version, keeps the
+old one as its shadow, stays within the canaries' drift and publishes a calibration update, or it is rolled back. A
+front's parameters and state are opaque blobs, so the machinery is the same for every plug-in. **Settled:** the
+canaries bound how far a change moves what a node sends; telling a harmful change from a useful one is a separate
+question, between nodes (`diagnosis`).
+
+### 6.5 Membership: the colony chooses its nodes
+
+The colony's slow time scale: a node's front stays as published; the colony changes which nodes it has.
 
 ```mermaid
 flowchart TB
     night["Night"] --> score["Each node's worth: predicted by its own past, not by its neighbours"]
     score --> due{"A node below the bar two nights running?"}
-    due -- yes --> act["Act on it: remove, move, quarantine or resample (open: diagnosis)"]
-    due -- no --> grow{"A candidate (another view, another kind) clearly better than the weakest?"}
+    due -- yes --> act["Act on it (open: remove, move, quarantine or resample)"]
+    due -- no --> grow{"A candidate clearly better than the weakest?"}
     grow -- yes --> swap["Grow or swap"]
     grow -- no --> keep["Nothing tonight"]
-    act --> step["One step a night, through the shadow and the canaries"]
+    act --> step["One step a night, through the safety machinery"]
     swap --> step
 ```
 
+**Candidates** are fronts the colony could add: a sampler and an encoder from the plug-ins the project offers, with
+parameters from `propose`, within the device's budget.
+
 **Settled:**
 
-- **The rule: structured novelty**, `R²(own past → now) × (1 − R²(neighbours → now))`. With no labels it grew colonies
-  4.8 points over a fixed population of the same bytes and 7.4 over random structure, within 1-1.5 of a rule with
-  labels, under 10 of 12 settings (`assembly`, `sweep`). It also **repairs**: after a change in the world it kept
-  the colony 1.0-2.5 points above itself frozen, and it removed the nodes on a blind camera, a slowly worn one, and
-  colour views
-  made redundant by grey, with no labels and no detector (`adapt`).
-- **One structural step a night**, fixed: one is as good as three, and steps driven by surprise add nothing (`sweep`,
-  `adapt`).
-- **Links are random and kept** (decision 28): each node relates to k neighbours drawn at random, redrawn when one
-  goes. Learned wiring read at or below random in every test, while hearing some sources mattered (`assembly`,
-  `sweep`, `adapt`, `audit`).
-- **Every step is a core change** (principle 5).
+- **The rule, structured novelty:** `R²(own past → now) × (1 − R²(neighbours → now))`, on codes. With no labels it grew
+  colonies 4.8 points over a fixed population of the same bytes and 7.4 over random structure, within 1-1.5 of a
+  rule with labels, under 10 of 12 settings (`assembly`, `sweep`). It also **repairs**: after a change in the world
+  it kept the colony 1.0-2.5 points above itself frozen, and it removed the nodes on a blind camera, on a slowly worn
+  one, and colour views made redundant by grey, with no labels and no detector (`adapt`).
+- **One structural step a night**, fixed (`sweep`, `adapt`).
 
-**Open, with the job that decides it:**
+**Open:** the rule's scope (a device's own nodes, or those and a few relations to other devices) and the action on
+a failing node (`diagnosis`); whether something new is learnt by a new node that buds from the one that reads it
+best, by every node, or by the reader alone (`budding`; its trigger is feedback naming something never seen, since no
+label-free signal saw a withheld class).
 
-- **The scope** of "neighbours": the device's own nodes, or those plus a few relations to other devices; and **the
-  action** on a failing node (remove and give its place to another device, quarantine until it scores again, or
-  move it to another view): `diagnosis`.
-- **Something new by a new node** (a node buds: a copy learns the new thing, the parent keeps its meaning, the rule
-  decides who stays), against teaching every node or the reader alone: `budding`. Its trigger is feedback that names
-  something never seen, since no label-free signal saw a withheld class in that world.
-- **Death by damage** (a node that predicts its next moment worse than its own past did) against the rule's inward
-  half doing the same job: `diagnosis`.
+**Parked:** fronts that learn on the device (`learn`), until a run shows that changing a published front pays on a
+device (`budding`, `gate`, `transfer`); nodes that divide across devices.
 
-**Parked:** growing and pruning units inside a node's encoder; a node whose encoder learns on the device (slow
-learning); bundles that divide across devices. They move if `budding`, `gate` or `transfer` show that changing a
-published encoder pays on a device.
+### 6.6 Protocol and clock
 
-## 5. The network as a whole
+What travels: codes, surprise, calibrations, decisions, heartbeats, and later bundles (signed, once the security
+design exists). Never gradients, never a front's insides. The device and its Rhythm Machine keep the clock: one tick
+per device, sub-rhythms for nodes with other time windows later, entrainment between devices when radios join.
 
-**Relations replace groups (settled).** The receiver averages unit by unit only within a declared group of clones.
-Different senders are combined by concatenation, by projection into a shared space (the reserved message kind 4), or
-at the level of decisions. Never by averaging codes that mean different things: averaging features across different
-nodes cost in every growing colony that tried it (`adapt`).
-
-| Mechanism | Status |
-| --- | --- |
-| Complementarity: different samplers keep what each invariance drops | **settled**: 32 different cheap nodes 0.665 against 32 siblings 0.521; diversity beyond what complements buys nothing (`scaling`, four series) |
-| Relational quantities: depth and motion exist only between views | **settled** for depth from two eyes (`scaling`) |
-| Co-learning without labels | **open**: averaging-based forms cost in a growing colony; the relation form (each node predicts its peers' codes) reads as well or better, and adds nothing over a node anchored to its published self (`audit`, `meaning`) |
-| Teaching: an elder's outputs as a newcomer's target | **settled** as a cheap start for a newcomer (beats 200 labels, `teaching`); read only by a daily-refitted readout so far |
-| Diagnosis by broken relations | **open**: `diagnosis` |
-
-**The reader.** It reads units (and surprise bytes, relation errors and health where they help) and decides. Two
-things settled (`meaning`):
-
-- **Rebasing:** it standardises each sender's units by their recent statistics before reading, so a change that
-  moves every moment alike (dim light, a sensor's gain) is taken away: with it a readout fitted once read a fixed
-  colony as well as a readout refitted daily on thousands of labels, and lost nothing on ordinary days. 32 numbers a
-  node.
-- **Corrections:** it learns its readout from corrections on its mistakes (3.5); a newcomer gets weights of its own,
-  learnt the same way.
-
-**Open:** whether rebasing by running statistics (a device's, trailing a change) holds what rebasing by a day's batch
-showed, and **where the reader sits**: one reader of every code, every node voting, or each device reading its own
-nodes and the devices voting (`diagnosis`).
-
-**What travels:** codes, surprise, calibrations, decisions, heartbeats, and later bundles (signed, once the security
-design exists). Never gradients.
-
-## 6. What stays, what changes, what is parked
+## 7. What stays, what changes, what is parked
 
 | Stays | Changes | Parked |
 | --- | --- | --- |
-| integer rules, spec first, golden vectors, bit-exact runtimes | the conv core becomes one encoder kind behind a declared port, frozen | encoders that learn on the device |
-| codes, z, published calibration, the alarm rule | the head becomes an optional readout on a declared port, learnt from corrections | units grown inside a node |
-| shadow, canaries, rollback, the input check | unit-by-unit averaging only within a group of clones | nodes that divide across devices |
-| liveness, the device and its Rhythm Machine, the port layer | the reader rebases each sender's units and learns from corrections | training a conv core from scratch on the host |
-| deployment files and derived settings (decisions 16, 21, 23) | peer deviation and cross-modal distance become relations; delayed relations join them | |
-| a node alone is complete (decision 10) | the colony adapts by membership: nodes added and removed by structured novelty, one step a night; links random and kept | |
+| integer rules on n³'s side, spec first, golden vectors, bit-exact runtimes | encoder kinds leave n³'s source: fronts are plug-ins under one contract; conv is the first, frozen | fronts that learn on the device |
+| codes, z, published calibration, the alarm rule | the per-node head becomes a reader over one or more nodes' codes, one per declared output | nodes that divide across devices |
+| shadow, canaries, rollback, the input check, now over opaque blobs | the project states its boundary (outputs, feedback, budget, devices); n³ builds the inside | training a conv front from scratch on the host |
+| liveness, the device and its Rhythm Machine, the port layer | peer deviation and cross-modal distance become relations; delayed relations join them | |
+| deployment files and derived settings (decisions 16, 21) | the reader rebases each sender's units and learns from corrections | |
+| a node alone is complete (decision 10) | the colony adapts by membership, one step a night; links random and kept | |
 
-## 7. Order of work
+## 8. Order of work
 
-Each step is spec, vectors from procedural inputs, Python, C, tests first.
+Each step is spec, vectors, Python, C, tests first.
 
-1. **The encoder interface:** a core section that names its kind and declares its port; the head an optional
-   readout on a declared port. Conv moves behind it with `node_v1` unchanged bit for bit.
-2. **Encoder kinds that need no training:** the leaky bank first (the light node), then random features.
-3. **The reader:** rebasing of each sender's units by running statistics, and a readout learnt from corrections.
-4. **Relations and the self predictor:** peer deviation and cross-modal distance re-expressed as relations with their
+1. **The front contract and its registry:** the contract, the generic front header and opaque blob in the bundle,
+   the conformance harness; conv moved out of n³'s source behind it as the first plug-in, its units unchanged bit
+   for bit.
+2. **The project boundary:** the deployment file's outputs, feedback, budget and devices; n³'s tools build a node,
+   its reader and its device from it.
+3. **The standard plug-ins that need no training:** leaky bank and random features, with `propose`; the standard
+   samplers.
+4. **The reader:** rebasing by running statistics, corrections on mistakes, one reader per declared output.
+5. **Relations and the self predictor:** peer deviation and cross-modal distance re-expressed as relations, their
    vectors unchanged; the delay; the surprise byte; send on self error.
-5. **Membership:** structured novelty per node, one step a night, through the shadow and the canaries. Its scope and
-   actions after `diagnosis`; new nodes for new things after `budding`.
-6. **The network:** random links that are kept; where the reader sits after `diagnosis`.
+6. **Membership:** structured novelty over candidates from `propose`, one step a night, through the safety machinery;
+   its scope and actions after `diagnosis`, new nodes for new things after `budding`.
+7. **The network:** random links that are kept; where the reader sits after `diagnosis`.
 
-light-habit stays the first real board, the test bed of a node alone: a leaky-bank light node and a reader per LED
-learning from presses, on a real stream.
+light-habit stays the first board: one input, its leaky-bank node, a reader per LED learning from presses, all built
+by n³ from light-habit's deployment file.
 
-## 8. Open questions
+## 9. Open questions
 
 | Question | Decided by |
 | --- | --- |
 | Where the reader sits: one reader of every code, every node voting, or per-device readers voting | serial-experiments `diagnosis` |
 | Rebasing by running statistics on a device, against a day's batch | `diagnosis` |
-| The scope of the structure rule (device, device plus relations) and the action on a failing node | `diagnosis` |
-| Something new learnt by a new node (budding), by every node, or by the reader alone | `budding` |
-| Whether a node should skip learning when the world shifted, and whether node learning pays on a device at all | `gate`, then `transfer` (a world whose new things are new to the nodes) |
-| Integer LMS stability over months of a stream | a measurement on recorded streams, before specifying |
-| How receivers and relations re-fit after a published code changes | partly answered: anchor to the published self, rebase at the receiver; the rest with membership |
-| A unit's use by neighbours, which its node cannot see | redundancy alone (what a node hears) may be enough: the structure rule needs nothing to travel back |
-| Budgets: operations of a structure step per tick, flash wear | measured on the board |
-| Active sampling: when a jittering sampler pays for its energy | later |
+| The structure rule's scope and the action on a failing node | `diagnosis` |
+| Something new learnt by a new node, by every node, or by the reader alone | `budding` |
+| Whether a node should skip learning when the world shifted, and whether changing a front pays on a device at all | `gate`, then `transfer` |
+| Whether the standard samplers and encoders give membership enough to choose from on real streams | light-habit's board; `transfer` |
+| Integer LMS stability over months of a stream | a measurement on recorded streams |
+| How a plug-in states its worst case so n³ can budget before measuring | with the first plug-ins beside conv |
+| Budgets: a structure step's operations per tick, flash wear | measured on the board |
 
-## 9. Prior art and where n³ differs
+## 10. Prior art and where n³ differs
 
-Checked on 21 Nov 2026; a search, not a survey. Nothing found combined growth and pruning decided by relations
-between separate devices, with integer rules and rollback.
+Checked on 21 Nov 2026; a search, not a survey.
 
 | Work | What it does | Where n³ differs |
 | --- | --- | --- |
@@ -309,30 +357,29 @@ between separate devices, with integer rules and rollback.
 | Structural plasticity on BrainScaleS-2 (2019) | local rewiring on one analog chip | across devices, with health checks and rollback |
 | Deep ensembles (Fort et al. 2019) | diversity from random seeds, outputs averaged centrally | diversity from sampling, combined by relations |
 | Co-training (Blum and Mitchell 1998) | two views label each other, one machine | many views, on devices, through relations |
-| Xiao et al. 2021 | one backbone, a head per invariance, concatenated | the invariances spread over separate nodes and devices |
 | Degeneracy (Edelman and Gally 2001) | different elements, same function, as biology's robustness | taken as a design rule for a network of devices |
-| Batch-norm adaptation to a new domain (AdaBN; from memory) | re-estimate normalisation statistics on the new domain's data | the same idea at the reader, per sender, from running statistics on a device |
+| Batch-norm adaptation to a new domain (AdaBN; from memory) | re-estimate normalisation statistics on the new domain | at the reader, per sender, from running statistics on a device |
+| Operator registries in embedded inference runtimes (from memory) | kernels registered into one model's interpreter | whole fronts registered into a colony, checked at their boundary, versioned and rolled back |
 
 References: Juusola et al., eLife 6:e26117 (2017); Kemppainen et al., PNAS 119:e2109717119 (2022); Krogh and
-Vedelsby, NIPS 7 (1995); Xiao, Wang, Efros and Darrell, ICLR (2021); Fort, Hu and Lakshminarayanan, arXiv:1912.02757;
-Padmanabhan and Urban, Nat. Neurosci. 13:1276 (2010); Perez-Nieves et al., Nat. Commun. 12:5791 (2021); Edelman and
-Gally, PNAS 98:13763 (2001); Blum and Mitchell, COLT (1998); Mocanu et al., Nat. Commun. (2018); Evci et al., ICML
-(2020); Fritzke, NIPS 7 (1995); Lin et al., NeurIPS (2022); Billaudelle et al., arXiv:1912.12047. From memory, not
-checked in this session: AdaBN (Li et al.), neural superposition (Kirschfeld 1967), the Hassenstein-Reichardt motion
-detector.
+Vedelsby, NIPS 7 (1995); Fort, Hu and Lakshminarayanan, arXiv:1912.02757; Padmanabhan and Urban, Nat. Neurosci.
+13:1276 (2010); Perez-Nieves et al., Nat. Commun. 12:5791 (2021); Edelman and Gally, PNAS 98:13763 (2001); Blum and
+Mitchell, COLT (1998); Mocanu et al., Nat. Commun. (2018); Evci et al., ICML (2020); Fritzke, NIPS 7 (1995); Lin et
+al., NeurIPS (2022); Billaudelle et al., arXiv:1912.12047. From memory, not checked in this session: AdaBN (Li et
+al.), operator registries such as TensorFlow Lite Micro's, neural superposition (Kirschfeld 1967), the
+Hassenstein-Reichardt motion detector.
 
-## 10. One life, four loops
+## 11. One life, four loops
 
-The mechanisms above form one structure, not a list: **a colony lives through four nested loops, driven by one
-currency (prediction error), within one budget (bytes and operations), under one guard (the shadow and the
-canaries).**
+**A colony lives through four nested loops, driven by one currency (prediction error), within one budget (bytes and
+operations), under one guard (versions, the shadow and the canaries)**, and none of them looks inside a front.
 
 | Loop | When | What changes | Stands |
 | --- | --- | --- | --- |
-| tick | every tick | nothing is learnt: nodes perceive, predict themselves and their neighbours, send on surprise | the protocol as it is; relations to come (section 7, 4) |
-| day | per event | the reader: rebasing, corrections on mistakes; predictors and relations by LMS | settled for the reader (`meaning`); open for LMS in fixed point |
+| tick | every tick | nothing is learnt: fronts sense, nodes predict themselves and their neighbours, send on surprise | the protocol as it is; relations to come |
+| day | per event | the readers (rebasing, corrections on mistakes); predictors and relations by LMS | settled for the reader (`meaning`); open for LMS in fixed point |
 | night | when idle | the membership: one structural step through the guard | settled for the rule (`assembly`, `sweep`, `adapt`); scope and action open (`diagnosis`) |
-| generation | across nodes | newcomers: candidates of other views and kinds, taught by their elders; children for something new | teaching settled as a start; budding open (`budding`) |
+| generation | across nodes | candidates proposed by the plug-ins; newcomers; children for something new | candidates by `propose` to build; budding open (`budding`) |
 
 A mechanism that adds nothing to the others under several conditions leaves the structure; one that a run shows
 pays joins it. The serial-experiments series hold the evidence; this section changes with it.

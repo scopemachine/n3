@@ -10,9 +10,9 @@ Three kinds of part: a **node** perceives (one sensor stream in, one small messa
 one radio and one clock, and its **Rhythm Machine** gives them one tick and one heartbeat. A device with one node is
 a complete system; the network is an extension (`docs/diagrams.md`, section 3).
 
-Where it is going: [docs/architecture.md](docs/architecture.md) (the direction: small fixed encoders of any kind,
-prediction error as the currency, nodes that differ and relate, and a colony that adapts through its reader and its
-membership). Where
+Where it is going: [docs/architecture.md](docs/architecture.md) (the direction: n³ starts at the units. A node's
+front is a plug-in of any kind under one contract; a project states its inputs, outputs, feedback, timing and
+budget; n³ builds and runs the rest: codes, relations, the reader, health, membership and safety). Where
 things stand: [docs/ROADMAP.md](docs/ROADMAP.md) (what v0 is for, now and parked) and
 [docs/decisions.md](docs/decisions.md) (what was decided and why). Spec sections are labelled stable or experimental.
 

@@ -44,4 +44,6 @@ static inline int n3_open_section(n3_cursor_t *c, const uint8_t *bundle, size_t 
  * int32. Bundles that break it are refused. */
 int n3_bias_fits(int32_t bias, uint32_t terms, uint64_t largest_term);
 
+void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES]);
+
 #endif /* N3_INTERNAL_H */

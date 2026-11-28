@@ -1,6 +1,6 @@
 """The bundle (spec/bundle.md): a node, a receiver or a resolver as bytes."""
+import hashlib
 import struct
-import zlib
 from dataclasses import dataclass, fields
 
 import numpy as np
@@ -18,7 +18,7 @@ from n3.receiver import Receiver, SenderTable
 
 MAGIC, FORMAT_VERSION = b"N3B\0", 1
 _CONTAINER, _SECTION = struct.Struct("<4sHH"), struct.Struct("<HHI")
-_FRONT, _FRONT_PORT = struct.Struct("<HBB24sIBBBBIII"), struct.Struct("<BBHI")
+_FRONT, _FRONT_PORT = struct.Struct("<HBB24s32sBBBBIII"), struct.Struct("<BBHI")
 _PORTS, _PORT, _SEGMENT = struct.Struct("<B3x"), struct.Struct("<BBH"), struct.Struct("<HHB3x")
 _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
 _HEAD, _POLICY, _SELF = struct.Struct("<BBHHBx"), struct.Struct("<BBBBIHHHBB"), struct.Struct("<H2x")
@@ -56,23 +56,23 @@ class _Reader(Cursor):
 
 def _write_front(front):
     d, name = front.declared, front.plugin.name.encode("ascii")
-    out = _FRONT.pack(front.plugin.version, len(name), 0, name, front.crc, *d.input_shape, len(d.ports),
+    out = _FRONT.pack(front.plugin.version, len(name), 0, name, front.digest, *d.input_shape, len(d.ports),
                       d.scratch_bytes, d.cost, len(front.blob))
     return out + b"".join(_FRONT_PORT.pack(p.port_id, 0, p.units, p.largest) for p in d.ports) + front.blob
 
 
 def _read_front(r):
-    """bundle.md, 2; front.md, 4: a well-formed header, the blob's CRC, a registered plug-in that opens the blob, and
-    declarations equal to the header's."""
-    version, name_length, reserved, name, crc, h, w, c, n_ports, scratch, cost, blob_length = r.take(_FRONT)
+    """bundle.md, 2; front.md, 4: a well-formed header, the blob's digest, a registered plug-in that opens the blob,
+    and declarations equal to the header's."""
+    version, name_length, reserved, name, digest, h, w, c, n_ports, scratch, cost, blob_length = r.take(_FRONT)
     ports = [r.take(_FRONT_PORT) for _ in range(n_ports)]
     blob = r.rest()
     if not 1 <= name_length <= len(name) or reserved or any(name[name_length:]) or any(p[1] for p in ports):
         raise ValueError("bundle: a malformed FRONT header")
     name = name[:name_length].decode("latin-1")
     check_name(name)
-    if len(blob) != blob_length or zlib.crc32(blob) != crc:
-        raise ValueError("bundle: the front's blob is damaged (its length or CRC)")
+    if len(blob) != blob_length or hashlib.sha256(blob).digest() != digest:
+        raise ValueError("bundle: the front's blob is damaged (its length or digest)")
     front = open_front(name, version, blob)
     header = Declarations((h, w, c), tuple(FrontPort(i, units, top) for i, _, units, top in ports), scratch, cost)
     if header != front.declared:

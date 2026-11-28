@@ -11,9 +11,9 @@ A plug-in has a `name` and a `version`, and read(blob) -> parameters (ValueError
 -> blob, declare(parameters) -> Declarations, and step(parameters, inputs) -> one integer array (n, units) per port,
 for inputs (n, height, width, channels) of unsigned bytes. The standard plug-ins are in n3.plugins.
 """
+import hashlib
 import json
 import re
-import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,15 +49,15 @@ class Declarations:
 
 @dataclass(frozen=True, eq=False)
 class Front:
-    """Equal fronts have the same identity: plug-in name, version and blob."""
+    """Equal fronts have the same identity: plug-in name, version and blob (front.md, 1)."""
     plugin: object
     blob: bytes
     params: object
     declared: Declarations
 
     @property
-    def crc(self):
-        return zlib.crc32(self.blob)
+    def digest(self):
+        return hashlib.sha256(self.blob).digest()
 
     def _identity(self):
         return self.plugin.name, self.plugin.version, self.blob

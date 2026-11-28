@@ -87,6 +87,7 @@ int n3_bundle_section(const uint8_t *bundle, size_t len, uint16_t tag, const uin
 /* --- front (spec/front.md) --------------------------------------------------------------------------------- */
 
 #define N3_FRONT_NAME_MAX 24
+#define N3_DIGEST_BYTES 32 /* SHA-256 */
 #define N3_FRONT_PARAMS_BYTES 256 /* room for a plug-in's opened parameters; most point into the blob */
 
 typedef struct {
@@ -122,13 +123,14 @@ typedef struct {
 
 typedef struct {
     const n3_front_plugin_t *plugin;
+    uint8_t digest[N3_DIGEST_BYTES]; /* of its blob: with the plug-in's name and version, its identity (front.md, 1) */
     n3_front_declared_t declared;
     uint16_t units; /* of all ports together */
     uint64_t params[N3_FRONT_PARAMS_BYTES / 8];
 } n3_front_t;
 
 /* Opens the FRONT (or SHADOW) section (front.md, section 4): N3_ERR_UNSUPPORTED unless `plugins` offers its plug-in
- * and its ports fit this runtime; N3_ERR_BUNDLE unless the blob passes its CRC, opens, and declares what the header
+ * and its ports fit this runtime; N3_ERR_BUNDLE unless the blob has its digest, opens, and declares what the header
  * says. */
 int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len, uint16_t tag);
 

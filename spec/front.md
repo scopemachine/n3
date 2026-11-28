@@ -17,7 +17,8 @@ give takes a new version.
 
 A node's front is one plug-in with its **parameters**: a byte string (the blob) whose meaning is the plug-in's alone.
 n³ stores, versions, hashes and rolls back the blob without reading it. A front's identity is its plug-in's name and
-version and the CRC-32 of its blob (section 4): same identity, same behaviour.
+version and the SHA-256 (FIPS 180-4) of its blob: same identity, same behaviour. The digest also tells a damaged blob
+apart (section 4); it is not a signature, which the bundle's security will add.
 
 ## 2. What a plug-in declares, for given parameters
 
@@ -51,7 +52,7 @@ The declarations follow from the parameters alone: the same blob always declares
 | When | Check | On failure |
 | --- | --- | --- |
 | a bundle is opened | the FRONT section's header (`bundle.md`, 2) names a registered plug-in and version | refused as unsupported, naming the plug-in |
-| a bundle is opened | the CRC-32 (IEEE 802.3, as zlib's `crc32`) of the blob equals the header's | refused as damaged |
+| a bundle is opened | the SHA-256 of the blob equals the header's | refused as damaged |
 | a bundle is opened | the plug-in opens the blob, and its declarations equal the header's (input shape, ports, scratch bytes, cost) | refused as damaged |
 | a bundle is opened | every declared port fits the runtime's limits (units, ports) | refused as unsupported |
 | every step | every unit lies within its port's declared range | an error for that step, never a crash; the node treats it as a failed step |

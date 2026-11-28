@@ -47,7 +47,7 @@ flowchart LR
 shared message, standardisation, receivers and resolvers, the node's health checks, the device's rhythm, and the
 bundle that carries all of it. A node's **front**, which turns the sensor's bytes into port units, is a **plug-in**
 (`spec/front.md`): anyone can write one, and a runtime runs it once it offers it, with no change to n³. n³ stores its
-parameters as an opaque blob and checks it at the boundary: its identity (name, version, the CRC-32 of its blob), what
+parameters as an opaque blob and checks it at the boundary: its identity (name, version, the SHA-256 of its blob), what
 it declares (input shape, ports, scratch, cost), and every step's units against their declared ranges.
 
 The plug-ins n³ ships are under `spec/plugins/`. Today there is one, conv: conv layers with ReLU, each optionally

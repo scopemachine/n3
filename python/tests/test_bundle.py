@@ -1,4 +1,5 @@
 """bundle.md: a node and a receiver as bytes, and back."""
+import hashlib
 import struct
 from dataclasses import replace
 
@@ -154,13 +155,14 @@ def test_the_front_header_carries_identity_and_declarations():
     front, data = front_bytes()
     version, name_length, reserved = struct.unpack_from("<HBB", data, FRONT_AT)
     name = bytes(data[FRONT_AT + 4:FRONT_AT + 28])
-    crc, h, w, c, n_ports, scratch, cost, blob_length = struct.unpack_from("<IBBBBIII", data, FRONT_AT + 28)
+    digest = bytes(data[FRONT_AT + 28:FRONT_AT + 60])
+    h, w, c, n_ports, scratch, cost, blob_length = struct.unpack_from("<BBBBIII", data, FRONT_AT + 60)
     assert (version, name_length, reserved, name) == (1, 4, 0, b"conv" + bytes(20))
-    assert crc == front.crc and (h, w, c) == front.declared.input_shape
+    assert digest == hashlib.sha256(front.blob).digest() == front.digest and (h, w, c) == front.declared.input_shape
     assert (n_ports, scratch, cost) == (2, front.declared.scratch_bytes, front.declared.cost)
-    ports = [struct.unpack_from("<BBHI", data, FRONT_AT + 48 + 8 * k) for k in range(n_ports)]
+    ports = [struct.unpack_from("<BBHI", data, FRONT_AT + 76 + 8 * k) for k in range(n_ports)]
     assert ports == [(p.port_id, 0, p.units, p.largest) for p in front.declared.ports]
-    blob_at = FRONT_AT + 48 + 8 * n_ports
+    blob_at = FRONT_AT + 76 + 8 * n_ports
     assert blob_length == len(front.blob) and bytes(data[blob_at:blob_at + blob_length]) == front.blob
 
 
@@ -178,14 +180,15 @@ def test_a_plugin_the_runtime_has_not_registered_is_unsupported(change):
     lambda d: d.__setitem__(FRONT_AT + 2, 25),                      # longer than 24
     lambda d: d.__setitem__(FRONT_AT + 3, 1),                       # reserved
     lambda d: d.__setitem__(FRONT_AT + 9, 1),                       # a byte after the name
-    lambda d: d.__setitem__(FRONT_AT + 28, d[FRONT_AT + 28] ^ 1),   # CRC
-    lambda d: d.__setitem__(FRONT_AT + 84, d[FRONT_AT + 84] ^ 1),   # the blob itself: its CRC no longer holds
-    lambda d: d.__setitem__(FRONT_AT + 32, 7),                      # input height
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 36, 1),          # scratch bytes
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 40, 1),          # cost
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 44, 8),          # blob length
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 52, 254),        # the columnar port's largest value
-    lambda d: d.__setitem__(FRONT_AT + 49, 1),                      # a port's reserved byte
+    lambda d: d.__setitem__(FRONT_AT + 28, d[FRONT_AT + 28] ^ 1),   # the digest
+    lambda d: d.__setitem__(FRONT_AT + 59, d[FRONT_AT + 59] ^ 1),   # its last byte
+    lambda d: d.__setitem__(FRONT_AT + 112, d[FRONT_AT + 112] ^ 1), # the blob itself: its digest no longer holds
+    lambda d: d.__setitem__(FRONT_AT + 60, 7),                      # input height
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 64, 1),          # scratch bytes
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 68, 1),          # cost
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 72, 8),          # blob length
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 80, 254),        # the columnar port's largest value
+    lambda d: d.__setitem__(FRONT_AT + 77, 1),                      # a port's reserved byte
 ])
 def test_a_front_header_that_disagrees_with_its_blob_is_damaged(damage):
     _, data = front_bytes()

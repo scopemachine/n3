@@ -57,7 +57,7 @@ plug-in reads.
 | 1 | name length, 1-24 |
 | 1 | reserved = 0 |
 | 24 | plug-in name (ASCII letters, digits and `-`), then zero bytes |
-| 4 | CRC-32 of the blob (`front.md`, 4) |
+| 32 | SHA-256 of the blob (`front.md`, 1) |
 | 1 | input height |
 | 1 | input width |
 | 1 | input channels |
@@ -76,7 +76,7 @@ Then per port, in ascending port id:
 | 4 | the largest value a unit can take (uint32, at most 2³¹ − 1) |
 
 Then the blob, which ends the payload. A runtime refuses a bundle whose plug-in (name and version) it has not
-registered as unsupported, and one whose blob fails its CRC, or whose header differs from what the plug-in declares
+registered as unsupported, and one whose blob does not have its digest, or whose header differs from what the plug-in declares
 for the blob, as damaged. The plug-ins n³ ships, and their blobs: `plugins/`.
 
 ## 3. PORTS (tag 2)

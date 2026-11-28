@@ -177,7 +177,7 @@ static void test_damaged_bundles_are_rejected(void)
     copy[4] = 2; /* a format this runtime does not know */
     CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES, N3_TAG_FRONT) == N3_ERR_BUNDLE);
     copy[4] = 1;
-    copy[16 + 64 + 8 + 3] = 13; /* the first layer claims 13 output channels: the blob no longer passes its CRC */
+    copy[16 + 92 + 8 + 3] = 13; /* the first layer claims 13 output channels: the blob no longer has its digest */
     CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES, N3_TAG_FRONT) == N3_ERR_BUNDLE);
     memcpy(copy + 1, node, NODE_BYTES);
     CHECK(n3_front_open(&front, plugins, copy + 1, NODE_BYTES, N3_TAG_FRONT) == N3_ERR_UNSUPPORTED); /* not aligned */

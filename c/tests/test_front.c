@@ -1,18 +1,20 @@
 /* The front contract (spec/front.md) as the C runtime holds it: a FRONT section opens only with a plug-in the runtime
- * offers, a blob that passes its CRC and a header equal to what the plug-in declares; a step's units stay within their
+ * offers, a blob that has its digest and a header equal to what the plug-in declares; a step's units stay within their
  * declared ranges or the step fails.
  *
  *   test_front <vectors root>
  */
 #include "check.h"
 #include "n3.h"
+#include "n3_internal.h"
 #include "n3_plugins.h"
 
 #define SET "node_v1"
 #define TICKS 360
 #define INPUT 196
 #define FRONT_AT 16       /* the FRONT payload: a node bundle's first section */
-#define BLOB_AT (FRONT_AT + 48 + 2 * 8)
+#define DIGEST_AT (FRONT_AT + 28)
+#define BLOB_AT (FRONT_AT + 76 + 2 * 8)
 
 static uint32_t bundle_words[16384], copy_words[16384], blob_words[16384], given_words[16384], expected_words[16384];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
@@ -53,6 +55,7 @@ static void test_conv_opens_node_v1_and_declares_its_ports(void)
 
     CHECK(n3_front_open(&front, &n3_standard_plugins, bundle, bundle_len, N3_TAG_FRONT) == N3_OK);
     CHECK(front.plugin == &n3_conv_plugin && front.units == 252);
+    CHECK(memcmp(front.digest, bundle + DIGEST_AT, N3_DIGEST_BYTES) == 0); /* its identity, with name and version */
     CHECK(d->in_h == 14 && d->in_w == 14 && d->in_c == 1 && d->n_ports == 2);
     CHECK(d->ports[0].port_id == N3_PORT_COLUMNAR && d->ports[0].units == 216 && d->ports[0].largest == 255);
     CHECK(d->ports[1].port_id == N3_PORT_WIDE && d->ports[1].units == 36 && d->ports[1].largest == 196 * 255);
@@ -100,18 +103,42 @@ static void test_a_header_that_disagrees_with_its_blob_is_damaged(void)
     CHECK(open_changed(FRONT_AT + 3, 1, 0) == N3_ERR_BUNDLE);                 /* reserved */
     CHECK(open_changed(FRONT_AT + 4, '_', 0) == N3_ERR_BUNDLE);               /* not a name: "_onv" */
     CHECK(open_changed(FRONT_AT + 9, 1, 0) == N3_ERR_BUNDLE);                 /* a byte after the name */
-    CHECK(open_changed(FRONT_AT + 28, bundle[FRONT_AT + 28] ^ 1u, 0) == N3_ERR_BUNDLE); /* the CRC */
-    CHECK(open_changed(BLOB_AT + 20, bundle[BLOB_AT + 20] ^ 1u, 0) == N3_ERR_BUNDLE);   /* the blob */
-    CHECK(open_changed(FRONT_AT + 32, 7, 0) == N3_ERR_BUNDLE);                /* input height */
-    CHECK(open_changed(FRONT_AT + 35, 0, 0) == N3_ERR_BUNDLE);                /* no port */
-    CHECK(open_changed(FRONT_AT + 36, 1, 1) == N3_ERR_BUNDLE);                /* scratch bytes */
-    CHECK(open_changed(FRONT_AT + 40, 1, 1) == N3_ERR_BUNDLE);                /* cost */
-    CHECK(open_changed(FRONT_AT + 44, 8, 1) == N3_ERR_BUNDLE);                /* blob length */
-    CHECK(open_changed(FRONT_AT + 49, 1, 0) == N3_ERR_BUNDLE);                /* a port's reserved byte */
-    CHECK(open_changed(FRONT_AT + 52, 254, 1) == N3_ERR_BUNDLE);              /* the columnar port's largest value */
+    CHECK(open_changed(DIGEST_AT, bundle[DIGEST_AT] ^ 1u, 0) == N3_ERR_BUNDLE);         /* the digest */
+    CHECK(open_changed(DIGEST_AT + 31, bundle[DIGEST_AT + 31] ^ 1u, 0) == N3_ERR_BUNDLE); /* its last byte */
+    CHECK(open_changed(BLOB_AT + 20, bundle[BLOB_AT + 20] ^ 1u, 0) == N3_ERR_BUNDLE);     /* the blob */
+    CHECK(open_changed(FRONT_AT + 60, 7, 0) == N3_ERR_BUNDLE);                /* input height */
+    CHECK(open_changed(FRONT_AT + 63, 0, 0) == N3_ERR_BUNDLE);                /* no port */
+    CHECK(open_changed(FRONT_AT + 64, 1, 1) == N3_ERR_BUNDLE);                /* scratch bytes */
+    CHECK(open_changed(FRONT_AT + 68, 1, 1) == N3_ERR_BUNDLE);                /* cost */
+    CHECK(open_changed(FRONT_AT + 72, 8, 1) == N3_ERR_BUNDLE);                /* blob length */
+    CHECK(open_changed(FRONT_AT + 77, 1, 0) == N3_ERR_BUNDLE);                /* a port's reserved byte */
+    CHECK(open_changed(FRONT_AT + 80, 254, 1) == N3_ERR_BUNDLE);              /* the columnar port's largest value */
     CHECK(open_changed(FRONT_AT + 4, 'k', 0) == N3_ERR_UNSUPPORTED);          /* "konv": a plug-in nobody offers */
     CHECK(open_changed(FRONT_AT, 2, 0) == N3_ERR_UNSUPPORTED);                /* conv 2 */
-    CHECK(open_changed(FRONT_AT + 35, N3_MAX_PORTS + 1, 0) == N3_ERR_UNSUPPORTED); /* more ports than this runtime */
+    CHECK(open_changed(FRONT_AT + 63, N3_MAX_PORTS + 1, 0) == N3_ERR_UNSUPPORTED); /* more ports than this runtime */
+}
+
+/* FIPS 180-4's examples: one block, none, and a message whose padding takes a second block. */
+static void test_sha256_gives_the_standards_digests(void)
+{
+    static const uint8_t abc[32] = {0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22,
+                                    0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00,
+                                    0x15, 0xad};
+    static const uint8_t empty[32] = {0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9,
+                                      0x24, 0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52,
+                                      0xb8, 0x55};
+    static const uint8_t two_blocks[32] = {0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8, 0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e,
+                                           0x60, 0x39, 0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67, 0xf6, 0xec, 0xed, 0xd4,
+                                           0x19, 0xdb, 0x06, 0xc1};
+    static const char long_message[] = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    uint8_t digest[N3_DIGEST_BYTES];
+
+    n3_sha256((const uint8_t *)"abc", 3, digest);
+    CHECK(memcmp(digest, abc, sizeof digest) == 0);
+    n3_sha256(NULL, 0, digest);
+    CHECK(memcmp(digest, empty, sizeof digest) == 0);
+    n3_sha256((const uint8_t *)long_message, sizeof long_message - 1, digest);
+    CHECK(memcmp(digest, two_blocks, sizeof digest) == 0);
 }
 
 static void test_a_step_fills_every_port_within_its_range(void)
@@ -200,6 +227,7 @@ int main(int argc, char **argv)
     load_file(argv[1], SET, "inputs.bin", inputs, sizeof inputs);
     test_conv_opens_node_v1_and_declares_its_ports();
     test_a_plugin_the_runtime_does_not_offer_is_unsupported();
+    test_sha256_gives_the_standards_digests();
     test_a_header_that_disagrees_with_its_blob_is_damaged();
     test_a_step_fills_every_port_within_its_range();
     test_a_unit_outside_its_range_fails_the_step_not_the_runtime();

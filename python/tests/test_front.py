@@ -1,6 +1,6 @@
 """front.md: the contract between n³ and a front plug-in, as the Python runtime holds it."""
+import hashlib
 import json
-import zlib
 
 import numpy as np
 import pytest
@@ -66,7 +66,7 @@ def test_a_registered_plugin_opens_its_blob_and_declares_for_it():
     f = open_front("echo", 1, bytes([2, 3, 200]))
     assert (f.plugin.name, f.plugin.version, f.blob) == ("echo", 1, bytes([2, 3, 200]))
     assert f.declared == Declarations((2, 3, 1), (FrontPort(1, 6, 200),), 0, 6)
-    assert f.crc == zlib.crc32(bytes([2, 3, 200]))
+    assert f.digest == hashlib.sha256(bytes([2, 3, 200])).digest()          # its identity, with name and version
 
 
 def test_a_plugin_that_is_not_registered_is_unsupported_not_damaged():

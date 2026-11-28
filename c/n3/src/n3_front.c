@@ -4,25 +4,10 @@
 
 #include "n3_internal.h"
 
-#define HEADER_BYTES 48
+#define HEADER_BYTES 76
+#define DIGEST_AT 28
 #define PORT_BYTES 8
 #define LARGEST_MAX 0x7FFFFFFFu
-
-/* CRC-32 (IEEE 802.3, as zlib's crc32), four bits at a time: 64 bytes of table instead of 1 KB. */
-static uint32_t crc32_of(const uint8_t *data, size_t len)
-{
-    static const uint32_t nibble[16] = {0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu, 0x76DC4190u, 0x6B6B51F4u,
-                                        0x4DB26158u, 0x5005713Cu, 0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
-                                        0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu};
-    uint32_t crc = 0xFFFFFFFFu;
-    size_t i;
-    for (i = 0; i < len; i++) {
-        crc ^= data[i];
-        crc = (crc >> 4) ^ nibble[crc & 15u];
-        crc = (crc >> 4) ^ nibble[crc & 15u];
-    }
-    return ~crc;
-}
 
 static int is_name_byte(uint8_t b)
 {
@@ -96,15 +81,15 @@ static int read_header(n3_cursor_t *c, const uint8_t *f, n3_front_declared_t *he
 {
     uint8_t i;
     memset(header, 0, sizeof *header);
-    if (f[35] > N3_MAX_PORTS) {
+    if (f[63] > N3_MAX_PORTS) {
         return N3_ERR_UNSUPPORTED;
     }
-    header->in_h = f[32];
-    header->in_w = f[33];
-    header->in_c = f[34];
-    header->n_ports = f[35];
-    header->scratch_bytes = n3_rd32(f + 36);
-    header->cost = n3_rd32(f + 40);
+    header->in_h = f[60];
+    header->in_w = f[61];
+    header->in_c = f[62];
+    header->n_ports = f[63];
+    header->scratch_bytes = n3_rd32(f + 64);
+    header->cost = n3_rd32(f + 68);
     for (i = 0; i < header->n_ports; i++) {
         const uint8_t *p = n3_take(c, PORT_BYTES, 4);
         if (p == NULL || p[1] != 0) {
@@ -143,7 +128,8 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
     }
     blob = c.data + c.at;
     blob_len = c.len - c.at;
-    if (blob_len != n3_rd32(f + 44) || crc32_of(blob, blob_len) != n3_rd32(f + 28)) {
+    n3_sha256(blob, blob_len, front->digest);
+    if (blob_len != n3_rd32(f + 72) || memcmp(front->digest, f + DIGEST_AT, N3_DIGEST_BYTES) != 0) {
         return N3_ERR_BUNDLE;
     }
     front->plugin = offered(plugins, f + 4, f[2], n3_rd16(f));

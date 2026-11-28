@@ -1,4 +1,4 @@
-/* n³'s port for FreeRTOS (docs/N3_Beyond.md 9.1, arithmetic.md 16d): a pacemaker for each task that ticks, a clock
+/* n³'s port for FreeRTOS (arithmetic.md 16d): a pacemaker for each task that ticks, a clock
  * for liveness, and the ownership check in debug builds. The runtime never calls the OS; the application's tick task
  * calls this around its n3 calls. */
 #ifndef N3_FREERTOS_H

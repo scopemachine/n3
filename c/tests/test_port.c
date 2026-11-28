@@ -1,4 +1,4 @@
-/* The port layer's logic, without an OS (docs/N3_Beyond.md 9.1, arithmetic.md 16d): the pacemaker's deadlines and
+/* The port layer's logic, without an OS (arithmetic.md 16d): the pacemaker's deadlines and
  * missed ticks on a fake clock, and the ownership check.
  *
  *   test_port <vectors root>     (the root is not used: every test here makes its own data)

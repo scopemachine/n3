@@ -16,7 +16,7 @@ the simulation, not of the spec:
   have the cross-modal alarm active and are quiet about themselves, and takes it back when none has. Canary checks
   and rollbacks are the nodes' own (arithmetic.md, section 14); the network only asks for timed checks. The blame rule is E7b's
   "first alarm": the first camera whose alarm fires (simultaneous ones: the furthest above its usual level). It needs every node's alarm to take values at its own event rate, which peer deviation on
-  the node's own ports messages gives (arithmetic.md, section 12; N3_Beyond, 2.6).
+  the node's own ports messages gives (arithmetic.md, section 12).
 """
 import base64
 import json
@@ -73,7 +73,7 @@ def same_kind(parts, sender_id):
 
 
 def blame_partner(listeners):
-    """N3_Beyond 2.5: a partner is left out when most of its listeners have the cross-modal alarm active while their
+    """A partner is left out when most of its listeners have the cross-modal alarm active while their
     own novelty and peer-deviation alarms are quiet (a pair score cannot say which side is wrong; the listeners'
     quiet own alarms say it is not them). listeners: [{"cross", "novelty", "peer": alarm active}]."""
     blaming = sum(1 for a in listeners if a["cross"] and not a["novelty"] and not a["peer"])

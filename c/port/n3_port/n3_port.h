@@ -1,4 +1,4 @@
-/* n³'s port layer, the part every OS shares (docs/N3_Beyond.md 9.1, arithmetic.md 16d): the pacemaker's deadlines
+/* n³'s port layer, the part every OS shares (arithmetic.md 16d): the pacemaker's deadlines
  * and missed ticks, and the ownership check. Plain C99 like the runtime, with no OS call: an OS's port (n3_freertos)
  * supplies the clock and the waiting. */
 #ifndef N3_PORT_H

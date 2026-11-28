@@ -81,9 +81,9 @@ NULL slots in the heard list, the frame check in Python, `make analyze` and `mak
 
 | Item | Why | When |
 | --- | --- | --- |
-| Integrity of the bundle at rest: its signature (N3_Beyond, section 5) verified at every start, before the canary check | Bit rot or tampering in flash is caught today only if the canaries notice it (N3_Beyond 2.4). No CRC: the project's integrity checks come from the security design (signed bundles, authenticated messages), not from error-detecting codes (E2c) | With the security step; before anything travels over the air |
+| Integrity of the bundle at rest: its signature verified at every start, before the canary check | Bit rot or tampering in flash is caught today only if the canaries notice it (`arithmetic.md` 14). No CRC: the project's integrity checks come from the security design (signed bundles, authenticated messages), not from error-detecting codes (E2c) | With the security step; before anything travels over the air |
 | A watchdog and the worst-case time of a tick on each board | Firm real-time: a tick that misses its deadline is dropped, a hung one must reset the node | Hardware milestone |
-| Authenticated messages and signed bundles | A forged message or bundle is well-formed by construction; only keys tell it apart (N3_Beyond, section 5) | Security step |
+| Authenticated messages and signed bundles | A forged message or bundle is well-formed by construction; only keys tell it apart | Security step |
 | Coverage of the C runtime (`gcov`, part of GCC) | To see which error paths the tests never reach | When convenient |
 | A MISRA C subset, or similar | A recognised rule set for embedded C, if a customer needs it | When a deployment asks for it |
 | Fuzzing guided by coverage (libFuzzer or AFL) | Finds deeper paths than random mutation | Needs a toolchain approval |

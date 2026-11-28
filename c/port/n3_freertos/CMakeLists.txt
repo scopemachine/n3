@@ -1,4 +1,4 @@
-# n³'s port for FreeRTOS (docs/N3_Beyond.md 9.1): an ESP-IDF component named n3_freertos, on any ESP chip. The parts
+# n³'s port for FreeRTOS (arithmetic.md 16d): an ESP-IDF component named n3_freertos, on any ESP chip. The parts
 # of FreeRTOS that differ between platforms (a microsecond clock, the watchdog) are three hooks in n3_freertos_hooks.h;
 # esp_idf.c is ESP-IDF's. Another FreeRTOS platform adds its own hooks file and a branch here when a project needs it.
 if(NOT ESP_PLATFORM)

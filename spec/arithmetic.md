@@ -247,7 +247,7 @@ those kept messages, and `deviation = min(D(z), D(z_prev))` with `D(y) = Σ over
 
 Why: every node's alarm then takes one value per change of its own view, the event rate the alarm rule was measured
 at (E3, E7, E7b). Taking a value whenever a peer is heard let a faulty peer that sends on every tick feed the alarms
-of its healthy peers far faster than its own, so the healthy ones fired first and were blamed (N3_Beyond, 2.6). Nodes
+of its healthy peers far faster than its own, so the healthy ones fired first and were blamed. Nodes
 do not share a clock, so a peer's message about a change may arrive in the tick of the node's own change or in the
 next one: the kept message is simply the peer's latest, and comparing with the closer of the node's last two
 messages keeps a late message from reading as a disagreement. A peer that really differs is far from both.
@@ -388,7 +388,7 @@ suspected = elapsed × 4096 > 1957 × base                    (1957 / 256 = Φ �
 Why the quiet limit: a sender that sends on change may stay silent for a whole heartbeat period while its scene is
 still, and one heartbeat may be lost, so a silence within 3 periods says nothing about its health, however busy its
 rhythm was before. Without it, a node whose scene changed every tick (a mean gap of 100 ms) was suspected 0.8 s into
-a still scene, and its link read as down (held-out scenarios, `docs/N3_Beyond.md`, section 10). Detection takes at
+a still scene, and its link read as down (held-out scenarios; decision 17). Detection takes at
 least 3 periods (6 s with a heartbeat every 2 s).
 
 Why an expected period before the first card: a node whose scene changes every tick never falls silent for a
@@ -524,6 +524,6 @@ The band core's time-mean port, several heads per node, the shared + wide shim o
 message. Calibration updates at listening nodes and resolvers. A liveness rule for devices (all of a device's senders
 silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the trace id), so
 a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared time base
-when one is available, waits until the hardware milestone has measured real clock skew and radio delay
-(N3_Beyond, 3.3). **Sub-rhythms**: nodes that need different tick rates on one device (an audio node at 10 ms
-beside a camera at 100 ms) would tick every k device ticks; until then a device's senders share one tick rate.
+when one is available, waits until the hardware milestone has measured real clock skew and radio delay.
+**Sub-rhythms**: nodes that need different tick rates on one device (an audio node at 10 ms beside a camera at
+100 ms) would tick every k device ticks; until then a device's senders share one tick rate.

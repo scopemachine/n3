@@ -1,8 +1,8 @@
 """How much the scenario's results depend on the settings that are fixed numbers (spec/defaults.md): each setting at
 about half and twice its default, the others at theirs, over seeds 1..N. A setting whose results stay within the
 seeds' own spread is robust here; one that loses checks or moves the numbers far is fitted to this setup and has to
-be derived or set per deployment (docs/N3_Beyond.md, section 10, step 3). With --held-out, the defaults instead run
-on scenarios they were not tuned on: scenes much slower or faster than the 3 to 12 ticks of the scenario (step 4).
+be derived or set per deployment (decisions 16 and 21). With --held-out, the defaults instead run on scenarios they
+were not tuned on: scenes much slower or faster than the 3 to 12 ticks of the scenario.
 
   tools/run.sh sweep python tools/sweep.py --seeds 5            (N3_CPUS sets the workers)
   tools/run.sh held_out python tools/sweep.py --seeds 5 --held-out

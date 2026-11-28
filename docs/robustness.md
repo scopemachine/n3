@@ -46,7 +46,7 @@ Every change runs these, and a new rule comes with its test first (the project's
 | Golden vectors | `make -C c test`, `pytest python/tests` | Any difference from the reference, bit for bit |
 | Sanitisers | `make -C c test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, overflow of signed integers, misaligned or NULL access |
 | Misuse tests | `c/tests/test_robust.c`; `python/tests` | NULL arguments, blank states, wrong frames: refused, nothing changed |
-| Fuzzing, short | `c/tests/test_robust.c`, in every test run | 3,000 damaged node bundles, 3,000 damaged resolver bundles, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a resolver, deterministic |
+| Fuzzing, short | `c/tests/test_robust.c`, in every test run | 3,000 damaged node bundles, 3,000 forged fronts (the blob changed and its digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged resolver bundles, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a resolver, deterministic |
 | Fuzzing, long | `make -C c fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
 | Static analysis | `make -C c analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, use of uninitialised values, on every path |
 | Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Werror` | Questionable code does not build |

@@ -8,6 +8,7 @@
  */
 #include "check.h"
 #include "n3.h"
+#include "n3_internal.h"
 #include "n3_plugins.h"
 
 #define SET "node_v1"
@@ -46,7 +47,7 @@ static uint32_t next(void)
 
 static int is_error(int status)
 {
-    return status >= N3_ERR_STATE && status <= N3_ERR_BUNDLE;
+    return status >= N3_ERR_FRONT && status <= N3_ERR_BUNDLE;
 }
 
 static int step(const uint8_t *input, const uint8_t *const *messages, const size_t *lengths, size_t n)
@@ -184,6 +185,51 @@ static int resolver_step(const uint8_t *const *messages, const size_t *lengths, 
     return n3_resolver_step(&resolver, &resolver_state, messages, lengths, n, out, sizeof out, &written, &report);
 }
 
+/* A forged front: its blob changed and its digest recomputed, as anyone can, so the plug-in's own parser and kernels
+ * meet it (a digest tells damage apart, not intent; spec/front.md, 1). */
+static void forge_front(uint8_t *bytes, size_t len, uint16_t tag)
+{
+    const uint8_t *payload;
+    size_t payload_len, at, blob_at;
+
+    if (n3_bundle_section(bytes, len, tag, &payload, &payload_len) != N3_OK || payload_len < 76) {
+        return;
+    }
+    at = (size_t)(payload - bytes);
+    blob_at = 76u + 8u * payload[63];
+    if (blob_at >= payload_len) {
+        return;
+    }
+    mutate(bytes + at + blob_at, payload_len - blob_at);
+    n3_sha256(payload + blob_at, payload_len - blob_at, bytes + at + 28);
+}
+
+static void test_forged_fronts_are_refused_or_run_safely(void)
+{
+    int k, t, opened = 0, refused = 0;
+    for (k = 0; k < BUNDLE_MUTATIONS; k++) {
+        uint32_t distance = 0;
+        int status;
+        memcpy(mutated, bundle, bundle_len);
+        forge_front(mutated, bundle_len, (next() & 1) ? N3_TAG_FRONT : N3_TAG_SHADOW);
+        status = n3_node_open(&node, mutated, bundle_len, &n3_standard_plugins);
+        CHECK(status == N3_OK || is_error(status));
+        if (status != N3_OK) {
+            refused++;
+            continue;
+        }
+        opened++;
+        n3_node_start(&node, &state); /* its first tick checks the canaries through the front, and may roll back */
+        for (t = 0; t < 3; t++) {
+            status = step(inputs[(k + t) % TICKS], NULL, NULL, 0);
+            CHECK(status == N3_OK || is_error(status));
+        }
+        status = n3_canary_measure(&node, 1, 0, 1, scratch, sizeof scratch, &distance); /* and through the shadow */
+        CHECK(status == N3_OK || is_error(status));
+    }
+    CHECK(opened > 0 && refused > 0); /* both the plug-in's refusals and its kernels were reached */
+}
+
 static void test_damaged_resolver_bundles_are_refused_or_run_safely(void)
 {
     int k, t, opened = 0, refused = 0;
@@ -302,6 +348,7 @@ int main(int argc, char **argv)
     test_null_arguments_are_refused_not_followed();
     test_a_state_that_was_never_started_is_refused();
     test_damaged_bundles_are_refused_or_run_safely();
+    test_forged_fronts_are_refused_or_run_safely();
     test_damaged_resolver_bundles_are_refused_or_run_safely();
     test_any_message_is_heard_safely();
     return report("test_robust");

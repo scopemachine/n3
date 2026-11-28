@@ -34,14 +34,13 @@ extern "C" {
 #define N3_ERR_IGNORED (-6)     /* well-formed message that this receiver does not use */
 #define N3_ERR_ARGUMENT (-7)    /* a NULL pointer, or a count without its array, where the contract needs them */
 #define N3_ERR_STATE (-8)       /* a state that was never started (n3_node_start, n3_resolver_start), or was overwritten */
+#define N3_ERR_FRONT (-9)       /* a front's step failed, or gave a unit outside its port's range (arithmetic.md, 4) */
 
-#define N3_MAX_LAYERS 4
 #define N3_MAX_PORTS 4
 #define N3_MAX_SEGMENTS 4
 #define N3_MAX_SENDERS 16
 #define N3_MAX_GROUPS 4
-#define N3_MAX_UNITS 256   /* units of one node's message */
-#define N3_MAX_WIDE 64     /* wide-field units */
+#define N3_MAX_UNITS 256   /* units of one node's message, and of its front */
 #define N3_MAX_CLASSES 32  /* classes of a node's own head */
 #define N3_MAX_DIMS 16     /* novelty directions, projection dimensions */
 #define N3_MAX_WINDOW 32   /* alarm window */
@@ -66,7 +65,7 @@ extern "C" {
 #define N3_HEADER_BYTES 8
 
 /* Bundle tags (spec/bundle.md). */
-#define N3_TAG_CORE 1
+#define N3_TAG_FRONT 1
 #define N3_TAG_PORTS 2
 #define N3_TAG_RECEIVER 3
 #define N3_TAG_HEAD 4
@@ -85,28 +84,57 @@ extern "C" {
 /* Finds a section. N3_ERR_MISSING if the (valid) bundle does not hold it. */
 int n3_bundle_section(const uint8_t *bundle, size_t len, uint16_t tag, const uint8_t **payload, size_t *payload_len);
 
-/* --- core --------------------------------------------------------------------------------------------------- */
+/* --- front (spec/front.md) --------------------------------------------------------------------------------- */
+
+#define N3_FRONT_NAME_MAX 24
+#define N3_FRONT_PARAMS_BYTES 256 /* room for a plug-in's opened parameters; most point into the blob */
 
 typedef struct {
-    uint8_t kh, kw, ci, co, pool;
-    uint32_t out_bytes; /* the conv output before pooling: height x width x co */
-    const int32_t *multiplier, *bias;
-    const int8_t *shift, *weights;
-} n3_layer_t;
+    uint8_t port_id;
+    uint16_t units;
+    uint32_t largest; /* the largest value a unit can take */
+} n3_front_port_t;
+
+/* What a plug-in declares for a blob (front.md, section 2). */
+typedef struct {
+    uint8_t in_h, in_w, in_c, n_ports;
+    n3_front_port_t ports[N3_MAX_PORTS]; /* in ascending port id */
+    uint32_t scratch_bytes, cost;
+} n3_front_declared_t;
+
+/* A front plug-in (front.md, section 3). `open` reads a blob into `params` (N3_FRONT_PARAMS_BYTES, aligned for any
+ * type; it may point into the blob, which outlives the front) and declares for it: N3_ERR_BUNDLE for a malformed blob,
+ * N3_ERR_UNSUPPORTED for one beyond this target. `step` turns in_h x in_w x in_c input bytes into the units of every
+ * port, in declared order; it writes only `scratch` (scratch_bytes) and `units`, allocates nothing and keeps no
+ * state. */
+typedef struct {
+    const char *name; /* 1-24 ASCII letters, digits or '-' */
+    uint16_t version;
+    int (*open)(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
+    int (*step)(const void *params, const uint8_t *input, uint8_t *scratch, int32_t *units);
+} n3_front_plugin_t;
+
+/* The plug-ins a runtime offers: the only ones its bundles may name. */
+typedef struct {
+    const n3_front_plugin_t *const *list;
+    uint8_t count;
+} n3_plugins_t;
 
 typedef struct {
-    uint8_t n_layers, in_h, in_w, in_c;
-    uint16_t columnar_units, wide_units;
-    uint32_t scratch_bytes; /* working memory n3_core_run needs */
-    n3_layer_t layers[N3_MAX_LAYERS];
-} n3_core_t;
+    const n3_front_plugin_t *plugin;
+    n3_front_declared_t declared;
+    uint16_t units; /* of all ports together */
+    uint64_t params[N3_FRONT_PARAMS_BYTES / 8];
+} n3_front_t;
 
-int n3_core_open(n3_core_t *core, const uint8_t *bundle, size_t len, uint16_t tag);
+/* Opens the FRONT (or SHADOW) section (front.md, section 4): N3_ERR_UNSUPPORTED unless `plugins` offers its plug-in
+ * and its ports fit this runtime; N3_ERR_BUNDLE unless the blob passes its CRC, opens, and declares what the header
+ * says. */
+int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len, uint16_t tag);
 
-/* Runs the core on in_h x in_w x in_c unsigned bytes. `wide` receives wide_units sums; *columnar points at
- * columnar_units bytes inside `scratch`, valid until the scratch is reused. */
-int n3_core_run(const n3_core_t *core, const uint8_t *input, uint8_t *scratch, size_t scratch_len,
-                const uint8_t **columnar, int32_t *wide);
+/* One step: front->units units into `units`, every port in declared order. N3_ERR_BUFFER if the scratch is smaller
+ * than declared; N3_ERR_FRONT if the step fails or a unit lies outside its port's range (arithmetic.md, section 4). */
+int n3_front_run(const n3_front_t *front, const uint8_t *input, uint8_t *scratch, size_t scratch_len, int32_t *units);
 
 /* arithmetic.md, section 2. */
 int32_t n3_mbqm(int32_t x, int32_t multiplier, int shift);
@@ -139,9 +167,9 @@ typedef struct {
 
 int n3_ports_open(n3_ports_t *ports, const uint8_t *bundle, size_t len);
 
-/* Port units -> 4-bit codes, one per byte, ports side by side in message order (ports->units codes). */
-int n3_ports_encode(const n3_ports_t *ports, const uint8_t *columnar, size_t n_columnar, const int32_t *wide,
-                    size_t n_wide, uint8_t *codes, size_t codes_len);
+/* The front's units (n_units, every port in order, each 0 or more) -> 4-bit codes, one per byte, ports side by side in
+ * message order (ports->units codes). N3_ERR_BUNDLE if the ports do not have those units. */
+int n3_ports_encode(const n3_ports_t *ports, const int32_t *units, size_t n_units, uint8_t *codes, size_t codes_len);
 
 size_t n3_message_size(const n3_ports_t *ports);
 int n3_message_build(const n3_ports_t *ports, const n3_header_t *header, const uint8_t *codes, uint8_t *out,
@@ -150,7 +178,7 @@ int n3_message_build(const n3_ports_t *ports, const n3_header_t *header, const u
 /* Checks a message as a receiver must and reads its header. */
 int n3_message_check(const uint8_t *message, size_t len, n3_header_t *header);
 
-/* The codes of the columnar and wide-field sections of a checked message, in the order sent. */
+/* The codes of the port sections of a checked message, in the order sent. */
 int n3_message_codes(const uint8_t *message, size_t len, uint8_t *codes, size_t codes_len, size_t *count);
 
 /* --- receiver ------------------------------------------------------------------------------------------------ */
@@ -229,16 +257,20 @@ int n3_calibration_read(const uint8_t *message, size_t len, n3_header_t *header,
 /* --- head (arithmetic.md, section 10) -------------------------------------------------------------------------- */
 
 typedef struct {
-    uint8_t n_classes, prob_shift;
+    uint8_t n_classes, prob_shift, port;
     uint16_t units, prob_mult;
+    uint16_t first; /* where its port's units start among the front's */
     const int32_t *bias;
     const int8_t *weights;
 } n3_head_t;
 
-int n3_head_open(n3_head_t *head, const uint8_t *bundle, size_t len);
+/* The head of a node whose front is `front`: its port (0 = the front's first) must be one the front declares, with the
+ * head's units, and its biases must keep every logit within int32 for that port's largest value. */
+int n3_head_open(n3_head_t *head, const uint8_t *bundle, size_t len, const n3_front_t *front);
 
-/* Returns the class. Fills the confidence and, unless NULL, n_classes probabilities, both in 1/255. */
-int n3_head_read(const n3_head_t *head, const uint8_t *columnar, uint8_t *probabilities, uint8_t *confidence);
+/* Reads the front's units (every port, as n3_front_run gives them). Returns the class. Fills the confidence and,
+ * unless NULL, n_classes probabilities, both in 1/255. */
+int n3_head_read(const n3_head_t *head, const int32_t *units, uint8_t *probabilities, uint8_t *confidence);
 
 /* --- the alarm rule (arithmetic.md, section 13) ------------------------------------------------------------------ */
 
@@ -368,7 +400,7 @@ typedef struct {
 
 /* A node as its bundle describes it: constant. */
 typedef struct {
-    n3_core_t core, shadow;
+    n3_front_t front, shadow;
     n3_ports_t ports;
     n3_head_t head;
     n3_novelty_t novelty;
@@ -380,7 +412,7 @@ typedef struct {
     uint16_t gain[N3_MAX_UNITS]; /* the node's own table, derived from its calibration */
     int16_t offset[N3_MAX_UNITS];
     uint32_t change_threshold, scratch_bytes;
-    uint16_t units, core_version, shadow_version;
+    uint16_t units, front_version, shadow_version;
     uint16_t stuck_ticks;          /* identical input ticks that mean stuck; 0 = heartbeat_ticks (arithmetic.md, 12b) */
     uint8_t rest_low, rest_high;   /* the input bytes at which the sensor rests; none when rest_low > rest_high */
     uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
@@ -420,7 +452,7 @@ typedef struct {
 
 /* Every function checks its arguments: a NULL pointer it needs gives N3_ERR_ARGUMENT (or nothing, for those that return
  * nothing), and a state that n3_node_start did not prepare gives N3_ERR_STATE. A refused call changes nothing. */
-int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len);
+int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins);
 void n3_node_start(const n3_node_t *node, n3_node_state_t *state);
 
 /* One tick: `input` is the sensor frame; `heard` the messages that arrived since the last tick (any bytes: they
@@ -434,15 +466,15 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
 void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
 /* Maintenance (arithmetic.md, sections 13 and 14). The canary check returns the drift (0-255) and sets or clears the
- * canary alarm; a failed check rolls back to the shadow core. The node also checks on its own at its first tick and
- * after a peer-deviation or cross-modal alarm fires. Rollback switches to the shadow core; mute quarantines a sender
+ * canary alarm; a failed check rolls back to the shadow front. The node also checks on its own at its first tick and
+ * after a peer-deviation or cross-modal alarm fires. Rollback switches to the shadow front; mute quarantines a sender
  * the node listens to and unmute takes it back; recalibrate makes every alarm calibrate again on site.
- * N3_ERR_MISSING if the node has no canaries, no shadow core or no such sender. */
+ * N3_ERR_MISSING if the node has no canaries, no shadow front or no such sender. */
 int n3_node_check_canaries(const n3_node_t *node, n3_node_state_t *state, uint8_t *scratch, size_t scratch_len);
 /* The two parts of a check (section 14). The measurement adds to *distance the part of D over canaries first to
- * first + count - 1, through the shadow core if `shadow`, else the live one; it reads only the node and `scratch`,
+ * first + count - 1, through the shadow front if `shadow`, else the live one; it reads only the node and `scratch`,
  * so any task may run it while the node ticks. N3_ERR_ARGUMENT for canaries the node does not keep. The decision
- * takes D over every canary and returns the drift, or N3_ERR_IGNORED when the core measured is no longer the
+ * takes D over every canary and returns the drift, or N3_ERR_IGNORED when the front measured is no longer the
  * node's active one (nothing changes). n3_node_check_canaries runs both at once and answers a due check. */
 int n3_canary_measure(const n3_node_t *node, int shadow, uint8_t first, uint8_t count, uint8_t *scratch,
                       size_t scratch_len, uint32_t *distance);

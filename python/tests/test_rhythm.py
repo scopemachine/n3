@@ -7,7 +7,7 @@ from n3.policy import change_threshold, squared_change
 from n3.rhythm import (DECISION_BYTES, Counters, Entry, NodeCard, ResolverCard, RhythmMachine, build_decision,
                        build_heartbeat, heartbeat_bytes, parse_decision, parse_heartbeat)
 
-CARD = NodeCard(core_version=0x0102, shadow_version=3, uptime=0x0A0B0C0D, messages_sent=5, canary_drift=6, flags=7,
+CARD = NodeCard(front_version=0x0102, shadow_version=3, uptime=0x0A0B0C0D, messages_sent=5, canary_drift=6, flags=7,
                 heartbeat_period=20, novelty=32, peer_deviation=33, cross_modal=34)
 RESOLVER_CARD = ResolverCard(task=7, decision=3, role=1, used=4, uptime=0x01020304, decisions_sent=0x0506,
                              heartbeat_period=20)

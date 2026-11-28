@@ -6,9 +6,12 @@ import numpy as np
 import pytest
 
 from n3.bundle import read_bundle, write_bundle
+from n3.front import Unsupported, make_front
+from n3.head import Head
 from n3.message import PORT_COLUMNAR, PORT_WIDE, fit_port_code
 from n3.receiver import Receiver, SenderTable
-from tests.test_core import tiny_core
+from n3.plugins.conv import CONV, ConvParams
+from tests.test_plugin_conv import random_layer, tiny_front
 
 
 def parts():
@@ -17,20 +20,13 @@ def parts():
     senders = tuple(SenderTable(i, g, rng.integers(0, 65536, 5).astype(np.uint16), rng.integers(-32768, 32768, 5).astype(np.int16))
                     for i, g in ((4, 0), (5, 0), (9, 1)))
     receiver = Receiver(senders, rng.integers(-127, 128, (10, 3)).astype(np.int8), rng.integers(-9999, 9999, 3).astype(np.int32))
-    return tiny_core(), ports, receiver
-
-
-def same_core(a, b):
-    return (a.input_shape, a.input_zero_point, a.template) == (b.input_shape, b.input_zero_point, b.template) and all(
-        np.array_equal(getattr(x, f), getattr(y, f)) and getattr(x, f).dtype == getattr(y, f).dtype
-        for x, y in zip(a.layers, b.layers) for f in ("weights", "bias", "multiplier", "shift")) and all(
-        (x.pool, x.out_zero_point) == (y.pool, y.out_zero_point) for x, y in zip(a.layers, b.layers))
+    return tiny_front(), ports, receiver
 
 
 def test_a_bundle_reads_back_what_was_written():
-    core, ports, receiver = parts()
-    back = read_bundle(write_bundle(core=core, ports=ports, receiver=receiver))
-    assert same_core(core, back.core) and back.ports == ports
+    front, ports, receiver = parts()
+    back = read_bundle(write_bundle(front=front, ports=ports, receiver=receiver))
+    assert back.front == front and back.front.blob == front.blob and back.ports == ports
     assert all(a.sender_id == b.sender_id and a.group == b.group and np.array_equal(a.gain, b.gain)
                and np.array_equal(a.offset, b.offset) for a, b in zip(receiver.senders, back.receiver.senders))
     assert np.array_equal(receiver.weights, back.receiver.weights) and np.array_equal(receiver.bias, back.receiver.bias)
@@ -45,33 +41,33 @@ def test_a_policy_reads_back_with_its_stuck_rule():
 
 
 def test_the_container_is_as_specified():
-    core, ports, _ = parts()
-    data = write_bundle(core=core, ports=ports)
+    front, ports, _ = parts()
+    data = write_bundle(front=front, ports=ports)
     assert data[:4] == b"N3B\0" and struct.unpack_from("<HH", data, 4) == (1, 2) and len(data) % 4 == 0
     tag, reserved, length = struct.unpack_from("<HHI", data, 8)
     assert (tag, reserved) == (1, 0) and struct.unpack_from("<H", data, 16 + length + (-length % 4))[0] == 2
-    assert data[16:22] == bytes([1, 2, 6, 6, 1, 0x80])          # template, layers, h, w, channels, zero point -128
-    assert write_bundle(core=core, ports=ports) == data          # the same node always gives the same bytes
+    assert data[16:24] == bytes([1, 0, 4, 0]) + b"conv"         # FRONT: plug-in version 1, a name of 4 bytes
+    assert write_bundle(front=front, ports=ports) == data          # the same node always gives the same bytes
 
 
 def test_a_bundle_may_hold_only_some_sections():
     _, _, receiver = parts()
     back = read_bundle(write_bundle(receiver=receiver))
-    assert back.core is None and back.ports is None and back.receiver is not None
+    assert back.front is None and back.ports is None and back.receiver is not None
 
 
 def test_unknown_sections_are_skipped():
-    core, ports, _ = parts()
-    data = bytearray(write_bundle(core=core, ports=ports))
+    front, ports, _ = parts()
+    data = bytearray(write_bundle(front=front, ports=ports))
     struct.pack_into("<H", data, 6, 3)
     data += struct.pack("<HHI", 999, 0, 5) + b"hello\0\0\0"
-    assert same_core(core, read_bundle(bytes(data)).core)
+    assert read_bundle(bytes(data)).front == front
 
 
 @pytest.mark.parametrize("damage", ["magic", "version", "truncated", "length past the end", "repeated tag"])
 def test_damaged_bundles_are_rejected(damage):
-    core, ports, _ = parts()
-    data = bytearray(write_bundle(core=core, ports=ports))
+    front, ports, _ = parts()
+    data = bytearray(write_bundle(front=front, ports=ports))
     if damage == "magic":
         data[0] = ord("X")
     elif damage == "version":
@@ -90,17 +86,9 @@ def test_damaged_bundles_are_rejected(damage):
 INT32_MAX = 2 ** 31 - 1
 
 
-def test_a_bias_that_could_overflow_the_accumulator_is_refused():
-    """arithmetic.md, sections 3, 7 and 10: a damaged or forged bias must not take an int32 sum out of range."""
-    core, ports, receiver = parts()
-    layer = core.layers[0]
-    kh, kw, ci = layer.weights.shape[1:]
-    edge = INT32_MAX - kh * kw * ci * 255 * 128
-    fits = replace(core, layers=(replace(layer, bias=np.full_like(layer.bias, -edge)),) + core.layers[1:])
-    read_bundle(write_bundle(core=fits, ports=ports))                                     # just inside: accepted
-    over = replace(core, layers=(replace(layer, bias=np.full_like(layer.bias, -edge - 1)),) + core.layers[1:])
-    with pytest.raises(ValueError, match="int32"):
-        read_bundle(write_bundle(core=over, ports=ports))
+def test_a_receiver_bias_that_could_overflow_the_accumulator_is_refused():
+    """arithmetic.md, section 7: a damaged or forged bias must not take an int32 sum out of range."""
+    _, _, receiver = parts()
     features = receiver.weights.shape[0]
     loud = replace(receiver, bias=np.full_like(receiver.bias, INT32_MAX - features * 511 * 128 + 1))
     with pytest.raises(ValueError, match="int32"):
@@ -108,12 +96,111 @@ def test_a_bias_that_could_overflow_the_accumulator_is_refused():
 
 
 def test_a_head_bias_that_could_overflow_is_refused():
-    from n3.head import Head
-    units = 216
+    front, ports, _ = parts()
+    units = front.declared.ports[0].units
     weights = np.ones((units, 3), np.int8)
     ok = Head(weights, np.array([INT32_MAX - units * 255 * 128, 0, 0], np.int32), 1, 1)
     over = Head(weights, np.array([INT32_MAX - units * 255 * 128 + 1, 0, 0], np.int32), 1, 1)
-    core, ports, _ = parts()
-    read_bundle(write_bundle(core=core, ports=ports, head=ok))
+    read_bundle(write_bundle(front=front, ports=ports, head=ok))
     with pytest.raises(ValueError, match="int32"):
-        read_bundle(write_bundle(core=core, ports=ports, head=over))
+        read_bundle(write_bundle(front=front, ports=ports, head=over))
+
+
+def test_a_head_names_the_port_it_reads_and_0_keeps_the_first():
+    front, ports, _ = parts()
+    columnar, wide = front.declared.ports
+    first = Head(np.ones((columnar.units, 2), np.int8), np.zeros(2, np.int32), 1, 1)
+    on_wide = Head(np.ones((wide.units, 2), np.int8), np.zeros(2, np.int32), 1, 1, port=PORT_WIDE)
+    data = write_bundle(front=front, ports=ports, head=first)
+    assert read_bundle(data).head.port == 0
+    assert read_bundle(write_bundle(front=front, ports=ports, head=on_wide)).head.port == PORT_WIDE
+    offset = data.index(struct.pack("<BBHH", 2, 1, columnar.units, 1))          # HEAD: classes, shift, units, mult
+    assert data[offset + 6] == 0                                                 # then the port byte: 0, as before
+
+
+def test_a_head_must_fit_the_port_it_reads():
+    front, ports, _ = parts()
+    columnar, wide = front.declared.ports
+    with pytest.raises(ValueError, match="port"):                               # no such port
+        read_bundle(write_bundle(front=front, ports=ports, head=Head(np.ones((columnar.units, 2), np.int8),
+                                                                    np.zeros(2, np.int32), 1, 1, port=7)))
+    with pytest.raises(ValueError, match="units"):                              # the wide port has other units
+        read_bundle(write_bundle(front=front, ports=ports, head=Head(np.ones((columnar.units, 2), np.int8),
+                                                                    np.zeros(2, np.int32), 1, 1, port=PORT_WIDE)))
+
+
+def test_a_head_bias_is_checked_against_its_ports_largest_value():
+    front, ports, _ = parts()
+    wide = front.declared.ports[1]
+    weights = np.ones((wide.units, 2), np.int8)
+    edge = INT32_MAX - wide.units * wide.largest * 128
+    read_bundle(write_bundle(front=front, ports=ports, head=Head(weights, np.array([edge, 0], np.int32), 1, 1, port=PORT_WIDE)))
+    with pytest.raises(ValueError, match="int32"):
+        read_bundle(write_bundle(front=front, ports=ports,
+                                 head=Head(weights, np.array([edge + 1, 0], np.int32), 1, 1, port=PORT_WIDE)))
+
+
+# --- FRONT (bundle.md, 2): a header n³ reads, then a blob only the plug-in reads -----------------------------------
+
+FRONT_AT = 16                                     # the FRONT payload, in a bundle that starts with it
+
+
+def front_bytes():
+    front, ports, _ = parts()
+    return front, bytearray(write_bundle(front=front, ports=ports))
+
+
+def test_the_front_header_carries_identity_and_declarations():
+    front, data = front_bytes()
+    version, name_length, reserved = struct.unpack_from("<HBB", data, FRONT_AT)
+    name = bytes(data[FRONT_AT + 4:FRONT_AT + 28])
+    crc, h, w, c, n_ports, scratch, cost, blob_length = struct.unpack_from("<IBBBBIII", data, FRONT_AT + 28)
+    assert (version, name_length, reserved, name) == (1, 4, 0, b"conv" + bytes(20))
+    assert crc == front.crc and (h, w, c) == front.declared.input_shape
+    assert (n_ports, scratch, cost) == (2, front.declared.scratch_bytes, front.declared.cost)
+    ports = [struct.unpack_from("<BBHI", data, FRONT_AT + 48 + 8 * k) for k in range(n_ports)]
+    assert ports == [(p.port_id, 0, p.units, p.largest) for p in front.declared.ports]
+    blob_at = FRONT_AT + 48 + 8 * n_ports
+    assert blob_length == len(front.blob) and bytes(data[blob_at:blob_at + blob_length]) == front.blob
+
+
+@pytest.mark.parametrize("change", [lambda d: d.__setitem__(FRONT_AT + 4, ord("k")),                  # "konv"
+                                    lambda d: struct.pack_into("<H", d, FRONT_AT, 2)])                # conv 2
+def test_a_plugin_the_runtime_has_not_registered_is_unsupported(change):
+    _, data = front_bytes()
+    change(data)
+    with pytest.raises(Unsupported, match="onv"):
+        read_bundle(bytes(data))
+
+
+@pytest.mark.parametrize("damage", [
+    lambda d: d.__setitem__(FRONT_AT + 2, 0),                       # a name of no bytes
+    lambda d: d.__setitem__(FRONT_AT + 2, 25),                      # longer than 24
+    lambda d: d.__setitem__(FRONT_AT + 3, 1),                       # reserved
+    lambda d: d.__setitem__(FRONT_AT + 9, 1),                       # a byte after the name
+    lambda d: d.__setitem__(FRONT_AT + 28, d[FRONT_AT + 28] ^ 1),   # CRC
+    lambda d: d.__setitem__(FRONT_AT + 84, d[FRONT_AT + 84] ^ 1),   # the blob itself: its CRC no longer holds
+    lambda d: d.__setitem__(FRONT_AT + 32, 7),                      # input height
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 36, 1),          # scratch bytes
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 40, 1),          # cost
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 44, 8),          # blob length
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 52, 254),        # the columnar port's largest value
+    lambda d: d.__setitem__(FRONT_AT + 49, 1),                      # a port's reserved byte
+])
+def test_a_front_header_that_disagrees_with_its_blob_is_damaged(damage):
+    _, data = front_bytes()
+    damage(data)
+    with pytest.raises(ValueError) as refused:
+        read_bundle(bytes(data))
+    assert not isinstance(refused.value, Unsupported)
+
+
+def test_a_shadow_has_the_fronts_plugin_input_and_ports():
+    front, ports, _ = parts()
+    rng = np.random.default_rng(5)
+    twin = make_front(CONV, ConvParams((6, 6, 1), (random_layer(rng, 1, 2, True), random_layer(rng, 2, 3, True))))
+    back = read_bundle(write_bundle(front=front, ports=ports, shadow=twin))
+    assert back.shadow == twin and back.shadow != front
+    other = make_front(CONV, ConvParams((6, 6, 1), (random_layer(rng, 1, 2, True), random_layer(rng, 2, 4, True))))
+    with pytest.raises(ValueError, match="shadow"):
+        read_bundle(write_bundle(front=front, ports=ports, shadow=other))

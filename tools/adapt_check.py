@@ -2,19 +2,19 @@
 
     tools/run.sh adapt_check python tools/adapt_check.py
 
-The developed imagery core (seed 0) adapts to spoken digits (filled log-mel, 2,500 clips of the other speakers;
+The developed imagery front (seed 0) adapts to spoken digits (filled log-mel, 2,500 clips of the other speakers;
 test: george's 500), 1,000 steps at lr 3e-4, with all layers or conv2 only plastic, without protection or with
 self-distillation (strength 1, temperature 2). Measured:
   float     sound accuracy of the new head; the old heads (digits, Latin, shapes) before and after, as E1c did
-  integer   the adapted core quantised with the old activation scales: the old heads' accuracy, and the canary
+  integer   the adapted front quantised with the old activation scales: the old heads' accuracy, and the canary
             drift (5 canaries per old task) against the alarm threshold
-  receiver  a digits receiver fitted on the old core's messages, reading the adapted core's: without a shim, with
+  receiver  a digits receiver fitted on the old front's messages, reading the adapted front's: without a shim, with
             the affine shim fitted on 5 anchors (the digits canaries) folded into its table, with the same shim sent
             as the node's calibration update (fragments, then the table rebuilt from them), and refitted (the
             reference E2c used)
 E1c fold 0 at 1,000 steps (full plasticity): sound 53.0 / 50.0 %, mean old-head loss 1.6 / 56.3 points
 (self-distillation / none). E1c's old-task test sets were held out from development; the fixtures' Latin and shapes
-items are a random sample, some of which the core developed on, so losses here can only be smaller.
+items are a random sample, some of which the front developed on, so losses here can only be smaller.
 """
 import json
 import os
@@ -25,7 +25,7 @@ import numpy as np
 
 import data
 from n3.adapt import adapt, init_head, protected_adapt
-from n3.core import float_ports
+from n3.plugins.conv import float_ports
 from n3.head import quantise_head
 from n3.maintain import DRIFT_THRESHOLD, canary_drift, record_canaries
 from n3.calibration import apply_fragment, fragments, parse_fragment
@@ -50,13 +50,13 @@ def float_accuracy(trunk, head, x, y):
 
 
 def integer_accuracy(node, head, x, y):
-    from n3.core import run_core
+    from n3.front import run_front
     from n3.head import head_logits
-    return float(np.mean(head_logits(head, run_core(node.core, x)[0]).argmax(1) == y))
+    return float(np.mean(head_logits(head, run_front(node.front, x)[0]).argmax(1) == y))
 
 
 def receiver_check(old, new, img, anchors):
-    """A digits receiver fitted on the old core's messages, reading the adapted core's."""
+    """A digits receiver fitted on the old front's messages, reading the adapted front's."""
     table = sender_table(1, 0, old.calibrations)
     x_tr, y_tr = img["digits_X"][:RECEIVER_TRAIN], img["digits_y"][:RECEIVER_TRAIN]
     x_te, y_te = img["digits_test_X"], img["digits_test_y"]
@@ -72,7 +72,7 @@ def receiver_check(old, new, img, anchors):
     heard = table
     for data in update:
         heard = apply_fragment(heard, *parse_fragment(data)[1:])
-    return {"old core": accuracy(fitted, old, table), "adapted, no shim": accuracy(fitted, new, table),
+    return {"old front": accuracy(fitted, old, table), "adapted, no shim": accuracy(fitted, new, table),
             "adapted, shim in the table": accuracy(fitted, new, shimmed),
             "adapted, shim as calibration update": accuracy(fitted, new, heard),
             "adapted, receiver refitted": accuracy(receiver(new, table), new, table)}
@@ -86,7 +86,7 @@ def main():
     x_tr, y_tr, x_te, y_te = snd["X"][~held_out], snd["y"][~held_out], snd["X"][held_out], snd["y"][held_out]
     old = build_node(trunk, img["digits_X"][:EXPERIENCE])
     int_heads = {t: quantise_head(*heads[t], old.act_scales[-1]) for t in OLD_TASKS}
-    canaries = {t: record_canaries(old.core, int_heads[t], test_sets[t][0][-CANARIES:]) for t in OLD_TASKS}
+    canaries = {t: record_canaries(old.front, int_heads[t], test_sets[t][0][-CANARIES:]) for t in OLD_TASKS}
     before = {t: float_accuracy(trunk, heads[t], *test_sets[t]) for t in OLD_TASKS}
     before_int = {t: integer_accuracy(old, int_heads[t], *test_sets[t]) for t in OLD_TASKS}
     print(f"before: float {before}, integer {before_int}", flush=True)
@@ -105,7 +105,7 @@ def main():
             row = {"sound": float_accuracy(moved, head, x_te, y_te), "seconds": seconds,
                    "loss": {t: before[t] - after[t] for t in OLD_TASKS},
                    "loss integer": {t: before_int[t] - after_int[t] for t in OLD_TASKS},
-                   "canary drift": {t: canary_drift(new.core, int_heads[t], canaries[t]) for t in OLD_TASKS},
+                   "canary drift": {t: canary_drift(new.front, int_heads[t], canaries[t]) for t in OLD_TASKS},
                    "receiver": receiver_check(old, new, img, canaries["digits"].inputs)}
             rows[f"{plasticity} / {method}"] = row
             print(f"{plasticity} / {method} ({seconds:.0f} s): {json.dumps(row)}", flush=True)
@@ -128,7 +128,7 @@ def write_report(rows, before, before_int):
                      + f" | {pct(np.mean(list(r['loss'].values())))} | {ref} | " + " / ".join(pct(v) for v in r["loss integer"].values())
                      + f" | {pct(np.mean(list(r['loss integer'].values())))} | " + " / ".join(str(v) for v in r["canary drift"].values()) + " |")
     keys = list(next(iter(rows.values()))["receiver"])
-    lines += ["", "Digits receiver fitted on the old core's messages (integer, accuracy %):", "",
+    lines += ["", "Digits receiver fitted on the old front's messages (integer, accuracy %):", "",
               "| plasticity / protection | " + " | ".join(keys) + " |", "|" + " --- |" * (len(keys) + 1)]
     lines += [f"| {name} | " + " | ".join(pct(r["receiver"][k]) for k in keys) + " |" for name, r in rows.items()]
     lines += ["", f"E1c fold 0 sound: {E1C_FOLD0['self-distillation']['sound']} % (self-distillation), "

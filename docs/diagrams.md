@@ -1,10 +1,10 @@
 # n³ in diagrams
 
 Nine views, from the idea down to the bits. Each level adds detail to the one before it. The spec in `spec/` is
-the authority; these diagrams follow it as of 21 Nov 2026.
+the authority; these diagrams follow it as of 27 Nov 2026.
 
 1. [The idea](#1-the-idea): what a network of n³ nodes does
-2. [Framework and core](#2-framework-and-core): what n³ is, what a node's core is, and where they are bound today
+2. [Framework and front](#2-framework-and-front): what n³ is, what a node's front is, and where conv is still assumed
 3. [The library and its projects](#3-the-library-and-its-projects): one spec, one bundle, several implementations,
    projects on top
 4. [The network](#4-the-network): devices, nodes, resolvers and what travels between them
@@ -41,28 +41,28 @@ flowchart LR
     cam1 -. "watches its own health, repairs itself" .-> cam1
 ```
 
-## 2. Framework and core
+## 2. Framework and front
 
-**What n³ is meant to be:** a framework whose contract starts at a node's **port units**. From there on it owns the
-codes, the shared message, standardisation, receivers and resolvers, the node's health checks, the device's rhythm,
-and the bundle that carries all of it. A node's **core**, the feature extractor that turns the sensor's bytes into
-port units, is meant to be something a project adds on top: whatever architecture fits its problem, within integer
-rules n³ can check.
+**What n³ is:** a framework whose contract starts at a node's **port units**. From there on it owns the codes, the
+shared message, standardisation, receivers and resolvers, the node's health checks, the device's rhythm, and the
+bundle that carries all of it. A node's **front**, which turns the sensor's bytes into port units, is a **plug-in**
+(`spec/front.md`): anyone can write one, and a runtime runs it once it offers it, with no change to n³. n³ stores its
+parameters as an opaque blob and checks it at the boundary: its identity (name, version, the CRC-32 of its blob), what
+it declares (input shape, ports, scratch, cost), and every step's units against their declared ranges.
 
-**What n³ is today:** the core is fixed to one kind of network: conv layers with ReLU, each optionally followed by
-max pooling (2 × 2). That network came from `k-winners-taking-all`, where it did well on images and sound. It is a
-limit, not a design choice: n³ is moving to encoders of any kind behind a declared port (decision 24, roadmap Now 1). In the diagram, the
-red parts are where today's conv core is bound to the framework.
+The plug-ins n³ ships are under `spec/plugins/`. Today there is one, conv: conv layers with ReLU, each optionally
+followed by 2 × 2 max pooling, which came from `k-winners-taking-all`, where it did well on images and sound. In the
+diagram, the red parts are where conv is still assumed outside its plug-in.
 
 ```mermaid
 flowchart LR
-    sensor["Sensor"] --> fe["Front end (the project's): bytes 0..255, an image or a sound"]
-    subgraph corebox["The core: today, conv layers only"]
-        conv["conv + ReLU, max pool (2x2)"]
+    sensor["Sensor"] --> fe["Input (the project's): bytes 0..255, an image or a sound"]
+    subgraph frontbox["The front: a plug-in (spec/plugins: conv)"]
+        plugin["open(blob) -> declarations; step(input) -> units of every port"]
     end
-    fe --> conv
-    conv -- "port units: columnar = last map, wide-field = sums per channel" --> codes
-    conv -- "columnar units" --> head["Own head: class, confidence"]
+    fe --> plugin
+    plugin -- "port units, checked against their declared ranges" --> codes
+    plugin -- "the units of the port its bundle names" --> head["Own head: class, confidence"]
     subgraph framework["The framework: from the port units on"]
         codes["codes 0..15, per port segment"] --> z["standardised z: own table, published calibration"]
         z --> policy["send policy"]
@@ -72,29 +72,28 @@ flowchart LR
         input["input check: stuck, rest range"]
         canary["canaries, shadow rollback"]
         rhythm["device: Rhythm Machine, heartbeats, liveness"]
-        bundle[["bundle: tagged sections"]]
+        bundle[["bundle: FRONT header + blob, tagged sections"]]
     end
     head --> policy
     fe --> input
-    canary -. "runs the core on canary inputs, compares the head's probabilities" .-> conv
-    adapt["Host: training and adaptation (JAX, conv trunks)"] -. "a new core, the old scales" .-> conv
+    canary -. "runs the front on canary inputs, compares the head's probabilities" .-> plugin
+    adapt["Host: training and adaptation (JAX, conv trunks)"] -. "a new conv blob, the old scales" .-> plugin
+    shim["Host: shared + wide shim (node_v1's layout)"] -.-> codes
     classDef bound fill:#fde2e1,stroke:#c0392b,color:#000
-    class conv,head,adapt bound
+    class adapt,shim bound
 ```
 
-| Where the conv core is bound to the framework | Today | What a core added on top would need |
+| Where conv is still assumed | Today | What another plug-in would need |
 | --- | --- | --- |
-| Bundle: CORE (tag 1) and SHADOW (tag 12) | A template byte, then conv layers in one fixed layout | A core section that names its kind and lists its layers, each kind with its integer rule and its vectors |
-| Ports (`arithmetic.md` 5, `core.port_segments`) | Exactly two, defined on conv maps: columnar (the last map) and wide-field (each layer's sums per channel) | Ports the core declares: units, segments, the largest value of each. The framework uses nothing else |
-| Head (`arithmetic.md` 10) | Reads the columnar port | Reads a port the bundle names |
+| Host export (`n3.node`) | Builds a node from a float conv trunk with conv's export (`plugins/conv.md`, 7), which also gives the port segments | An export per plug-in: parameters and segments, then the same calibration and codes |
+| Training and adaptation (`adapt.py`) | A conv trunk in JAX, requantised with the old per-layer scales | Its own training, or none: `learn` is reserved in the contract |
 | Shim (`shim.py`, shared + wide) | One 24 × 24 channel map shared by 9 columnar positions: node_v1's shape | Only kinds that assume no layout (the affine shim already does not) |
-| Training and adaptation (`adapt.py`) | A conv trunk in JAX, requantised with the old per-layer scales. It cannot train a core from scratch | One interface per core kind: float model and calibration inputs in, integer core and scales out |
-| C node (`n3_node.c`) | `n3_core_run` returns columnar and wide units, and the head's units must equal the columnar's | The same call behind a core interface: open, scratch size, run to port units |
 
-**Already independent of the core:** codes, calibration and z, the send policy, novelty, peer deviation, cross-modal
-distance, the alarm rule, the input check (it hashes the input bytes), the canaries' comparison (the head's
-probabilities), receivers, resolvers, the device and its Rhythm Machine, liveness, and the protocol (message sizes
-follow the number of units).
+**Independent of the front:** the bundle (a FRONT header n³ reads, then a blob only the plug-in reads), the ports
+(declared, not defined), the head (it reads the port its bundle names), the C node (it runs whatever plug-in it is
+offered), codes, calibration and z, the send policy, novelty, peer deviation, cross-modal distance, the alarm rule,
+the input check (it hashes the input bytes), the canaries' comparison (the head's probabilities), receivers,
+resolvers, the device and its Rhythm Machine, liveness, and the protocol (message sizes follow the number of units).
 
 ## 3. The library and its projects
 
@@ -128,7 +127,7 @@ flowchart TB
         ref["reference implementation of the integer rules"]
         sim["simulation: real runtimes in a network, a trace for the viewer"]
     end
-    bundle[["bundle .n3b: core, ports, calibration, head, policy, checks"]]
+    bundle[["bundle .n3b: front, ports, calibration, head, policy, checks"]]
     vectors[("spec/vectors/: slice, node, resolver, liveness")]
     subgraph Devices["On the device (c/)"]
         c["c/n3: the runtime, portable C99, no malloc, one library for any chip"]
@@ -208,7 +207,7 @@ flowchart LR
     s1 -- "ports message" --> tables
     tables --> mean --> readout --> decision
     i1 & i2 & i3 & s1 -- "their devices' heartbeats: 27 B for a device with one node" --> live
-    i1 -- "calibration update, 3 fragments, when its core changes" --> tables
+    i1 -- "calibration update, 3 fragments, when its front changes" --> tables
     i2 -. "peers hear each other: each keeps its peers' last messages (peer deviation)" .-> i1
     s1 -. "cross-modal partner: projection distance" .-> i1
 ```
@@ -217,7 +216,7 @@ flowchart LR
 | --- | --- | --- |
 | Ports (kind 1) | 8 B header + the codes, two per byte: 138 B for node_v1's 252 units, 126 B for the band template | On a change above θ, or when the node's own class changes |
 | Heartbeat (kind 2), from a device | 9 + 18 n B: header, count, then per hosted sender its id, type and card (27 B for one node) | When any sender on the device has been silent for its heartbeat ticks; one for all of them |
-| Calibration update (kind 3) | 3 fragments, at most 249 B each | When the node's core changes, or on demand |
+| Calibration update (kind 3) | 3 fragments, at most 249 B each | When the node's front changes, or on demand |
 | Decision (kind 5), from a resolver | 24 B: header + resolver card (task, decision, role, senders used, uptime, decisions sent, period) | From an active resolver: when its decision changes, when it becomes active |
 
 Sender types: imagery node 1, sound node 2 (imagery template) and 3 (band template), device 4, resolver 5 (`protocol.md`,
@@ -234,9 +233,9 @@ Mermaid reads a semicolon as the end of a line, so the messages below avoid them
 ```mermaid
 sequenceDiagram
     autonumber
-    participant S as Front end
+    participant S as Input
     participant R as Counters
-    participant C as Core (today conv, int8)
+    participant C as Front (a plug-in)
     participant H as Head
     participant M as Own checks
     participant L as Listening
@@ -244,12 +243,12 @@ sequenceDiagram
     participant Radio
     opt a canary check is due (first tick, or a peer or cross-modal alarm fired last tick)
         M->>C: run the canaries, compare with their recorded probabilities
-        M->>M: drift above 26/255 means canary alarm and rollback to the shadow core at once
+        M->>M: drift above 26/255 means canary alarm and rollback to the shadow front at once
     end
     R->>R: tick: trace id = the node's ticks, uptime + 1
     S->>M: input check: FNV-1a of the input bytes, repeats counted unless resting (stuck after stuck ticks)
     S->>C: the input bytes (an image or a spectrogram)
-    C->>C: the core's layers, to port units (node_v1: columnar 216 + wide 36)
+    C->>C: the front's plug-in, to port units, each checked (node_v1, conv: columnar 216 + wide 36)
     C->>M: int4 codes, then z = standardised (own table)
     C->>H: columnar units
     H-->>P: class, confidence (head margin)
@@ -291,7 +290,7 @@ tick, the z it last sent, the input hash, the listening buffers), plus 254 B for
 `N3_MAX_KEPT`).
 
 The node card's flags: bits 0 to 2 the novelty / peer / cross-modal alarm is active, 3 canary alarm, 4 on the shadow
-core, 5 novelty still calibrating, 6 input stuck, 7 reserved.
+front, 5 novelty still calibrating, 6 input stuck, 7 reserved.
 
 **A device's tick** (`arithmetic.md`, section 16c; `Device.step` in Python, the application's loop over
 `n3_rhythm_*`, `n3_node_step` and `n3_resolver_step` in C):
@@ -323,14 +322,14 @@ measurements of clock skew and radio delay.
 
 ## 6. The integer data path
 
-No float on the device. Every step is integer and specified to the bit, following the TensorFlow Lite int8
-conventions, so ESP-NN and CMSIS-NN kernels can replace the portable ones. The core's part (red) is today's only
-core: conv layers. Everything after the port units is the framework's.
+No float on the device. Every step is integer and specified to the bit. The front's part is its plug-in's rule;
+shown here is conv's (`plugins/conv.md`), which follows the TensorFlow Lite int8 conventions so ESP-NN and CMSIS-NN
+kernels can replace the portable ones. Everything from the port units on is the framework's.
 
 ```mermaid
 flowchart TB
-    px["Front end: uint8 0..255 (an image or a spectrogram)"] -->|"q = p − 128"| qin["Core input: int8, zero point −128, scale 1/255"]
-    subgraph core["Today's core: conv layers"]
+    px["Input: uint8 0..255 (an image or a spectrogram)"] -->|"q = p − 128"| qin["conv's input: int8, zero point −128, scale 1/255"]
+    subgraph front["The front, here the conv plug-in"]
         conv["conv k x k (or 1 x k): int8 weights per channel, int32 accumulator"]
         conv -->|"mbqm: fixed-point multiplier + rounding shift, ReLU clamp"| act["int8 activations, zero point −128"]
         act --> wide["wide-field: int32 sum per channel"]
@@ -362,8 +361,8 @@ flowchart TB
 
 ## 7. Maintenance
 
-How a node detects a problem, repairs itself, and how an adapted core re-enters the network. Adaptation runs on
-the host for now (and only for conv cores); everything else runs on the device.
+How a node detects a problem, repairs itself, and how an adapted front re-enters the network. Adaptation runs on
+the host for now (and only for conv fronts); everything else runs on the device.
 
 ```mermaid
 stateDiagram-v2
@@ -374,7 +373,7 @@ stateDiagram-v2
     Alarmed --> Running: level drops back (re-armed)
     Alarmed --> Suspect: peer deviation or cross-modal alarm, canaries checked at the next tick, drift above 26/255
     Running --> Suspect: canary check at the first tick or on request, drift above 26/255
-    Suspect --> RolledBack: the node rolls back to the shadow core at once (exact)
+    Suspect --> RolledBack: the node rolls back to the shadow front at once (exact)
     RolledBack --> Running
     Running --> Muted: a peer is blamed (quarantine, above the node)
     Muted --> Running: peer alarm rebased to the level for who is still out (also when probation ends and it is unmuted)
@@ -385,7 +384,7 @@ stateDiagram-v2
     Exporting: Host - quantise with the old scales, fit the shim on the canaries, fold it into the calibration
     Running --> Adapting: new task, or drift
     Adapting --> Exporting
-    Exporting --> Installed: new bundle, the old core as shadow, version + 1
+    Exporting --> Installed: new bundle, the old front as shadow, version + 1
     Installed --> Suspect: canary check at its first tick fails
     Installed --> Running: canaries pass, calibration update sent, receivers rebuild their tables
 ```
@@ -467,11 +466,14 @@ Python (reference and host tools) and C (device runtime and ports). Arrows point
 ```mermaid
 flowchart BT
     subgraph python["python/n3"]
-        quant --> core
+        layout --> front
+        front --> plugins_conv["plugins/conv"]
+        quant --> plugins_conv
         quant --> message
         message --> calibration
         calibration --> receiver
-        core --> node
+        front --> node
+        plugins_conv --> node
         head --> node
         monitor --> node
         alarm --> node
@@ -491,18 +493,21 @@ flowchart BT
         device --> conformance
         device --> sim
         liveness --> sim
-        core --> adapt
+        plugins_conv --> adapt
+        layout --> bundle
+        front --> bundle
         shim --> node
         deployment
         derive
         recorder
     end
     subgraph c["c/n3/src"]
-        n3_bundle --> n3_core
+        n3_bundle --> n3_front
+        n3_quant --> n3_head
         n3_bundle --> n3_message
         n3_bundle --> n3_receiver
         n3_bundle --> n3_calibration
-        n3_core --> n3_node
+        n3_front --> n3_node
         n3_message --> n3_node
         n3_receiver --> n3_node
         n3_calibration --> n3_node
@@ -514,6 +519,10 @@ flowchart BT
         n3_rhythm --> n3_resolver
         n3_liveness
     end
+    subgraph cplugins["c/plugins: against n3.h alone"]
+        n3_plugins["n3_plugins: the standard set"] --> n3_conv
+    end
+    n3_conv --> n3_quant
     subgraph cport["c/port"]
         n3_port
         n3_freertos --> n3_port
@@ -523,6 +532,9 @@ flowchart BT
         conformance_app["conformance"] --> c
         bench --> c
         soak --> c
+        conformance_app --> cplugins
+        bench --> cplugins
+        soak --> cplugins
         soak --> n3_freertos
     end
     subgraph tools

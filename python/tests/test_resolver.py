@@ -11,7 +11,7 @@ from n3.receiver import Receiver, decide, pool, sender_table
 from n3.resolver import (NO_DECISION, ROLE_ACTIVE, Resolver, ResolverParts, from_bundle, to_bundle)
 from n3.rhythm import Entry, NodeCard, ResolverCard, build_decision, build_heartbeat, parse_decision
 from tests.helpers import PARTNER, demo, heard_for
-from tests.test_core import smooth_images
+from tests.test_plugin_conv import smooth_images
 
 CAMERAS, ME, TASK = (1, 2, 3), 21, 1
 

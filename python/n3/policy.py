@@ -16,7 +16,7 @@ class Policy:
     heartbeat_ticks: int
     period_tenths: int
     change_threshold: int
-    core_version: int = 1
+    front_version: int = 1
     shadow_version: int = 0
     stuck_ticks: int = 0                # identical input ticks that mean stuck; 0: heartbeat_ticks (arithmetic.md, 12b)
     rest_low: int = 255                 # the input bytes at which the sensor rests; none when rest_low > rest_high

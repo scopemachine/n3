@@ -5,6 +5,7 @@
  */
 #include "check.h"
 #include "n3.h"
+#include "n3_plugins.h"
 
 #define SET "node_v1"
 #define TICKS 360
@@ -62,7 +63,7 @@ static void test_the_node_reproduces_the_golden_stream(void)
     n3_rhythm_t rhythm;
     int t, s;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
     CHECK(node.units == 252 && node.scratch_bytes == 2352 && node.has_shadow && node.has_peers && node.has_canaries);
     n3_node_start(&node, &state);
     CHECK(n3_rhythm_start(&rhythm, DEVICE, node.heartbeat_ticks, node.period_tenths, &node.sender_id, &node.node_type, 1) ==
@@ -152,7 +153,7 @@ static void test_the_node_publishes_its_calibration(void)
         CHECK(n3_node_publish(&node, &state, k, out, sizeof out, &written) == N3_OK);
         CHECK(n3_calibration_read(out, written, &header, &version, &first, &count, &mean, &spread) == N3_OK);
         CHECK(header.sender_id == node.sender_id && header.sequence == (uint16_t)(sequence + k));
-        CHECK(version == node.shadow_version); /* the stream ended on the shadow core */
+        CHECK(version == node.shadow_version); /* the stream ended on the shadow front */
         n3_calibration_table(mean, spread, count, gain + first, offset + first);
     }
     CHECK(k == 3 && state.counters.sequence == (uint16_t)(sequence + 3));
@@ -250,8 +251,27 @@ static void test_a_bundle_without_a_nodes_parts_is_not_a_node(const char *root)
 {
     static uint32_t words[1024];
     n3_node_t other;
-    const size_t len = load_bundle(root, "slice_v1", "node.n3b", words, sizeof words); /* a core and ports only */
-    CHECK(n3_node_open(&other, (const uint8_t *)words, len) == N3_ERR_MISSING);
+    const size_t len = load_bundle(root, "slice_v1", "node.n3b", words, sizeof words); /* a front and ports only */
+    CHECK(n3_node_open(&other, (const uint8_t *)words, len, &n3_standard_plugins) == N3_ERR_MISSING);
+}
+
+static void test_a_head_reads_a_port_the_front_declares_with_its_units(void)
+{
+    static uint32_t words[16384];
+    static n3_node_t other;
+    uint8_t *changed = (uint8_t *)words;
+    const uint8_t *head;
+    size_t head_len, port_at;
+
+    memcpy(changed, bundle, bundle_len);
+    CHECK(n3_bundle_section(changed, bundle_len, N3_TAG_HEAD, &head, &head_len) == N3_OK);
+    port_at = (size_t)(head - changed) + 6;
+    changed[port_at] = N3_PORT_COLUMNAR; /* the first port by its id: as 0 */
+    CHECK(n3_node_open(&other, changed, bundle_len, &n3_standard_plugins) == N3_OK);
+    changed[port_at] = N3_PORT_WIDE; /* 36 units, not the head's 216 */
+    CHECK(n3_node_open(&other, changed, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
+    changed[port_at] = 7; /* a port the front does not declare */
+    CHECK(n3_node_open(&other, changed, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
 }
 
 static void test_a_check_spread_over_ticks_decides_with_its_last_canary(void)
@@ -263,9 +283,9 @@ static void test_a_check_spread_over_ticks_decides_with_its_last_canary(void)
     n3_report_t report;
     int t, drift;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK && node.canaries.count == 5);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK && node.canaries.count == 5);
     n3_node_start(&node, &spread);
-    drift = n3_node_check_canaries(&node, &spread, scratch, sizeof scratch); /* the vectors' damaged core: rolls back */
+    drift = n3_node_check_canaries(&node, &spread, scratch, sizeof scratch); /* the vectors' damaged front: rolls back */
     CHECK(drift > node.canaries.threshold && spread.on_shadow);
     n3_node_start(&node, &spread);
     CHECK(n3_node_canary_budget(&node, &spread, 2) == N3_OK); /* 2, 2, then 1 canary: decides in the third tick */
@@ -278,13 +298,13 @@ static void test_a_check_spread_over_ticks_decides_with_its_last_canary(void)
     CHECK(n3_node_canary_budget(NULL, &spread, 1) == N3_ERR_ARGUMENT);
 }
 
-static void test_the_measurement_adds_up_and_the_decision_needs_the_core_it_measured(void)
+static void test_the_measurement_adds_up_and_the_decision_needs_the_front_it_measured(void)
 {
     static uint8_t scratch[4096];
     static n3_node_state_t fresh, checked; /* about 6 KB each: static, as above */
     uint32_t parts = 0, whole = 0;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
     CHECK(n3_canary_measure(&node, 0, 0, 2, scratch, sizeof scratch, &parts) == N3_OK);
     CHECK(n3_canary_measure(&node, 0, 2, 3, scratch, sizeof scratch, &parts) == N3_OK);
     CHECK(n3_canary_measure(&node, 0, 0, 5, scratch, sizeof scratch, &whole) == N3_OK && parts == whole);
@@ -293,7 +313,7 @@ static void test_the_measurement_adds_up_and_the_decision_needs_the_core_it_meas
     CHECK(n3_canary_measure(&node, 0, 0, 1, scratch, sizeof scratch, NULL) == N3_ERR_ARGUMENT);
     n3_node_start(&node, &fresh);
     n3_node_start(&node, &checked);
-    CHECK(n3_node_decide_canaries(&node, &fresh, 1, parts) == N3_ERR_IGNORED && !fresh.on_shadow); /* another core */
+    CHECK(n3_node_decide_canaries(&node, &fresh, 1, parts) == N3_ERR_IGNORED && !fresh.on_shadow); /* another front */
     CHECK(n3_node_decide_canaries(&node, &fresh, 0, parts) ==
           n3_node_check_canaries(&node, &checked, scratch, sizeof scratch));
     CHECK(fresh.on_shadow && checked.on_shadow && !checked.check_due); /* a whole check answers the due one */
@@ -324,7 +344,7 @@ static uint32_t stuck_flags(uint8_t value, uint8_t odd, int ticks)
 
 static void test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone(void)
 {
-    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
     CHECK(node.stuck_ticks == 0 && node.rest_low > node.rest_high); /* node_v1: n3's default rule */
     node.stuck_ticks = 5;
     CHECK(stuck_flags(200, 200, 7) == 0x60); /* stuck from the sixth identical tick */
@@ -367,8 +387,9 @@ int main(int argc, char **argv)
     test_the_rhythm_machine_refuses_what_it_cannot_carry();
     test_a_malformed_heartbeat_is_rejected();
     test_a_bundle_without_a_nodes_parts_is_not_a_node(argv[1]);
+    test_a_head_reads_a_port_the_front_declares_with_its_units();
     test_a_check_spread_over_ticks_decides_with_its_last_canary();
-    test_the_measurement_adds_up_and_the_decision_needs_the_core_it_measured();
+    test_the_measurement_adds_up_and_the_decision_needs_the_front_it_measured();
     test_missed_ticks_count_as_silence_and_advance_the_devices_time();
     test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone();
     return report("test_node");

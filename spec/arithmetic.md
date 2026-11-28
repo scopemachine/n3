@@ -1,6 +1,6 @@
 # n³ integer arithmetic (v0, slice scope)
 
-Status: draft 2 (15 Nov 2026). Sections 1–8: the vertical slice (input → core → ports → v0 codes → receiver →
+Status: draft 3 (27 Nov 2026). Sections 1–8: the vertical slice (input → front → ports → v0 codes → receiver →
 decision). Sections 9–16: the node's own checks and its tick (milestone 4).
 **Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
 checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
@@ -14,24 +14,15 @@ same integers for the same bundle and input. `spec/vectors/` holds the golden ve
 Conventions: integers are two's complement; `>>` on a signed value is an arithmetic shift (rounds toward −∞);
 `clamp(x, lo, hi)` limits x to [lo, hi]; all multi-byte values in bundles and messages are little-endian.
 
-The core follows the TensorFlow Lite (LiteRT) int8 scheme, so ESP-NN and CMSIS-NN kernels can replace the portable
-ones. **To verify on the boards** (brief, section 6.1): that both libraries reproduce sections 2–4 bit for bit at
-these shapes. No float appears on a device anywhere in this document; floats exist only in the host-side export
-(section 8).
+A node's **front** turns its input into port units by its plug-in's rule (`front.md`), which is the plug-in's own
+document, not this one: n³'s rules start at the units. No float appears on a device anywhere in this document; floats
+exist only in the host-side export (section 8).
 
-## 1. Quantised values
+## 1. The front's input
 
-A real value r is stored as an int8 q with `r = (q − zero_point) × scale`.
-
-| Tensor | Type | Scale | Zero point |
-| --- | --- | --- | --- |
-| Core input | int8 | 1/255 | −128 |
-| Conv weights | int8 in [−127, 127] | one per output channel | 0 |
-| Conv bias | int32 | input scale × weight scale (per channel) | 0 |
-| Conv output (after ReLU) | int8 | one per layer | −128 |
-
-**Input.** A sensor front end delivers unsigned bytes p in [0, 255] (0 = real 0.0, 255 = real 1.0). The core input
-is `q = p − 128`.
+At each step a sensor delivers unsigned bytes in [0, 255], in the shape the front declares (height × width ×
+channels, stored row by row with the channel index varying fastest). What the bytes mean is the deployment's
+(`deployment.md`); how they become units is the front's.
 
 ## 2. Requantisation
 
@@ -53,43 +44,29 @@ This is TFLite's `MultiplyByQuantizedMultiplier` with double rounding: `Saturati
 away from zero). Example: with the factor 0.5 (m = 2³⁰, s = 0), −1 gives 0 and −3 gives −1; with 0.25 (s = −1),
 −2 gives −1.
 
-## 3. Convolution with fused ReLU
+## 3. The front's rule
 
-Stride 1, SAME padding: the output has the input's height and width, and positions outside the input contribute
-nothing (they hold the input's zero point). For a kernel of height kh and width kw the padding is
-`(kh − 1) / 2` rows above and `(kw − 1) / 2` columns to the left (odd kernels only in v0).
+The plug-in's own: its document says, bit for bit, how its parameters turn input bytes into units, and its vectors
+check it (`front.md`, 3 and 5). The plug-ins n³ ships are under `plugins/` (conv: `plugins/conv.md`). No rule below
+depends on which plug-in a node runs.
 
-For output channel c at position (y, x):
+## 4. The front's units at the boundary
 
-```
-acc = bias[c] + Σ over (i, j, k) of (in[y + i − ph][x + j − pw][k] − in_zero_point) × weight[c][i][j][k]
-out = clamp(out_zero_point + mbqm(acc, multiplier[c], shift[c]), out_zero_point, 127)
-```
-
-`acc` is int32. The lower clamp at the output zero point is the ReLU.
-
-A runtime rejects a bundle in which `acc` could leave int32: for every layer and channel,
-`|bias[c]| + kh × kw × ci × 255 × 128 ≤ 2^31 − 1` (inputs are at most 255 above their zero point, weights at most 128
-in magnitude). Exported cores are far inside this bound; only a damaged or forged bundle breaks it.
-
-## 4. Max pooling
-
-2 × 2 windows, stride 2, no padding (an odd trailing row or column is dropped). The output keeps the input's scale
-and zero point: `out = max of the four int8 values`.
+At every step n³ checks that each unit u lies in [0, largest] for its port (section 5). A step whose front breaks it
+fails: the node's step returns an error and leaves the node's state as step 0 left it (section 16), and a canary
+measurement through that front fails the same way. A conforming plug-in never breaks it.
 
 ## 5. Ports
 
-Both ports are unsigned integers u ≥ 0 (the int8 value minus its zero point, or a sum of such values).
-
-- **Columnar** (imagery template): the last pooled map, `u = q − zero_point`, flattened row by row with the
-  channel index varying fastest: index = (y × width + x) × channels + c. 3 × 3 × 24 = 216 values in [0, 255].
-- **Wide-field:** for each conv layer in order, for each channel c, `u = Σ over space of (q − zero_point)` of that
-  layer's output **before** pooling, in int32. 12 + 24 = 36 values; at most 196 × 255 = 49,980.
+A front **declares its ports** (`front.md`, 2): for each port, in ascending port id (`protocol.md`, 2), its units and
+the largest value a unit can take, at most 2³¹ − 1. Everything after the front uses the units and nothing else of it:
+the codes (6), the node's standardised message (9), the head (10), the checks (12-14) and the messages. A bundle's
+PORTS section lists the front's ports, with the same ids and units.
 
 ## 6. From a port value to its v0 code
 
-A port is cut into segments of units that share one real scale (the columnar port has one segment; the wide-field
-port has one per conv layer). Each segment carries `mult` (uint16) and `shift` (1–31):
+A port is cut into segments of units that share one real scale; the front's plug-in says which (for conv,
+`plugins/conv.md`, 4). Each segment carries `mult` (uint16) and `shift` (1–31):
 
 ```
 code = min(15, (u × mult + 2^(shift − 1)) >> shift)         (unsigned 32-bit arithmetic)
@@ -158,12 +135,9 @@ its messages in the old convention too.
 These produce the integers above from float models. They are normative for the Python exporter (the bundle is the
 contract with devices, but two exports of the same model must agree too).
 
-- **Weights:** per output channel c, `scale_w[c] = max|w[c]| / 127` (1/127 if the channel is all zero);
-  `weight = clamp(round(w / scale_w[c]), −127, 127)`.
-- **Bias:** `round(b[c] / (scale_in × scale_w[c]))`.
-- **Activation scale** of a layer: `max / 255`, where max is the largest float output of that layer over the
-  calibration inputs (a percentile below 100 may be chosen; it is recorded in the bundle's provenance).
-- **Multiplier and shift** for the real factor `r = scale_in × scale_w[c] / scale_out`: `(f, e) = frexp(r)`,
+- **The front's blob:** its plug-in's export (for conv, `plugins/conv.md`, 7), which also gives the real value of one
+  unit per segment.
+- **Multiplier and shift** for a real factor r (for `mbqm`, section 2): `(f, e) = frexp(r)`,
   `m = floor(f × 2^31 + 0.5)`; if m = 2³¹ then m = 2³⁰ and e = e + 1; `shift = e`.
 - **Port code** for a segment with real unit `scale_u` and clipping scale `port_scale`: the real factor is
   `r = scale_u × 15 / port_scale`; `shift` is the largest value in 1–31 for which `mult = round(r × 2^shift)`
@@ -184,14 +158,16 @@ the rule of section 7. Below, `z` is that vector, in 1/64 of a unit's spread.
 
 ## 10. Head, probabilities and confidence
 
-The head reads the columnar port units u:
+The head reads the units u of one port: the port its bundle names (`bundle.md`, HEAD), or the front's first port.
+Its units d are that port's.
 
 ```
 logit[c] = bias[c] + Σ over units j of weight[j][c] × u[j]        (int32; weights int8, bias int32)
 class    = the lowest c with the largest logit
 ```
 
-A runtime rejects a bundle in which a logit could leave int32: `|bias[c]| + units × 255 × 128 ≤ 2^31 − 1`.
+A runtime rejects a bundle in which a logit could leave int32: `|bias[c]| + units × largest × 128 ≤ 2^31 − 1`, with
+`largest` the port's largest unit value (section 5).
 
 Probabilities use a fixed table `EXP[t] = floor(65535 × exp(−t / 16) + 0.5)` for t = 0…255 (the same 256 numbers in
 every implementation: `python/n3/head.py`, `c/n3/src/n3_exp_table.h`). With the head's `prob_mult` (uint16) and
@@ -337,37 +313,38 @@ drift = min(255, (D + n) / (2 × n))               (mean total-variation distanc
 
 The canary alarm is set when `drift > threshold` (26 = 0.103 × 255, E1c, **fitted on the float pipeline**).
 
-**A failed check rolls back:** when the alarm is set and the node has a shadow core it is not already running, it
+**A failed check rolls back:** when the alarm is set and the node has a shadow front it is not already running, it
 switches to it at once (the alarm stays set until the next check, so the node card shows what happened).
 
-**When the node checks** (each check costs one core run per canary):
-- at the start of its first tick: a newly installed core (a new core always arrives in a new bundle, with the core
+**When the node checks** (each check costs one front run per canary):
+- at the start of its first tick: a newly installed front (a new front always arrives in a new bundle, with the front
   it replaces as its shadow) or a reboot is checked before it is used;
-- at the start of the tick after its peer-deviation or cross-modal alarm fired: the network notices a damaged core
+- at the start of the tick after its peer-deviation or cross-modal alarm fired: the network notices a damaged front
   before the node's own scores do (E3, step 5);
 - on request (`check`, for example a supervisor's timer, for damage that nothing else shows).
 
-The novelty alarm does not trigger a check: it watches the node's input, not its core.
+The novelty alarm does not trigger a check: it watches the node's input, not its front.
 
 **Measurement and decision.** A check has two parts, so its cost can be placed where the device has time for it:
-- the **measurement**: the part of D over canaries `first` to `first + count − 1`, through a given core (the live or
-  the shadow core). It reads only the bundle and its own scratch, so any task or core may run it while the node
+- the **measurement**: the part of D over canaries `first` to `first + count − 1`, through a given front (the live or
+  the shadow front). It reads only the bundle and its own scratch, so any task or CPU core may run it while the node
   keeps ticking (section 16d);
-- the **decision**: drift from the whole D, the alarm and the rollback. It changes the node's state and costs no core
-  run. It applies only if the core that was measured is still the node's active core; otherwise the check starts
-  over (the measurement no longer describes the core in use).
+- the **decision**: drift from the whole D, the alarm and the rollback. It changes the node's state and costs no front
+  run. It applies only if the front that was measured is still the node's active front; otherwise the check starts
+  over (the measurement no longer describes the front in use).
 
 **Spreading a check over ticks.** The device may give a node a canary budget b: canaries per tick, 0 (the default)
 meaning all of them. With b > 0, a due check runs b canaries at the start of each tick (step 0), adding to D, and
-decides in the tick that runs the last one; until then the node runs its current core. A check requested while one is
-under way continues it; `check` itself always runs every canary at once, and answers a check that was due. The cost: a new core runs ⌈n / b⌉ − 1 ticks before it is verified. A device avoids that for
+decides in the tick that runs the last one; until then the node runs its current front. A check requested while one is
+under way continues it; `check` itself always runs every canary at once, and answers a check that was due. The cost: a new front runs ⌈n / b⌉ − 1 ticks before it is verified. A device avoids that for
 the check at start by running `check` before its first tick, outside the tick's deadline (section 16d). The budget is
 the device's choice, from its measured tick time (ESP32-S3, portable kernels: a tick 14 ms median, a canary 12 ms),
 not a bundle setting: the same bundle runs on boards of different speeds.
 
-**Rollback** switches the node to its shadow core. A node's activation scales are fixed for its life: an adapted
-core is exported with the scales of the core it replaces, so port units, calibration and heads keep their meaning
-and rollback restores the node exactly (as long as its heads were frozen).
+**Rollback** switches the node to its shadow front. The real value of a node's units is fixed for its life: an
+adapted front is exported with the unit scales of the front it replaces (for conv, its activation scales), so port
+units, calibration and heads keep their meaning and rollback restores the node exactly (as long as its heads were
+frozen).
 
 ## 15. Liveness *(experimental)*
 
@@ -410,8 +387,8 @@ s for a microphone between utterances) made one quiet neighbour of a dead node l
 
 In this order: (0) a canary check, when one is due (section 14). (1) The tick counter t (from 0) gives the trace id
 `t mod 65536`; uptime becomes t + 1.
-(2) Core, codes, z; the input check (section 12b). (3) Head. (4) Novelty; its alarm takes the value **only on ticks
-where (6) sends a ports message** (the send decision depends only on z, the class and the policy's state, so it can
+(2) Front (its units checked, section 4), codes, z; the input check (section 12b). (3) Head. (4) Novelty; its alarm
+takes the value **only on ticks where (6) sends a ports message** (the send decision depends only on z, the class and the policy's state, so it can
 be taken first). (5) Listening: the messages heard this tick update the kept peer messages (section 12); peer
 deviation (on ticks with a ports message) and cross-modal distance with their alarms, when they have a value. Muted
 (quarantined) senders are left out of both. (6) The send policy: a ports message or nothing; the node's sequence
@@ -492,7 +469,7 @@ heartbeat also tells listeners which senders share a device: a correlated failur
 **The tick length is the device's, from measurement.** A tick must fit its worst case: every hosted node's and
 resolver's tick, the radio's work and, where it runs inside the tick, a canary check (or the canary budget's share
 of it). The tick length is therefore set per device from the worst-case tick measured on its board with its bundles,
-with a margin, not taken as a constant; the application's reaction time then decides which cores a board can run.
+with a margin, not taken as a constant; the application's reaction time then decides which fronts a board can run.
 First measurement (ESP32-S3 at 240 MHz, portable kernels, one imagery node of `node_v1`): 13.8 ms median, 76 ms worst
 (a full canary check in the tick), so 100 ms holds one such node with 24 ms to spare and the full check in place.
 
@@ -507,7 +484,7 @@ then it is local (logs, the recorder). A watchdog that resets a hung device belo
 **Ownership.** The runtime has no global state and allocates nothing; what it reads and what it changes are
 separate:
 - a **bundle**, and what is opened from it (node, resolver, receiver), never changes after it is opened: any number
-  of tasks or cores may read it at once;
+  of tasks or CPU cores may read it at once;
 - a **state** (node, resolver, liveness, Rhythm Machine) is changed by its functions and has **one owner at a time**,
   the task that calls them. Ownership may move from task to task between calls; two tasks never call into the same
   state at once. Calls on different states are independent.
@@ -520,7 +497,7 @@ may check (the owner task recorded, compared at each call, in debug builds).
 
 ## 17. Not yet specified
 
-The band core's time-mean port, several heads per node, the shared + wide shim on a device, the compact projected
+Stateful fronts (`front.md`, 6), several heads per node, the shared + wide shim on a device, the compact projected
 message. Calibration updates at listening nodes and resolvers. A liveness rule for devices (all of a device's senders
 silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the trace id), so
 a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared time base

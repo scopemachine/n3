@@ -14,7 +14,7 @@ from n3.rhythm import FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, NodeCard
 from n3.sim import (Member, Network, Trace, blame_first_alarm, blame_partner, card_fields, same_kind,
                     summarise_runs)
 from tests.helpers import ALARM, PARTNER, PEERS, SENDER, demo, noisy, partner_view, steady
-from tests.test_core import smooth_images
+from tests.test_plugin_conv import smooth_images
 
 CAMERAS = (SENDER,) + PEERS
 LINK_OF = {SENDER: 0, PEERS[0]: 0, PEERS[1]: 1, PARTNER: 1}
@@ -54,7 +54,7 @@ def run(net, scenes, **faults):
 def test_same_kind_gives_another_node_of_the_kind_that_listens_to_the_original_in_its_own_place():
     parts = steady()
     other = same_kind(parts, PEERS[0])
-    assert other.policy.sender_id == PEERS[0] and other.core is parts.core
+    assert other.policy.sender_id == PEERS[0] and other.front is parts.front
     assert sorted(t.sender_id for t in other.peers.senders) == sorted((SENDER, PEERS[1], PARTNER))
     with pytest.raises(ValueError):
         same_kind(parts, 77)                                               # not one of its peers
@@ -164,10 +164,10 @@ def test_the_network_quarantines_on_its_own_when_one_camera_stands_out():
     assert records[-1]["quarantined"] == [PEERS[0]]
 
 
-def test_a_bad_core_update_is_checked_on_the_next_tick_and_rolled_back():
+def test_a_bad_front_update_is_checked_on_the_next_tick_and_rolled_back():
     net, scenes = network(), smooth_images(4, seed=39)
     run(net, scenes[:2])
-    net.corrupt(SENDER, demo()[0].core)
+    net.corrupt(SENDER, demo()[0].front)
     record = net.step(inputs(scenes[2]))
     actions = [(a["action"], a["sender"]) for a in record["actions"]]
     assert ("canary alarm", SENDER) in actions and ("rollback", SENDER) in actions

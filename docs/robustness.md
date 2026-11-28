@@ -17,7 +17,7 @@ to a runtime that lives on small devices, listens to a radio and runs bundles it
    is bounded by the spec, enforced at the boundary (when a bundle is opened, when a message is read), saturated
    or wrapped deliberately where the spec says so.
 5. **Fail safe, and fail whole.** A refused call changes nothing (a refused tick leaves the node as it was). A
-   damaged bundle is refused, not half-loaded. A failed canary check rolls back to the shadow core.
+   damaged bundle is refused, not half-loaded. A failed canary check rolls back to the shadow front.
 6. **Bounded resources.** No dynamic memory in the device runtime: every buffer is the caller's or fixed in size,
    and every loop is bounded by a size the bundle declared and the runtime checked.
 7. **Determinism.** Integer arithmetic only on devices, the same result in every implementation, checked bit for
@@ -27,14 +27,15 @@ to a runtime that lives on small devices, listens to a radio and runs bundles it
 
 | Where | What is checked |
 | --- | --- |
-| Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, limits of the runtime (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**: an int32 sum cannot overflow (`arithmetic.md`, sections 3, 7, 10, 12) |
+| Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, limits of the runtime (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**: an int32 sum cannot overflow (`arithmetic.md`, sections 7, 10, 12) |
+| Fronts (`n3_front_open`, `n3_front_run`, `n3.front`) | A plug-in the runtime offers (`N3_ERR_UNSUPPORTED` otherwise), a well-formed name, the blob's CRC-32, a header equal to what the plug-in declares for the blob, declarations within the contract; at every step, each unit within its port's declared range: a plug-in that breaks it fails the step (`N3_ERR_FRONT`), never the runtime (`front.md`, 4) |
 | Messages (`n3_message_check`, `n3_receiver_hear`, `n3_calibration_read`) | Length, kind, port sections, unit counts against the sender's table; anything malformed is `N3_ERR_MESSAGE`, anything unusable `N3_ERR_IGNORED`. Functions that walk a message check it first themselves |
 | The tick (`n3_node_step`, `NodeRuntime.step`) | Arguments before anything changes; buffer sizes; the state's start mark; NULL slots in the heard list are skipped; the frame's shape and type (Python) |
 | Maintenance (`check_canaries`, `rollback`, `mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
 | Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, the exact length 9 + 18 n, no sender listed twice; a node or resolver reads entries only from a checked heartbeat |
 | The resolver (`n3_resolver_open`, `n3_resolver_step`, `Resolver`) | A RECEIVER section with classes and a RESOLVER section (heartbeat ticks ≥ 1); at most `N3_MAX_KEPT` senders; arguments and the state's start mark, as for a node; at most 4 known resolvers, kept in a fixed array |
 | The device's Rhythm Machine (`n3_rhythm_start`, `RhythmMachine`, `Device`) | 1 to 13 hosted senders in ascending order, none with the device's id, heartbeat ticks ≥ 1; a sender it does not host is refused; one card per hosted sender for a heartbeat |
-| Errors (`n3.h`) | `N3_ERR_BUNDLE`, `UNSUPPORTED`, `MISSING`, `BUFFER`, `MESSAGE`, `IGNORED`, `ARGUMENT` (a NULL pointer or a count without its array), `STATE` (a state never started, or overwritten). Functions that return nothing do nothing when given NULL |
+| Errors (`n3.h`) | `N3_ERR_BUNDLE`, `UNSUPPORTED`, `MISSING`, `BUFFER`, `MESSAGE`, `IGNORED`, `ARGUMENT` (a NULL pointer or a count without its array), `STATE` (a state never started, or overwritten), `FRONT` (a front's step failed or broke its ranges). Functions that return nothing do nothing when given NULL |
 
 ## How they are checked
 

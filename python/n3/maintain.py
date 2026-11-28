@@ -1,10 +1,10 @@
-"""Maintenance on the device (spec/arithmetic.md, section 14): canaries tell a node its core has drifted; the
-remedy is rollback to the shadow core (n3.runtime). Protected adaptation itself is host side and not ported yet."""
+"""Maintenance on the device (spec/arithmetic.md, section 14): canaries tell a node its front has drifted; the
+remedy is rollback to the shadow front (n3.runtime). Protected adaptation itself is host side and not ported yet."""
 from dataclasses import dataclass
 
 import numpy as np
 
-from n3.core import run_core
+from n3.front import port_units, run_front
 from n3.head import head_logits, read_head
 
 DRIFT_THRESHOLD = 26        # 0.103 × 255 (E1c; fitted on the float pipeline)
@@ -12,17 +12,17 @@ DRIFT_THRESHOLD = 26        # 0.103 × 255 (E1c; fitted on the float pipeline)
 
 @dataclass(frozen=True)
 class Canaries:
-    inputs: np.ndarray      # uint8 (n, h, w)
+    inputs: np.ndarray      # uint8 (n, h, w), or (n, h, w, c)
     recorded: np.ndarray    # uint8 (n, classes): the head's probabilities when recorded
     threshold: int = DRIFT_THRESHOLD
 
 
-def head_probabilities(core, head, inputs):
-    return read_head(head, head_logits(head, run_core(core, inputs)[0]))[2]
+def head_probabilities(front, head, inputs):
+    return read_head(head, head_logits(head, port_units(front, run_front(front, inputs), head.port)))[2]
 
 
-def record_canaries(core, head, inputs, threshold=DRIFT_THRESHOLD):
-    return Canaries(np.asarray(inputs, np.uint8), head_probabilities(core, head, inputs).astype(np.uint8), threshold)
+def record_canaries(front, head, inputs, threshold=DRIFT_THRESHOLD):
+    return Canaries(np.asarray(inputs, np.uint8), head_probabilities(front, head, inputs).astype(np.uint8), threshold)
 
 
 def drift_from_distance(distance, n):
@@ -35,16 +35,16 @@ def drift_byte(now, recorded):
     return drift_from_distance(int(np.abs(np.asarray(now, np.int64) - recorded).sum()), len(recorded))
 
 
-def canary_distance(core, head, canaries, first, count):
-    """Section 14, the measurement: the part of D over canaries first .. first + count - 1, through `core`. Reads
+def canary_distance(front, head, canaries, first, count):
+    """Section 14, the measurement: the part of D over canaries first .. first + count - 1, through `front`. Reads
     only its arguments, so it can run anywhere (section 16d)."""
     n = len(canaries.recorded)
     if count < 1 or first < 0 or first + count > n:
         raise ValueError(f"canaries {first} to {first + count - 1} are not among the {n}")
-    now = head_probabilities(core, head, canaries.inputs[first:first + count])
+    now = head_probabilities(front, head, canaries.inputs[first:first + count])
     return int(np.abs(np.asarray(now, np.int64) - canaries.recorded[first:first + count]).sum())
 
 
-def canary_drift(core, head, canaries):
+def canary_drift(front, head, canaries):
     n = len(canaries.recorded)
-    return drift_from_distance(canary_distance(core, head, canaries, 0, n), n)
+    return drift_from_distance(canary_distance(front, head, canaries, 0, n), n)

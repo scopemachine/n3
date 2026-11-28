@@ -14,7 +14,7 @@ from n3.rhythm import NodeCard, parse_heartbeat
 from n3.runtime import SENT_NOTHING, SENT_PORTS, VALID_PEER, NodeRuntime
 from n3.sim import same_kind
 from tests.helpers import PEERS, SENDER, steady
-from tests.test_core import smooth_images
+from tests.test_plugin_conv import smooth_images
 from tests.test_resolver import codes_of, resolver_parts
 
 DEVICE = 50

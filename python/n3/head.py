@@ -1,4 +1,4 @@
-"""The node's own head on its columnar port: class, probabilities and confidence (spec/arithmetic.md, section 10)."""
+"""The node's own head on one of its front's ports: class, probabilities and confidence (spec/arithmetic.md, section 10)."""
 import math
 from dataclasses import dataclass
 
@@ -16,6 +16,7 @@ class Head:
     bias: np.ndarray        # int32 (classes,)
     prob_mult: int
     prob_shift: int
+    port: int = 0           # the port it reads (protocol.md id); 0 = the front's first port
 
 
 def quantise_head(w, b, unit_scale):
@@ -28,9 +29,9 @@ def quantise_head(w, b, unit_scale):
                 round_half_away(np.asarray(b, np.float64) / scale).astype(np.int32), *fixed_point_u16(_NATS_PER_STEP * scale))
 
 
-def head_logits(head, columnar):
-    """Columnar units (n, units) -> logits (n, classes)."""
-    logits = np.asarray(columnar, np.int64) @ head.weights.astype(np.int64) + head.bias
+def head_logits(head, units):
+    """The units of the head's port (n, units) -> logits (n, classes)."""
+    logits = np.asarray(units, np.int64) @ head.weights.astype(np.int64) + head.bias
     if logits.size and (logits.min() < INT32_MIN or logits.max() > INT32_MAX):
         raise OverflowError("a head logit does not fit int32")
     return logits

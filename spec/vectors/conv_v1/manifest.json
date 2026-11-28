@@ -1,0 +1,29 @@
+{
+  "plugin": {
+    "name": "conv",
+    "version": 1
+  },
+  "cases": [
+    {
+      "name": "imagery",
+      "count": 20,
+      "blob": "imagery.blob",
+      "inputs": "imagery.inputs.bin",
+      "units": "imagery.units.bin"
+    },
+    {
+      "name": "sound",
+      "count": 8,
+      "blob": "sound.blob",
+      "inputs": "sound.inputs.bin",
+      "units": "sound.units.bin"
+    },
+    {
+      "name": "three-layers",
+      "count": 8,
+      "blob": "three-layers.blob",
+      "inputs": "three-layers.inputs.bin",
+      "units": "three-layers.units.bin"
+    }
+  ]
+}

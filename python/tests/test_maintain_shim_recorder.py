@@ -17,11 +17,11 @@ def test_drift_is_the_mean_total_variation_distance_in_255ths():
     assert drift_byte(np.array([[0, 255], [0, 255]]), np.array([[255, 0], [255, 0]])) == 255
 
 
-def test_canaries_are_silent_on_the_core_that_recorded_them_and_speak_on_another():
+def test_canaries_are_silent_on_the_front_that_recorded_them_and_speak_on_another():
     parts, _, _, experience = demo()
     canaries = record_canaries(parts.shadow, parts.head, experience[:5])
     assert canaries.recorded.shape == (5, 4) and canary_drift(parts.shadow, parts.head, canaries) == 0
-    assert canary_drift(parts.core, parts.head, canaries) > 0
+    assert canary_drift(parts.front, parts.head, canaries) > 0
 
 
 def anchors(n, seed):

@@ -62,7 +62,7 @@ class Member:
 
 
 def same_kind(parts, sender_id):
-    """The parts of another node of the same kind, one of `parts`' peers: same core and calibration, its own sender
+    """The parts of another node of the same kind, one of `parts`' peers: same front and calibration, its own sender
     id, and it listens to the original node in its own place."""
     original = parts.policy.sender_id
     tables = parts.peers.senders if parts.peers else ()
@@ -108,7 +108,7 @@ def summarise_runs(runs):
 def card_fields(card):
     """The node card's bytes as plain fields, flags by name."""
     c = NodeCard.unpack(card)
-    return {"core_version": c.core_version, "shadow_version": c.shadow_version, "uptime": c.uptime,
+    return {"front_version": c.front_version, "shadow_version": c.shadow_version, "uptime": c.uptime,
             "messages_sent": c.messages_sent, "canary_drift": c.canary_drift, "heartbeat_period": c.heartbeat_period,
             "health": [c.novelty, c.peer_deviation, c.cross_modal],
             "flags": {name: bool(c.flags & bit) for name, bit in _FLAGS.items()}}
@@ -151,10 +151,10 @@ class Network:
             raise ValueError(f"no member has sender id {sender_id}")
         return self._runtimes[sender_id]
 
-    def corrupt(self, sender_id, core):
-        """A bad core update reaches the node: the core it ran until now becomes its shadow, and the node checks the new
+    def corrupt(self, sender_id, front):
+        """A bad front update reaches the node: the front it ran until now becomes its shadow, and the node checks the new
         one at the start of its next tick (arithmetic.md, section 14)."""
-        self._runtime(sender_id).install(core)
+        self._runtime(sender_id).install(front)
 
     def quarantine(self, sender_id):
         self._runtime(sender_id)

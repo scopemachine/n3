@@ -16,7 +16,7 @@ from n3.resolver import to_bundle as resolver_bundle
 from n3.runtime import to_bundle
 from tests.helpers import PEERS, demo, heard_for
 from tests.test_resolver import CAMERAS, announcement, resolver_parts
-from tests.test_core import random_trunk, smooth_images
+from tests.test_plugin_conv import random_trunk, smooth_images
 
 COMMITTED = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 
@@ -32,7 +32,7 @@ def small_case(n=12):
     inputs = np.stack([smooth_images(n, seed=5), smooth_images(n, seed=6)], 1)
     present = np.ones((n, 2), bool)
     present[1], present[2], present[3] = (True, False), (False, True), (False, False)
-    return ({"node.n3b": write_bundle(core=node.core, ports=node.ports, calibration=publish(node.calibrations)),
+    return ({"node.n3b": write_bundle(front=node.front, ports=node.ports, calibration=publish(node.calibrations)),
              "receiver.n3b": write_bundle(receiver=receiver)}, {"inputs": inputs, "present": present}, {"senders": [1, 2], "version": 3})
 
 
@@ -81,8 +81,8 @@ def test_the_node_set_records_every_tick(tmp_path):
     assert out["out"].shape == (40, 140) and out["report"].shape == (40, 36)
     assert set(out["out"][:, 0]) <= {0, 27, 138} and out["out"][0, 0] == 138       # ports messages, the device's heartbeats
     flags = out["report"][:, 20 + 11]                                    # the card follows 20 bytes of scores
-    assert flags[0] & 8 and flags[0] & 16                     # the first tick's check catches the adapted core, rolls back
-    assert not flags[20] & 8 and flags[30] & 16               # on the shadow core the canaries pass; rollback stays
+    assert flags[0] & 8 and flags[0] & 16                     # the first tick's check catches the adapted front, rolls back
+    assert not flags[20] & 8 and flags[30] & 16               # on the shadow front the canaries pass; rollback stays
     assert flags[25] & 32                                       # recalibrating
     write_vectors(tmp_path, "node", given, settings, bundles)
     assert check_vectors(tmp_path) == []
@@ -124,3 +124,9 @@ def test_the_committed_vectors_still_hold(name):
     if not (COMMITTED / name).exists():
         pytest.skip(f"spec/vectors/{name} not generated yet")
     assert check_vectors(COMMITTED / name) == []
+
+
+def test_the_conv_plugins_committed_vectors_still_hold():
+    """front.md, 5: the conv plug-in's own vectors, run by the harness every plug-in goes through."""
+    from n3.front import check_vectors as check_plugin_vectors
+    check_plugin_vectors(COMMITTED / "conv_v1")

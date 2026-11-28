@@ -29,7 +29,7 @@ def heartbeat_bytes(entries):
 
 @dataclass(frozen=True)
 class NodeCard:
-    core_version: int
+    front_version: int
     shadow_version: int
     uptime: int
     messages_sent: int

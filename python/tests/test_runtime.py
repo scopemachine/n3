@@ -10,7 +10,7 @@ from n3.monitor import input_hash
 from n3.rhythm import FLAG_CALIBRATING, FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK, Entry, NodeCard, build_heartbeat
 from n3.runtime import SENT_NOTHING, SENT_PORTS, VALID_CROSS, VALID_PEER, NodeRuntime, from_bundle, to_bundle
 from tests.helpers import PARTNER, PEERS, SENDER, demo, heard_for, noisy, steady
-from tests.test_core import smooth_images
+from tests.test_plugin_conv import smooth_images
 
 
 def test_the_first_tick_sends_and_an_unchanged_scene_stays_silent():
@@ -22,7 +22,7 @@ def test_the_first_tick_sends_and_an_unchanged_scene_stays_silent():
     assert len(reports[0].out) == 138 and (header.sender_id, header.node_type, header.sequence, header.kind, header.trace_id) == (SENDER, NODE_IMAGERY, 0, KIND_PORTS, 0)
     assert header.confidence == reports[0].confidence and reports[1].out == b""
     card = NodeCard.unpack(reports[20].card)
-    assert (card.uptime, card.messages_sent, card.heartbeat_period, card.core_version, card.shadow_version) == (21, 1, 20, 2, 1)
+    assert (card.uptime, card.messages_sent, card.heartbeat_period, card.front_version, card.shadow_version) == (21, 1, 20, 2, 1)
     assert card.flags & FLAG_CALIBRATING
 
 
@@ -80,34 +80,34 @@ def test_a_faulty_peer_raises_the_alarm_and_muting_it_moves_to_the_level_without
 
 
 def test_the_first_tick_checks_the_canaries_and_a_failed_check_rolls_back_exactly():
-    parts = demo()[0]                                                        # starts on an adapted (damaged) core
+    parts = demo()[0]                                                        # starts on an adapted (damaged) front
     runtime, scenes = NodeRuntime(parts), smooth_images(5, seed=25)
     restored = [runtime.step(s) for s in scenes]
     assert runtime.on_shadow and runtime.canary_drift > parts.canaries.threshold
     card = NodeCard.unpack(restored[0].card)
     assert card.flags & FLAG_SHADOW and card.flags & FLAG_CANARY            # the card shows what happened
-    original = NodeRuntime(replace(parts, core=parts.shadow))
+    original = NodeRuntime(replace(parts, front=parts.shadow))
     reference = [original.step(s) for s in scenes]
     assert [(r.cls, r.novelty) for r in restored] == [(r.cls, r.novelty) for r in reference]
     assert runtime.check_canaries() == 0 and not NodeCard.unpack(runtime.card().pack()).flags & FLAG_CANARY
-    assert NodeCard.unpack(runtime.card().pack()).core_version == 1
+    assert NodeCard.unpack(runtime.card().pack()).front_version == 1
 
 
-def test_an_installed_core_is_checked_before_it_is_used():
+def test_an_installed_front_is_checked_before_it_is_used():
     runtime, scenes = NodeRuntime(steady()), smooth_images(3, seed=48)
     runtime.step(scenes[0])
-    good = runtime.core
-    runtime.install(demo()[0].core)                                         # a bad update arrives
-    assert runtime.core is not good and runtime.parts.shadow is good and not runtime.on_shadow
+    good = runtime.front
+    runtime.install(demo()[0].front)                                         # a bad update arrives
+    assert runtime.front is not good and runtime.parts.shadow is good and not runtime.on_shadow
     runtime.step(scenes[1])
-    assert runtime.on_shadow and runtime.core is good
+    assert runtime.on_shadow and runtime.front is good
 
 
 def test_a_peer_alarm_makes_the_node_check_its_canaries_on_the_next_tick():
     parts = steady()
     runtime, scenes = NodeRuntime(parts), smooth_images(60, seed=24)
     runtime.step(scenes[0])                                                 # the first check passes
-    runtime.parts = replace(runtime.parts, core=demo()[0].core)             # silent damage: nothing checks it yet
+    runtime.parts = replace(runtime.parts, front=demo()[0].front)             # silent damage: nothing checks it yet
     good = heard_for(scenes)
     bad = [[m] + h[1:] for m, h in zip([h[0] for h in heard_for(255 - scenes)], good)]
     on_shadow = []
@@ -323,7 +323,7 @@ def test_a_node_whose_listening_rule_has_a_readout_is_refused():
 
 
 def test_a_check_spread_over_ticks_decides_with_its_last_canary():
-    parts = demo()[0]                                                        # 3 canaries; starts on a damaged core
+    parts = demo()[0]                                                        # 3 canaries; starts on a damaged front
     whole = NodeRuntime(parts).check_canaries()
     runtime, scenes = NodeRuntime(parts), smooth_images(4, seed=26)
     runtime.canary_budget = 1                                               # one canary per tick
@@ -334,13 +334,27 @@ def test_a_check_spread_over_ticks_decides_with_its_last_canary():
     assert shadow == [False, False, True, True] and runtime.canary_drift == whole
 
 
-def test_the_measurement_adds_up_and_the_decision_needs_the_core_it_measured():
+def test_the_measurement_adds_up_and_the_decision_needs_the_front_it_measured():
     parts = demo()[0]
     runtime = NodeRuntime(parts)
     head, canaries = parts.head, parts.canaries
-    whole = canary_distance(parts.core, head, canaries, 0, 3)
-    assert canary_distance(parts.core, head, canaries, 0, 1) + canary_distance(parts.core, head, canaries, 1, 2) == whole
+    whole = canary_distance(parts.front, head, canaries, 0, 3)
+    assert canary_distance(parts.front, head, canaries, 0, 1) + canary_distance(parts.front, head, canaries, 1, 2) == whole
     with pytest.raises(ValueError):
-        canary_distance(parts.core, head, canaries, 2, 2)                    # beyond the canaries
-    assert runtime.decide_canaries(whole, shadow=True) is None and not runtime.on_shadow    # measured another core
+        canary_distance(parts.front, head, canaries, 2, 2)                    # beyond the canaries
+    assert runtime.decide_canaries(whole, shadow=True) is None and not runtime.on_shadow    # measured another front
     assert runtime.decide_canaries(whole, shadow=False) == NodeRuntime(parts).check_canaries() and runtime.on_shadow
+
+
+def test_the_head_reads_the_port_its_bundle_names():
+    from n3.front import port_units, run_front
+    from n3.head import Head, head_logits, read_head
+    from n3.message import PORT_WIDE
+    parts = steady()
+    wide = parts.front.declared.ports[1]
+    rng = np.random.default_rng(3)
+    head = Head(rng.integers(-3, 4, (wide.units, 3)).astype(np.int8), np.zeros(3, np.int32), 1, 12, port=PORT_WIDE)
+    runtime, scene = NodeRuntime(replace(parts, head=head, canaries=None)), smooth_images(1, seed=21)[0]
+    report = runtime.step(scene)
+    units = run_front(parts.front, scene[None])
+    assert report.cls == int(read_head(head, head_logits(head, port_units(parts.front, units, PORT_WIDE)))[0][0])

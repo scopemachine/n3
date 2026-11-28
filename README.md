@@ -36,13 +36,15 @@ n³: a measurement goes to a series, a rule to the spec, a choice to the decisio
 ## Layout
 
 ```
-spec/        arithmetic.md, protocol.md, bundle.md, defaults.md, vectors/
+spec/        arithmetic.md, protocol.md, bundle.md, front.md, plugins/, defaults.md, vectors/
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
-python/n3/   quant, core, message, calibration, node, receiver, bundle, head, policy, rhythm, alarm, monitor,
+python/n3/   quant, layout, front, plugins/ (conv), message, calibration, node, receiver, bundle, head, policy,
+             rhythm, alarm, monitor,
              liveness, maintain, adapt, shim, recorder, runtime (a node's tick), resolver, device, sim,
              conformance
 python/tests/
 c/           n3/ (the runtime, portable: include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake),
+             plugins/ (n3_plugins: the front plug-ins n³ ships, against n3.h alone),
              port/ (n3_port: what every OS's port shares; n3_freertos: the FreeRTOS port), tests/, Makefile,
              apps/esp-idf/ (n3's firmware for any ESP chip)
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, adapt_check.py,

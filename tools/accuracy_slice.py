@@ -1,4 +1,4 @@
-"""Milestone 2: what do the integer core and the integer receiver cost against float?
+"""Milestone 2: what do the integer conv front and the integer receiver cost against float?
 
     tools/run.sh accuracy_slice python tools/accuracy_slice.py
 
@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 import data
-from n3.core import float_ports
+from n3.plugins.conv import float_ports
 from n3.message import CODE_MAX, fit_calibration
 from n3.node import build_node, node_codes
 from n3.receiver import Receiver, decide, fit_readout, quantise_readout, sender_table, standardise

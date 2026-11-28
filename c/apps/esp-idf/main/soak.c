@@ -19,6 +19,7 @@
 #include "freertos/task.h"
 #include "golden.h"
 #include "n3_freertos.h"
+#include "n3_plugins.h"
 
 #define TICK_MS 100
 #define REPORT_SECONDS 60
@@ -189,7 +190,8 @@ void app_main(void)
     printf("n3-soak: start, tick %d ms\n", TICK_MS);
     if (!golden_load(&golden) || part == NULL ||
         esp_partition_mmap(part, 0, part->size, ESP_PARTITION_MMAP_DATA, &mapped, &handle) != ESP_OK ||
-        memcmp(mapped, golden.bundle, golden.bundle_len) != 0 || n3_node_open(&node, mapped, golden.bundle_len) != N3_OK) {
+        memcmp(mapped, golden.bundle, golden.bundle_len) != 0 ||
+        n3_node_open(&node, mapped, golden.bundle_len, &n3_standard_plugins) != N3_OK) {
         printf("n3-soak: cannot load the vectors, map or open the bundle\n");
         return;
     }

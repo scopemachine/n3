@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "golden.h"
+#include "n3_plugins.h"
 
 #define REPEATS 30
 #define CYCLES_PER_US CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ
@@ -36,7 +37,7 @@ static void run(const char *where, const uint8_t *bundle, size_t len, const gold
     const size_t n = GOLDEN_TICKS * REPEATS;
     int correct = 0, worst_tick = 0;
     const esp_cpu_cycle_count_t opened = esp_cpu_get_cycle_count();
-    if (n3_node_open(&node, bundle, len) != N3_OK) {
+    if (n3_node_open(&node, bundle, len, &n3_standard_plugins) != N3_OK) {
         printf("n3-bench: %s: the bundle does not open\n", where);
         return;
     }

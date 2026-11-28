@@ -1,4 +1,4 @@
-"""A node's tick, as a device runs it (spec/arithmetic.md, section 16): core, codes, head, the node's own checks,
+"""A node's tick, as a device runs it (spec/arithmetic.md, section 16): front, codes, head, the node's own checks,
 listening to peers, and the send policy. NodeRuntime is the reference the C runtime's n3_node_step must match.
 
 A node decides only for itself and sends no heartbeat: deciding for the network is a resolver's job (n3.resolver),
@@ -14,7 +14,7 @@ import numpy as np
 from n3.alarm import Alarm
 from n3.bundle import read_bundle, write_bundle
 from n3.calibration import Published, fragments, table_of
-from n3.core import Core, run_core
+from n3.front import Front, port_units, run_front
 from n3.head import Head, head_logits, read_head
 from n3.maintain import Canaries, canary_distance, drift_from_distance
 from n3.message import (KIND_CALIBRATION, KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, RADIO_FRAME_BYTES, Header, build_message,
@@ -36,7 +36,7 @@ REPORT_BYTES = _REPORT.size
 @dataclass(frozen=True)
 class NodeParts:
     """Everything a node's bundle holds."""
-    core: Core
+    front: Front
     ports: tuple
     calibration: Published          # what the node publishes; its own table derives from it
     head: Head
@@ -46,7 +46,7 @@ class NodeParts:
     peers: Receiver = None          # whom it listens to: group 0 peers of its kind, group 1 its partner
     projections: tuple = None       # (own side, partner side)
     canaries: Canaries = None
-    shadow: Core = None
+    shadow: Front = None
 
 
 def to_bundle(parts):
@@ -111,33 +111,33 @@ class NodeRuntime:
     # --- maintenance ---------------------------------------------------------------------------------------
 
     @property
-    def core(self):
-        return self.parts.shadow if self.on_shadow else self.parts.core
+    def front(self):
+        return self.parts.shadow if self.on_shadow else self.parts.front
 
     def rollback(self):
         if self.parts.shadow is None:
-            raise ValueError("no shadow core to roll back to")
+            raise ValueError("no shadow front to roll back to")
         self.on_shadow = True
 
-    def install(self, core):
-        """A new core arrives (on a device, in a new bundle): the core running until now becomes its shadow, and the
-        canaries are checked at the start of the next tick, before the new core is used (section 14)."""
-        self.parts = replace(self.parts, core=core, shadow=self.core)
+    def install(self, front):
+        """A new front arrives (on a device, in a new bundle): the front running until now becomes its shadow, and
+        the canaries are checked at the start of the next tick, before the new front is used (section 14)."""
+        self.parts = replace(self.parts, front=front, shadow=self.front)
         self.on_shadow, self._check_due, self._check = False, True, None
 
     def check_canaries(self):
         """Section 14: the whole check at once (whatever the budget): the drift of the canaries; a failed check rolls
-        back to the shadow core at once. It answers a due check too."""
+        back to the shadow front at once. It answers a due check too."""
         if self.parts.canaries is None:
             raise ValueError("this node keeps no canaries")
         n = len(self.parts.canaries.recorded)
-        drift = self.decide_canaries(canary_distance(self.core, self.parts.head, self.parts.canaries, 0, n), self.on_shadow)
+        drift = self.decide_canaries(canary_distance(self.front, self.parts.head, self.parts.canaries, 0, n), self.on_shadow)
         self._check_due, self._check = False, None
         return drift
 
     def decide_canaries(self, distance, shadow):
-        """Section 14, the decision: D over every canary, measured through the shadow core or not. Returns the drift,
-        or None when that is no longer the active core (the result is ignored and nothing changes)."""
+        """Section 14, the decision: D over every canary, measured through the shadow front or not. Returns the drift,
+        or None when that is no longer the active front (the result is ignored and nothing changes)."""
         canaries = self.parts.canaries
         if canaries is None:
             raise ValueError("this node keeps no canaries")
@@ -157,11 +157,11 @@ class NodeRuntime:
         if not self.canary_budget:
             self.check_canaries()
             return True
-        if self._check is None or self._check[2] != self.on_shadow:          # new, or the core changed: start over
+        if self._check is None or self._check[2] != self.on_shadow:          # new, or the front changed: start over
             self._check = (0, 0, self.on_shadow)
         first, distance, shadow = self._check
         count = min(self.canary_budget, len(canaries.recorded) - first)
-        distance += canary_distance(self.core, self.parts.head, canaries, first, count)
+        distance += canary_distance(self.front, self.parts.head, canaries, first, count)
         if first + count < len(canaries.recorded):
             self._check = (first + count, distance, shadow)
             return False
@@ -205,7 +205,7 @@ class NodeRuntime:
     def publish_calibration(self):
         """The calibration update (protocol.md, section 6): one transmission per fragment."""
         policy = self.parts.policy
-        version = policy.shadow_version if self.on_shadow else policy.core_version
+        version = policy.shadow_version if self.on_shadow else policy.front_version
         header = Header(policy.sender_id, policy.node_type, 0, 0, KIND_CALIBRATION, self.counters.ticks & 0xFFFF)
         count = len(fragments(header, version, self.parts.calibration))
         first = self.counters.sequence
@@ -254,7 +254,7 @@ class NodeRuntime:
         flags = (a[ALARM_NOVELTY].active * FLAG_NOVELTY | a[ALARM_PEER].active * FLAG_PEER | a[ALARM_CROSS].active * FLAG_CROSS
                  | self.canary_alarm * FLAG_CANARY | self.on_shadow * FLAG_SHADOW | self.calibrating * FLAG_CALIBRATING
                  | self.stuck * FLAG_STUCK)
-        return NodeCard(policy.shadow_version if self.on_shadow else policy.core_version, policy.shadow_version,
+        return NodeCard(policy.shadow_version if self.on_shadow else policy.front_version, policy.shadow_version,
                         self.counters.ticks, self.counters.sent, self.canary_drift, flags, policy.period_tenths,
                         a[ALARM_NOVELTY].health, a[ALARM_PEER].health, a[ALARM_CROSS].health)
 
@@ -271,8 +271,8 @@ class NodeRuntime:
         return self.repeats >= self.parts.policy.stuck_after
 
     def check_frame(self, x_u8):
-        """The sensor frame the core expects: unsigned bytes, (h, w) or (h, w, c) with the core's input shape."""
-        h, w, c = self.parts.core.input_shape
+        """The sensor frame the front expects: unsigned bytes, (h, w) or (h, w, c) with the front's input shape."""
+        h, w, c = self.parts.front.declared.input_shape
         expected = (h, w) if c == 1 else (h, w, c)
         if not isinstance(x_u8, np.ndarray) or x_u8.dtype != np.uint8 or x_u8.shape not in {expected, (h, w, c)}:
             raise ValueError(f"a frame is a uint8 array of shape {expected}, got "
@@ -294,12 +294,12 @@ class NodeRuntime:
         if self._check_due and self._step_canaries():                           # step 0 (section 14)
             self._check_due = False
         parts, policy = self.parts, self.parts.policy
+        units = run_front(self.front, np.asarray(x_u8)[None])                 # a FrontError leaves the tick undone
         trace = self.counters.tick()
         self._check_input(x_u8)
-        units = run_core(self.core, np.asarray(x_u8)[None])
         codes = np.hstack([encode_codes(port, u) for port, u in zip(parts.ports, units)])
         z = standardise(self.table, codes)[0]
-        cls, confidence = (int(v[0]) for v in read_head(parts.head, head_logits(parts.head, units[0]))[:2])
+        cls, confidence = (int(v[0]) for v in read_head(parts.head, head_logits(parts.head, port_units(self.front, units, parts.head.port)))[:2])
         score = novelty(parts.novelty, z)
         out, sent, fired = b"", SENT_NOTHING, 0
         if self._wants_ports(z, cls):

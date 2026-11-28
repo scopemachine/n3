@@ -14,7 +14,7 @@ if(N3_APP STREQUAL "bench" OR N3_APP STREQUAL "soak")
     list(APPEND sources "golden.c")
 endif()
 idf_component_register(SRCS ${sources}
-                       PRIV_REQUIRES n3 n3_freertos n3_tests spiffs esp_partition esp_timer esp_adc esp_driver_tsens)
+                       PRIV_REQUIRES n3 n3_plugins n3_freertos n3_tests spiffs esp_partition esp_timer esp_adc esp_driver_tsens)
 # The golden vectors, as they are in the repository, in their own flash partition (mounted at /v).
 spiffs_create_partition_image(vectors ${N3_VECTORS} FLASH_IN_PROJECT)
 if(N3_APP STREQUAL "bench" OR N3_APP STREQUAL "soak")

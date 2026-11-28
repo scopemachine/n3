@@ -16,13 +16,14 @@ import numpy as np
 
 from n3.bundle import read_bundle
 from n3.calibration import apply_fragment, fragments, parse_fragment
-from n3.core import run_core
+from n3.front import run_front
 from n3.liveness import Liveness
 from n3.message import KIND_CALIBRATION, KIND_PORTS, NODE_IMAGERY, Header, build_message, encode_codes, parse_message
 from n3.receiver import SenderTable, decide, pool
 from n3.device import Device
 from n3.resolver import REPORT_BYTES as RESOLVER_REPORT_BYTES, Resolver, from_bundle as resolver_from_bundle
 from n3.runtime import REPORT_BYTES, NodeRuntime, from_bundle
+import n3.plugins  # noqa: F401  (the standard front plug-ins the vectors use)
 
 MANIFEST = "manifest.json"
 SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
@@ -42,7 +43,7 @@ def run_slice(bundles, given, settings):
     inputs, present, sender_ids = given["inputs"], given["present"].astype(bool), settings["senders"]
     columnar, wide, messages, heard = [], [], [], {}
     for k, sender_id in enumerate(sender_ids):
-        units = run_core(node.core, inputs[:, k])
+        units = run_front(node.front, inputs[:, k])
         codes = [encode_codes(port, u) for port, u in zip(node.ports, units)]
         sent = [build_message(Header(sender_id, NODE_IMAGERY, (SEQUENCE_START + e) % 65536, 0, KIND_PORTS, (e * TRACE_STEP) % 65536),
                               [(p.port_id, c[e]) for p, c in zip(node.ports, codes)]) for e in range(len(inputs))]

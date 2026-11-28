@@ -116,7 +116,7 @@ same contract and holds no kind in its own source.
 
 **A plug-in provides:**
 
-- `init(parameters, state)`; `step(input, state) → output`: deterministic, integer at its output, within the declared
+- `open(parameters)`; `step(input, state) → output`: deterministic, integer at its output, within the declared
   ranges, using only the buffers n³ hands it, no allocation;
 - optionally `propose(seed) → parameters`: a new candidate of its kind, so membership can try nodes on the device (a
   leaky bank's time constants, random features' projections; a trained conv can only offer variants it shipped with);
@@ -132,8 +132,8 @@ same contract and holds no kind in its own source.
 - parameters and state are **opaque**: n³ versions, signs, stores and rolls them back without reading them.
 
 In the bundle, a node's front is a generic header (identity, ports, sizes, cost) and an opaque blob; a runtime that
-lacks the plug-in refuses the bundle, naming it. In C a plug-in registers as a table of functions linked in; in Python
-by a registration call. No plug-in needs a change to n³.
+lacks the plug-in refuses the bundle, naming it. In C a plug-in is a table of functions linked in, and a runtime offers
+its set when it opens a node; in Python a registration call. No plug-in needs a change to n³.
 
 **The standard set** (n³ ships them; all **settled** as worth having by the runs, none as best everywhere: `genomes`,
 `scaling`):

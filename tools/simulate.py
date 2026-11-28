@@ -6,12 +6,12 @@
 
 Four cameras (ids 1-4) watch the same scene, a handwritten digit; a microphone (id 9) hears the same digit spoken
 (a speaker none of the nodes was fitted on). A receiver reads the digit from what they send. Cameras 1-2 share
-link 0; cameras 3-4 and the microphone share link 1. Every node is the integer pipeline of the fixtures' cores.
+link 0; cameras 3-4 and the microphone share link 1. Every node is the integer pipeline of the fixtures' conv fronts.
 
     tick 150  camera 2 is covered                   -> peer deviation, quarantine
     tick 330  camera 2 is uncovered                 -> probation, released
     tick 260  camera 4 dies                         -> the receiver's liveness suspects it
-    tick 360  camera 1 receives a bad core update   -> the node checks it before using it and rolls back
+    tick 360  camera 1 receives a bad front update   -> the node checks it before using it and rolls back
     405-445   the scene stays still (sensor noise)  -> the nodes fall silent and send heartbeats
     405-460   camera 3's driver freezes             -> its input repeats exactly: the stuck flag
     tick 460  the microphone hears something else   -> cross-modal distance at the cameras
@@ -41,10 +41,11 @@ from pathlib import Path
 import numpy as np
 
 import data
-from make_vectors import EXPERIENCE, NODE_ALARM, PAIRS, adapted_core, second_view, to_u8
+from make_vectors import EXPERIENCE, NODE_ALARM, PAIRS, adapted_front, second_view, to_u8
 from n3.alarm import fit_level
 from n3.alarm import AlarmParams
-from n3.core import real_ports, run_core
+from n3.front import run_front
+from n3.plugins.conv import real_ports
 from n3.liveness import FACTOR_Q8, QUIET_PERIODS
 from n3.maintain import DRIFT_THRESHOLD
 from n3.message import KIND_HEARTBEAT, NODE_IMAGERY, NODE_SOUND
@@ -94,7 +95,7 @@ def views(scenes_u8, rng):
 
 def sound_head(sound_node, clips, digits):
     """A digits head for the microphone, fitted on its own real columnar values (host side, like any head)."""
-    columnar = real_ports(sound_node.core, sound_node.act_scales, *run_core(sound_node.core, clips))[0]
+    columnar = real_ports(sound_node.front, sound_node.act_scales, *run_front(sound_node.front, clips))[0]
     return fit_readout(columnar * 64, digits, 10)
 
 
@@ -118,7 +119,7 @@ def preset_in_place(parts, node, partner, own_inputs, partner_inputs):
 
 
 def build(img, snd, rng, tuning):
-    """(members, receiver, the bad core for BAD_UPDATE, digits and clips to draw scenes from)."""
+    """(members, receiver, the bad front for BAD_UPDATE, digits and clips to draw scenes from)."""
     held_out = snd["speakers"] == sorted(set(snd["speakers"]))[0]
     clips, clip_digit = snd["X"], snd["y"]
 
@@ -142,12 +143,12 @@ def build(img, snd, rng, tuning):
                           MICROPHONE, NODE_SOUND, alarm=tuning.alarm, **policy)
     sound = preset_in_place(sound, microphone, None, unseen_clips, None)
     receiver = fit_receiver(img, camera, microphone, clips_for, held_out, rng)
-    bad_core = adapted_core(trunk, camera, first.head, first.canaries, experience, rng)[0]   # chosen under the default threshold
+    bad_front = adapted_front(trunk, camera, first.head, first.canaries, experience, rng)[0]   # chosen under the default threshold
     first = replace(first, canaries=replace(first.canaries, threshold=tuning.canary_threshold))
     members = [Member(f"câmera {c}", first if c == CAMERAS[0] else same_kind(first, c), LINK[c], POSITION[c],
                       resolver=resolver_for(c, receiver, tuning)) for c in CAMERAS]
     members.append(Member("microfone", sound, LINK[MICROPHONE], POSITION[MICROPHONE]))
-    return members, receiver, bad_core, clips_for, held_out
+    return members, receiver, bad_front, clips_for, held_out
 
 
 def resolver_for(camera, receiver, tuning):
@@ -198,10 +199,10 @@ def inputs_at(tick, shown, clip, rng):
     return {**seen, MICROPHONE: flicker(clip, rng)}
 
 
-def run(net, trace, img, digits, index, clips, bad_core, rng, quiet=False):
+def run(net, trace, img, digits, index, clips, bad_front, rng, quiet=False):
     for tick in range(TICKS):
         if tick == BAD_UPDATE[0]:
-            net.corrupt(BAD_UPDATE[1], bad_core)
+            net.corrupt(BAD_UPDATE[1], bad_front)
         down = {DEAD_CAMERA[1]} if tick >= DEAD_CAMERA[0] else set()
         links_down = {LINK[1]} if OUTAGE[0] <= tick < OUTAGE[1] else set()
         frozen = x[FROZEN[0]] if FROZEN[1] < tick <= FROZEN[2] else None
@@ -311,7 +312,7 @@ def simulate(seed, skew=False, quiet=False, tuning=Tuning(), scene_ticks=SCENE_T
     """One run of the scenario: (trace, scene index per tick)."""
     rng = np.random.default_rng(seed)
     img, snd = data.images(), data.sound()
-    members, receiver, bad_core, clips_for, held_out = build(img, snd, rng, tuning)
+    members, receiver, bad_front, clips_for, held_out = build(img, snd, rng, tuning)
     phases = {m.id: float(r) for m, r in zip(members, np.random.default_rng(seed + 2).random(len(members)))} if skew else None
     net = Network(members, receiver, phases=phases, jitter=SKEW_JITTER if skew else 0.0, rng=np.random.default_rng(seed + 1),
                   liveness={"factor_q8": tuning.phi_q8, "quiet_periods": tuning.quiet_periods,
@@ -323,14 +324,14 @@ def simulate(seed, skew=False, quiet=False, tuning=Tuning(), scene_ticks=SCENE_T
         if index[k] == index[k - 1]:
             clips[k] = clips[k - 1]
     for tick, text in ((COVERED[0], "câmera 2 tapada"), (UNCOVERED, "câmera 2 destapada"), (DEAD_CAMERA[0], "câmera 4 morre"),
-                       (BAD_UPDATE[0], "câmera 1 recebe uma atualização de core defeituosa"),
+                       (BAD_UPDATE[0], "câmera 1 recebe uma atualização de front defeituosa"),
                        (STILL[0], "a cena fica parada"), (STILL[1], "a cena volta a mudar"),
                        (FROZEN[1], "o driver da câmera 3 congela (a mesma imagem)"), (FROZEN[2], "câmera 3 volta a ver"),
                        (WRONG_SOUND, "microfone passa a ouvir outra coisa (TV na sala)"),
                        (OUTAGE[0], "link 0 cai"), (OUTAGE[1], "link 0 volta")):
         trace.event(tick, text)
     trace.event(0, "início: alarmes pré-calibrados no local (um valor por cena)")
-    run(net, trace, img, digits, index, clips, bad_core, rng, quiet)
+    run(net, trace, img, digits, index, clips, bad_front, rng, quiet)
     return trace, index
 
 

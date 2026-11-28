@@ -135,3 +135,12 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     corrections what a project used to train (`meaning`). The boundary is what a project knows; the inside is what
     the experiments keep changing, so fixing the boundary early leaves the inside free to follow them.
     `docs/architecture.md`, 3.
+32. **A runtime offers its plug-ins; a front is held by its CRC and its ranges** (27 Nov). A front's identity is its
+    plug-in's name and version and the CRC-32 of its blob: a check against damage, not a signature (signing bundles
+    is the security step's). A runtime runs only the plug-ins it offers: the C runtime takes them as a set when it
+    opens a node, so it keeps no global state (`arithmetic.md`, 16d); Python registers the ones it ships on import.
+    A front's units are int32 on every port, and a step whose units leave their declared ranges fails whole: an
+    error that leaves the node as step 0 left it. The plug-ins' own vectors sit with the others in `spec/vectors`,
+    so the board's conformance firmware runs them too. Why: a registry inside the runtime would be shared state on a
+    device, and a step that broke its ranges and went on would hand the codes, the head and the checks values their
+    bounds were never checked for. `spec/front.md`, 4.

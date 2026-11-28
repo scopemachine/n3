@@ -8,6 +8,7 @@
  */
 #include "check.h"
 #include "n3.h"
+#include "n3_plugins.h"
 
 #define SET "node_v1"
 #define TICKS 360
@@ -66,9 +67,9 @@ static void test_null_arguments_are_refused_not_followed(void)
     n3_header_t header;
     uint8_t card[N3_CARD_BYTES];
 
-    CHECK(n3_node_open(NULL, bundle, bundle_len) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_open(&node, NULL, bundle_len) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
+    CHECK(n3_node_open(NULL, bundle, bundle_len, &n3_standard_plugins) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_open(&node, NULL, bundle_len, &n3_standard_plugins) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
     n3_node_start(&node, NULL); /* nothing to start: no crash */
     n3_node_start(NULL, &state);
     n3_node_start(&node, &state);
@@ -109,7 +110,7 @@ static void test_a_state_that_was_never_started_is_refused(void)
     n3_report_t report;
     size_t written = 0;
     memset(&blank, 0, sizeof blank);
-    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
     CHECK(n3_node_step(&node, &blank, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_STATE);
     CHECK(n3_node_check_canaries(&node, &blank, scratch, sizeof scratch) == N3_ERR_STATE);
@@ -154,7 +155,7 @@ static void test_damaged_bundles_are_refused_or_run_safely(void)
         if (next() % 4 == 0) {
             len = next() % bundle_len; /* cut short */
         }
-        status = n3_node_open(&node, mutated, len);
+        status = n3_node_open(&node, mutated, len, &n3_standard_plugins);
         CHECK(status == N3_OK || is_error(status));
         if (status != N3_OK) {
             refused++;
@@ -249,7 +250,7 @@ static void test_any_message_is_heard_safely(void)
     size_t count;
     int k, status;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
     n3_node_start(&node, &state);
     CHECK(n3_resolver_open(&resolver, resolver_bundle, resolver_len) == N3_OK);
     n3_resolver_start(&resolver, &resolver_state);

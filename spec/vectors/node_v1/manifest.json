@@ -7,16 +7,16 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-11-21",
+  "date": "2026-11-28",
   "data": "fixtures/",
-  "arithmetic": "spec/arithmetic.md draft 2",
+  "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "core": "developed imagery core, weights disturbed by 0.3 sd (canary drift 64/255); shadow: the developed core",
-  "partner": "fixtures/cores.npz sound core on fixtures/sound.npz",
+  "front": "conv, the developed imagery front, weights disturbed by 0.3 sd (canary drift 64/255); shadow: the developed front",
+  "partner": "conv, fixtures/cores.npz sound front on fixtures/sound.npz",
   "alarm_rule": "window 20, hold 10, 3 sd, calibrate 100 (novelty 40)"
  },
  "bundles": {
-  "node.n3b": "2d38f39b1837b3df1979b4bc3cc6d83a297fb904807736390550207a79575963"
+  "node.n3b": "1ceb7f0ffd757121a43caf11f74b3eca462aa99af8b22aaa72163e91d37b6a48"
  },
  "files": {
   "inputs": {

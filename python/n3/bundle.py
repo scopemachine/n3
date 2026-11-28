@@ -1,13 +1,15 @@
 """The bundle (spec/bundle.md): a node, a receiver or a resolver as bytes."""
 import struct
+import zlib
 from dataclasses import dataclass, fields
 
 import numpy as np
 
 from n3.alarm import AlarmParams
 from n3.calibration import Published
-from n3.core import ConvLayer, Core
+from n3.front import Declarations, Front, FrontPort, check_name, open_front
 from n3.head import Head
+from n3.layout import Cursor, array_bytes, pad
 from n3.maintain import Canaries
 from n3.message import PortCode, Segment
 from n3.monitor import Novelty, Projection
@@ -16,10 +18,10 @@ from n3.receiver import Receiver, SenderTable
 
 MAGIC, FORMAT_VERSION = b"N3B\0", 1
 _CONTAINER, _SECTION = struct.Struct("<4sHH"), struct.Struct("<HHI")
-_CORE, _LAYER = struct.Struct("<BBBBBbH"), struct.Struct("<BBBBBbH")
+_FRONT, _FRONT_PORT = struct.Struct("<HBB24sIBBBBIII"), struct.Struct("<BBHI")
 _PORTS, _PORT, _SEGMENT = struct.Struct("<B3x"), struct.Struct("<BBH"), struct.Struct("<HHB3x")
 _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
-_HEAD, _POLICY, _SELF = struct.Struct("<BBHH2x"), struct.Struct("<BBBBIHHHBB"), struct.Struct("<H2x")
+_HEAD, _POLICY, _SELF = struct.Struct("<BBHHBx"), struct.Struct("<BBBBIHHHBB"), struct.Struct("<H2x")
 _NOVELTY, _COUNT, _PROJECTION = struct.Struct("<BxH"), struct.Struct("<B3x"), struct.Struct("<BbHi")
 _ALARM, _LEVEL, _CANARIES = struct.Struct("<BBBBHBx"), struct.Struct("<II"), struct.Struct("<BBBx")
 _RESOLVER = struct.Struct("<BBBB")
@@ -27,7 +29,7 @@ _RESOLVER = struct.Struct("<BBBB")
 
 @dataclass(frozen=True)
 class Bundle:
-    core: Core = None
+    front: Front = None
     ports: tuple = None
     receiver: Receiver = None
     head: Head = None
@@ -38,72 +40,62 @@ class Bundle:
     peers: Receiver = None
     alarms: tuple = None
     canaries: Canaries = None
-    shadow: Core = None
+    shadow: Front = None
     resolver: ResolverPolicy = None
 
 
-def _pad(data, align=4):
-    return data + bytes(-len(data) % align)
+class _Reader(Cursor):
+    """A section's payload, with the bundle's front for the sections that depend on it."""
+
+    def __init__(self, data, front=None):
+        super().__init__(data)
+        self.front = front
 
 
-def _array(a, dtype, align=4):
-    return _pad(np.ascontiguousarray(a, np.dtype(dtype).newbyteorder("<")).tobytes(), align)
+# --- front, ports ---------------------------------------------------------------------------------------------
+
+def _write_front(front):
+    d, name = front.declared, front.plugin.name.encode("ascii")
+    out = _FRONT.pack(front.plugin.version, len(name), 0, name, front.crc, *d.input_shape, len(d.ports),
+                      d.scratch_bytes, d.cost, len(front.blob))
+    return out + b"".join(_FRONT_PORT.pack(p.port_id, 0, p.units, p.largest) for p in d.ports) + front.blob
 
 
-class _Reader:
-    def __init__(self, data, core=None):
-        self.data, self.at, self.core = data, 0, core
-
-    def take(self, layout):
-        if self.at + layout.size > len(self.data):
-            raise ValueError("bundle section cut short")
-        values = layout.unpack_from(self.data, self.at)
-        self.at += layout.size
-        return values
-
-    def array(self, dtype, count, shape=None, align=4):
-        dtype = np.dtype(dtype).newbyteorder("<")
-        size = count * dtype.itemsize
-        if self.at + size > len(self.data):
-            raise ValueError("bundle section cut short")
-        values = np.frombuffer(self.data, dtype, count, self.at).astype(dtype.newbyteorder("="))
-        self.at += size
-        self.at += -self.at % align
-        return values.reshape(shape) if shape else values
-
-
-# --- core, ports -------------------------------------------------------------------------------------------
-
-def _write_core(core):
-    h, w, c = core.input_shape
-    out = _CORE.pack(core.template, len(core.layers), h, w, c, core.input_zero_point, 0)
-    for layer in core.layers:
-        co, kh, kw, ci = layer.weights.shape
-        out += _LAYER.pack(kh, kw, ci, co, int(layer.pool), layer.out_zero_point, 0)
-        out += _array(layer.multiplier, "i4") + _array(layer.bias, "i4") + _array(layer.shift, "i1") + _array(layer.weights, "i1")
-    return out
+def _read_front(r):
+    """bundle.md, 2; front.md, 4: a well-formed header, the blob's CRC, a registered plug-in that opens the blob, and
+    declarations equal to the header's."""
+    version, name_length, reserved, name, crc, h, w, c, n_ports, scratch, cost, blob_length = r.take(_FRONT)
+    ports = [r.take(_FRONT_PORT) for _ in range(n_ports)]
+    blob = r.rest()
+    if not 1 <= name_length <= len(name) or reserved or any(name[name_length:]) or any(p[1] for p in ports):
+        raise ValueError("bundle: a malformed FRONT header")
+    name = name[:name_length].decode("latin-1")
+    check_name(name)
+    if len(blob) != blob_length or zlib.crc32(blob) != crc:
+        raise ValueError("bundle: the front's blob is damaged (its length or CRC)")
+    front = open_front(name, version, blob)
+    header = Declarations((h, w, c), tuple(FrontPort(i, units, top) for i, _, units, top in ports), scratch, cost)
+    if header != front.declared:
+        raise ValueError(f"bundle: the FRONT header differs from what {name} {version} declares for its blob")
+    return front
 
 
 _INT32_MAX = 2 ** 31 - 1
 
 
 def _check_accumulator(bias, terms, largest_term):
-    """arithmetic.md, sections 3, 7 and 10: an int32 sum of `terms` products of at most `largest_term`, started at a
+    """arithmetic.md, sections 7 and 10: an int32 sum of `terms` products of at most `largest_term`, started at a
     bias, must not leave int32. Only a damaged or forged bundle breaks this."""
     if np.abs(np.asarray(bias, np.int64)).max(initial=0) + terms * largest_term > _INT32_MAX:
         raise ValueError("bundle: a bias lets an accumulator leave int32")
 
 
-def _read_core(r):
-    template, n_layers, h, w, c, zero_point, _ = r.take(_CORE)
-    layers = []
-    for _ in range(n_layers):
-        kh, kw, ci, co, pool, out_zp, _ = r.take(_LAYER)
-        multiplier, bias, shift = r.array("i4", co), r.array("i4", co), r.array("i1", co)
-        _check_accumulator(bias, kh * kw * ci, 255 * 128)
-        layers.append(ConvLayer(weights=r.array("i1", co * kh * kw * ci, (co, kh, kw, ci)), bias=bias,
-                                multiplier=multiplier, shift=shift, pool=bool(pool), out_zero_point=out_zp))
-    return Core(input_shape=(h, w, c), input_zero_point=zero_point, layers=tuple(layers), template=template)
+def _check_shadow(front, shadow):
+    """bundle.md, 13: the shadow is the same plug-in with the same input and ports."""
+    same = (front.plugin is shadow.plugin and front.declared.input_shape == shadow.declared.input_shape
+            and front.declared.ports == shadow.declared.ports)
+    if not same:
+        raise ValueError("bundle: the shadow front differs from the front in plug-in, input or ports")
 
 
 def _write_ports(ports):
@@ -126,7 +118,7 @@ def _read_ports(r):
 
 def _write_table(table):
     """Gain then offset; together they are a multiple of 4 bytes, and both callers put 4 bytes before them."""
-    return _array(table.gain, "u2", 2) + _array(table.offset, "i2", 2)
+    return array_bytes(table.gain, "u2", 2) + array_bytes(table.offset, "i2", 2)
 
 
 def _read_table(r, sender_id, group, units):
@@ -137,7 +129,7 @@ def _write_listener(listener):
     out = _LISTENER.pack(len(listener.senders), len(listener.group_sizes), len(listener.bias))
     for s in listener.senders:
         out += _SENDER.pack(s.sender_id, s.group, len(s.gain)) + _write_table(s)
-    return out + _array(listener.bias, "i4") + _array(listener.weights, "i1")
+    return out + array_bytes(listener.bias, "i4") + array_bytes(listener.weights, "i1")
 
 
 def _read_listener(r):
@@ -153,19 +145,34 @@ def _read_listener(r):
 
 def _write_head(head):
     units, classes = head.weights.shape
-    return _HEAD.pack(classes, head.prob_shift, units, head.prob_mult) + _array(head.bias, "i4") + _array(head.weights, "i1")
+    return (_HEAD.pack(classes, head.prob_shift, units, head.prob_mult, head.port) + array_bytes(head.bias, "i4")
+            + array_bytes(head.weights, "i1"))
+
+
+def _head_port(front, port_id, units):
+    """The front's port a head reads, checked: it exists and has the head's units. Without a front, a port of bytes."""
+    if front is None:
+        return 255
+    ports = front.declared.ports
+    port = ports[0] if port_id == 0 else next((p for p in ports if p.port_id == port_id), None)
+    if port is None:
+        raise ValueError(f"bundle: the head reads port {port_id}, which the front does not declare")
+    if port.units != units:
+        raise ValueError(f"bundle: the head has {units} units, its port {port.port_id} has {port.units}")
+    return port.largest
 
 
 def _read_head(r):
-    classes, prob_shift, units, prob_mult = r.take(_HEAD)
+    classes, prob_shift, units, prob_mult, port = r.take(_HEAD)
+    largest = _head_port(r.front, port, units)
     bias = r.array("i4", classes)
-    _check_accumulator(bias, units, 255 * 128)
-    return Head(r.array("i1", units * classes, (units, classes)), bias, prob_mult, prob_shift)
+    _check_accumulator(bias, units, largest * 128)
+    return Head(r.array("i1", units * classes, (units, classes)), bias, prob_mult, prob_shift, port)
 
 
 def _write_policy(p):
     return _POLICY.pack(p.sender_id, p.node_type, p.heartbeat_ticks, p.period_tenths, p.change_threshold,
-                        p.core_version, p.shadow_version, p.stuck_ticks, p.rest_low, p.rest_high)
+                        p.front_version, p.shadow_version, p.stuck_ticks, p.rest_low, p.rest_high)
 
 
 def _read_policy(r):
@@ -173,7 +180,7 @@ def _read_policy(r):
 
 
 def _write_calibration(published):
-    return _SELF.pack(len(published.mean)) + _array(published.mean, "u1", 1) + _array(published.spread, "u1")
+    return _SELF.pack(len(published.mean)) + array_bytes(published.mean, "u1", 1) + array_bytes(published.spread, "u1")
 
 
 def _read_calibration(r):
@@ -182,7 +189,7 @@ def _read_calibration(r):
 
 
 def _write_novelty(n):
-    return _NOVELTY.pack(*n.basis.shape) + _array(n.mean, "i2") + _array(n.basis, "i1")
+    return _NOVELTY.pack(*n.basis.shape) + array_bytes(n.mean, "i2") + array_bytes(n.basis, "i1")
 
 
 def _read_novelty(r):
@@ -195,7 +202,7 @@ def _write_projections(projections):
     out = _COUNT.pack(len(projections))
     for p in projections:
         units, k = p.matrix.shape
-        out += _PROJECTION.pack(k, p.shift, units, p.mult) + _array(p.mean, "i2") + _array(p.matrix, "i1")
+        out += _PROJECTION.pack(k, p.shift, units, p.mult) + array_bytes(p.mean, "i2") + array_bytes(p.matrix, "i1")
     return out
 
 
@@ -226,15 +233,15 @@ def _read_alarms(r):
 
 def _write_canaries(c):
     n, classes = c.recorded.shape
-    return _CANARIES.pack(n, classes, c.threshold) + _array(c.inputs, "u1") + _array(c.recorded, "u1")
+    return _CANARIES.pack(n, classes, c.threshold) + array_bytes(c.inputs, "u1") + array_bytes(c.recorded, "u1")
 
 
 def _read_canaries(r):
-    if r.core is None:
-        raise ValueError("canaries need the core they are inputs of")
+    if r.front is None:
+        raise ValueError("canaries need the front they are inputs of")
     n, classes, threshold = r.take(_CANARIES)
-    h, w, c = r.core.input_shape
-    inputs = r.array("u1", n * h * w * c, (n, h, w))
+    h, w, c = r.front.declared.input_shape
+    inputs = r.array("u1", n * h * w * c, (n, h, w) if c == 1 else (n, h, w, c))
     return Canaries(inputs, r.array("u1", n * classes, (n, classes)), threshold)
 
 
@@ -247,12 +254,12 @@ def _read_resolver(r):
 
 
 # name -> (tag, write, read), in tag order
-_SECTIONS = {"core": (1, _write_core, _read_core), "ports": (2, _write_ports, _read_ports),
+_SECTIONS = {"front": (1, _write_front, _read_front), "ports": (2, _write_ports, _read_ports),
              "receiver": (3, _write_listener, _read_listener), "head": (4, _write_head, _read_head),
              "policy": (5, _write_policy, _read_policy), "calibration": (6, _write_calibration, _read_calibration),
              "novelty": (7, _write_novelty, _read_novelty), "projections": (8, _write_projections, _read_projections),
              "peers": (9, _write_listener, _read_listener), "alarms": (10, _write_alarms, _read_alarms),
-             "canaries": (11, _write_canaries, _read_canaries), "shadow": (12, _write_core, _read_core),
+             "canaries": (11, _write_canaries, _read_canaries), "shadow": (12, _write_front, _read_front),
              "resolver": (13, _write_resolver, _read_resolver)}
 _BY_TAG = {tag: (name, read) for name, (tag, _, read) in _SECTIONS.items()}
 assert set(_SECTIONS) == {f.name for f in fields(Bundle)}
@@ -266,7 +273,7 @@ def write_bundle(**parts):
     sections = [(tag, write(parts[name])) for name, (tag, write, _) in _SECTIONS.items() if parts.get(name) is not None]
     out = _CONTAINER.pack(MAGIC, FORMAT_VERSION, len(sections))
     for tag, payload in sections:
-        out += _SECTION.pack(tag, 0, len(payload)) + _pad(payload)
+        out += _SECTION.pack(tag, 0, len(payload)) + pad(payload)
     return out
 
 
@@ -297,5 +304,7 @@ def read_bundle(data):
     for tag, payload in sorted(_payloads(data).items()):
         if tag in _BY_TAG:
             name, read = _BY_TAG[tag]
-            parts[name] = read(_Reader(payload, parts.get("core")))
+            parts[name] = read(_Reader(payload, parts.get("front")))
+    if parts.get("front") is not None and parts.get("shadow") is not None:
+        _check_shadow(parts["front"], parts["shadow"])
     return Bundle(**parts)

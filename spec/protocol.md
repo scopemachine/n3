@@ -74,7 +74,7 @@ card (byte 12 in both cards).
 
 | Offset | Size | Field | Meaning |
 | --- | --- | --- | --- |
-| 0 | 2 | core version | |
+| 0 | 2 | front version | |
 | 2 | 2 | shadow version | |
 | 4 | 4 | uptime | Ticks since the node started |
 | 8 | 2 | messages sent | Ports messages; wraps |
@@ -89,7 +89,7 @@ card (byte 12 in both cards).
 | --- | --- |
 | 0, 1, 2 | The novelty / peer deviation / cross-modal alarm is active |
 | 3 | The canary alarm is set |
-| 4 | Running on the shadow core (rolled back) |
+| 4 | Running on the shadow front (rolled back) |
 | 5 | An alarm is still calibrating: novelty; peer deviation if the node has peers; cross-modal distance if it has a partner |
 | 6 | The input is stuck: identical, and not resting, for the policy's stuck ticks or more (`arithmetic.md`, section 12b) |
 | 7 | Reserved (0) |
@@ -119,7 +119,7 @@ A receiver rejects a decision message of any other length.
 ## 7. Calibration update (kind 3) *(experimental)*
 
 What a receiver needs to standardise a sender's codes: per unit, its usual code and spread (`arithmetic.md`,
-section 7b), two bytes per unit. A node sends it when its code changes (a new core installed; after
+section 7b), two bytes per unit. A node sends it when its code changes (a new front installed; after
 protected adaptation it carries the receivers' shim, `arithmetic.md`, section 7b) and may repeat it at any time,
 for example when a newcomer starts listening.
 
@@ -129,7 +129,7 @@ packet and a receiver needs no reassembly buffer:
 | Size | Field |
 | --- | --- |
 | 8 | header, kind 3 |
-| 2 | core version the calibration describes |
+| 2 | front version the calibration describes |
 | 2 | first: index of the first unit in this fragment (units in message order, all ports together) |
 | 1 | count n (1–118) |
 | n | mean bytes |
@@ -143,5 +143,5 @@ node not being silent. Its trace id is the node's tick count (ticks so far) mod 
 A receiver rejects a fragment whose length is not 13 + 2n, or with n = 0 or n > 118. It ignores one from a
 sender it does not listen to, or whose units run past that sender's. Otherwise it writes the derived gain and
 offset of those units into its table for that sender (a table in RAM; the one in the bundle stays as built). A
-receiver may hold back a sender's messages until it has every unit of the core version that the sender's node
+receiver may hold back a sender's messages until it has every unit of the front version that the sender's node
 card announces.

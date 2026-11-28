@@ -1,14 +1,14 @@
-"""Protected adaptation (host side): a node makes its core plastic again to learn a new task, while its frozen
-shadow core holds the old heads' outputs steady on the new inputs (self-distillation, E1c). No old data is needed.
+"""Protected adaptation (host side): a conv node makes its front plastic again to learn a new task, while its frozen
+shadow front holds the old heads' outputs steady on the new inputs (self-distillation, E1c). No old data is needed.
 
-  ports_jax, columnar_jax   the float core in JAX (for gradients); the same function as n3.core.float_ports
-  self_distillation         strength × T² × mean over old heads of KL(shadow ‖ adapting core) on the batch
-  adapt                     train the core (all layers, or conv2 only) and a new head on the new task
+  ports_jax, columnar_jax   the float front in JAX (for gradients); the same function as n3.plugins.conv.float_ports
+  self_distillation         strength × T² × mean over old heads of KL(shadow ‖ adapting front) on the batch
+  adapt                     train the trunk (all layers, or conv2 only) and a new head on the new task
   protected_adapt           adapt with self-distillation: E1c's defaults
 
 Defaults (float pipeline): lr 3e-4 and 1,000 steps of 128 (E1b, filled sound input), self-distillation strength 1
 at temperature 2 (E1c tuning), AdamW with weight decay 1e-4. After adapting, n3.node.adapted_node quantises the new
-core with the old activation scales and n3.node.fit_adaptation_shim fits the receivers' affine shim on the canaries.
+front with the old activation scales and n3.node.fit_adaptation_shim fits the receivers' affine shim on the canaries.
 Inputs are unsigned bytes, as everywhere in n3. Heads are (w, b) on the real columnar port.
 """
 import jax
@@ -22,7 +22,7 @@ DISTILL_STRENGTH, TEMPERATURE = 1.0, 2.0
 _PLASTICITY = {"all": (True, True), "conv2": (False, True)}
 
 
-# --- the float core in JAX -------------------------------------------------------------------------------------
+# --- the float front in JAX -------------------------------------------------------------------------------------
 
 def _maps(trunk, x, pools):
     """Per layer, the conv output after ReLU (before pooling), and the last (pooled) map; x: (n, h, w) in 0-1."""
@@ -37,7 +37,7 @@ def _maps(trunk, x, pools):
 
 
 def ports_jax(trunk, x, pools=(True, True)):
-    """(columnar, wide-field) of the float core; traceable."""
+    """(columnar, wide-field) of the float front; traceable."""
     maps, last = _maps(trunk, x, pools)
     return last.reshape(last.shape[0], -1), jnp.concatenate([m.sum((1, 2)) for m in maps], 1)
 
@@ -54,8 +54,8 @@ def _as_jax(tree):
 # --- protection ------------------------------------------------------------------------------------------------
 
 def self_distillation(shadow, old_heads, strength=DISTILL_STRENGTH, temperature=TEMPERATURE, pools=(True, True)):
-    """penalty(params, x) for the adapting core: the old heads (frozen) read through it should say what they say
-    through the shadow core, on whatever inputs arrive. old_heads: {name: (w, b)}."""
+    """penalty(params, x) for the adapting front: the old heads (frozen) read through it should say what they say
+    through the shadow front, on whatever inputs arrive. old_heads: {name: (w, b)}."""
     shadow, heads = _as_jax(shadow), _as_jax(dict(old_heads))
 
     def penalty(params, x):
@@ -86,7 +86,7 @@ def _labels(plasticity, layers):
 
 def adapt(trunk, head, x_u8, y, *, steps=STEPS, lr=LR, plasticity="all", seed=0, penalty=None, batch=BATCH,
           checkpoints=(), on_checkpoint=None, pools=(True, True)):
-    """Train the core and a head on (x_u8, y). Returns (trunk, head) as numpy arrays.
+    """Train the trunk and a head on (x_u8, y). Returns (trunk, head) as numpy arrays.
     penalty(params, x) is added to the loss on every batch; on_checkpoint(k, trunk, head) is called after k steps
     for every k in checkpoints (0 = before the first)."""
     params = {"trunk": _as_jax(list(trunk)), "head": _as_jax(tuple(head))}
@@ -122,7 +122,7 @@ def adapt(trunk, head, x_u8, y, *, steps=STEPS, lr=LR, plasticity="all", seed=0,
 
 def protected_adapt(trunk, old_heads, x_u8, y, n_classes, *, strength=DISTILL_STRENGTH, temperature=TEMPERATURE,
                     seed=0, **options):
-    """Adapt with self-distillation from the core as it is now (it becomes the shadow). Returns (trunk, new head)."""
+    """Adapt with self-distillation from the front as it is now (it becomes the shadow). Returns (trunk, new head)."""
     pools = options.get("pools", (True, True))
     penalty = self_distillation(trunk, old_heads, strength, temperature, pools)
     return adapt(trunk, init_head(n_classes, seed), x_u8, y, seed=seed, penalty=penalty, **options)

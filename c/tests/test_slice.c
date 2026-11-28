@@ -4,6 +4,7 @@
  */
 #include "check.h"
 #include "n3.h"
+#include "n3_plugins.h"
 
 #define SET "slice_v1"
 #define EVENTS 64
@@ -65,23 +66,22 @@ static void test_arithmetic_examples(void)
 
 static void test_the_slice_reproduces_the_golden_vectors(void)
 {
-    n3_core_t core;
+    n3_front_t front;
     n3_ports_t ports;
     n3_receiver_t receiver;
     n3_round_t round;
     uint8_t scratch[4096], codes[FEATURES], message[MESSAGE];
-    int32_t wide_out[WIDE], sums[FEATURES], logits_out[CLASSES];
-    const uint8_t *columnar_out = NULL;
+    int32_t units[FEATURES], sums[FEATURES], logits_out[CLASSES];
     size_t written = 0;
-    int e, s, j, decision;
+    int e, s, j, decision, same;
 
-    CHECK(n3_core_open(&core, node, NODE_BYTES, N3_TAG_CORE) == N3_OK);
+    CHECK(n3_front_open(&front, &n3_standard_plugins, node, NODE_BYTES, N3_TAG_FRONT) == N3_OK);
     CHECK(n3_ports_open(&ports, node, NODE_BYTES) == N3_OK);
     CHECK(n3_receiver_open(&receiver, receiver_bundle, RECEIVER_BYTES) == N3_OK);
-    CHECK(core.columnar_units == COLUMNAR && core.wide_units == WIDE && ports.units == FEATURES);
-    CHECK(core.scratch_bytes == 2352 && n3_message_size(&ports) == MESSAGE); /* the largest activation map */
+    CHECK(front.declared.ports[0].units == COLUMNAR && front.declared.ports[1].units == WIDE && ports.units == FEATURES);
+    CHECK(front.declared.scratch_bytes == 2352 && n3_message_size(&ports) == MESSAGE); /* the largest activation map */
     CHECK(receiver.n_features == FEATURES && receiver.n_classes == CLASSES && receiver.n_senders == SENDERS);
-    CHECK(n3_core_run(&core, inputs[0][0], scratch, core.scratch_bytes - 1, &columnar_out, wide_out) == N3_ERR_BUFFER);
+    CHECK(n3_front_run(&front, inputs[0][0], scratch, front.declared.scratch_bytes - 1, units) == N3_ERR_BUFFER);
 
     for (e = 0; e < EVENTS; e++) {
         n3_receiver_begin(&receiver, &round, sums);
@@ -93,10 +93,12 @@ static void test_the_slice_reproduces_the_golden_vectors(void)
             header.confidence = 0;
             header.kind = N3_KIND_PORTS;
             header.trace_id = (uint16_t)(e * 257);
-            CHECK(n3_core_run(&core, inputs[e][s], scratch, sizeof scratch, &columnar_out, wide_out) == N3_OK);
-            CHECK(memcmp(columnar_out, columnar[e][s], COLUMNAR) == 0);
-            CHECK(memcmp(wide_out, wide[e][s], sizeof wide_out) == 0);
-            CHECK(n3_ports_encode(&ports, columnar_out, COLUMNAR, wide_out, WIDE, codes, sizeof codes) == N3_OK);
+            CHECK(n3_front_run(&front, inputs[e][s], scratch, sizeof scratch, units) == N3_OK);
+            for (j = 0, same = 1; j < COLUMNAR; j++) {
+                same &= units[j] == columnar[e][s][j];
+            }
+            CHECK(same && memcmp(units + COLUMNAR, wide[e][s], sizeof wide[e][s]) == 0);
+            CHECK(n3_ports_encode(&ports, units, FEATURES, codes, sizeof codes) == N3_OK);
             CHECK(n3_message_build(&ports, &header, codes, message, sizeof message, &written) == N3_OK);
             CHECK(written == MESSAGE && memcmp(message, messages[e][s], MESSAGE) == 0);
             if (present[e][s]) {
@@ -159,25 +161,26 @@ static void test_the_calibration_update_reproduces_the_golden_vectors(void)
 
 static void test_damaged_bundles_are_rejected(void)
 {
-    n3_core_t core;
+    n3_front_t front;
     n3_receiver_t receiver;
     uint8_t *copy = (uint8_t *)copy_words;
+    const n3_plugins_t *plugins = &n3_standard_plugins;
 
     memcpy(copy, node, NODE_BYTES);
-    CHECK(n3_core_open(&core, copy, NODE_BYTES, N3_TAG_CORE) == N3_OK);
+    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES, N3_TAG_FRONT) == N3_OK);
     CHECK(n3_receiver_open(&receiver, copy, NODE_BYTES) == N3_ERR_MISSING);
-    CHECK(n3_core_open(&core, copy, NODE_BYTES - 400, N3_TAG_CORE) == N3_ERR_BUNDLE); /* cut short */
-    CHECK(n3_core_open(&core, copy, 6, N3_TAG_CORE) == N3_ERR_BUNDLE);
+    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES - 400, N3_TAG_FRONT) == N3_ERR_BUNDLE); /* cut short */
+    CHECK(n3_front_open(&front, plugins, copy, 6, N3_TAG_FRONT) == N3_ERR_BUNDLE);
     copy[0] = 'X';
-    CHECK(n3_core_open(&core, copy, NODE_BYTES, N3_TAG_CORE) == N3_ERR_BUNDLE);
+    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES, N3_TAG_FRONT) == N3_ERR_BUNDLE);
     copy[0] = 'N';
     copy[4] = 2; /* a format this runtime does not know */
-    CHECK(n3_core_open(&core, copy, NODE_BYTES, N3_TAG_CORE) == N3_ERR_BUNDLE);
+    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES, N3_TAG_FRONT) == N3_ERR_BUNDLE);
     copy[4] = 1;
-    copy[16 + 8 + 3] = 13; /* the first layer claims 13 output channels: its arrays no longer fit the next layer */
-    CHECK(n3_core_open(&core, copy, NODE_BYTES, N3_TAG_CORE) == N3_ERR_BUNDLE);
+    copy[16 + 64 + 8 + 3] = 13; /* the first layer claims 13 output channels: the blob no longer passes its CRC */
+    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES, N3_TAG_FRONT) == N3_ERR_BUNDLE);
     memcpy(copy + 1, node, NODE_BYTES);
-    CHECK(n3_core_open(&core, copy + 1, NODE_BYTES, N3_TAG_CORE) == N3_ERR_UNSUPPORTED); /* not aligned */
+    CHECK(n3_front_open(&front, plugins, copy + 1, NODE_BYTES, N3_TAG_FRONT) == N3_ERR_UNSUPPORTED); /* not aligned */
 }
 
 static void test_malformed_messages_are_rejected(void)

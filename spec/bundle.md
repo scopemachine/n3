@@ -1,6 +1,6 @@
-# n³ bundle format (v0, core, ports and receiver sections)
+# n³ bundle format (v0, front, ports and receiver sections)
 
-Status: draft 2 (15 Nov 2026). A bundle describes a node, a receiver or a resolver as data. C compiles it into `const`
+Status: draft 3 (27 Nov 2026). A bundle describes a node, a receiver or a resolver as data. C compiles it into `const`
 arrays; Rust embeds the same bytes. Everything is little-endian; every section starts on a 4-byte boundary.
 
 **Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
@@ -29,7 +29,7 @@ A reader skips tags it does not know. A tag appears at most once.
 
 | Tag | Section |
 | --- | --- |
-| 1 | CORE |
+| 1 | FRONT |
 | 2 | PORTS |
 | 3 | RECEIVER |
 | 4 | HEAD |
@@ -46,33 +46,38 @@ A reader skips tags it does not know. A tag appears at most once.
 Inside a payload, arrays of int32 or int16 start at an offset that is a multiple of 4 or 2 from the start of the
 payload; the layouts below include the padding that ensures it.
 
-## 2. CORE (tag 1)
+## 2. FRONT (tag 1)
+
+The node's front (`front.md`): a header that n³ reads, then the plug-in's parameters (the blob), which only the
+plug-in reads.
 
 | Size | Field |
 | --- | --- |
-| 1 | template: 1 = imagery (columnar port = the last map flattened) |
-| 1 | number of conv layers L |
+| 2 | plug-in version (uint16) |
+| 1 | name length, 1-24 |
+| 1 | reserved = 0 |
+| 24 | plug-in name (ASCII letters, digits and `-`), then zero bytes |
+| 4 | CRC-32 of the blob (`front.md`, 4) |
 | 1 | input height |
 | 1 | input width |
 | 1 | input channels |
-| 1 | input zero point (int8) |
-| 2 | reserved = 0 |
+| 1 | number of ports P, 1 or more |
+| 4 | scratch bytes (uint32) |
+| 4 | cost (uint32; 0 = not stated) |
+| 4 | blob length in bytes |
 
-Then per layer, in order:
+Then per port, in ascending port id:
 
 | Size | Field |
 | --- | --- |
-| 1 | kernel height kh |
-| 1 | kernel width kw |
-| 1 | input channels ci |
-| 1 | output channels co |
-| 1 | pool: 1 = a 2 × 2 max pool follows, 0 = none |
-| 1 | output zero point (int8) |
-| 2 | reserved = 0 |
-| 4 × co | multiplier (int32 each) |
-| 4 × co | bias (int32 each) |
-| co, padded to 4 | shift (int8 each) |
-| co × kh × kw × ci, padded to 4 | weights (int8), channel c first: index = ((c × kh + i) × kw + j) × ci + k |
+| 1 | port id (`protocol.md`) |
+| 1 | reserved = 0 |
+| 2 | units (uint16) |
+| 4 | the largest value a unit can take (uint32, at most 2³¹ − 1) |
+
+Then the blob, which ends the payload. A runtime refuses a bundle whose plug-in (name and version) it has not
+registered as unsupported, and one whose blob fails its CRC, or whose header differs from what the plug-in declares
+for the blob, as damaged. The plug-ins n³ ships, and their blobs: `plugins/`.
 
 ## 3. PORTS (tag 2)
 
@@ -132,7 +137,8 @@ Senders of one group have the same d. The number of features F is the sum of d o
 | 1 | prob_shift |
 | 2 | units d |
 | 2 | prob_mult (uint16) |
-| 2 | reserved = 0 |
+| 1 | port: the id of the port the head reads (`protocol.md`); 0 = the front's first port |
+| 1 | reserved = 0 |
 | 4 × C | bias (int32 each) |
 | d × C, padded to 4 | weights (int8), unit first: index = j × C + c |
 
@@ -145,7 +151,7 @@ Senders of one group have the same d. The number of features F is the sum of d o
 | 1 | heartbeat ticks |
 | 1 | heartbeat period, tenths of a second |
 | 4 | change threshold T (uint32) |
-| 2 | core version |
+| 2 | front version |
 | 2 | shadow version |
 | 2 | stuck ticks: identical input ticks that mean stuck; 0 = heartbeat ticks (`arithmetic.md`, section 12b) |
 | 1 | rest low: the lowest input byte of the rest range |
@@ -221,7 +227,8 @@ Level 0 holds with every peer in; level i with the i-th sender of PEERS group 0 
 
 ## 13. SHADOW (tag 12)
 
-The previous core, in the CORE layout.
+The previous front, in the FRONT layout: the same plug-in and version, the same input shape and the same ports with
+the same units.
 
 ## 14. RESOLVER (tag 13) *(experimental)*
 

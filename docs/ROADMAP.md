@@ -18,26 +18,22 @@ read it.
 
 ## Now
 
-1. **The front contract and its registry** (Architecture 4, 8.1): the contract (identity, input kind, ports, sizes,
-   cost; `init`, `step`, optional `propose` and `learn`; the plug-in's own vectors), the generic front header and
-   opaque blob in the bundle, the conformance harness, registration in Python and C. Conv moves out of n³'s source
-   behind it as the first plug-in, its units unchanged bit for bit (the bundle's bytes change with the header; the
-   vectors are regenerated, decision 19).
-2. **The project boundary** (3, 8.2): the deployment file's outputs, feedback, budget, devices and plug-ins offered;
-   n³'s tools build a node, its reader and its device from it.
-3. **The standard plug-ins that need no training** (4, 8.3): the leaky bank first (the light probe of 21 Nov 2026
+1. **The project boundary** (3, 8.2): the deployment file's outputs, feedback, budget, devices and plug-ins offered,
+   and the input kinds a plug-in can serve (`front.md`, 6); n³'s tools build a node, its reader and its device from
+   it.
+2. **The standard plug-ins that need no training** (4, 8.3): the leaky bank first (the light probe of 21 Nov 2026
    covers both of the light's time scales with 40 bytes), then random features, both with `propose`; the standard
    samplers.
-4. **The reader** (6.2, 8.4): rebasing of each sender's units by running statistics, corrections on its mistakes
+3. **The reader** (6.2, 8.4): rebasing of each sender's units by running statistics, corrections on its mistakes
    (the reader per LED learns from presses this way), one reader per declared output; a newcomer gets weights of its
    own.
-5. **Relations and the self predictor** (5.2-5.3, 8.5): peer deviation and cross-modal distance re-expressed as
+4. **Relations and the self predictor** (5.2-5.3, 8.5): peer deviation and cross-modal distance re-expressed as
    relations, their vectors unchanged; the delay; the surprise byte; send on self error. Integer LMS, bounded per
    tick; first measure: fixed-point stability over months of a recorded stream.
-6. **Membership** (6.5, 8.6): structured novelty over candidates from `propose`, one step a night, through the safety
+5. **Membership** (6.5, 8.6): structured novelty over candidates from `propose`, one step a night, through the safety
    machinery. Its scope and the action on a failing node wait for serial-experiments `diagnosis`; new nodes for new
    things wait for `budding`.
-7. **The network** (6.1, 8.7): links drawn at random and kept; where the reader sits waits for `diagnosis`.
+6. **The network** (6.1, 8.7): links drawn at random and kept; where the reader sits waits for `diagnosis`.
 
 On the board, in parallel, as each step lands: light-habit built by n³ from its deployment file (its leaky-bank
 light node, a reader per LED learning from presses), end to end, logged over USB, with real presses.
@@ -47,6 +43,13 @@ queue when a second board needs it); the stuck rule with a stuck time and a rest
 (light-habit `docs/data.md`); live view and recording over USB.
 
 ## Done since the scope was set
+
+**The front contract and its registry** (27 Nov 2026, Architecture 4, 8.1; decisions 30 and 32): `spec/front.md`; the
+FRONT section, a header n³ reads and a blob only the plug-in reads (`bundle.md`, 2); no front rule left in
+`arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`spec/plugins/conv.md`), in C against the public
+header alone; the conformance harness and conv's own vectors (`conv_v1`). Every output of every vector set is
+unchanged bit for bit; only the bundles' bytes changed (decision 19). Still open: input kinds (with the project
+boundary), `propose` and `learn`, stateful fronts, and the conformance firmware run on the board with the new sets.
 
 **The soak on the board** (19-20 Nov 2026, 23 hours, `tools/soak_report.py out/hw/soak_1.log`): 1.65 million ticks
 on two cores, no error, no missed tick, no reset. Worst ticks 75.6 ms for the golden stream (the whole canary check

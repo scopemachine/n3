@@ -1,14 +1,14 @@
 """Protected adaptation (host side; brief 3.12, E1b, E1c): a node learns a new task with its old heads held steady
-by its own frozen shadow core, and leaves receivers a shim."""
+by its own frozen shadow front, and leaves receivers a shim."""
 import numpy as np
 import pytest
 
 from n3.adapt import (adapt, columnar_jax, init_head, ports_jax, protected_adapt, self_distillation)
-from n3.core import float_ports
+from n3.plugins.conv import float_ports
 from n3.node import adapted_node, build_node, fit_adaptation_shim, node_codes
 from n3.receiver import sender_table, standardise
 from n3.shim import shim_table
-from tests.test_core import random_trunk, smooth_images
+from tests.test_plugin_conv import random_trunk, smooth_images
 
 
 def old_task(n=300, seed=0):
@@ -35,7 +35,7 @@ def agreement(trunk, heads, x, labels):
     return float(np.mean((col @ w + b).argmax(1) == labels))
 
 
-def test_the_jax_core_is_the_float_core():
+def test_the_jax_front_is_the_float_front():
     trunk, x = random_trunk(), smooth_images(20) / 255.0
     col, wide = float_ports(trunk, x)
     jcol, jwide = ports_jax(trunk, x)
@@ -43,7 +43,7 @@ def test_the_jax_core_is_the_float_core():
     assert np.allclose(columnar_jax(trunk, x), col, atol=1e-4)
 
 
-def test_self_distillation_is_zero_on_the_shadow_itself_and_grows_as_the_core_moves():
+def test_self_distillation_is_zero_on_the_shadow_itself_and_grows_as_the_front_moves():
     trunk, heads, x, _ = old_task()
     penalty = self_distillation(trunk, heads, strength=1.0)
     batch = x[:64] / 255.0
@@ -88,7 +88,7 @@ def test_self_distillation_keeps_the_old_head_working_where_plain_adaptation_bre
     assert head[0].shape == (216, 4)
 
 
-def test_checkpoints_see_the_core_as_it_goes():
+def test_checkpoints_see_the_front_as_it_goes():
     trunk = float32(random_trunk())
     x, y = new_task(100)
     seen = []
@@ -104,7 +104,7 @@ def test_the_adapted_node_keeps_its_scales_and_calibration_and_a_shim_brings_rec
     moved, _ = protected_adapt(trunk, heads, x, y, n_classes=4, steps=200, lr=3e-3, strength=1.0, seed=0)
     new = adapted_node(old, moved)
     assert new.act_scales == old.act_scales and new.ports == old.ports and new.calibrations == old.calibrations
-    assert not all(np.array_equal(a.weights, b.weights) for a, b in zip(new.core.layers, old.core.layers))
+    assert not all(np.array_equal(a.weights, b.weights) for a, b in zip(new.front.params.layers, old.front.params.layers))
     anchors, fresh = x_old[:5], x_old[300:]                                          # 5 anchors, as the canaries
     table = sender_table(1, 0, old.calibrations)
     z_old, z_new = (standardise(table, node_codes(n, fresh)) for n in (old, new))

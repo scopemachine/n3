@@ -2,14 +2,14 @@
 
     tools/run.sh make_vectors python tools/make_vectors.py      # writes out/vectors/; copy the sets to spec/vectors/
 
-  slice_v1     two imagery senders (the developed core) and a receiver reading the digit; then each sender's
+  slice_v1     two imagery senders (the developed conv front) and a receiver reading the digit; then each sender's
                calibration update and the tables a receiver rebuilds from it
   node_v1      360 ticks of one imagery node (sender 4) on a device of its own, with two peers and a sound
                partner: scenes that stay and change, lost and broken messages, the peers' device heartbeats, a
                brightened camera from tick 200, the partner's microphone dead from 225, a peer muted at 250 and
                unmuted at 310, canary checks and a rollback at 300-320, a recalibration at 340. The node starts on an
-               adapted (perturbed) core, which its first tick's canary check rolls back to the shadow (the developed
-               core).
+               adapted (perturbed) front, which its first tick's canary check rolls back to the shadow (the developed
+               front).
   resolver_v1  360 ticks of a resolver (sender 24) on a device of its own, hearing what node_v1's node hears:
                resolver 20 of its task announces decisions at 150-159 and appears in a heartbeat at 190, so it
                stands by until 40 ticks after; peer 2 is muted at 250 and unmuted at 310.
@@ -28,7 +28,8 @@ from n3.bundle import write_bundle
 from n3.calibration import publish
 from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, liveness_events,
                             run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
-from n3.core import quantise_core
+from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
+from n3.plugins.conv import CONV, ConvLayer, ConvParams, quantise
 from n3.maintain import canary_drift
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, NODE_IMAGERY, NODE_SOUND, SENDER_DEVICE, SENDER_RESOLVER, Header
 from n3.policy import ResolverPolicy
@@ -62,7 +63,7 @@ def second_view(x_u8, rng, noise=NOISE):
 
 def provenance(**more):
     return {"generator": "tools/make_vectors.py", "date": datetime.date.today().isoformat(), "data": "fixtures/",
-            "arithmetic": "spec/arithmetic.md draft 2", "pipeline": "int8", **more}
+            "arithmetic": "spec/arithmetic.md draft 3", "pipeline": "int8", **more}
 
 
 # --- slice ---------------------------------------------------------------------------------------------------
@@ -86,11 +87,11 @@ def slice_set(img):
     given = {"inputs": np.stack([first, second_view(first, rng)], 1), "present": np.ones((len(first), 2), bool)}
     given["present"][3::8, 1], given["present"][5::8, 0] = False, False
     given["present"][7::16] = False
-    bundles = {"node.n3b": write_bundle(core=node.core, ports=node.ports, calibration=publish(node.calibrations)),
+    bundles = {"node.n3b": write_bundle(front=node.front, ports=node.ports, calibration=publish(node.calibrations)),
                "receiver.n3b": write_bundle(receiver=receiver)}
     settings = {"senders": list(SENDERS), "version": VERSION}
     write_vectors(OUT / "slice_v1", "slice", given, settings, bundles, provenance(
-        core="fixtures/cores.npz imagery (developed, seed 0)", inputs="digits_test_X[:56] + 8 edge inputs",
+        front="conv, fixtures/cores.npz imagery (developed, seed 0)", inputs="digits_test_X[:56] + 8 edge inputs",
         activation_scale="maximum over 2,000 training digits"))
     out = run_slice(bundles, given, settings)
     right = out["decisions"][:DIGITS] == img["digits_test_y"][:DIGITS]
@@ -102,16 +103,16 @@ def slice_set(img):
 
 # --- node ------------------------------------------------------------------------------------------------------
 
-def adapted_core(trunk, node, head, canaries, experience, rng):
-    """The developed core with its weights disturbed just enough for the canaries to notice."""
+def adapted_front(trunk, node, head, canaries, experience, rng):
+    """The developed front with its weights disturbed just enough for the canaries to notice."""
     for strength in (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.2):
         moved = [{"w": layer["w"] + strength * layer["w"].std() * rng.standard_normal(layer["w"].shape), "b": layer["b"]}
                  for layer in trunk]
-        core = quantise_core(moved, experience, act_scales=node.act_scales)[0]
-        drift = canary_drift(core, head, canaries)
+        front = quantise(moved, experience, act_scales=node.act_scales)[0]
+        drift = canary_drift(front, head, canaries)
         print(f"  disturbance {strength} sd: canary drift {drift}/255", flush=True)
         if drift > canaries.threshold:
-            return core, strength, drift
+            return front, strength, drift
     raise RuntimeError("no disturbance moved the canaries")
 
 
@@ -130,8 +131,8 @@ def node_set(img, snd):
     parts = assemble_node(node, images[:EXPERIENCE], head, NODE_ID, NODE_IMAGERY, peers=[(p, node) for p in PEERS], peer_views=views,
                           partner=(PARTNER, partner, images, clips[clip_for(image_digit, ~held_out)]), alarm=NODE_ALARM,
                           preset_peer_levels=True, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
-    core, strength, drift = adapted_core(trunk, node, parts.head, parts.canaries, images[:EXPERIENCE], rng)
-    parts = replace(parts, core=core, shadow=node.core)
+    front, strength, drift = adapted_front(trunk, node, parts.head, parts.canaries, images[:EXPERIENCE], rng)
+    parts = replace(parts, front=front, shadow=node.front)
     parts = replace(parts, alarms=(replace(parts.alarms[0], calibrate=NOVELTY_CALIBRATE),) + parts.alarms[1:])
 
     scene = np.repeat(np.arange(TICKS), rng.integers(1, 7, TICKS))[:TICKS]          # each scene stays 1 to 6 ticks
@@ -162,8 +163,8 @@ def node_set(img, snd):
     bundles, given = {"node.n3b": to_bundle(parts)}, {"inputs": own, "ops": ops, "heard": heard}
     settings = {"mute": PEERS[0], "device": NODE_DEVICE}
     write_vectors(OUT / "node_v1", "node", given, settings, bundles, provenance(
-        core=f"developed imagery core, weights disturbed by {strength} sd (canary drift {drift}/255); shadow: the developed core",
-        partner="fixtures/cores.npz sound core on fixtures/sound.npz", alarm_rule=f"window 20, hold 10, 3 sd, calibrate 100 (novelty {NOVELTY_CALIBRATE})"))
+        front=f"conv, the developed imagery front, weights disturbed by {strength} sd (canary drift {drift}/255); shadow: the developed front",
+        partner="conv, fixtures/cores.npz sound front on fixtures/sound.npz", alarm_rule=f"window 20, hold 10, 3 sd, calibrate 100 (novelty {NOVELTY_CALIBRATE})"))
 
     out = run_node(bundles, given, settings)
     lengths, report = out["out"][:, 0], out["report"]
@@ -171,11 +172,11 @@ def node_set(img, snd):
     ticks = {name: np.flatnonzero(fired & bit).tolist() for name, bit in (("novelty", 1), ("peer deviation", 2), ("cross-modal", 4))}
     print(f"node_v1: bundle {len(bundles['node.n3b']):,} B; sent {np.sum(lengths == 138)} ports messages, "
           f"{np.sum(lengths == 27)} heartbeats, silent on {np.sum(lengths == 0)} ticks; alarms fired at ticks {ticks}", flush=True)
-    # The adapted core disagrees with its peers from the start; the brighter camera (tick 200) must show in novelty,
+    # The adapted front disagrees with its peers from the start; the brighter camera (tick 200) must show in novelty,
     # the dead microphone (tick 225) in the cross-modal distance.
     assert {0, 27, 138} == set(lengths.tolist()) and all(ticks.values()) and min(ticks["novelty"]) >= FAULT_AT and min(ticks["cross-modal"]) >= MISMATCH_AT
-    assert flags[0] & 8 and flags[0] & 16                     # the first tick's check catches the adapted core and rolls back
-    assert not flags[CANARY_AT] & 8 and flags[CANARY_AT + 1] & 16  # on the shadow core the canaries pass
+    assert flags[0] & 8 and flags[0] & 16                     # the first tick's check catches the adapted front and rolls back
+    assert not flags[CANARY_AT] & 8 and flags[CANARY_AT + 1] & 16  # on the shadow front the canaries pass
     assert flags[RECALIBRATE_AT] & 32 and not flags[RECALIBRATE_AT - 1] & 32
     stuck = np.flatnonzero(flags & 64)                                                # the still stretch repeats exactly
     assert len(stuck) and stuck.min() >= STILL[0] + 20 and stuck.max() < STILL[1]
@@ -237,8 +238,37 @@ def liveness_set():
     assert np.bitwise_or.reduce(state[:, 0]) == 0b1111 and np.bitwise_or.reduce(state[:, 1]) == 0b0111
 
 
+# --- the conv plug-in's own vectors (spec/front.md, 5) -------------------------------------------------------------
+
+def three_layer_front(rng):
+    """Shapes the trained fronts do not have: three input channels, 3 x 1 and 1 x 1 kernels, and a third layer, which
+    writes on the scratch's other side (plugins/conv.md, 5)."""
+    def layer(ci, co, kernel, pool):
+        return ConvLayer(weights=rng.integers(-127, 128, (co,) + kernel + (ci,)).astype(np.int8),
+                         bias=rng.integers(-3000, 3000, co).astype(np.int32),
+                         multiplier=rng.integers(2 ** 30, 2 ** 31, co).astype(np.int32),
+                         shift=rng.integers(-10, -7, co).astype(np.int8), pool=pool)
+    return make_front(CONV, ConvParams((9, 7, 3), (layer(3, 4, (3, 1), True), layer(4, 5, (1, 1), False),
+                                                   layer(5, 2, (3, 3), True))))
+
+
+def conv_set(img, snd):
+    rng = np.random.default_rng(3)
+    imagery = build_node(data.imagery_core()[0], img["digits_X"][:EXPERIENCE]).front
+    sound = build_node(data.sound_core(), snd["X"]).front
+    cases = {"imagery": (imagery, np.concatenate([img["digits_test_X"][:12], edge_inputs(rng)])),
+             "sound": (sound, snd["X"][:8]),
+             "three-layers": (three_layer_front(rng), rng.integers(0, 256, (8, 9, 7, 3)).astype(np.uint8))}
+    write_plugin_vectors(OUT / "conv_v1", cases)
+    for name, (front, inputs) in cases.items():
+        units = np.hstack(run_front(front, inputs))
+        assert units.any() and len(np.unique(units)) > 10, name                   # neither dead nor constant
+    print(f"conv_v1: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
+
+
 if __name__ == "__main__":
-    images = data.images()
+    images, sounds = data.images(), data.sound()
     slice_set(images)
-    node_set(images, data.sound())
+    node_set(images, sounds)
     liveness_set()
+    conv_set(images, sounds)

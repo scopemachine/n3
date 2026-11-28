@@ -7,7 +7,7 @@ SHA-256 per file and the provenance. `python/n3/conformance.py` (`check_vectors`
 
 All files are raw arrays, C order, little-endian, without headers.
 
-Licence: the inputs of `slice_v1` and `node_v1` are MNIST digits and FSDD clips (through `fixtures/`), so these sets
+Licence: the inputs of `slice_v1`, `node_v1` and `conv_v1` are MNIST digits and FSDD clips (through `fixtures/`), so these sets
 are shared under CC BY-SA, unlike the rest of the spec (Apache-2.0). Planned: regenerate them from procedural inputs
 (the shapes and counting generators), so that the spec can travel under one licence.
 
@@ -21,7 +21,7 @@ Given: `inputs.bin`, `present.bin`. E = 64 events, S = 2 senders.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
-| `inputs.bin` | uint8 | E × S × 14 × 14 | The core input of each sender |
+| `inputs.bin` | uint8 | E × S × 14 × 14 | The front's input at each sender |
 | `present.bin` | uint8 | E × S | 1 if the receiver hears that sender for that event |
 | `columnar.bin` | uint8 | E × S × 216 | Columnar port units (`arithmetic.md`, section 5) |
 | `wide.bin` | int32 | E × S × 36 | Wide-field port units |
@@ -39,13 +39,13 @@ trace id = (event × 257) mod 65536. A sender's message is built even when the r
 ## node_v1
 
 One imagery node (sender 4) for 360 ticks on a device of its own (device 40: `arithmetic.md`, section 16c), with two
-peers of its kind (senders 2 and 3, on device 30), a sound partner (sender 9), canaries and a shadow core
-(`arithmetic.md`, section 16). The node starts on a disturbed copy of its core, which the canary check of its first
+peers of its kind (senders 2 and 3, on device 30), a sound partner (sender 9), canaries and a shadow front
+(`arithmetic.md`, section 16). The node starts on a disturbed copy of its front, which the canary check of its first
 tick catches and rolls back. Scenes stay 1 to 6 ticks; ticks 110–164 are perfectly still; from tick 200 the camera is
 brighter; from tick 225 the partner's microphone is dead (silent clips). The still stretch repeats exactly, so it shows
 the stuck flag (`arithmetic.md`, section 12b). The peers' device sends a heartbeat listing both every 20 ticks (slot 3).
 While the standard is pre-alpha the set keeps its name when the rules change; it is regenerated with them (last on
-19 Nov 2026: the node on a device, the device's heartbeat, no resolver in the node).
+27 Nov 2026: the FRONT section, with every output unchanged).
 
 Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 2, `device` = 40.
 
@@ -88,3 +88,18 @@ Given: `events.bin`. Settings: `links`.
 | --- | --- | --- | --- |
 | `events.bin` | uint8 | 384 × 8 | time in ms (uint32), sender index (255 = a poll, nobody heard), the card's heartbeat period in tenths of a second (0 = none), 2 zero bytes |
 | `state.bin` | uint8 | 384 × 2 | After the event: a bit per sender for "suspected", and a bit per sender for "link alarm" |
+
+## conv_v1
+
+The conv plug-in's own vectors (`front.md`, 5; `plugins/conv.md`): blobs, inputs and the units they give, with no
+bundle around them, for any runtime that offers the plug-in. A runtime runs each blob through the plug-in alone and
+compares every unit. Unlike the sets above, the manifest is the plug-in vectors' own (`front.md`, 5).
+
+| Case | Inputs | What it covers |
+| --- | --- | --- |
+| `imagery` | 20 × 14 × 14 × 1: 12 MNIST test digits and the 8 edge inputs of slice_v1 | node_v1's front (the developed imagery trunk) |
+| `sound` | 8 × 14 × 14 × 1: FSDD clips | the fixtures' sound trunk |
+| `three-layers` | 8 × 9 × 7 × 3: random bytes | random parameters: three input channels, 3 × 1 and 1 × 1 kernels, a third layer (the scratch's other side) |
+
+Per case: `<case>.blob`; `<case>.inputs.bin`, uint8, n × height × width × channels; `<case>.units.bin`, int32, n × the
+units of every port, ports in declared order.

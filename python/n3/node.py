@@ -1,16 +1,17 @@
-"""A node as it is exported: the integer core, its port codes and the calibration it publishes, all fitted on
-the node's own unlabelled experience running through the integer pipeline."""
+"""A node as it is exported: its conv front (n3.plugins.conv), its port codes and the calibration it publishes, all
+fitted on the node's own unlabelled experience running through the integer pipeline."""
 from dataclasses import dataclass, replace
 
 import numpy as np
 
 from n3.alarm import AlarmParams, fit_level, score_shift
 from n3.calibration import publish
-from n3.core import Core, port_segments, quantise_core, real_ports, run_core
+from n3.front import Front, run_front
 from n3.head import quantise_head
 from n3.maintain import record_canaries
 from n3.message import (KIND_PORTS, PORT_COLUMNAR, PORT_WIDE, Header, build_message, encode_codes, fit_calibration,
                         fit_port_code)
+from n3.plugins.conv import port_segments, quantise, real_ports
 from n3.monitor import fit_novelty, fit_projections, novelty, project, squared_distance
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, DEFAULT_THETA, Policy, change_threshold
 from n3.receiver import Z_ONE, Receiver, pool, sender_table, standardise
@@ -22,7 +23,7 @@ _SAMPLE = 300       # events used to find a score's typical size
 
 @dataclass(frozen=True)
 class Node:
-    core: Core
+    front: Front
     ports: tuple            # PortCode per port, in message order
     calibrations: tuple     # the published Calibration per port, same order
     act_scales: tuple       # host-side: real value of one activation unit per layer
@@ -30,17 +31,17 @@ class Node:
 
 def build_node(trunk, experience_u8, pools=(True, True), act_percentile=100.0, clip_percentile=99.9):
     """Quantise a float trunk and calibrate its ports on `experience_u8` (n, h, w) unsigned bytes."""
-    core, scales = quantise_core(trunk, experience_u8, pools, act_percentile)
-    values = dict(zip(_PORT_IDS, real_ports(core, scales, *run_core(core, experience_u8))))
+    front, scales = quantise(trunk, experience_u8, pools, act_percentile)
+    values = dict(zip(_PORT_IDS, real_ports(front, scales, *run_front(front, experience_u8))))
     calibrations = tuple(fit_calibration(values[name], clip_percentile) for name in _PORT_IDS)
-    segments = port_segments(core, scales)
+    segments = port_segments(front, scales)
     ports = tuple(fit_port_code(_PORT_IDS[name], segments[name], cal.scale) for name, cal in zip(_PORT_IDS, calibrations))
-    return Node(core, ports, calibrations, scales)
+    return Node(front, ports, calibrations, scales)
 
 
 def node_codes(node, x_u8):
     """Inputs (n, h, w) -> v0 codes (n, units of all ports), ports side by side in message order."""
-    return np.hstack([encode_codes(port, units) for port, units in zip(node.ports, run_core(node.core, x_u8))])
+    return np.hstack([encode_codes(port, units) for port, units in zip(node.ports, run_front(node.front, x_u8))])
 
 
 def node_messages(node, x_u8, sender_id, node_type, first_sequence=0, trace_ids=None, confidence=0):
@@ -101,25 +102,26 @@ def assemble_node(node, experience_u8, head, sender_id, node_type, *, theta=DEFA
                                                           if len(peers) > 1 else ())
     integer_head = quantise_head(*head, node.act_scales[-1])
     return NodeParts(
-        core=node.core, ports=node.ports, calibration=published, head=integer_head,
+        front=node.front, ports=node.ports, calibration=published, head=integer_head,
         policy=Policy(sender_id, node_type, heartbeat_ticks, period_tenths, change_threshold(theta, z.shape[1]), *versions),
         novelty=fitted, alarms=tuple(replace(alarm, shift=s, levels=l) for s, l in zip(shifts, ((), levels, ()))),
         peers=listener, projections=projections, shadow=shadow,
-        canaries=record_canaries(node.core, integer_head, canary_inputs) if canary_inputs is not None else None)
+        canaries=record_canaries(node.front, integer_head, canary_inputs) if canary_inputs is not None else None)
 
 
 # --- after adaptation ----------------------------------------------------------------------------------------------
 
 def adapted_node(node, trunk):
-    """The node with an adapted float core: quantised with the old activation scales, so its ports, calibration and
-    heads keep their meaning and the old core can serve as its exact shadow (arithmetic.md, section 14)."""
-    core, _ = quantise_core(trunk, np.zeros((1,) + node.core.input_shape[:2], np.uint8), act_scales=node.act_scales)
-    return Node(core, node.ports, node.calibrations, node.act_scales)
+    """The node with an adapted float trunk: quantised with the old activation scales, so its ports, calibration and
+    heads keep their meaning and the old front can serve as its exact shadow (arithmetic.md, section 14)."""
+    shape = node.front.declared.input_shape[:2]
+    front, _ = quantise(trunk, np.zeros((1,) + shape, np.uint8), act_scales=node.act_scales)
+    return Node(front, node.ports, node.calibrations, node.act_scales)
 
 
 def fit_adaptation_shim(old, new, anchors_u8):
     """The affine shim receivers fold into their table for this node (n3.shim.shim_table): it turns the adapted
-    core's standardised messages into the old core's, fitted on a few anchors both cores have seen (the canaries)."""
+    front's standardised messages into the old front's, fitted on a few anchors both fronts have seen (the canaries)."""
     from n3.shim import fit_shim
     table = sender_table(0, PEER_GROUP, old.calibrations)
     cut = old.ports[0].count

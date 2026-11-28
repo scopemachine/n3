@@ -28,7 +28,7 @@ static int open_policy(n3_node_t *node, const uint8_t *bundle, size_t len)
     node->heartbeat_ticks = f[2];
     node->period_tenths = f[3];
     node->change_threshold = n3_rd32(f + 4);
-    node->core_version = n3_rd16(f + 8);
+    node->front_version = n3_rd16(f + 8);
     node->shadow_version = n3_rd16(f + 10);
     node->stuck_ticks = n3_rd16(f + 12);
     node->rest_low = f[14];
@@ -157,7 +157,7 @@ static int open_canaries(n3_node_t *node, const uint8_t *bundle, size_t len)
     canaries->count = f[0];
     canaries->n_classes = f[1];
     canaries->threshold = f[2];
-    canaries->input_bytes = (uint32_t)node->core.in_h * node->core.in_w * node->core.in_c;
+    canaries->input_bytes = (uint32_t)node->front.declared.in_h * node->front.declared.in_w * node->front.declared.in_c;
     canaries->inputs = n3_take(&c, (size_t)canaries->count * canaries->input_bytes, 4);
     canaries->recorded = n3_take(&c, (size_t)canaries->count * canaries->n_classes, 4);
     return canaries->inputs != NULL && canaries->recorded != NULL ? N3_OK : N3_ERR_BUNDLE;
@@ -170,21 +170,48 @@ static int optional(int status, uint8_t *has)
     return status == N3_ERR_MISSING ? N3_OK : status;
 }
 
-static int same_shape(const n3_core_t *a, const n3_core_t *b)
+/* bundle.md, 13: a shadow is the same plug-in with the same input and ports. */
+static int same_shape(const n3_front_t *a, const n3_front_t *b)
 {
-    return a->in_h == b->in_h && a->in_w == b->in_w && a->in_c == b->in_c && a->columnar_units == b->columnar_units &&
-           a->wide_units == b->wide_units;
+    const n3_front_declared_t *x = &a->declared, *y = &b->declared;
+    uint8_t p;
+    if (a->plugin != b->plugin || x->in_h != y->in_h || x->in_w != y->in_w || x->in_c != y->in_c ||
+        x->n_ports != y->n_ports) {
+        return 0;
+    }
+    for (p = 0; p < x->n_ports; p++) {
+        if (x->ports[p].port_id != y->ports[p].port_id || x->ports[p].units != y->ports[p].units ||
+            x->ports[p].largest != y->ports[p].largest) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* PORTS codes the front's ports: the same ids, in the same order, with the same units. */
+static int ports_code_the_front(const n3_ports_t *ports, const n3_front_t *front)
+{
+    uint8_t p;
+    if (ports->n_ports != front->declared.n_ports) {
+        return 0;
+    }
+    for (p = 0; p < ports->n_ports; p++) {
+        if (ports->ports[p].port_id != front->declared.ports[p].port_id ||
+            ports->ports[p].units != front->declared.ports[p].units) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static int parts_fit_together(const n3_node_t *node)
 {
     const n3_receiver_t *peers = &node->peers;
-    if (node->ports.units != node->units || node->novelty.units != node->units ||
-        node->head.units != node->core.columnar_units ||
-        node->core.columnar_units + node->core.wide_units != node->units) {
+    if (node->ports.units != node->units || node->novelty.units != node->units || node->front.units != node->units ||
+        !ports_code_the_front(&node->ports, &node->front)) {
         return 0;
     }
-    if (node->has_shadow && !same_shape(&node->core, &node->shadow)) {
+    if (node->has_shadow && !same_shape(&node->front, &node->shadow)) {
         return 0;
     }
     if (node->has_peers && (peers->n_groups > 2 || (peers->group_units[0] != 0 && peers->group_units[0] != node->units))) {
@@ -212,29 +239,30 @@ static int assign_kept_slots(n3_node_t *node)
     return N3_OK;
 }
 
-int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len)
+int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins)
 {
     int status;
 
-    if (node == NULL || bundle == NULL) {
+    if (node == NULL || bundle == NULL || plugins == NULL) {
         return N3_ERR_ARGUMENT;
     }
     memset(node, 0, sizeof *node);
-    if ((status = n3_core_open(&node->core, bundle, len, N3_TAG_CORE)) != N3_OK ||
+    if ((status = n3_front_open(&node->front, plugins, bundle, len, N3_TAG_FRONT)) != N3_OK ||
         (status = n3_ports_open(&node->ports, bundle, len)) != N3_OK ||
-        (status = n3_head_open(&node->head, bundle, len)) != N3_OK ||
+        (status = n3_head_open(&node->head, bundle, len, &node->front)) != N3_OK ||
         (status = open_policy(node, bundle, len)) != N3_OK ||
         (status = n3_calibration_open(&node->calibration, bundle, len)) != N3_OK ||
         (status = open_novelty(&node->novelty, bundle, len)) != N3_OK ||
         (status = open_alarms(node, bundle, len)) != N3_OK ||
-        (status = optional(n3_core_open(&node->shadow, bundle, len, N3_TAG_SHADOW), &node->has_shadow)) != N3_OK ||
+        (status = optional(n3_front_open(&node->shadow, plugins, bundle, len, N3_TAG_SHADOW), &node->has_shadow)) !=
+            N3_OK ||
         (status = optional(n3_listener_open(&node->peers, bundle, len, N3_TAG_PEERS), &node->has_peers)) != N3_OK ||
         (status = optional(open_projections(node, bundle, len), &node->has_projections)) != N3_OK ||
         (status = optional(open_canaries(node, bundle, len), &node->has_canaries)) != N3_OK) {
         return status;
     }
     node->units = node->calibration.units;
-    if (node->units > N3_MAX_UNITS || node->core.wide_units > N3_MAX_WIDE ||
+    if (node->units > N3_MAX_UNITS ||
         (node->has_peers && node->peers.n_features > 2 * N3_MAX_UNITS)) {
         return N3_ERR_UNSUPPORTED;
     }
@@ -248,9 +276,9 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len)
         return N3_ERR_BUNDLE; /* deciding for the network is a resolver's job (bundle.md, section 10) */
     }
     n3_calibration_table(node->calibration.mean, node->calibration.spread, node->units, node->gain, node->offset);
-    node->scratch_bytes = node->core.scratch_bytes;
-    if (node->has_shadow && node->shadow.scratch_bytes > node->scratch_bytes) {
-        node->scratch_bytes = node->shadow.scratch_bytes;
+    node->scratch_bytes = node->front.declared.scratch_bytes;
+    if (node->has_shadow && node->shadow.declared.scratch_bytes > node->scratch_bytes) {
+        node->scratch_bytes = node->shadow.declared.scratch_bytes;
     }
     return N3_OK;
 }
@@ -280,9 +308,9 @@ static int usable(const n3_node_t *node, const n3_node_state_t *state)
     return state->mark == STATE_MARK ? N3_OK : N3_ERR_STATE;
 }
 
-static const n3_core_t *active_core(const n3_node_t *node, const n3_node_state_t *state)
+static const n3_front_t *active_front(const n3_node_t *node, const n3_node_state_t *state)
 {
-    return state->on_shadow ? &node->shadow : &node->core;
+    return state->on_shadow ? &node->shadow : &node->front;
 }
 
 int n3_node_rollback(const n3_node_t *node, n3_node_state_t *state)
@@ -303,8 +331,7 @@ int n3_canary_measure(const n3_node_t *node, int shadow, uint8_t first, uint8_t 
 {
     const n3_canaries_t *canaries;
     uint8_t now[N3_MAX_CLASSES], confidence;
-    int32_t wide[N3_MAX_WIDE];
-    const uint8_t *columnar;
+    int32_t units[N3_MAX_UNITS];
     uint32_t sum = 0;
     uint8_t i, c;
 
@@ -320,13 +347,12 @@ int n3_canary_measure(const n3_node_t *node, int shadow, uint8_t first, uint8_t 
     }
     for (i = first; i < first + count; i++) {
         const uint8_t *recorded = canaries->recorded + (size_t)i * canaries->n_classes;
-        const int status = n3_core_run(shadow ? &node->shadow : &node->core,
-                                       canaries->inputs + (size_t)i * canaries->input_bytes, scratch, scratch_len,
-                                       &columnar, wide);
+        const int status = n3_front_run(shadow ? &node->shadow : &node->front,
+                                        canaries->inputs + (size_t)i * canaries->input_bytes, scratch, scratch_len, units);
         if (status != N3_OK) {
             return status;
         }
-        (void)n3_head_read(&node->head, columnar, now, &confidence);
+        (void)n3_head_read(&node->head, units, now, &confidence);
         for (c = 0; c < canaries->n_classes; c++) {
             sum += (uint32_t)(now[c] > recorded[c] ? now[c] - recorded[c] : recorded[c] - now[c]);
         }
@@ -348,7 +374,7 @@ int n3_node_decide_canaries(const n3_node_t *node, n3_node_state_t *state, int s
         return N3_ERR_MISSING;
     }
     if ((shadow != 0) != (state->on_shadow != 0)) {
-        return N3_ERR_IGNORED; /* the measurement no longer describes the core in use */
+        return N3_ERR_IGNORED; /* the measurement no longer describes the front in use */
     }
     canaries = &node->canaries;
     drift = (distance + canaries->count) / (2u * canaries->count);
@@ -407,7 +433,7 @@ static int step_canaries(const n3_node_t *node, n3_node_state_t *state, uint8_t 
         status = n3_node_check_canaries(node, state, scratch, scratch_len);
         return status < 0 ? status : 1;
     }
-    if (state->check_next == 0 || state->check_shadow != state->on_shadow) { /* new, or the core changed */
+    if (state->check_next == 0 || state->check_shadow != state->on_shadow) { /* new, or the front changed */
         state->check_next = 0;
         state->check_distance = 0;
         state->check_shadow = state->on_shadow;
@@ -516,7 +542,7 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
     header.confidence = 0;
     header.kind = N3_KIND_CALIBRATION;
     header.trace_id = (uint16_t)(state->counters.ticks & 0xFFFF);
-    status = n3_calibration_build(&node->calibration, &header, state->on_shadow ? node->shadow_version : node->core_version,
+    status = n3_calibration_build(&node->calibration, &header, state->on_shadow ? node->shadow_version : node->front_version,
                                   k, out, out_len, written);
     if (status == N3_OK) {
         (void)n3_counters_transmitted(&state->counters, 0);
@@ -549,7 +575,7 @@ void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t c
     if (usable(node, state) != N3_OK || card == NULL) {
         return;
     }
-    version = state->on_shadow ? node->shadow_version : node->core_version;
+    version = state->on_shadow ? node->shadow_version : node->front_version;
     alarms = state->alarms;
 
     card[0] = (uint8_t)(version & 0xFF);
@@ -613,7 +639,8 @@ static uint32_t projected_distance(const int32_t *a, const int32_t *b, uint8_t d
  * byte in the rest range). */
 static void check_input(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input)
 {
-    const uint32_t bytes = (uint32_t)node->core.in_h * node->core.in_w * node->core.in_c;
+    const n3_front_declared_t *d = &node->front.declared;
+    const uint32_t bytes = (uint32_t)d->in_h * d->in_w * d->in_c;
     uint32_t h = FNV_OFFSET, i;
     int resting = node->rest_low <= node->rest_high;
     for (i = 0; i < bytes; i++) {
@@ -813,10 +840,9 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
                  const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
                  size_t out_len, size_t *written, n3_report_t *report)
 {
-    const n3_core_t *core;
-    const uint8_t *columnar;
+    const n3_front_t *front;
     uint16_t trace;
-    int32_t wide[N3_MAX_WIDE];
+    int32_t units[N3_MAX_UNITS];
     uint16_t j;
     int status = usable(node, state), sends_ports;
 
@@ -836,11 +862,10 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
         }
         state->check_due = status == 1 ? 0 : 1;
     }
-    core = active_core(node, state);
-    status = n3_core_run(core, input, scratch, scratch_len, &columnar, wide);
+    front = active_front(node, state);
+    status = n3_front_run(front, input, scratch, scratch_len, units);
     if (status == N3_OK) {
-        status = n3_ports_encode(&node->ports, columnar, core->columnar_units, wide, core->wide_units, state->codes,
-                                 sizeof state->codes);
+        status = n3_ports_encode(&node->ports, units, front->units, state->codes, sizeof state->codes);
     }
     if (status != N3_OK) {
         return status;
@@ -851,7 +876,7 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
         state->z[j] = (int16_t)n3_standardise(state->codes[j], node->gain[j], node->offset[j]);
     }
     memset(report, 0, sizeof *report);
-    report->cls = (uint8_t)n3_head_read(&node->head, columnar, NULL, &report->confidence);
+    report->cls = (uint8_t)n3_head_read(&node->head, units, NULL, &report->confidence);
     report->novelty = n3_novelty(&node->novelty, state->z);
     sends_ports = wants_ports(node, state, report);
     if (node->has_peers) {

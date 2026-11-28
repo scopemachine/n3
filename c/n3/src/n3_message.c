@@ -63,8 +63,7 @@ static uint8_t code_of(uint32_t unit, const n3_segment_t *segment)
     return (uint8_t)(scaled < CODE_MAX ? scaled : CODE_MAX);
 }
 
-int n3_ports_encode(const n3_ports_t *ports, const uint8_t *columnar, size_t n_columnar, const int32_t *wide,
-                    size_t n_wide, uint8_t *codes, size_t codes_len)
+int n3_ports_encode(const n3_ports_t *ports, const int32_t *units, size_t n_units, uint8_t *codes, size_t codes_len)
 {
     size_t at = 0;
     uint8_t p, s;
@@ -73,16 +72,14 @@ int n3_ports_encode(const n3_ports_t *ports, const uint8_t *columnar, size_t n_c
     if (codes_len < ports->units) {
         return N3_ERR_BUFFER;
     }
+    if (n_units != ports->units) {
+        return N3_ERR_BUNDLE;
+    }
     for (p = 0; p < ports->n_ports; p++) {
-        const n3_port_t *port = &ports->ports[p];
-        const int is_columnar = port->port_id == N3_PORT_COLUMNAR;
-        size_t unit = 0;
-        if (port->units != (is_columnar ? n_columnar : n_wide)) {
-            return N3_ERR_BUNDLE;
-        }
-        for (s = 0; s < port->n_segments; s++) {
-            for (k = 0; k < port->segments[s].count; k++, unit++) {
-                codes[at++] = code_of(is_columnar ? columnar[unit] : (uint32_t)wide[unit], &port->segments[s]);
+        for (s = 0; s < ports->ports[p].n_segments; s++) {
+            const n3_segment_t *segment = &ports->ports[p].segments[s];
+            for (k = 0; k < segment->count; k++, at++) {
+                codes[at] = code_of((uint32_t)units[at], segment);
             }
         }
     }

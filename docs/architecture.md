@@ -343,7 +343,11 @@ by n³ from light-habit's deployment file.
 | Rebasing by running statistics on a device, against a day's batch | `diagnosis` |
 | The structure rule's scope and the action on a failing node | `diagnosis` |
 | Something new learnt by a new node, by every node, or by the reader alone | `budding` |
-| Whether a node should skip learning when the world shifted, and whether changing a front pays on a device at all | `gate`, then `transfer` |
+| Whether changing a front pays on a device at all (skipping its learning when the world shifted does not: `gate`) | `memory`, then `transfer` |
+| Feedback that says only "worse", and late (a collision, drifting off a route): a reader that learns from consequences without being told the right output | serial-experiments `route` |
+| Outputs that are continuous and on a deadline (steering), not decisions on change: what the deployment file states for them | `route` |
+| Self-motion: a colony whose outputs move its own sensors must tell its own motion from a world shift (rebasing would absorb it) and from a fault (membership would prune it); an efference copy, the output as an input to the relations | `route` |
+| Time: prediction over sequences, not one frame back | serial-experiments native time (05, planned) |
 | Whether the standard samplers and encoders give membership enough to choose from on real streams | light-habit's board; `transfer` |
 | Integer LMS stability over months of a stream | a measurement on recorded streams |
 | How a plug-in states its worst case so n³ can budget before measuring | with the first plug-ins beside conv |

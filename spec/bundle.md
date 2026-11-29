@@ -64,6 +64,7 @@ plug-in reads.
 | 1 | number of ports P, 1 or more |
 | 4 | scratch bytes (uint32) |
 | 4 | cost (uint32; 0 = not stated) |
+| 4 | state bytes (uint32; 0 = none: `front.md`, 6) |
 | 4 | blob length in bytes |
 
 Then per port, in ascending port id:
@@ -221,9 +222,9 @@ Level 0 holds with every peer in; level i with the i-th sender of PEERS group 0 
 | 1 | canaries n |
 | 1 | classes C |
 | 1 | drift threshold |
-| 1 | reserved = 0 |
-| n × input bytes, padded to 4 | the canary inputs |
-| n × C, padded to 4 | recorded probabilities (uint8) |
+| 1 | steps per canary L, less one (0: one input per canary, for a front with no state) |
+| n × L × input bytes, padded to 4 | the canary inputs, each canary's L inputs in order |
+| n × C, padded to 4 | recorded probabilities (uint8), each canary's after its last input |
 
 ## 13. SHADOW (tag 12)
 

@@ -72,7 +72,7 @@ reader per output, the links, health and the membership; a project does not desi
 and not yet used to build anything: outputs, feedback, health, devices and plug-ins (above). Still to come, each with
 the part of n³ that uses it:
 
-- the input kinds a plug-in can serve, and refusing an input that no offered plug-in takes (`front.md`, 6);
+- the input kinds a plug-in can serve, and refusing an input that no offered plug-in takes (`front.md`, 7);
 - outputs that are values or come on a period, not only classes decided on change (serial-experiments `route`);
 - refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
 - what `feedback.per_day` and `health.commissioning_s` set, once the reader and the report are built.

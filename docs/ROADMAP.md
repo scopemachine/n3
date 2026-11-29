@@ -20,7 +20,7 @@ read it.
 ## Now
 
 1. **The project boundary** (3, 8.2): read and checked (below, Done); still to come, the input kinds a plug-in can
-   serve (`front.md`, 6), with the leaky bank, and n³'s tools building a node, its reader and its device from it.
+   serve (`front.md`, 7), with the leaky bank, and n³'s tools building a node, its reader and its device from it.
 2. **The standard plug-ins that need no training** (4, 8.3): the leaky bank first (the light probe of 21 Nov 2026
    covers both of the light's time scales with 40 bytes), then random features, both with `propose`; the standard
    samplers.
@@ -59,7 +59,7 @@ FRONT section, a header n³ reads and a blob only the plug-in reads (`bundle.md`
 `arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`spec/plugins/conv.md`), in C against the public
 header alone; the conformance harness and conv's own vectors (`conv_v1`). Every output of every vector set is
 unchanged bit for bit; only the bundles' bytes changed (decision 19). Still open: input kinds (with the project
-boundary), `propose` and `learn`, and stateful fronts.
+boundary), `propose` and `learn`, and stateful fronts (specified, `front.md`, 6; to build with the leaky bank).
 
 **The conformance firmware on the board with the new sets** (29 Nov 2026, `out/hw/conformance_2.log`): 7 of 7 test
 sets pass on the ESP32-S3, front, liveness, node, resolver, the fuzzing test, slice and port; the deepest left at

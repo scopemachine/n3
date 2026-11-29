@@ -1,10 +1,10 @@
 # n³ front contract (v0, draft)
 
-Status: draft 2 (28 Nov 2026), decisions 30, 32 and 33. A node's **front** turns what it senses into **units**; everything from
-the units on is n³'s (`arithmetic.md`, 5 onward). A front is a **plug-in**: anyone can write one, and a runtime runs
-it once it is registered, with no change to n³. n³ holds no front in its own rules; the plug-ins it ships (conv, and
-later the leaky bank and random features) are registered like any other, each with its rule under `spec/plugins/`
-and its vectors under `spec/vectors/` (conv: `conv_v1`).
+Status: draft 3 (29 Nov 2026), decisions 30, 32 and 33; state between steps (section 6). A node's **front** turns what
+it senses into **units**; everything from the units on is n³'s (`arithmetic.md`, 5 onward). A front is a **plug-in**:
+anyone can write one, and a runtime runs it once it is registered, with no change to n³. n³ holds no front in its own
+rules; the plug-ins it ships (conv, the leaky bank, and later random features) are registered like any other, each with
+its rule under `spec/plugins/` and its vectors under `spec/vectors/` (conv: `conv_v1`).
 
 A front is a **sampler** and then an **encoder**: the sampler turns the sensor's bytes into the view the node sees (a
 crop, one colour channel, a frame difference), the encoder turns the view into units, and the two are chosen
@@ -33,6 +33,7 @@ apart (section 4); it is not a signature, which the bundle's security will add.
 | ports | for each port, in ascending port id from 1 to 254 (`protocol.md`, 2): its units (1 or more) and the largest value a unit can take (1 to 2³¹ − 1) |
 | scratch bytes | the working memory a step needs, which the runtime provides |
 | cost | the worst-case operations of one step, as the plug-in counts them; 0 = not stated (the measured worst tick decides) |
+| state bytes | the memory the front keeps from one step to the next, which the runtime holds for it (section 6); 0 for a front that keeps none |
 
 The declarations follow from the parameters alone: the same blob always declares the same.
 
@@ -40,12 +41,15 @@ The declarations follow from the parameters alone: the same blob always declares
 
 - **open(blob) → parameters and declarations.** Reads the blob, refuses one that is malformed or that could break the
   guarantees below (for example an accumulator that could overflow), and gives the declarations of section 2.
-- **step(parameters, input, scratch) → units.** For input bytes of the declared shape, the units of every port, in
-  declared order. It must be:
-  - **deterministic:** the same parameters and input give the same units, in every runtime it claims;
+- **start(parameters, state)** (a front with state bytes): writes a fresh state (section 6).
+- **step(parameters, input, scratch, state before, state after) → units.** For input bytes of the declared shape,
+  the units of every port, in declared order, and, for a front with state bytes, the state after the step. It must
+  be:
+  - **deterministic:** the same parameters, state and input give the same units and state, in every runtime it
+    claims;
   - **integer at its output:** each unit an integer u with 0 ≤ u ≤ its port's largest value;
-  - **bounded:** it writes only to the scratch and the units it is handed, allocates nothing, and keeps no state
-    between steps unless its declarations include it (a stateful front is not specified yet: section 6).
+  - **bounded:** it writes only to the scratch, the state after and the units it is handed, allocates nothing, and
+    keeps nothing between steps but the state it declares.
 - **propose(seed) → blob** (optional): parameters for a new candidate front of this plug-in, from a 32-bit seed, for
   membership to try (`docs/architecture.md`, 6.5). Not specified further until membership is.
 - **learn(target, ...)** (optional): reserved; not specified until a run shows that changing a published front pays
@@ -75,13 +79,37 @@ A directory with:
 - per case, the blob; the inputs, n × the input shape's bytes; the units, n × the total units across ports, int32
   little-endian, ports in declared order.
 
-The conformance harness opens each blob, runs every input and compares every unit, in each runtime.
+The conformance harness opens each blob, runs a case's inputs in order from one fresh state (section 6) and compares
+every unit, in each runtime.
 
-## 6. Not yet specified
+## 6. State
+
+A front may keep a state between steps (a leaky bank keeps its integrators). The state is the node's: n³ holds it with
+the node's other state (`arithmetic.md`, 16d), in buffers of the declared size, and never reads it. It is not part of
+the bundle and never travels.
+
+- **A fresh state** is the plug-in's `start`, written when a front becomes the node's active front: when the node
+  starts, when a new front is installed, and when the node rolls back to its shadow. The shadow does not run beside
+  the live front (it would double the tick's front work for a switch that may never come), so a front rolled back
+  to starts fresh, as every front does after a reboot.
+- **A step is committed whole.** The plug-in reads the state before and writes the state after into a second buffer;
+  n³ keeps the state after only when the step's units pass (section 4). A failed step leaves the state as it was, as
+  it leaves the rest of the node.
+- **Canaries do not touch it.** A canary of a stateful front is a short sequence of inputs, run in order from a fresh
+  state of its own, in the scratch; what it records is what the head gives after its last input (`arithmetic.md`, 14;
+  `bundle.md`, 12). A canary of a front with no state is a sequence of one input, as before.
+
+A front with no state declares 0 state bytes and has no `start`; nothing above applies to it.
+
+## 7. Not yet specified
 
 **Samplers**: a sampler will be a plug-in under this contract whose one output is bytes of a declared shape, the
 encoder's input, and the FRONT section will carry its identity (name, version, digest) and blob before the encoder's.
-Many samplers keep state (a frame difference keeps the last frame), so they come with stateful fronts.
+Many samplers keep state (a frame difference keeps the last frame), as section 6 allows.
 
-Stateful fronts (a leaky bank keeps its integrators between steps: its state and how the shadow and canaries treat
-it), the input kinds a deployment names (`deployment.md`: which plug-ins can serve an input), `propose` and `learn`.
+The input kinds a deployment names (`deployment.md`: which plug-ins can serve an input), `propose` and `learn`.
+
+**Carrying a state over** instead of starting fresh, at no cost per tick: at a rollback, the live front's state given
+to the shadow when the plug-in declares that its state means the same under both parameters (a leaky bank's means
+are means of the same input); at a boot, the state restored from flash within the device's `kept_bytes` when the
+front is the same. Additive: a declaration and a rule, no change to the state's layout.

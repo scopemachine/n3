@@ -53,8 +53,9 @@ depends on which plug-in a node runs.
 ## 4. The front's units at the boundary
 
 At every step n³ checks that each unit u lies in [0, largest] for its port (section 5). A step whose front breaks it
-fails: the node's step returns an error and leaves the node's state as step 0 left it (section 16), and a canary
-measurement through that front fails the same way. A conforming plug-in never breaks it.
+fails: the node's step returns an error and leaves the node's state as step 0 left it (section 16), the front's own
+state included (`front.md`, 6), and a canary measurement through that front fails the same way. A conforming plug-in
+never breaks it.
 
 ## 5. Ports
 
@@ -304,7 +305,9 @@ Note: the experiments let a streak begin during calibration; here it begins when
 
 ## 14. Canaries and rollback
 
-A node keeps n canary inputs with the probabilities p (section 10) its head gave them when they were recorded.
+A node keeps n canaries with the probabilities p (section 10) its head gave them when they were recorded. A canary is
+L inputs (`bundle.md`, 12): for a front with state (`front.md`, 6) they run in order from a fresh state of their own in
+the scratch, and p is what the head gives after the last; for a front with none, L = 1.
 
 ```
 D     = Σ over canaries and classes of |p_now − p_recorded|
@@ -316,7 +319,7 @@ The canary alarm is set when `drift > threshold` (26 = 0.103 × 255, E1c, **fitt
 **A failed check rolls back:** when the alarm is set and the node has a shadow front it is not already running, it
 switches to it at once (the alarm stays set until the next check, so the node card shows what happened).
 
-**When the node checks** (each check costs one front run per canary):
+**When the node checks** (each check costs L front runs per canary):
 - at the start of its first tick: a newly installed front (a new front always arrives in a new bundle, with the front
   it replaces as its shadow) or a reboot is checked before it is used;
 - at the start of the tick after its peer-deviation or cross-modal alarm fired: the network notices a damaged front
@@ -327,8 +330,8 @@ The novelty alarm does not trigger a check: it watches the node's input, not its
 
 **Measurement and decision.** A check has two parts, so its cost can be placed where the device has time for it:
 - the **measurement**: the part of D over canaries `first` to `first + count − 1`, through a given front (the live or
-  the shadow front). It reads only the bundle and its own scratch, so any task or CPU core may run it while the node
-  keeps ticking (section 16d);
+  the shadow front). It reads only the bundle and its own scratch (the front's scratch and, for a front with state,
+  two state buffers), so any task or CPU core may run it while the node keeps ticking (section 16d);
 - the **decision**: drift from the whole D, the alarm and the rollback. It changes the node's state and costs no front
   run. It applies only if the front that was measured is still the node's active front; otherwise the check starts
   over (the measurement no longer describes the front in use).
@@ -387,7 +390,8 @@ s for a microphone between utterances) made one quiet neighbour of a dead node l
 
 In this order: (0) a canary check, when one is due (section 14). (1) The tick counter t (from 0) gives the trace id
 `t mod 65536`; uptime becomes t + 1.
-(2) Front (its units checked, section 4), codes, z; the input check (section 12b). (3) Head. (4) Novelty; its alarm
+(2) Front (its units checked, section 4; a front's state after the step kept only when they pass, `front.md`, 6),
+codes, z; the input check (section 12b). (3) Head. (4) Novelty; its alarm
 takes the value **only on ticks where (6) sends a ports message** (the send decision depends only on z, the class and the policy's state, so it can
 be taken first). (5) Listening: the messages heard this tick update the kept peer messages (section 12); peer
 deviation (on ticks with a ports message) and cross-modal distance with their alarms, when they have a value. Muted
@@ -497,7 +501,7 @@ may check (the owner task recorded, compared at each call, in debug builds).
 
 ## 17. Not yet specified
 
-Stateful fronts (`front.md`, 6), several heads per node, the shared + wide shim on a device, the compact projected
+Several heads per node, the shared + wide shim on a device, the compact projected
 message. Calibration updates at listening nodes and resolvers. A liveness rule for devices (all of a device's senders
 silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the trace id), so
 a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared time base

@@ -47,9 +47,11 @@ in its bundles.
 ## Planned: the rest of the project's boundary
 
 Not read yet: to be specified with the front contract and the first colony n³ builds from a deployment file
-(light-habit's, `docs/ROADMAP.md`, Now, 2). Decision 31: a project states its boundary and n³ builds the inside: the
-nodes (fronts from the plug-ins offered), a reader per output, the links and the membership. A project does not
-design, wire or train nodes. A sketch of what the file is to carry beyond today's keys:
+(light-habit's, `docs/ROADMAP.md`, Now, 1). Decision 31: a project states its boundary and n³ builds the inside: the
+nodes (fronts from the plug-ins offered), a reader per output, the links, health and the membership. The health
+report is an output whose destination the project states, measured against a commissioning period it states
+(decision 34); what a device keeps across nights decides natural or corrections alone (decision 36). A project does
+not design, wire or train nodes. A sketch of what the file is to carry beyond today's keys:
 
 ```toml
 plugins = ["leaky-bank", "random-features"]   # fronts n³ may build nodes from; a project's own plug-in by name
@@ -71,9 +73,14 @@ output = "led-1"
 from = "button-1"                 # a correction: "this decision was wrong"
 expected = "a few a day"          # sets how the reader learns; never a promise
 
+[health]
+report = "usb-log"                # where the health report goes: which sensor, how severe
+commissioning_days = 7            # the sensors are known good: each node's healthy baseline
+
 [budget]
 bytes = 65536                     # for n³ on this device: nodes, readers, shadows
 tick_share = 0.2                  # of each tick
+kept_bytes = 131072               # kept across nights (the reader's statistics); none: corrections alone
 
 [[devices]]
 name = "board-a"

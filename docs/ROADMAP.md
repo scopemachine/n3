@@ -5,12 +5,13 @@ they are: `docs/decisions.md`; the rules themselves: `spec/`.
 
 ## v0 is ready when the architecture works on a board
 
-The direction is `docs/architecture.md` (decisions 24 to 31). v0 is ready when n³ builds a colony on a board from a
+The direction is `docs/architecture.md` (decisions 24 to 37). v0 is ready when n³ builds a colony on a board from a
 project's deployment file alone: nodes whose fronts are plug-ins of more than one kind behind one contract, a reader
-per declared output that rebases what it hears and learns from corrections, nodes that relate instead of being
-averaged as clones, and a membership that adds and removes nodes through the shadow and the canaries. light-habit's
-board (an ESP32-S3, a photoresistor, two LEDs, two buttons) is the first test bed, for a node alone. A second board,
-with a camera or a second sensor, is the test bed for relations and membership.
+per declared output that rebases what it hears, refits each night from its corrections and takes up newcomers, nodes
+that relate instead of being averaged as clones, health on each device (the report; a dead sensor muted and
+reinstated), and a membership that grows for coverage through the shadow and the canaries. light-habit's board (an
+ESP32-S3, a photoresistor, two LEDs, two buttons) is the first test bed, for a node alone. A second board, with a
+camera or a second sensor, is the test bed for relations, health and membership.
 
 Every item below passes decision 29's test: it makes a node more flexible alone or the network more of a whole, it
 runs on a device or ends on real data, it is new or a step something new needs, and it is measured as a device would
@@ -18,23 +19,26 @@ read it.
 
 ## Now
 
-1. **The project boundary** (3, 8.2): the deployment file's outputs, feedback, budget, devices and plug-ins offered,
-   and the input kinds a plug-in can serve (`front.md`, 6); n³'s tools build a node, its reader and its device from
-   it.
+1. **The project boundary** (3, 8.2): the deployment file's outputs (the health report's among them), feedback,
+   commissioning period, budget (with the bytes kept across nights), devices and plug-ins offered, and the input
+   kinds a plug-in can serve (`front.md`, 6); n³'s tools build a node, its reader and its device from it.
 2. **The standard plug-ins that need no training** (4, 8.3): the leaky bank first (the light probe of 21 Nov 2026
    covers both of the light's time scales with 40 bytes), then random features, both with `propose`; the standard
    samplers.
-3. **The reader** (6.2, 8.4): rebasing of each sender's units by running statistics, corrections on its mistakes
-   (the reader per LED learns from presses this way), one reader per declared output; a newcomer gets weights of its
-   own.
+3. **The reader** (6.2, 8.4): rebasing of each sender's units by running statistics over a window far shorter than
+   a day, natural refitted each night from its corrections (decision 36; corrections on mistakes alone where nothing
+   can be kept across nights), newcomers taken up on their first night (decision 35), one reader per declared output.
+   The reader per LED learns from presses this way.
 4. **Relations, re-expressed** (5.2-5.3, 8.5): one primitive for every relation; peer deviation (identity) and
    cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector
    set unchanged bit for bit. Learned relations are parked (below) until a run shows they pay.
-5. **Membership** (6.5, 8.6): structured novelty over candidates from `propose`, one step a night, through the safety
-   machinery. Its scope and the action on a failing node wait for serial-experiments `diagnosis`; new nodes for new
-   things wait for `budding`.
-6. **The network** (6.1, 8.7): links drawn at random and kept; where the reader sits waits for `diagnosis`.
+5. **Health and membership** (6.3, 6.5, 8.6): the nightly scores over a node's device-mates and two relations, the
+   device's report and its mute and reinstatement (decisions 34 and 37), and the report's place on the wire (the node
+   card is full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
+   machinery, no swaps. New nodes for new things wait for something new to the nodes, not only to the names.
+6. **The network** (6.1, 8.7): links drawn at random and kept; where the reader sits waits for serial-experiments
+   `long-life` (a factor).
 
 On the board, in parallel, as each step lands: light-habit built by n³ from its deployment file (its leaky-bank
 light node, a reader per LED learning from presses), end to end, logged over USB, with real presses.
@@ -69,9 +73,9 @@ log is the day of light of serial-experiments `lift-your-skinny-fingers`.
 
 | Item | Moves when |
 | --- | --- |
-| Fronts that learn on the device (`learn`) | serial-experiments `budding`, `gate` or `transfer` show that changing a published front pays on a device |
+| Fronts that learn on the device (`learn`) | a run shows that changing a published front pays under a device's reader: none did in a closed world (`audit`, `meaning`, `gate`, `memory`) or in rendered pictures (`transfer`); next, `long-life`'s node-learning factor and real streams |
 | Learned relations: the self predictor fitted on the device, relations learnt by integer LMS (bounded per tick), the delay, the surprise byte | a serial-experiments run, after `diagnosis`, shows that a learned relation adds to the structure rule's two halves (a fault they miss, or one caught within the day instead of nights later) under a reader a device could have; and integer LMS holds in fixed point over months of a recorded stream (a measurement that can run any time) |
-| Nodes that divide across devices | membership works on two boards, and `budding` decides how something new is learnt |
+| Nodes that divide across devices | membership works on two boards, and something new to the nodes (not only to the names) shows how a new node is learnt |
 | Training a conv front from scratch on the host | an experiment needs a conv front that no existing one gives |
 | Peers in fast-changing scenes (time alignment) | relations with a delay (learned relations, above) may subsume it; re-check then |
 | False-alarm budget (k sd from the calibration values) | false alarms matter on a board |

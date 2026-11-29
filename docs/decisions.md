@@ -187,3 +187,13 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     at most 0.3 (+0.8 while an eye is blind), in a drawn world and in rendered pictures alike (`overnight`, 10 seeds;
     `transfer`, 6 seeds, paired). At 5 corrections a day it names a new class in about 8 days. `docs/architecture.md`,
     6.2.
+37. **Wear is reported, not muted; replacing a sensor is its maintainer's; a relapse is trusted again as quickly**
+    (29 Nov). The report grades each sensor's wear by its severity and warns when severity stays at a level two nights
+    running; the device mutes only a dead sensor (34), never on a warning. No node stands in for a muted sensor: the
+    report names which sensor to replace, and replacing it is for whoever maintains the devices. A sensor muted again
+    after a relapse is listened to again as soon as the first time. Refines 34. Why: severity followed a wearing
+    sensor's noise (Spearman 0.94) and warned a week before the sensor was useless, where no flag ever came; muting on
+    the warning cost 2.2 points in calm under natural, and muting at a severe level gained 0.6 on the worst days and
+    lost 0.5 in calm, by muting healthy sensors whose neighbour had been muted; stand-ins for a ten-day outage cost 1.1
+    to 1.7 under every reader a device can have; waiting longer after each relapse cost 0.2 to 0.9 on its days, since
+    each relapse was named the night it began (`wear`, local, 10 seeds). `docs/architecture.md`, 6.3.

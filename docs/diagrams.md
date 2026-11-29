@@ -1,110 +1,29 @@
 # n³ in diagrams
 
-Nine views, from the idea down to the bits. Each level adds detail to the one before it. The spec in `spec/` is
-the authority; these diagrams follow it as of 27 Nov 2026.
+Seven views of the spec as it is, from the library down to the bits. The spec in `spec/` is the authority; these
+diagrams follow it as of 29 Nov 2026. The idea and the direction (n³ starts at the units; the reader, health and
+membership as they are to be) are in `docs/architecture.md`; a part of the direction gets its view here once it
+becomes spec.
 
-1. [The idea](#1-the-idea): what a network of n³ nodes does
-2. [Framework and front](#2-framework-and-front): what n³ is, what a node's front is, and where conv is still assumed
-3. [The library and its projects](#3-the-library-and-its-projects): one spec, one bundle, several implementations,
-   projects on top
-4. [The network](#4-the-network): devices, nodes, resolvers and what travels between them
-5. [Inside a node: one tick](#5-inside-a-node-one-tick), and a device's tick
-6. [The integer data path](#6-the-integer-data-path): number formats from sensor to decision
-7. [Maintenance](#7-maintenance): detect, roll back, adapt, re-announce
-8. [On a board](#8-on-a-board): the FreeRTOS port that paces the ticks
-9. [The code](#9-the-code): modules and how they depend on each other
+1. [The library and its projects](#1-the-library-and-its-projects): one spec, one bundle, several implementations,
+   projects on top; where conv is still assumed
+2. [The network](#2-the-network): devices, nodes, resolvers and what travels between them
+3. [Inside a node: one tick](#3-inside-a-node-one-tick), and a device's tick
+4. [The integer data path](#4-the-integer-data-path): number formats from sensor to decision
+5. [Maintenance](#5-maintenance): detect, roll back, adapt, re-announce
+6. [On a board](#6-on-a-board): the FreeRTOS port that paces the ticks
+7. [The code](#7-the-code): modules and how they depend on each other
 
-## 1. The idea
-
-Small nodes each sense one thing and share what they sense in one common message format. Each node decides on its
-own, checks its own health and learns locally. No gradients cross the network. Neighbours add a second opinion and
-pooled decisions, but a node alone still works. A node is data (a bundle), so it can move between devices.
-
-```mermaid
-flowchart LR
-    subgraph World
-        scene["A scene: something seen, heard, or a light level over time"]
-    end
-    subgraph Nodes["Small nodes, each with its own sense"]
-        cam1["Imagery node"]
-        cam2["Imagery node"]
-        mic["Sound node"]
-    end
-    subgraph Use["Parts that use the messages"]
-        rx["Resolver: decides for the network"]
-        obs["Observer: records what the network did"]
-    end
-    scene --> cam1 & cam2 & mic
-    cam1 & cam2 & mic -- "short messages, one shared format" --> rx
-    cam1 & cam2 & mic -- "heartbeats with a health card" --> obs
-    rx -. "learns locally from its own labels" .-> rx
-    cam1 -. "watches its own health, repairs itself" .-> cam1
-```
-
-## 2. Framework and front
-
-**What n³ is:** a framework whose contract starts at a node's **port units**. From there on it owns the codes, the
-shared message, standardisation, receivers and resolvers, the node's health checks, the device's rhythm, and the
-bundle that carries all of it. A node's **front**, which turns the sensor's bytes into port units, is a **plug-in**
-(`spec/front.md`): anyone can write one, and a runtime runs it once it offers it, with no change to n³. n³ stores its
-parameters as an opaque blob and checks it at the boundary: its identity (name, version, the SHA-256 of its blob), what
-it declares (input shape, ports, scratch, cost), and every step's units against their declared ranges.
-
-The plug-ins n³ ships are under `spec/plugins/`. Today there is one, conv: conv layers with ReLU, each optionally
-followed by 2 × 2 max pooling, which came from `k-winners-taking-all`, where it did well on images and sound. In the
-diagram, the red parts are where conv is still assumed outside its plug-in.
-
-```mermaid
-flowchart LR
-    sensor["Sensor"] --> fe["Input (the project's): bytes 0..255, an image or a sound"]
-    subgraph frontbox["The front: a plug-in (spec/plugins: conv)"]
-        plugin["open(blob) -> declarations; step(input) -> units of every port"]
-    end
-    fe --> plugin
-    plugin -- "port units, checked against their declared ranges" --> codes
-    plugin -- "the units of the port its bundle names" --> head["Own head: class, confidence"]
-    subgraph framework["The framework: from the port units on"]
-        codes["codes 0..15, per port segment"] --> z["standardised z: own table, published calibration"]
-        z --> policy["send policy"]
-        policy --> msg[["ports message"]]
-        z --> checks["novelty, peer deviation, cross-modal distance, alarms"]
-        msg --> rx["receivers and resolvers: pooled int8 readout"]
-        input["input check: stuck, rest range"]
-        canary["canaries, shadow rollback"]
-        rhythm["device: Rhythm Machine, heartbeats, liveness"]
-        bundle[["bundle: FRONT header + blob, tagged sections"]]
-    end
-    head --> policy
-    fe --> input
-    canary -. "runs the front on canary inputs, compares the head's probabilities" .-> plugin
-    adapt["Host: training and adaptation (JAX, conv trunks)"] -. "a new conv blob, the old scales" .-> plugin
-    shim["Host: shared + wide shim (node_v1's layout)"] -.-> codes
-    classDef bound fill:#fde2e1,stroke:#c0392b,color:#000
-    class adapt,shim bound
-```
-
-| Where conv is still assumed | Today | What another plug-in would need |
-| --- | --- | --- |
-| Host export (`n3.node`) | Builds a node from a float conv trunk with conv's export (`plugins/conv.md`, 7), which also gives the port segments | An export per plug-in: parameters and segments, then the same calibration and codes |
-| Training and adaptation (`adapt.py`) | A conv trunk in JAX, requantised with the old per-layer scales | Its own training, or none: `learn` is reserved in the contract |
-| Shim (`shim.py`, shared + wide) | One 24 × 24 channel map shared by 9 columnar positions: node_v1's shape | Only kinds that assume no layout (the affine shim already does not) |
-
-**Independent of the front:** the bundle (a FRONT header n³ reads, then a blob only the plug-in reads), the ports
-(declared, not defined), the head (it reads the port its bundle names), the C node (it runs whatever plug-in it is
-offered), codes, calibration and z, the send policy, novelty, peer deviation, cross-modal distance, the alarm rule,
-the input check (it hashes the input bytes), the canaries' comparison (the head's probabilities), receivers,
-resolvers, the device and its Rhythm Machine, liveness, and the protocol (message sizes follow the number of units).
-
-## 3. The library and its projects
+## 1. The library and its projects
 
 A node is described as **data** (a bundle), not as code. Python designs, trains and exports it. The C runtime (and
 later C++ and Rust) runs the same bundle and must reproduce the golden vectors **bit for bit**.
 
-A **project** lives in its own repository and pins n³ by commit (decision 21). It states what it needs in a
-deployment file, from which n³'s tools derive the settings, never substituting a default for what it does not state.
-Today the file carries its inputs, its timing and its board; the rest of its boundary (outputs, feedback, budget,
-devices, the plug-ins it offers) is planned, and n³ is to build the inside from it (decision 31). The first project is
-light-habit.
+A **project** lives in its own repository and pins n³ by commit (decision 21). It states what it needs in a deployment
+file, from which n³'s tools derive the settings, never substituting a default for what it does not state. Today the file
+carries its inputs, its timing and its board; the rest of its boundary (outputs, feedback, budget, devices, the plug-ins
+it offers, the health report's destination and a commissioning period) is planned, and n³ is to build the inside from it
+(decision 31). The first project is light-habit.
 
 ```mermaid
 flowchart TB
@@ -128,7 +47,7 @@ flowchart TB
         sim["simulation: real runtimes in a network, a trace for the viewer"]
     end
     bundle[["bundle .n3b: front, ports, calibration, head, policy, checks"]]
-    vectors[("spec/vectors/: slice, node, resolver, liveness")]
+    vectors[("spec/vectors/: slice, node, resolver, liveness, conv")]
     subgraph Devices["On the device (c/)"]
         c["c/n3: the runtime, portable C99, no malloc, one library for any chip"]
         port["c/port: n3_port (deadlines, missed ticks, ownership), n3_freertos (pacemaker, clock, watchdog)"]
@@ -147,7 +66,22 @@ flowchart TB
     apps --> c & port
 ```
 
-## 4. The network
+A front is a plug-in (`spec/front.md`), and the spec holds no front rule; conv, from `k-winners-taking-all`, is the
+one plug-in n³ ships (`spec/plugins/conv.md`). Outside its plug-in, conv is still assumed on the host:
+
+| Where conv is still assumed | Today | What another plug-in would need |
+| --- | --- | --- |
+| Host export (`n3.node`) | Builds a node from a float conv trunk with conv's export (`plugins/conv.md`, 7), which also gives the port segments | An export per plug-in: parameters and segments, then the same calibration and codes |
+| Training and adaptation (`adapt.py`) | A conv trunk in JAX, requantised with the old per-layer scales | Its own training, or none: `learn` is reserved in the contract |
+| Shim (`shim.py`, shared + wide) | One 24 × 24 channel map shared by 9 columnar positions: node_v1's shape | Only kinds that assume no layout (the affine shim already does not) |
+
+**Independent of the front:** the bundle (a FRONT header n³ reads, then a blob only the plug-in reads), the ports
+(declared, not defined), the head (it reads the port its bundle names), the C node (it runs whatever plug-in it is
+offered), codes, calibration and z, the send policy, novelty, peer deviation, cross-modal distance, the alarm rule,
+the input check (it hashes the input bytes), the canaries' comparison (the head's probabilities), receivers,
+resolvers, the device and its Rhythm Machine, liveness, and the protocol (message sizes follow the number of units).
+
+## 2. The network
 
 Three kinds of part (`arithmetic.md`, sections 16 to 16c):
 
@@ -203,7 +137,7 @@ flowchart LR
         live["Liveness: phi accrual per sender, grouped by link"]
     end
     decision(["Decision"])
-    i1 & i2 & i3 -- "ports message, 138 B, on change or surprise" --> tables
+    i1 & i2 & i3 -- "ports message, 138 B, on a change or a new class" --> tables
     s1 -- "ports message" --> tables
     tables --> mean --> readout --> decision
     i1 & i2 & i3 & s1 -- "their devices' heartbeats: 27 B for a device with one node" --> live
@@ -214,7 +148,7 @@ flowchart LR
 
 | Message | Size | When |
 | --- | --- | --- |
-| Ports (kind 1) | 8 B header + the codes, two per byte: 138 B for node_v1's 252 units, 126 B for the band template | On a change above θ, or when the node's own class changes |
+| Ports (kind 1) | 8 B header + the codes, two per byte: 138 B for node_v1's 252 units | On a change above θ, or when the node's own class changes |
 | Heartbeat (kind 2), from a device | 9 + 18 n B: header, count, then per hosted sender its id, type and card (27 B for one node) | When any sender on the device has been silent for its heartbeat ticks; one for all of them |
 | Calibration update (kind 3) | 3 fragments, at most 249 B each | When the node's front changes, or on demand |
 | Decision (kind 5), from a resolver | 24 B: header + resolver card (task, decision, role, senders used, uptime, decisions sent, period) | From an active resolver: when its decision changes, when it becomes active |
@@ -222,13 +156,13 @@ flowchart LR
 Sender types: node 1 (2 and 3 retired), device 4, resolver 5; a port's id is the one its front declares, 1 to 254
 (`protocol.md`, section 2).
 
-## 5. Inside a node: one tick
+## 3. Inside a node: one tick
 
-What `n3_node_step` (C) and `NodeRuntime.step` (Python) do every tick, in this order (`arithmetic.md`, sections 12,
+What `n3_node_step` (C) and `NodeRuntime.step` (Python) do every tick, in this order (`arithmetic.md`, sections 4, 12,
 12b, 14 and 16). A node decides only for itself and sends no heartbeat: those are its device's. Python also runs the
 tick in three phases, `sense` (up to the send decision and the novelty alarm), `listen` (the listening steps) and
-`finish` (the transmission and the card), so a simulation can deliver what a node sends before its peers listen.
-Mermaid reads a semicolon as the end of a line, so the messages below avoid them.
+`finish` (the transmission and the card), so a simulation can deliver what a node sends before its peers listen. Mermaid
+reads a semicolon as the end of a line, so the messages below avoid them.
 
 ```mermaid
 sequenceDiagram
@@ -249,8 +183,9 @@ sequenceDiagram
     S->>M: input check: FNV-1a of the input bytes, repeats counted unless resting (stuck after stuck ticks)
     S->>C: the input bytes (an image or a spectrogram)
     C->>C: the front's plug-in, to port units, each checked (node_v1, conv: columnar 216 + wide 36)
+    Note over C: a unit outside its declared range, or the plug-in's error, fails the step whole. The node's state stays as step 0 left it and card flag bit 7 is set until the node changes front
     C->>M: int4 codes, then z = standardised (own table)
-    C->>H: columnar units
+    C->>H: the units of the port its bundle names
     H-->>P: class, confidence (head margin)
     M->>M: novelty of z
     P->>P: decide: ports message if first tick, change above threshold or class changed
@@ -289,8 +224,10 @@ Between ticks a node keeps about 4 KB of state (its counters, three alarm states
 tick, the z it last sent, the input hash, the listening buffers), plus 254 B for each kept peer message (up to 8 in C,
 `N3_MAX_KEPT`).
 
-The node card's flags: bits 0 to 2 the novelty / peer / cross-modal alarm is active, 3 canary alarm, 4 on the shadow
-front, 5 novelty still calibrating, 6 input stuck, 7 reserved.
+The node card's flags (`protocol.md`, section 5): bits 0 to 2 the novelty / peer / cross-modal alarm is active, 3
+canary alarm, 4 on the shadow front, 5 an alarm still calibrating (novelty; peer deviation if the node has peers;
+cross-modal distance if it has a partner), 6 input stuck, 7 the front in use failed a step (decision 33), until the
+node changes front.
 
 **A device's tick** (`arithmetic.md`, section 16c; `Device.step` in Python, the application's loop over
 `n3_rhythm_*`, `n3_node_step` and `n3_resolver_step` in C):
@@ -320,7 +257,7 @@ One tick for everything on a device; nodes that need another rate would tick eve
 specified yet). Entrainment, the Rhythm Machine following other devices' rhythms, waits for the hardware milestone's
 measurements of clock skew and radio delay.
 
-## 6. The integer data path
+## 4. The integer data path
 
 No float on the device. Every step is integer and specified to the bit. The front's part is its plug-in's rule;
 shown here is conv's (`plugins/conv.md`), which follows the TensorFlow Lite int8 conventions so ESP-NN and CMSIS-NN
@@ -359,7 +296,7 @@ flowchart TB
 | Probabilities, confidence, drift, health | uint8 | 1/255 (health: 32 = usual level) |
 | Time (liveness) | uint32, wrapping | ms |
 
-## 7. Maintenance
+## 5. Maintenance
 
 How a node detects a problem, repairs itself, and how an adapted front re-enters the network. Adaptation runs on
 the host for now (and only for conv fronts); everything else runs on the device.
@@ -379,6 +316,8 @@ stateDiagram-v2
     Muted --> Running: peer alarm rebased to the level for who is still out (also when probation ends and it is unmuted)
     Running --> Stuck: input identical for stuck ticks, outside the rest range (flag bit 6)
     Stuck --> Running: the input changes again
+    Running --> FrontFlagged: a front step breaks its contract, the step fails whole (flag bit 7)
+    FrontFlagged --> Running: the node changes front (a rollback, an installed front, a restart)
 
     Adapting: Host - protected adaptation, self-distillation from the shadow
     Exporting: Host - quantise with the old scales, fit the shim on the canaries, fold it into the calibration
@@ -418,7 +357,7 @@ On the listening side, liveness runs alongside:
 ```mermaid
 flowchart LR
     hb["any message from a sender"] --> learn["update its mean gap: running mean over up to 100 gaps"]
-    learn --> check{"silent for more than 7.6 x its mean gap?"}
+    learn --> check{"silent for more than 7.6 x its mean gap (its heartbeat period before 10 gaps), and over 3 heartbeat periods when its period is known?"}
     check -- no --> ok["alive"]
     check -- yes --> sus["suspected"]
     sus --> link{"at least half of the link's other recent senders quiet too? (quiet: over 3 heartbeat periods, or suspected while its period is unknown)"}
@@ -426,7 +365,7 @@ flowchart LR
     link -- no --> dead["this sender is down"]
 ```
 
-## 8. On a board
+## 6. On a board
 
 The runtime never calls the operating system. The application's ticking task calls n³'s port around its n³ calls
 (`arithmetic.md` 16d, decision 22). `n3_port` is the pure part, tested on the host: deadline arithmetic, missed ticks,
@@ -455,11 +394,11 @@ sequenceDiagram
 ```
 
 Measured on the ESP32-S3 (the soak on this port, two tasks, one per core): 600 ticks a minute, none missed. The
-worst tick was 75.6 ms for the golden node, whose first tick of each pass runs a full canary check, and 27.6 ms for the
+worst tick was 75.6 ms for the golden node, whose first tick of each pass runs a full canary check, and 27.5 ms for the
 long-lived node, whose canary check is spread over ticks. A project's tick length comes from its own bundles' worst
 case, measured with the bench firmware (decision 13).
 
-## 9. The code
+## 7. The code
 
 Python (reference and host tools) and C (device runtime and ports). Arrows point from a module to what it uses.
 
@@ -503,6 +442,7 @@ flowchart BT
     end
     subgraph c["c/n3/src"]
         n3_bundle --> n3_front
+        n3_sha256 --> n3_front
         n3_quant --> n3_head
         n3_bundle --> n3_message
         n3_bundle --> n3_receiver
@@ -545,7 +485,16 @@ flowchart BT
         simulate --> make_vectors
         serial_log["serial_log: a board's lines, for days"]
         viewer["viewer/index.html"]
+        sweep --> simulate
+        simulate --> data
+        accuracy_slice --> data
+        soak_report["soak_report: a soak log, summarised"]
+        serial_log -. "its logs" .-> soak_report
+        make_fixtures
     end
+    fixtures[("fixtures/")]
+    make_fixtures -- writes --> fixtures
+    fixtures -- read by --> data
     trace[("out/sim/trace.js")]
     simulate -- writes --> trace
     trace -- replayed by --> viewer
@@ -558,5 +507,8 @@ flowchart BT
 deployment file, and `derive` turns what it states into settings (the tick, the alarm from a reaction time, the stuck
 rule); neither depends on the rest. `liveness` sits on the receiving side and is independent of the node. `sim` runs real `NodeRuntime`s as a
 network (tick phases per node, delivery, the receiver, and above the nodes quarantine, probation and the partner
-rule); `tools/simulate.py` builds the scenario and the viewer replays it. The C tests (`c/tests`) check the runtime
+rule); `tools/simulate.py` builds the scenario and the viewer replays it. `sweep` reruns the scenario with each fixed
+setting halved and doubled; `make_fixtures` copies what the tools need from the experiments into `fixtures/`, which
+`data` reads; `soak_report` summarises a soak log written by `serial_log`. `n3_sha256` gives a front its identity
+(decision 32). The C tests (`c/tests`) check the runtime
 against every vector set, under the sanitisers too, and `n3_port` on the host.

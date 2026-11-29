@@ -8,7 +8,7 @@ is `n3`.
 Three kinds of part: a **node** perceives (one sensor stream in, one small message out, its own checks); a
 **resolver** decides for the network from the messages it hears; a **device** is the hardware that hosts them, with
 one radio and one clock, and its **Rhythm Machine** gives them one tick and one heartbeat. A device with one node is
-a complete system; the network is an extension (`docs/diagrams.md`, section 3).
+a complete system; the network is an extension (`docs/diagrams.md`, section 2).
 
 Where it is going: [docs/architecture.md](docs/architecture.md) (the direction: n³ starts at the units. A node's
 front is a plug-in of any kind under one contract; a project states its inputs, outputs, feedback, timing and

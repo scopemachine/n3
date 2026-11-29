@@ -25,12 +25,12 @@ import numpy as np
 
 import data
 from n3.adapt import adapt, init_head, protected_adapt
-from n3.plugins.conv import float_ports
+from n3.plugins.conv import adaptation_calibration, adapted_node, export_node, fit_adaptation_shim, float_ports
 from n3.head import quantise_head
 from n3.maintain import DRIFT_THRESHOLD, canary_drift, record_canaries
 from n3.calibration import apply_fragment, fragments, parse_fragment
 from n3.message import KIND_CALIBRATION, SENDER_NODE, Header
-from n3.node import adaptation_calibration, adapted_node, build_node, fit_adaptation_shim, node_codes
+from n3.node import node_codes
 from n3.receiver import Receiver, SenderTable, decide, fit_readout, quantise_readout, sender_table, standardise
 from n3.shim import shim_table
 
@@ -84,8 +84,8 @@ def main():
     test_sets = old_test_sets(img)
     held_out = snd["speakers"] == "george"
     x_tr, y_tr, x_te, y_te = snd["X"][~held_out], snd["y"][~held_out], snd["X"][held_out], snd["y"][held_out]
-    old = build_node(trunk, img["digits_X"][:EXPERIENCE])
-    int_heads = {t: quantise_head(*heads[t], old.act_scales[-1]) for t in OLD_TASKS}
+    old = export_node(trunk, img["digits_X"][:EXPERIENCE])
+    int_heads = {t: quantise_head(*heads[t], old.plugin_data[-1]) for t in OLD_TASKS}
     canaries = {t: record_canaries(old.front, int_heads[t], test_sets[t][0][-CANARIES:]) for t in OLD_TASKS}
     before = {t: float_accuracy(trunk, heads[t], *test_sets[t]) for t in OLD_TASKS}
     before_int = {t: integer_accuracy(old, int_heads[t], *test_sets[t]) for t in OLD_TASKS}

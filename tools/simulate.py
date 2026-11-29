@@ -45,11 +45,11 @@ from make_vectors import EXPERIENCE, NODE_ALARM, PAIRS, adapted_front, second_vi
 from n3.alarm import fit_level
 from n3.alarm import AlarmParams
 from n3.front import run_front
-from n3.plugins.conv import real_ports
+from n3.plugins.conv import export_node, real_ports
 from n3.liveness import FACTOR_Q8, QUIET_PERIODS
 from n3.maintain import DRIFT_THRESHOLD
 from n3.message import KIND_HEARTBEAT, SENDER_NODE
-from n3.node import assemble_node, build_node, node_codes
+from n3.node import assemble_node, node_codes
 from n3.monitor import novelty, project, squared_distance
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, DEFAULT_THETA, ResolverPolicy
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table, standardise
@@ -95,7 +95,7 @@ def views(scenes_u8, rng):
 
 def sound_head(sound_node, clips, digits):
     """A digits head for the microphone, fitted on its own real columnar values (host side, like any head)."""
-    columnar = real_ports(sound_node.front, sound_node.act_scales, *run_front(sound_node.front, clips))[0]
+    columnar = real_ports(sound_node.front, sound_node.plugin_data, *run_front(sound_node.front, clips))[0]
     return fit_readout(columnar * 64, digits, 10)
 
 
@@ -128,8 +128,8 @@ def build(img, snd, rng, tuning):
 
     trunk, head = data.imagery_core()
     experience = img["digits_X"][:EXPERIENCE]
-    camera = build_node(trunk, experience)
-    microphone = build_node(data.sound_core(), clips[~held_out])
+    camera = export_node(trunk, experience)
+    microphone = export_node(data.sound_core(), clips[~held_out])
     pairs, pair_digits = img["digits_X"][-PAIRS:], img["digits_y"][-PAIRS:]
     policy = dict(theta=tuning.theta, heartbeat_ticks=tuning.heartbeat_ticks, period_tenths=tuning.period_tenths)
     first = assemble_node(camera, experience, head, CAMERAS[0], SENDER_NODE, **policy,

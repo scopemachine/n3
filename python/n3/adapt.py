@@ -7,8 +7,8 @@ shadow front holds the old heads' outputs steady on the new inputs (self-distill
   protected_adapt           adapt with self-distillation: E1c's defaults
 
 Defaults (float pipeline): lr 3e-4 and 1,000 steps of 128 (E1b, filled sound input), self-distillation strength 1
-at temperature 2 (E1c tuning), AdamW with weight decay 1e-4. After adapting, n3.node.adapted_node quantises the new
-front with the old activation scales and n3.node.fit_adaptation_shim fits the receivers' affine shim on the canaries.
+at temperature 2 (E1c tuning), AdamW with weight decay 1e-4. After adapting, n3.plugins.conv.adapted_node quantises the new
+front with the old activation scales and n3.plugins.conv.fit_adaptation_shim fits the receivers' affine shim on the canaries.
 Inputs are unsigned bytes, as everywhere in n3. Heads are (w, b) on the real columnar port.
 """
 import jax

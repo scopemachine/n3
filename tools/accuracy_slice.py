@@ -19,9 +19,9 @@ from pathlib import Path
 import numpy as np
 
 import data
-from n3.plugins.conv import float_ports
+from n3.plugins.conv import export_node, float_ports
 from n3.message import CODE_MAX, fit_calibration
-from n3.node import build_node, node_codes
+from n3.node import node_codes
 from n3.receiver import Receiver, decide, fit_readout, quantise_readout, sender_table, standardise
 
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out"))
@@ -70,7 +70,7 @@ def float_features(trunk, experience):
 
 def evaluate(trunk, experience, tasks):
     plain, coded = float_features(trunk, experience)
-    nodes = {p: build_node(trunk, experience, act_percentile=p) for p in ACT_PERCENTILES}
+    nodes = {p: export_node(trunk, experience, act_percentile=p) for p in ACT_PERCENTILES}
     tables = {p: sender_table(1, 0, node.calibrations) for p, node in nodes.items()}
     rows = {}
     for name, (x_tr, y_tr, x_te, y_te) in tasks.items():

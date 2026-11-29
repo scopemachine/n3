@@ -9,7 +9,7 @@ from n3.bundle import read_bundle, write_bundle
 from n3.calibration import publish
 from n3.conformance import (KINDS, NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, check_vectors,
                             liveness_events, run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
-from n3.node import build_node
+from n3.plugins.conv import export_node
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
 from n3.node import node_codes
 from n3.resolver import to_bundle as resolver_bundle
@@ -23,7 +23,7 @@ COMMITTED = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 
 def small_case(n=12):
     experience = smooth_images(300)
-    node = build_node(random_trunk(), experience)
+    node = export_node(random_trunk(), experience)
     tables = (sender_table(1, 0, node.calibrations), sender_table(2, 0, node.calibrations))
     codes = node_codes(node, experience)
     y = np.arange(len(experience)) % 3

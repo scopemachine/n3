@@ -29,13 +29,13 @@ from n3.calibration import publish
 from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, liveness_events,
                             run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
-from n3.plugins.conv import CONV, ConvLayer, ConvParams, quantise
+from n3.plugins.conv import CONV, ConvLayer, ConvParams, export_node, quantise
 from n3.maintain import canary_drift
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
 from n3.policy import ResolverPolicy
 from n3.resolver import ResolverParts, to_bundle as resolver_bundle
 from n3.rhythm import Entry, NodeCard, ResolverCard, build_decision, build_heartbeat
-from n3.node import assemble_node, build_node, node_codes, node_messages
+from n3.node import assemble_node, node_codes, node_messages
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
 from n3.runtime import to_bundle
 
@@ -78,7 +78,7 @@ def slice_set(img):
     rng = np.random.default_rng(0)
     experience = img["digits_X"][:EXPERIENCE]
     x_train, y_train = img["digits_X"][EXPERIENCE:EXPERIENCE + TRAIN], img["digits_y"][EXPERIENCE:EXPERIENCE + TRAIN]
-    node = build_node(data.imagery_core()[0], experience)
+    node = export_node(data.imagery_core()[0], experience)
     tables = tuple(sender_table(s, 0, node.calibrations) for s in SENDERS)
     blank = Receiver(tables, np.zeros((252, 10), np.int8), np.zeros(10, np.int32))
     codes = {1: node_codes(node, x_train), 2: node_codes(node, second_view(x_train, rng))}
@@ -108,7 +108,7 @@ def adapted_front(trunk, node, head, canaries, experience, rng):
     for strength in (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.2):
         moved = [{"w": layer["w"] + strength * layer["w"].std() * rng.standard_normal(layer["w"].shape), "b": layer["b"]}
                  for layer in trunk]
-        front = quantise(moved, experience, act_scales=node.act_scales)[0]
+        front = quantise(moved, experience, act_scales=node.plugin_data)[0]
         drift = canary_drift(front, head, canaries)
         print(f"  disturbance {strength} sd: canary drift {drift}/255", flush=True)
         if drift > canaries.threshold:
@@ -125,8 +125,8 @@ def node_set(img, snd):
     def clip_for(digits, pool_mask):
         return np.array([rng.choice(np.flatnonzero(pool_mask & (clip_digit == d))) for d in digits])
     trunk, head = data.imagery_core()
-    node = build_node(trunk, images[:EXPERIENCE])
-    partner = build_node(data.sound_core(), clips[~held_out])
+    node = export_node(trunk, images[:EXPERIENCE])
+    partner = export_node(data.sound_core(), clips[~held_out])
     views = np.stack([second_view(images[:EXPERIENCE], rng, 0.05) for _ in PEERS], 1)
     parts = assemble_node(node, images[:EXPERIENCE], head, NODE_ID, SENDER_NODE, peers=[(p, node) for p in PEERS], peer_views=views,
                           partner=(PARTNER, partner, images, clips[clip_for(image_digit, ~held_out)]), alarm=NODE_ALARM,
@@ -254,8 +254,8 @@ def three_layer_front(rng):
 
 def conv_set(img, snd):
     rng = np.random.default_rng(3)
-    imagery = build_node(data.imagery_core()[0], img["digits_X"][:EXPERIENCE]).front
-    sound = build_node(data.sound_core(), snd["X"]).front
+    imagery = export_node(data.imagery_core()[0], img["digits_X"][:EXPERIENCE]).front
+    sound = export_node(data.sound_core(), snd["X"]).front
     cases = {"imagery": (imagery, np.concatenate([img["digits_test_X"][:12], edge_inputs(rng)])),
              "sound": (sound, snd["X"][:8]),
              "three-layers": (three_layer_front(rng), rng.integers(0, 256, (8, 9, 7, 3)).astype(np.uint8))}

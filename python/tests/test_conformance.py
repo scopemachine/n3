@@ -130,3 +130,13 @@ def test_the_conv_plugins_committed_vectors_still_hold():
     """front.md, 5: the conv plug-in's own vectors, run by the harness every plug-in goes through."""
     from n3.front import check_vectors as check_plugin_vectors
     check_plugin_vectors(COMMITTED / "conv_v1")
+
+
+def test_every_vector_path_fits_the_boards_file_system():
+    """The conformance firmware reads the vectors from SPIFFS, whose names (with their folder) hold at most the
+    configured length less the terminator; a longer name is unreadable on the board, not refused by the build."""
+    defaults = (COMMITTED.parents[1] / "c" / "apps" / "esp-idf" / "sdkconfig.defaults").read_text()
+    setting = next((line.split("=")[1] for line in defaults.splitlines()
+                    if line.startswith("CONFIG_SPIFFS_OBJ_NAME_LEN=")), "32")      # ESP-IDF's default
+    longest = max((f"/{p.relative_to(COMMITTED)}" for p in COMMITTED.rglob("*") if p.is_file()), key=len)
+    assert len(longest) < int(setting), f"{longest} is {len(longest)} characters; SPIFFS holds {int(setting) - 1}"

@@ -5,3 +5,5 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 # The fuzzing test keeps a core busy for seconds; the idle-task watchdog would only add noise to the log.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+# Vector paths (folder and name) outgrow SPIFFS's default 31 characters; a longer name is unreadable, not refused.
+CONFIG_SPIFFS_OBJ_NAME_LEN=64

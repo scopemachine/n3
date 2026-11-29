@@ -1,5 +1,6 @@
 /* Runs the C runtime's host tests on the board, against the golden vectors in the "vectors" partition, and prints
- * one result line per test and a summary (lines start with "n3-conformance:" so a host script can parse them). */
+ * one result line per test, with the least free stack of this task so far, and a summary (lines start with
+ * "n3-conformance:" so a host script can parse them). */
 #include <stdio.h>
 #include "esp_spiffs.h"
 #include "esp_timer.h"
@@ -48,7 +49,8 @@ static int run_test(conformance_test_t *test)
     int64_t started = esp_timer_get_time();
     int failed = test->run(2, argv);
     int64_t elapsed_ms = (esp_timer_get_time() - started) / 1000;
-    printf("n3-conformance: %s %s in %lld ms\n", test->name, failed == 0 ? "PASS" : "FAIL", (long long)elapsed_ms);
+    printf("n3-conformance: %s %s in %lld ms, stack free at least %u bytes\n", test->name,
+           failed == 0 ? "PASS" : "FAIL", (long long)elapsed_ms, (unsigned)uxTaskGetStackHighWaterMark(NULL));
     vTaskDelay(1); /* let the console drain between tests */
     return failed == 0;
 }

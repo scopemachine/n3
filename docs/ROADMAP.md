@@ -59,8 +59,13 @@ FRONT section, a header n³ reads and a blob only the plug-in reads (`bundle.md`
 `arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`spec/plugins/conv.md`), in C against the public
 header alone; the conformance harness and conv's own vectors (`conv_v1`). Every output of every vector set is
 unchanged bit for bit; only the bundles' bytes changed (decision 19). Still open: input kinds (with the project
-boundary), `propose` and `learn`, stateful fronts, and the conformance firmware run on the board with the new sets,
-reading each task's stack high-water mark: the tick holds a front's units as int32 (1 KB) since the contract.
+boundary), `propose` and `learn`, and stateful fronts.
+
+**The conformance firmware on the board with the new sets** (29 Nov 2026, `out/hw/conformance_2.log`): 7 of 7 test
+sets pass on the ESP32-S3, front, liveness, node, resolver, the fuzzing test, slice and port; the deepest left at
+least 7,808 of the main task's 16,384 bytes of stack free. The first try aborted: one vector's path,
+`/conv_v1/three-layers.inputs.bin`, was one character past SPIFFS's default name length, and the image builder
+does not refuse it. The firmware's limit is now 64, and a host test keeps every vector path within it.
 
 **A wire for any front** (28 Nov 2026, decision 33): a node's sender type is 1 whatever its front, a port's id is the
 one its front declares (1 to 254), and receivers read every port section; a front step that breaks its contract sets

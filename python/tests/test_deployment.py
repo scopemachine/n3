@@ -72,3 +72,98 @@ def test_a_measured_worst_tick_must_fit_the_tick():
     text = LIGHT.replace('target = "esp32s3"', 'target = "esp32s3"\ntick_ms = 50\nworst_tick_ms = 76')
     with pytest.raises(ValueError, match="worst_tick_ms"):
         parse(text)
+
+
+BOUNDARY = LIGHT.replace("format = 0\n", 'format = 0\nplugins = ["conv"]\n') + """
+[[outputs]]
+name = "led-1"
+classes = ["off", "on"]
+
+[[outputs]]
+name = "led-2"
+classes = ["off", "on"]
+
+[[feedback]]
+output = "led-1"
+from = "button-1"
+per_day = 3
+
+[health]
+report = "usb-log"
+commissioning_s = 604800
+
+[[devices]]
+name = "board-a"
+inputs = ["light"]
+outputs = ["led-1", "led-2"]
+bytes = 65536
+tick_share = 0.2
+kept_bytes = 131072
+"""
+
+
+def test_a_project_states_its_boundary():
+    d = parse(BOUNDARY)
+    assert d.plugins == ("conv",)
+    assert [(o.name, o.classes) for o in d.outputs] == [("led-1", ("off", "on")), ("led-2", ("off", "on"))]
+    fb, = d.feedback
+    assert (fb.output, fb.source, fb.per_day) == ("led-1", "button-1", 3)
+    assert (d.health.report, d.health.commissioning_s) == ("usb-log", 604800)
+    board, = d.devices
+    assert (board.name, board.inputs, board.outputs) == ("board-a", ("light",), ("led-1", "led-2"))
+    assert (board.bytes, board.tick_share, board.kept_bytes) == (65536, 0.2, 131072)
+    assert d.output("led-2").classes == ("off", "on") and d.device_of("led-1") is board
+
+
+def test_a_boundary_not_stated_is_absent():
+    d = parse(LIGHT)
+    assert d.plugins is None and d.outputs == () and d.feedback == () and d.devices is None
+    assert d.health.report is None and d.health.commissioning_s is None
+    with pytest.raises(NotStated, match=r"health\.commissioning_s.*baseline"):
+        d.health.require("commissioning_s", "each node's healthy baseline")
+
+
+def test_what_is_not_stated_of_a_device_names_the_device():
+    d = parse(BOUNDARY.replace("kept_bytes = 131072\n", ""))
+    with pytest.raises(NotStated, match=r"devices\.board-a\.kept_bytes"):
+        d.devices[0].require("kept_bytes", "how its readers learn")
+
+
+def test_a_device_may_keep_nothing_across_nights():
+    assert parse(BOUNDARY.replace("kept_bytes = 131072", "kept_bytes = 0")).devices[0].kept_bytes == 0
+
+
+@pytest.mark.parametrize("change, message", [
+    (('plugins = ["conv"]', 'plugins = ["conv", "conv"]'), "plugins"),
+    (('plugins = ["conv"]', 'plugins = ["no spaces"]'), "plug-in name"),
+    (('classes = ["off", "on"]\n\n[[outputs]]', 'classes = ["off"]\n\n[[outputs]]'), "classes"),
+    (('classes = ["off", "on"]\n\n[[outputs]]', 'classes = ["on", "on"]\n\n[[outputs]]'), "classes"),
+    (('name = "led-2"', 'name = "led-1"'), "led-1"),
+    (('output = "led-1"', 'output = "led-3"'), "led-3"),
+    (('from = "button-1"', 'from = ""'), "from"),
+    (("per_day = 3", "per_day = 0"), "per_day"),
+    (("commissioning_s = 604800", 'commissioning_s = "a week"'), "commissioning_s"),
+    (('inputs = ["light"]', 'inputs = ["sound"]'), "sound"),
+    (('outputs = ["led-1", "led-2"]', 'outputs = ["led-1"]'), "led-2"),
+    (('outputs = ["led-1", "led-2"]', 'outputs = ["led-1", "led-2", "led-2"]'), "led-2"),
+    (("bytes = 65536", "bytes = 0"), "bytes"),
+    (("bytes = 65536", "bytes = 1.5"), "bytes"),
+    (("tick_share = 0.2", "tick_share = 1.5"), "tick_share"),
+    (("kept_bytes = 131072", "kept_bytes = -1"), "kept_bytes"),
+])
+def test_a_boundary_stated_wrongly_is_refused(change, message):
+    with pytest.raises(ValueError, match=message):
+        parse(BOUNDARY.replace(*change))
+
+
+def test_an_output_needs_an_input_to_serve_it():
+    no_input = BOUNDARY.replace('[[inputs]]\nname = "light"', '[[sensors]]\nname = "light"')
+    no_input = no_input.replace('inputs = ["light"]\n', "")
+    with pytest.raises(ValueError, match="no input"):
+        parse(no_input)
+
+
+def test_an_input_or_output_sits_on_one_device():
+    second = BOUNDARY + '\n[[devices]]\nname = "board-b"\noutputs = ["led-2"]\n'
+    with pytest.raises(ValueError, match="led-2.*two devices"):
+        parse(second)

@@ -86,6 +86,11 @@ def register(plugin):
     _registry[key] = plugin
 
 
+def offered(name):
+    """Whether this runtime offers any version of plug-in `name`."""
+    return any(key[0] == name for key in _registry)
+
+
 def _registered(name, version):
     if (name, version) not in _registry:
         raise Unsupported(f"plug-in {name} {version} is not registered in this runtime")

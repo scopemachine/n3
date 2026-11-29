@@ -19,9 +19,8 @@ read it.
 
 ## Now
 
-1. **The project boundary** (3, 8.2): the deployment file's outputs (the health report's among them), feedback,
-   commissioning period, budget (with the bytes kept across nights), devices and plug-ins offered, and the input
-   kinds a plug-in can serve (`front.md`, 6); n³'s tools build a node, its reader and its device from it.
+1. **The project boundary** (3, 8.2): read and checked (below, Done); still to come, the input kinds a plug-in can
+   serve (`front.md`, 6), with the leaky bank, and n³'s tools building a node, its reader and its device from it.
 2. **The standard plug-ins that need no training** (4, 8.3): the leaky bank first (the light probe of 21 Nov 2026
    covers both of the light's time scales with 40 bytes), then random features, both with `propose`; the standard
    samplers.
@@ -48,6 +47,12 @@ queue when a second board needs it); the stuck rule with a stuck time and a rest
 (light-habit `docs/data.md`); live view and recording over USB.
 
 ## Done since the scope was set
+
+**The project boundary, read** (29 Nov 2026, Architecture 3; `deployment.md`, Keys): outputs and their classes,
+feedback per output, the health report's name and a commissioning period, devices with their inputs, outputs and
+budgets (bytes, a share of the tick, bytes kept across nights) and the plug-ins offered, each refused when stated
+wrongly or when its names do not resolve; `derive` says how each output's reader learns (decision 36) and refuses
+a plug-in the runtime does not offer. Nothing is built from them yet.
 
 **The front contract and its registry** (27 Nov 2026, Architecture 4, 8.1; decisions 30 and 32): `spec/front.md`; the
 FRONT section, a header n³ reads and a blob only the plug-in reads (`bundle.md`, 2); no front rule left in

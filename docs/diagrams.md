@@ -20,10 +20,10 @@ A node is described as **data** (a bundle), not as code. Python designs, trains 
 later C++ and Rust) runs the same bundle and must reproduce the golden vectors **bit for bit**.
 
 A **project** lives in its own repository and pins n³ by commit (decision 21). It states what it needs in a deployment
-file, from which n³'s tools derive the settings, never substituting a default for what it does not state. Today the file
-carries its inputs, its timing and its board; the rest of its boundary (outputs, feedback, budget, devices, the plug-ins
-it offers, the health report's destination and a commissioning period) is planned, and n³ is to build the inside from it
-(decision 31). The first project is light-habit.
+file, from which n³'s tools derive the settings, never substituting a default for what it does not state. The file
+carries its inputs, its timing and its board, and the rest of its boundary (outputs, feedback, health, devices with
+their budgets, the plug-ins it offers), read and checked; n³ is to build the inside from it (decision 31). The first
+project is light-habit.
 
 ```mermaid
 flowchart TB
@@ -436,8 +436,9 @@ flowchart BT
         layout --> bundle
         front --> bundle
         shim --> node
-        deployment
-        derive
+        front --> deployment
+        deployment --> derive
+        front --> derive
         recorder
     end
     subgraph c["c/n3/src"]
@@ -504,8 +505,8 @@ flowchart BT
 ```
 
 `adapt` (training) and `recorder` (influence, blame, reports) are host only. `deployment` reads a project's
-deployment file, and `derive` turns what it states into settings (the tick, the alarm from a reaction time, the stuck
-rule); neither depends on the rest. `liveness` sits on the receiving side and is independent of the node. `sim` runs real `NodeRuntime`s as a
+deployment file (plug-in names by `front`'s rule), and `derive` turns what it states into settings (the tick, the
+alarm from a reaction time, the stuck rule, how each reader learns) and checks its plug-ins against the runtime's. `liveness` sits on the receiving side and is independent of the node. `sim` runs real `NodeRuntime`s as a
 network (tick phases per node, delivery, the receiver, and above the nodes quarantine, probation and the partner
 rule); `tools/simulate.py` builds the scenario and the viewer replays it. `sweep` reruns the scenario with each fixed
 setting halved and doubled; `make_fixtures` copies what the tools need from the experiments into `fixtures/`, which

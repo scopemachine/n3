@@ -1,6 +1,6 @@
 # n³ deployment file (format 0, draft)
 
-Status: draft 0 (21 Nov 2026), written with the first project (`light-habit`). **Maturity**: experimental (pre-alpha,
+Status: draft 0 (21 Nov 2026; the rest of the boundary 29 Nov 2026), written with the first project (`light-habit`). **Maturity**: experimental (pre-alpha,
 `bundle.md`): it may change with the next project, without a version bump (decision 19).
 
 A project states what it needs in one file, `deployment.toml`, in its own repository; n³'s tools derive the
@@ -34,7 +34,27 @@ in its bundles.
 | `inputs.range` | [low, high], whole numbers, required | the raw readings it gives | checking the values below |
 | `inputs.rest` | [low, high] within `range` | readings at which the sensor rests and may stay constant while healthy (a photoresistor in the dark) | the stuck rule (`arithmetic.md` 12b) |
 | `inputs.stuck_after_s` | number > 0 | how long a constant reading, outside `rest`, means the sensor is stuck | the stuck rule |
-| `[[outputs]]`, `[[feedback]]`, `[budget]`, `[[devices]]`, `plugins` | tables and a list | reserved for n³: the rest of the project's boundary (below); not read yet | |
+| `plugins` | list of plug-in names (`front.md`, 1), unique | the fronts n³ may build nodes from, a project's own among them | the candidates (`derive.check_plugins`: refused when the runtime offers no version of one) |
+| `[[outputs]]` | table per output | the decisions the project wants | a reader per output |
+| `outputs.name` | text, required, unique | the name n³ hands the decision to the project under | finding it |
+| `outputs.classes` | list of 2 to 255 texts, required, unique | the decisions it can take | the reader's classes, in this order |
+| `[[feedback]]` | table per source of corrections | what corrects which output | how its reader learns |
+| `feedback.output` | text, required: a stated output | the output it corrects | |
+| `feedback.from` | text, required | the name n³ receives the corrections from the project under (a button) | |
+| `feedback.per_day` | number > 0 | about how many corrections a day are expected; never a promise | how the reader learns (not derived yet) |
+| `health.report` | text | the name n³ hands the health report to the project under | the report (`docs/architecture.md`, 6.3; not built yet) |
+| `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | each node's healthy baseline, against which the report measures severity (not derived yet) |
+| `[[devices]]` | table per device | which board senses and decides what, within what budget | where nodes and readers run |
+| `devices.name` | text, required, unique | the device's name | finding it |
+| `devices.inputs`, `devices.outputs` | lists of stated inputs and outputs | what this device senses and decides | where nodes and readers run |
+| `devices.bytes` | whole number > 0 | memory for n³ on this device: nodes, readers, shadows | how many nodes fit (not derived yet) |
+| `devices.tick_share` | number, 0 < share ≤ 1 | the share of each tick n³ may use | which candidates fit (not derived yet) |
+| `devices.kept_bytes` | whole number ≥ 0 | what n³ may keep across nights (flash): its readers' statistics | how its readers learn (decision 36): natural with some, corrections alone with 0 |
+
+**Refused**, besides a key stated with the wrong type or out of range: a name stated twice among inputs, outputs or
+devices; an output while no input is stated (nothing could serve it); feedback for an output that is not stated; a
+device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
+none. A plug-in the runtime does not offer is refused by `derive.check_plugins`, which needs the runtime's registry.
 
 ## Derived settings
 
@@ -43,55 +63,60 @@ in its bundles.
 | Tick length | `board.tick_ms` | as stated; refused when `worst_tick_ms` is larger |
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
+| How an output's reader learns | the `kept_bytes` of the device that decides it | natural when it is more than 0, corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
 
 ## Planned: the rest of the project's boundary
 
-Not read yet: to be specified with the front contract and the first colony n³ builds from a deployment file
-(light-habit's, `docs/ROADMAP.md`, Now, 1). Decision 31: a project states its boundary and n³ builds the inside: the
-nodes (fronts from the plug-ins offered), a reader per output, the links, health and the membership. The health
-report is an output whose destination the project states, measured against a commissioning period it states
-(decision 34); what a device keeps across nights decides natural or corrections alone (decision 36). A project does
-not design, wire or train nodes. A sketch of what the file is to carry beyond today's keys:
+Decision 31: a project states its boundary and n³ builds the inside: the nodes (fronts from the plug-ins offered), a
+reader per output, the links, health and the membership; a project does not design, wire or train nodes. Read today
+and not yet used to build anything: outputs, feedback, health, devices and plug-ins (above). Still to come, each with
+the part of n³ that uses it:
+
+- the input kinds a plug-in can serve, and refusing an input that no offered plug-in takes (`front.md`, 6);
+- outputs that are values or come on a period, not only classes decided on change (serial-experiments `route`);
+- refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
+- what `feedback.per_day` and `health.commissioning_s` set, once the reader and the report are built.
+
+The boundary as a whole, for one board (the keys above; the project's own keys left out):
 
 ```toml
-plugins = ["leaky-bank", "random-features"]   # fronts n³ may build nodes from; a project's own plug-in by name
+plugins = ["leaky-bank"]
 
 [[inputs]]
 name = "light"
 kind = "photoresistor"
 range = [0, 4095]
-rate_hz = 10                      # how often it gives a reading (planned)
 
 [[outputs]]
 name = "led-1"
-classes = ["off", "on"]           # or a range, for a value
-when = "on-change"                # or every so many seconds
-to = "led-1"                      # the project's own name for where it goes
+classes = ["off", "on"]
+
+[[outputs]]
+name = "led-2"
+classes = ["off", "on"]
 
 [[feedback]]
 output = "led-1"
-from = "button-1"                 # a correction: "this decision was wrong"
-expected = "a few a day"          # sets how the reader learns; never a promise
+from = "button-1"                 # a press: "this decision was wrong"
+per_day = 3                       # a few a day; never a promise
+
+[[feedback]]
+output = "led-2"
+from = "button-2"
+per_day = 3
 
 [health]
-report = "usb-log"                # where the health report goes: which sensor, how severe
-commissioning_days = 7            # the sensors are known good: each node's healthy baseline
-
-[budget]
-bytes = 65536                     # for n³ on this device: nodes, readers, shadows
-tick_share = 0.2                  # of each tick
-kept_bytes = 131072               # kept across nights (the reader's statistics); none: corrections alone
+report = "usb-log"
+commissioning_s = 604800          # the first week after installation
 
 [[devices]]
 name = "board-a"
 inputs = ["light"]
 outputs = ["led-1", "led-2"]
-
+bytes = 65536
+tick_share = 0.2
+kept_bytes = 131072               # 0: the readers learn from corrections alone
 ```
-
-What n³'s tools are to refuse: an output with no input that could serve it; feedback for an output not stated; a
-plug-in not registered, or none that takes an input's kind; a budget that cannot hold one node and its reader; names
-that do not resolve.
 
 ## Example
 

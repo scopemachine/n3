@@ -12,6 +12,10 @@ behaviour stands.
 import math
 from dataclasses import dataclass, replace
 
+import n3.plugins  # noqa: F401  (registers the standard set, for check_plugins)
+from n3.deployment import NotStated
+from n3.front import offered
+
 WINDOW_MIN, HOLD_MIN = 4, 2
 STUCK_TICKS_MAX = 65535         # the bundle's field (bundle.md, section 6)
 
@@ -67,3 +71,22 @@ def stuck_for_input(deployment, name, to_input):
     seconds = found.require("stuck_after_s", "its stuck rule")
     rest = None if found.rest is None else (to_input(found.rest[0]), to_input(found.rest[1]))
     return Stuck(ticks=stuck_ticks(seconds, tick_s(deployment)), rest=rest)
+
+
+def reader_learning(deployment, output):
+    """How the reader of `output` learns (decision 36): natural where its device keeps bytes across nights for the
+    reader's statistics, corrections on mistakes alone where it keeps none."""
+    needed_for = f"how the reader of {output} learns"
+    if deployment.devices is None:
+        raise NotStated("devices", needed_for)
+    kept = deployment.device_of(output).require("kept_bytes", needed_for)
+    return "natural" if kept > 0 else "corrections"
+
+
+def check_plugins(deployment):
+    """Refuse a plug-in the project offers that this runtime does not (spec/deployment.md, "Keys")."""
+    if deployment.plugins is None:
+        raise NotStated("plugins", "the candidates")
+    for name in deployment.plugins:
+        if not offered(name):
+            raise ValueError(f"plug-in {name!r} is offered by the project but not by this runtime")

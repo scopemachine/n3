@@ -240,17 +240,48 @@ A reader per declared output reads the codes of the nodes it hears and decides. 
   node;
 - **corrections**: it learns from corrections on its mistakes (mistake-driven, as the perceptron: a correction is a
   mistake with a known right answer, silence is no update); 20 corrections a task a day read better than a readout
-  refitted daily on 600 labelled moments a task. A newcomer gets weights of its own, learnt the same way. **Feedback
-  goes to the reader first**: sent to the nodes, it added little and moved them.
+  refitted daily on 600 labelled moments a task. **Feedback goes to the reader first**: sent to the nodes, it added
+  little and moved them;
+- **newcomers** (decision 35): a node the reader has never heard is taken up on its first night: its code is
+  regressed on what the colony sent before it (no labels), and its class meaning is taken from the reader's own
+  decisions on that night's moments; corrections then refine it. Learning a newcomer from corrections alone, or
+  reading it through the slot of the node it replaced, cost a changing colony 3 points more (`newcomers`); being told
+  the truth adds 1.3 at most;
+- **natural** (decision 36), the default: each night the readout is refitted from running statistics of the codes and
+  the corrections, each class weighing what it weighed in youth and a new class an even share, no moments kept. It
+  names a class youth never showed from 20 corrections a task a day (+19 to +21 on the new classes) and costs at
+  most 0.3 where nothing is new, in drawn and rendered worlds (`overnight`, `transfer`). A device that cannot keep
+  those statistics across nights is configured for corrections alone.
 
-**Open:** rebasing by running statistics (a device's, trailing a change) against a day's batch; and **where the
-reader sits**: one reader of every code, every node voting, or each device reading its own nodes and the devices
-voting (`diagnosis`).
+**Open:** rebasing by running statistics (a device's, trailing a change) costs about 1 point over a life and 3 on the
+first day of a change against a day's batch (`diagnosis`): a shorter window is next. **Where the reader sits**: each
+device reading its own nodes and the devices voting leads during a sensor fault (a broken camera is one vote of
+three), one reader of every code leads in calm (`diagnosis`); a layout that uses the devices' vote while a device's
+codes leave their range is a candidate. Natural is slow on a small budget: at 5 corrections a day a new class takes
+about 8 days to read at half a daily refit's level (`transfer`).
 
 ### 6.3 Health
 
 The alarm rule on every error (5.3), liveness, the stuck rule, quarantine and blame as specified, all on codes and
 gaps. Health is an output too: events and a health card, for the project and for the colony.
+
+**Health is the device's** (decision 34). Each night every node is scored by the membership rule's two halves (6.5)
+and by its relevance (does it predict anything its neighbours will send?):
+
+- **the report**: a node is flagged when its worth stays below the bar two nights, or is zero; its class is *damage*
+  (it no longer follows on from itself), *redundant* (it repeats its neighbours: the world changed, as when colour
+  goes) or *unrelated* (it tells its neighbours nothing: relational, not damage; a healthy sensor that sees what no
+  neighbour sees would score so); a **sensor** is reported when two or more of its device's nodes are flagged as
+  damage; severity is how far a node's worth fell below its own first week. The report names a dead camera on its
+  device the night it fails, raises no false report in calm, clears the night it is repaired, and shows slow wear
+  as rising severity before any flag (`health`). It is an output for the project (which sensors to replace) whether
+  or not the colony acts on it;
+- **the remedy**: the device mutes a dead sensor (its nodes stop sending) at once, on a zero, and listens to it again
+  when its nodes score again; no node is hired for health. +2.5 over a life under every reader a device can have;
+  waiting two nights loses most of it; stand-ins, successors and swaps cost more than they save, because every
+  newcomer is a node the readers must learn (`health`, `succession`, `newcomers`).
+
+**Open:** wear as a graded warning, and a fault that lasts or recurs, where replacing a sensor's nodes might pay.
 
 ### 6.4 Safety
 
@@ -266,14 +297,11 @@ The colony's slow time scale: a node's front stays as published; the colony chan
 
 ```mermaid
 flowchart TB
-    night["Night"] --> score["Each node's worth: predicted by its own past, not by its neighbours"]
-    score --> due{"A node below the bar two nights running?"}
-    due -- yes --> act["Act on it (open: remove, move, quarantine or resample)"]
-    due -- no --> grow{"A candidate clearly better than the weakest?"}
-    grow -- yes --> swap["Grow or swap"]
+    night["Night"] --> score["Each node's worth: predicted by its own past, not by its neighbours;<br/>and its relevance"]
+    score --> health["Health (6.3): the report; a dead sensor muted by its device, reinstated when it scores again"]
+    score --> grow{"A view or sensor the colony lacks, above the grow bar, with room?"}
+    grow -- yes --> add["Grow: one node, through the safety machinery"]
     grow -- no --> keep["Nothing tonight"]
-    act --> step["One step a night, through the safety machinery"]
-    swap --> step
 ```
 
 **Candidates** are fronts the colony could add: a sampler and an encoder from the plug-ins the project offers, with
@@ -287,11 +315,18 @@ parameters from `propose`, within the device's budget.
   it kept the colony 1.0-2.5 points above itself frozen, and it removed the nodes on a blind camera, on a slowly worn
   one, and colour views made redundant by grey, with no labels and no detector (`adapt`).
 - **One structural step a night**, fixed (`sweep`, `adapt`).
+- **The scope**: a node's device-mates and two relations to other devices score as well as every node, within a
+  night for every fault (`diagnosis`).
+- **Repair is health's, not membership's** (decision 34): a failing node is muted and reinstated (6.3), not removed
+  and replaced. **No swaps**: replacing a healthy member with a slightly better candidate cost 4 to 16 points in calm
+  under every reader a device can have, half of it newcomers the reader did not know, half the churn itself
+  (`diagnosis`, `newcomers`, `succession`). Membership grows for coverage only: a view or a sensor the colony lacks.
+- **Relevance gates the worth**: a node that predicts nothing of its neighbours' next codes (structured junk, which
+  the two halves rank first) is worth nothing; the gate sits below every healthy node (`succession`).
 
-**Open:** the rule's scope (a device's own nodes, or those and a few relations to other devices) and the action on
-a failing node (`diagnosis`); whether something new is learnt by a new node that buds from the one that reads it
-best, by every node, or by the reader alone (`budding`; its trigger is feedback naming something never seen, since no
-label-free signal saw a withheld class).
+**Open:** growth for coverage on real streams (a sensor that arrives); something new is the reader's first: a reader
+that names a class it never saw from a few corrections exists (`imprint`, `overnight`), and whether a new node then
+adds anything is untested.
 
 **Parked:** fronts that learn on the device (`learn`), until a run shows that changing a published front pays on a
 device (`budding`, `gate`, `transfer`); nodes that divide across devices.
@@ -324,7 +359,9 @@ Each step is spec, vectors, Python, C, tests first.
    its reader and its device from it.
 3. **The standard plug-ins that need no training:** leaky bank and random features, with `propose`; the standard
    samplers.
-4. **The reader:** rebasing by running statistics, corrections on mistakes, one reader per declared output. In the
+4. **The reader:** rebasing by running statistics, natural refitted each night (decision 36; corrections on mistakes
+   as the setting without cold storage), newcomers taken up on their first night (decision 35), one reader per
+   declared output. In the
    runtimes it grows from the receiver, not from the per-node head: a sender's gain and offset tables already
    standardise its codes unit by unit, and rebasing changes only what fills them (running statistics instead of a
    published calibration).
@@ -333,9 +370,10 @@ Each step is spec, vectors, Python, C, tests first.
    today's send on change; every vector unchanged. **Learned relations wait** (the self predictor fitted on the
    device, relations learnt by integer LMS, the delay, the surprise byte): for a run that shows a learned predictor
    adds to the structure rule, and for integer LMS's stability in fixed point (section 9).
-6. **Membership:** structured novelty over candidates from `propose`, one step a night, through the safety machinery;
-   its scope and actions after `diagnosis`, new nodes for new things after `budding`.
-7. **The network:** random links that are kept; where the reader sits after `diagnosis`.
+6. **Health and membership:** the device's health report and its mute and reinstatement (decision 34), on the
+   membership rule's scores over a node's device-mates and two relations; membership grows for coverage over
+   candidates from `propose`, one step a night, through the safety machinery, no swaps.
+7. **The network:** random links that are kept; the reader central or per device (`long-life` decides the layout).
 
 light-habit stays the first board: one input, its leaky-bank node, a reader per LED learning from presses, all built
 by n³ from light-habit's deployment file.
@@ -344,11 +382,11 @@ by n³ from light-habit's deployment file.
 
 | Question | Decided by |
 | --- | --- |
-| Where the reader sits: one reader of every code, every node voting, or per-device readers voting | serial-experiments `diagnosis` |
-| Rebasing by running statistics on a device, against a day's batch | `diagnosis` |
-| The structure rule's scope and the action on a failing node | `diagnosis` |
-| Something new: the reader cannot yet name a class it never saw from a few corrections (`budding`: 0.04 at 20 a task a day, against 0.36 for a daily refit of the same codes); a rule that starts a new output from its first corrections, then whether a new node adds anything | serial-experiments' next reader job; `budding` again |
-| Whether changing a front pays on a device at all: not in a closed world (four tries, the last `memory`); in a richer world, untested | `transfer` |
+| Where the reader sits: per device leads in sensor faults, one reader of every code in calm (`diagnosis`); a layout using both | serial-experiments `long-life` (a factor) |
+| Rebasing by running statistics: about 1 point over a life, 3 on a change's first day (`diagnosis`); a shorter window | a reader job |
+| Health beyond dead sensors: wear as a graded warning; a fault that lasts or recurs, where replacement might pay | serial-experiments, `health`'s second round |
+| Something new: natural names a class it never saw (decision 36), slowly at 5 corrections a day; whether a new class is noticed without labels (an unnamed concept in the codes): not in the drawn world, where the new classes are new names over familiar features (the notice probe); and whether a new node then adds anything | the notice probe on rendered objects; `route` |
+| Whether changing a front pays on a device at all: not in a closed world (four tries, the last `memory`), nor in rendered pictures (`transfer`: -0.1 under a device's reader) | real streams (`long-life`'s tail) |
 | Whether a learned relation (fitted on the device by integer LMS, with a delay) adds to the structure rule's two halves: a fault they miss, or one caught within the day instead of nights later. Hearing other nodes helped only nodes that decide alone; under a reader of codes that a device could have, edges added -0.5 to +1.1 (`adapt`) | serial-experiments, a relations job after `diagnosis` |
 | Feedback that says only "worse", and late (a collision, drifting off a route): a reader that learns from consequences without being told the right output | serial-experiments `route` |
 | Outputs that are continuous and on a deadline (steering), not decisions on change: what the deployment file states for them | `route` |
@@ -392,7 +430,7 @@ operations), under one guard (versions, the shadow and the canaries)**, and none
 | --- | --- | --- | --- |
 | tick | every tick | nothing is learnt: fronts sense, nodes predict themselves and their neighbours, send on surprise | the protocol as it is; relations to come |
 | day | per event | the readers (rebasing, corrections on mistakes); predictors and relations by LMS | settled for the reader (`meaning`); open for LMS in fixed point |
-| night | when idle | the membership: one structural step through the guard | settled for the rule (`assembly`, `sweep`, `adapt`); scope and action open (`diagnosis`) |
+| night | when idle | health (the report; a dead sensor muted by its device, reinstated) and membership (growth for coverage, one step through the guard) | settled: the rule and its scope (`assembly`, `sweep`, `adapt`, `diagnosis`), health (`health`), no swaps (`succession`) |
 | generation | across nodes | candidates proposed by the plug-ins; newcomers; children for something new | candidates by `propose` to build; budding open (`budding`) |
 
 A mechanism that adds nothing to the others under several conditions leaves the structure; one that a run shows

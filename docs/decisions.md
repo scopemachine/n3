@@ -161,3 +161,29 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     resampling) stays with `diagnosis`. Views and encoders are chosen separately because what a node sees decides
     what it adds (`scaling`) and turnover's gain was a new view (`audit`). `protocol.md`, 2 and 5; `front.md`, 1, 4
     and 6.
+34. **Health is the device's: the colony's score is a report, and a dead sensor is muted and reinstated, not
+    replaced** (29 Nov). Each night every node is scored by the membership rule and by its relevance; the report flags
+    a node (worth below the bar two nights, or zero), classes it (damage, redundant, or unrelated: relational, not
+    damage), names a sensor when two of its device's nodes are damaged, and keeps each node's severity. The device
+    mutes a dead sensor's nodes at once and listens to them again when they score again. Membership no longer swaps
+    healthy members, and grows for coverage only. Refines 6 and 33 (the card is where the report shows). Why: muting
+    at once and reinstating read +2.5 over a life under every reader a device can have, 10 of 10 seeds, with nothing
+    lost in calm; the report named a dead camera the night it failed and never raised a false report (`health`,
+    local, 10 seeds). Replacing failing or weaker members cost a changing colony 4 to 16 points in calm, half for
+    newcomers the reader did not know and half for the churn, and stand-ins cost what newcomers cost (`diagnosis`,
+    `newcomers`, `succession`, `health`). `docs/architecture.md`, 6.3 and 6.5.
+35. **A reader takes a newcomer up on its first night** (29 Nov). Its code is regressed on what the colony sent before
+    it (no labels needed), and its class meaning is taken from the reader's own decisions on that night's moments;
+    corrections refine it afterwards. A node back from a mute is no newcomer. Why: read through the slot of the node
+    it replaced, or learnt from corrections alone, a newcomer cost a changing colony 3 points more; the reader's own
+    decisions come within 1.3 of being told the truth (`newcomers`, local, 10 seeds). `docs/architecture.md`, 6.2.
+36. **Natural is the reader by default; corrections are a setting for a device that cannot keep its statistics** (29
+    Nov). Each night the reader refits its readout from running statistics of the codes and of the corrections it
+    has had, each class weighing what it weighed in youth and a class it never saw an even share; no moments are
+    kept. A device without cold storage for those statistics across nights is configured to learn from corrections
+    on its mistakes instead (26), and loses what natural adds where something is new. Refines 26. Why: where a class
+    appears that youth never showed, natural names it from 20 corrections a task a day (+19 to +21 points on the new
+    classes, +2.3 to +2.6 on their tasks whole, against corrections, 6 of 6 seeds), and where nothing is new it costs
+    at most 0.3 (+0.8 while an eye is blind), in a drawn world and in rendered pictures alike (`overnight`, 10 seeds;
+    `transfer`, 6 seeds, paired). At 5 corrections a day it names a new class in about 8 days. `docs/architecture.md`,
+    6.2.

@@ -1,4 +1,4 @@
-/* Robustness (docs/robustness.md): a caller's mistakes are refused with an error, never a crash, and nothing a radio or
+/* Robustness: a caller's mistakes are refused with an error, never a crash, and nothing a radio or
  * a damaged bundle can deliver crashes the runtime or leaves undefined behaviour (the sanitiser build checks that).
  *
  *   test_robust <vectors root> [seed]

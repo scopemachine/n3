@@ -1,0 +1,214 @@
+# AGENTS.md: n³
+
+For anyone working on n³, people and agents alike. It says where each kind of knowledge goes, the rules for the
+spec and the code, and how to run things. The README says what n³ is.
+
+## Read first
+
+1. **`README.md`**: what n³ is, its three kinds of part.
+2. **`docs/architecture.md`**: the direction (n³ starts at the units).
+3. **`docs/decisions.md`**: what was decided and why. Before changing a rule, read the decision the spec names for it.
+4. **`docs/ROADMAP.md`**: what is being done, what is parked and what it waits for, and what needs the owner's
+   approval.
+5. **`spec/`**: the rules. Everything that runs must agree with them.
+
+## Where each kind of knowledge goes
+
+Each kind of knowledge has one home.
+
+| What | Where |
+| --- | --- |
+| The rules, the authority for everything that runs | `spec/` |
+| The direction and the design, current only | `docs/architecture.md` |
+| What was decided and why, each record complete in itself | `docs/decisions.md` |
+| What is being done, what waits | `docs/ROADMAP.md` |
+| Views of the spec as it is | `docs/diagrams.md` |
+| How to work on n³: these rules, robustness, running | `AGENTS.md` |
+| Measurements, runs, failed and null results | serial-experiments, one series README per question |
+| History | git |
+
+- Code and spec cite only spec sections. Where the spec says why a rule exists, it names the decision, and a decision
+  names the experiment job it rests on. Nothing in n³ cites a notebook.
+- No notebooks in n³: a measurement goes to a series, a rule to the spec, a choice to the decisions.
+- Documents describe the current state. Git keeps the history, so they carry no version notes.
+- When part of the direction becomes spec, its diagram moves into `docs/diagrams.md`.
+
+## Open to parts from outside
+
+Someone must be able to write their own part (a front plug-in today, others later) and use it with n³ without
+changing n³'s source. This is decision 30's split: a front is a plug-in, and n³ starts at the units.
+
+- Before adding code to base n³ (`python/n3/` outside `plugins/`, `c/n3/`, or `spec/` outside `spec/plugins/`), ask
+  whether it names one plug-in. If it does, it belongs to that plug-in (`python/n3/plugins/<name>.py`,
+  `c/plugins/`, `spec/plugins/<name>.md`) or to the project that uses it. Example: conv's trunk export, its
+  activation scales and its adaptation live in `n3.plugins.conv`, not in `n3.node`.
+- Base n³ offers only general interfaces, such as:
+  - registration at run time (Python `n3.front.register`);
+  - a plug-in set handed over when a node opens (C `n3_plugins_t`);
+  - `build_node(front, segments, experience)`;
+  - an opaque `plugin_data` slot;
+  - bundle sections;
+  - conformance run from a vector directory.
+- The plug-ins n³ ships are written the way an outside one would be, against n³'s public interfaces only (in C,
+  `n3.h` alone).
+- A new interface is tested with a plug-in defined in the test itself (like the ones in `test_front.py`). That test
+  shows an outside plug-in gets through registration, export, bundles, vectors and both conformance harnesses
+  unchanged.
+
+## Rules for the spec and the code
+
+- **Tests before code.** Every new rule, error case and parser gets its test first.
+- **Spec before implementation.** A rule that a device computes goes into `spec/` before anyone implements it, in
+  integers only.
+- **Bit for bit.** The Python reference and the C runtime give the same result for every input, checked against the
+  golden vectors in `spec/vectors/`.
+- **Pre-alpha, no version bumps** (decision 19). Formats change in place, and the vectors are regenerated in place.
+  - A refactor leaves every output unchanged bit for bit. To check one, regenerate the vectors into `out/` and compare
+    with `spec/vectors/`: only the manifests' dates and draft labels may differ.
+  - A change that is meant to change outputs says so in its commit and in the roadmap.
+- **n³ owns rules, a project owns its values** (decision 21). A project states what it needs in its deployment file
+  (`spec/deployment.md`). n³ derives the rest, and it never substitutes a default for something left unstated. A
+  finding from one project enters n³ only as a general rule whose parameters a deployment sets.
+- **Every default carries its source** (`spec/defaults.md`), and whether it was fitted on the float or the integer
+  pipeline.
+- **Experiments decide.** A consequential choice (a rule, a threshold, a weight) rests on a serial-experiments
+  result named in a decision. Work passes decision 29's four questions before it starts.
+- **Security waits for the hardening phase** unless a finding is critical. A finding that is not critical goes into
+  the roadmap's hardening backlog.
+
+## Robustness
+
+How n³ is written so that it can be trusted. These rules apply to every implementation (the Python reference, the C
+runtime, the Rust crate to come) and to the spec. They follow the classic principles of robust programming
+(M. Bishop, "Robust Programming"), adapted to a runtime that lives on small devices, listens to a radio and runs
+bundles it did not build.
+
+### Principles
+
+1. **Paranoia: trust nothing the code did not produce itself.** Radio messages, bundles, node cards and a caller's
+   arguments can all be wrong, damaged or forged. Each one is checked before it is used.
+2. **Assume the caller makes mistakes.** A NULL pointer, a count without its array, calls in the wrong order or a
+   state that was never started is refused with an error, never followed.
+3. **No dangerous implements.** Anything a caller can corrupt is checked before use: the node state carries a mark
+   set by `n3_node_start`. When the caller owns an array, its size is passed and checked.
+4. **"Can't happen" is handled anyway.** Every value that could leave its range (an int32 sum, a counter, a length)
+   has a bound in the spec, and that bound is enforced at the boundary, when a bundle is opened or a message is read.
+   Where the spec says so, a value saturates or wraps on purpose.
+5. **Fail safe, and fail whole.** A refused call changes nothing: a refused tick leaves the node as it was. A
+   damaged bundle is refused, not half loaded. A failed canary check rolls back to the shadow front.
+6. **Bounded resources.** The device runtime uses no dynamic memory: every buffer is the caller's or has a fixed
+   size. Every loop is bounded by a size that the bundle declared and the runtime checked.
+7. **Determinism.** Devices use integer arithmetic only. Every implementation gives the same result, checked bit for
+   bit against the golden vectors.
+
+### Rules for new code
+
+- Check every pointer, length and count at the public boundary. Return an error: never crash, never change half of
+  anything.
+- Check arguments before computing anything from them, even an address.
+- A function that walks a message or a bundle checks it itself, rather than trusting that its caller did.
+- A new int32 sum gets a bound in the spec and a check where its inputs enter (the bundle or the message).
+- Nothing walks bytes it has not checked. Every index comes from a size that was checked.
+- New error cases get a test before the code. New parsers get fuzzed (add them to `test_robust.c`).
+- The device runtime has no dynamic memory, no recursion and no unbounded loops.
+- Keep `make -C c analyze` silent. A finding is fixed, or explained in the code where it is suppressed.
+
+### Where the checks are
+
+| Where | What is checked |
+| --- | --- |
+| Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, the runtime's limits (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**, so that no int32 sum can overflow (`arithmetic.md`, sections 7, 10, 12) |
+| Fronts (`n3_front_open`, `n3_front_run`, `n3.front`) | A plug-in the runtime offers (`N3_ERR_UNSUPPORTED` otherwise), a well-formed name, the blob's SHA-256, a header equal to what the plug-in declares for the blob, declarations within the contract (including state bytes). At every step, each unit must lie within its port's declared range. A plug-in that breaks this fails the step (`N3_ERR_FRONT`), never the runtime. The node's card then flags the front until the node changes front (`front.md`, 4) |
+| Messages (`n3_message_check`, `n3_receiver_hear`, `n3_calibration_read`) | Length, kind, port sections, unit counts against the sender's table. Anything malformed is `N3_ERR_MESSAGE`, anything unusable `N3_ERR_IGNORED`. Functions that walk a message check it first themselves |
+| The tick (`n3_node_step`, `NodeRuntime.step`) | Arguments before anything changes; buffer sizes; the state's start mark; NULL slots in the heard list are skipped; the frame's shape and type (Python) |
+| Maintenance (`check_canaries`, `rollback`, `mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
+| Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, an exact length of 9 + 18 n bytes, no sender listed twice. A node or resolver reads entries only from a checked heartbeat |
+| The resolver (`n3_resolver_open`, `n3_resolver_step`, `Resolver`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; at most `N3_MAX_KEPT` senders; arguments and the state's start mark, as for a node; at most 4 known resolvers, kept in a fixed array |
+| The device's Rhythm Machine (`n3_rhythm_start`, `RhythmMachine`, `Device`) | 1 to 13 hosted senders in ascending order, none with the device's id, and heartbeat ticks ≥ 1. A sender it does not host is refused. A heartbeat gets one card per hosted sender |
+| Errors (`n3.h`) | `N3_ERR_BUNDLE`, `UNSUPPORTED`, `MISSING`, `BUFFER`, `MESSAGE`, `IGNORED`, `ARGUMENT` (a NULL pointer or a count without its array), `STATE` (a state never started, or overwritten), `FRONT` (a front's step failed or broke its ranges). A function that returns nothing does nothing when given NULL |
+
+### How they are checked
+
+Every change runs these checks, all in the project's podman image without network (`tools/run.sh`).
+
+| Check | Command | What it catches |
+| --- | --- | --- |
+| Golden vectors | `make -C c test`, `pytest python/tests` | Any difference from the reference, bit for bit |
+| Sanitisers | `make -C c test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, signed integer overflow, misaligned or NULL access |
+| Misuse tests | `c/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
+| Fuzzing, short | `c/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged resolver bundles, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a resolver |
+| Fuzzing, long | `make -C c fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
+| Static analysis | `make -C c analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, uninitialised values, on every path |
+| Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Werror` | Questionable code does not build |
+
+## Running
+
+Everything runs in a podman image (`localhost/n3-env`: the experiments' image plus gcc and make), without network.
+Nothing is installed on the host. The repository needs nothing outside itself.
+
+```
+podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only step that downloads
+tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
+tools/run.sh c_tests make -C c test                            # also: make -C c analyze, make -C c fuzz
+tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
+tools/run.sh adapt_check python tools/adapt_check.py           # protected adaptation against E1c (about 1 min)
+tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
+tools/run.sh simulate python tools/simulate.py                 # a small network for one minute (seed 5; --seed N for another)
+tools/run.sh simulate python tools/simulate.py --skew          # the same, each node ticking at its own phase
+tools/run.sh simulate python tools/simulate.py --seeds 10      # seeds 1-10 in parallel: mean and spread per phase, checks passed (about 5 min)
+```
+
+The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out/sim/trace.js`. Open
+`tools/viewer/index.html` in a browser to replay it, with no server needed (`#t=300&n=2` jumps to a tick and a node).
+
+### On the board
+
+ESP-IDF v6.0.2 runs on the host, not in the image. The firmware in `c/apps/esp-idf` runs on any ESP chip;
+`N3_APP` chooses which one to build:
+
+- `conformance`: the C tests on the board, against the vectors in its `vectors` partition. Each result line starts
+  `n3-conformance:` and gives the least free stack.
+- `bench`
+- `soak`: logged with `tools/serial_log.py` and summarised with `tools/soak_report.py`, both on the host.
+
+```
+B=out/esp32s3-conformance
+idf.py -C c/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig set-target esp32s3
+idf.py -C c/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -D N3_APP=conformance build
+idf.py -C c/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -p /dev/ttyACM0 flash
+```
+
+Vector paths (folder and name) must stay within the 64 characters the firmware allows SPIFFS. The image builder
+accepts a longer path, but the board cannot read it, so `test_conformance.py` checks every path. Flash only when the
+owner has connected the board for the work in hand.
+
+## Layout
+
+```
+spec/        arithmetic.md, protocol.md, bundle.md, front.md, deployment.md, plugins/, defaults.md, vectors/
+fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
+python/n3/   quant, layout, front, plugins/ (the front plug-ins n³ ships), message, calibration, node, receiver,
+             bundle, head, policy, rhythm, alarm, monitor, liveness, maintain, adapt, shim, recorder,
+             runtime (a node's tick), resolver, device, deployment, derive, sim, conformance
+python/tests/
+c/           n3/ (the runtime, portable: include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake),
+             plugins/ (n3_plugins: the front plug-ins n³ ships, against n3.h alone),
+             port/ (n3_port: what every OS's port shares; n3_freertos: the FreeRTOS port), tests/, Makefile,
+             apps/esp-idf/ (n³'s firmware for any ESP chip)
+tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, adapt_check.py, make_vectors.py,
+             make_fixtures.py, simulate.py, sweep.py, serial_log.py, soak_report.py, viewer/index.html
+out/         logs and generated files (not versioned)
+```
+
+## Commits and writing
+
+- **Commit only when the owner says so.** Uncommitted work is often held on purpose: ask what it is waiting for.
+- Commit messages are conventional (`feat:`, `fix:`, `docs:`), on `main`, and end with the Co-Authored-By line.
+- Never commit `.vscode/` or `out/`.
+- **Writing**:
+  - no em-dashes;
+  - lowercase file names;
+  - literature cited from memory is marked as such.
+- **Comments**: delete any that restate the code, and keep the rest to one or two dense lines.
+- No installs without the owner's permission. The roadmap lists the downloads that need approval.
+- No personal information in anything sent outside.

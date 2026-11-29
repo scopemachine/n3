@@ -97,6 +97,22 @@ log is the day of light of serial-experiments `lift-your-skinny-fingers`.
 | RL beyond the bandit | after the reader learns from corrections on the board |
 | The vehicle and server-watcher scenarios | after relations with a delay exist |
 
+## Hardening backlog
+
+What robustness (`AGENTS.md`) still leaves open. Security findings wait here for the hardening phase unless
+they are critical.
+
+| Item | Why | When |
+| --- | --- | --- |
+| Integrity of the bundle at rest: its signature verified at every start, before the canary check | Damage to a front's blob is caught at open by its digest (decision 32); damage elsewhere in the bundle, and any tampering, only if the structural checks or the canaries notice it (`arithmetic.md` 14). Messages carry no CRC (E2c); integrity against tampering comes from the security design (signed bundles, authenticated messages) | With the security step; before anything travels over the air |
+| A watchdog and the worst-case time of a tick on each board | Firm real-time: a tick that misses its deadline is dropped, a hung one must reset the node | Hardware milestone |
+| Authenticated messages and signed bundles | A forged message or bundle is well-formed by construction; only keys tell it apart | Security step |
+| A plug-in's buffers: `open` is handed the parameters buffer without its size | Plug-ins are code linked into the firmware, so this guards against a programming mistake, not an attacker; conv checks its own size at compile time, a plug-in that forgets would write into the node | Hardening phase, or with stateful fronts (`front.md`, 6), which change the contract anyway |
+| What a bundle's signature covers | The whole bundle: the head, calibration, policy and canaries guard a front too; the front's digest is its identity inside it. Fronts a device proposes itself (`propose`) have no host to sign them, so the design covers them too, for example by the plug-in's identity and the seed, since `propose` is deterministic | Hardening phase, with the security step |
+| Coverage of the C runtime (`gcov`, part of GCC) | To see which error paths the tests never reach | When convenient |
+| A MISRA C subset, or similar | A recognised rule set for embedded C, if a customer needs it | When a deployment asks for it |
+| Fuzzing guided by coverage (libFuzzer or AFL) | Finds deeper paths than random mutation | Needs a toolchain approval |
+
 ## Approvals needed
 
 Downloading data for `like-antennas-from-heaven`'s real-video stage, downloading ESP-IDF components (ESP-NN), a camera or

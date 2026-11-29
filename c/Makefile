@@ -26,7 +26,7 @@ $(BUILD)/%_san: tests/%.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
 	$(CC) $(WARNINGS) $(SANITIZE) $(INCLUDES) -o $@ $< $(SOURCES)
 
-# GCC's static analyser over the runtime (docs/robustness.md): any finding fails the target.
+# GCC's static analyser over the runtime: any finding fails the target.
 analyze:
 	@for s in $(SOURCES); do $(CC) $(WARNINGS) -fanalyzer -O1 $(INCLUDES) -c $$s -o /dev/null || exit 1; done
 	@echo "analyze: no findings"

@@ -27,9 +27,10 @@ read it.
 3. **The reader** (6.2, 8.4): rebasing of each sender's units by running statistics, corrections on its mistakes
    (the reader per LED learns from presses this way), one reader per declared output; a newcomer gets weights of its
    own.
-4. **Relations and the self predictor** (5.2-5.3, 8.5): peer deviation and cross-modal distance re-expressed as
-   relations, their vectors unchanged; the delay; the surprise byte; send on self error. Integer LMS, bounded per
-   tick; first measure: fixed-point stability over months of a recorded stream.
+4. **Relations, re-expressed** (5.2-5.3, 8.5): one primitive for every relation; peer deviation (identity) and
+   cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
+   case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector
+   set unchanged bit for bit. Learned relations are parked (below) until a run shows they pay.
 5. **Membership** (6.5, 8.6): structured novelty over candidates from `propose`, one step a night, through the safety
    machinery. Its scope and the action on a failing node wait for serial-experiments `diagnosis`; new nodes for new
    things wait for `budding`.
@@ -69,11 +70,12 @@ log is the day of light of serial-experiments `lift-your-skinny-fingers`.
 | Item | Moves when |
 | --- | --- |
 | Fronts that learn on the device (`learn`) | serial-experiments `budding`, `gate` or `transfer` show that changing a published front pays on a device |
+| Learned relations: the self predictor fitted on the device, relations learnt by integer LMS (bounded per tick), the delay, the surprise byte | a serial-experiments run, after `diagnosis`, shows that a learned relation adds to the structure rule's two halves (a fault they miss, or one caught within the day instead of nights later) under a reader a device could have; and integer LMS holds in fixed point over months of a recorded stream (a measurement that can run any time) |
 | Nodes that divide across devices | membership works on two boards, and `budding` decides how something new is learnt |
 | Training a conv front from scratch on the host | an experiment needs a conv front that no existing one gives |
-| Peers in fast-changing scenes (time alignment) | relations with a delay (Now 4) may subsume it; re-check then |
+| Peers in fast-changing scenes (time alignment) | relations with a delay (learned relations, above) may subsume it; re-check then |
 | False-alarm budget (k sd from the calibration values) | false alarms matter on a board |
-| The cross-modal miss | re-measured as a relation once Now 4 lands |
+| The cross-modal miss | re-measured with a learned projection (learned relations, above); the re-expression keeps today's projection, and its miss |
 | Radio: ESP-NOW tests, entrainment, device-level liveness, tiers | a second board (the relations test bed) |
 | Security and the final wire format | anything travels over the air |
 | ESP-NN, Zephyr | a project needs the speed or the vendor |

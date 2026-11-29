@@ -196,7 +196,9 @@ calibration update so receivers rebuild their tables.
 
 **Settled:** predicting only its own future teaches only what changes slowly (`currency`); signals between nodes
 carry what a node alone cannot. Predictors learn by integer LMS, one step per event, bounded per tick; **open**: its
-stability in fixed point over months (a measurement before the spec).
+stability in fixed point over months (a measurement before the spec), and whether a learned predictor adds to what
+the fixed ones and the structure rule already catch (section 9). Until both are answered, relations are the fixed
+kinds (identity, a published projection, d = 0) and the self predictor its zero-order case.
 
 ### 5.3 What the errors do
 
@@ -326,8 +328,11 @@ Each step is spec, vectors, Python, C, tests first.
    runtimes it grows from the receiver, not from the per-node head: a sender's gain and offset tables already
    standardise its codes unit by unit, and rebasing changes only what fills them (running statistics instead of a
    published calibration).
-5. **Relations and the self predictor:** peer deviation and cross-modal distance re-expressed as relations, their
-   vectors unchanged; the delay; the surprise byte; send on self error.
+5. **Relations, re-expressed:** peer deviation and cross-modal distance as relations (identity and the published
+   projection, d = 0), and the self predictor at its zero-order case (z as last sent), so send on self error is
+   today's send on change; every vector unchanged. **Learned relations wait** (the self predictor fitted on the
+   device, relations learnt by integer LMS, the delay, the surprise byte): for a run that shows a learned predictor
+   adds to the structure rule, and for integer LMS's stability in fixed point (section 9).
 6. **Membership:** structured novelty over candidates from `propose`, one step a night, through the safety machinery;
    its scope and actions after `diagnosis`, new nodes for new things after `budding`.
 7. **The network:** random links that are kept; where the reader sits after `diagnosis`.
@@ -342,8 +347,9 @@ by n³ from light-habit's deployment file.
 | Where the reader sits: one reader of every code, every node voting, or per-device readers voting | serial-experiments `diagnosis` |
 | Rebasing by running statistics on a device, against a day's batch | `diagnosis` |
 | The structure rule's scope and the action on a failing node | `diagnosis` |
-| Something new learnt by a new node, by every node, or by the reader alone | `budding` |
-| Whether changing a front pays on a device at all (skipping its learning when the world shifted does not: `gate`) | `memory`, then `transfer` |
+| Something new: the reader cannot yet name a class it never saw from a few corrections (`budding`: 0.04 at 20 a task a day, against 0.36 for a daily refit of the same codes); a rule that starts a new output from its first corrections, then whether a new node adds anything | serial-experiments' next reader job; `budding` again |
+| Whether changing a front pays on a device at all: not in a closed world (four tries, the last `memory`); in a richer world, untested | `transfer` |
+| Whether a learned relation (fitted on the device by integer LMS, with a delay) adds to the structure rule's two halves: a fault they miss, or one caught within the day instead of nights later. Hearing other nodes helped only nodes that decide alone; under a reader of codes that a device could have, edges added -0.5 to +1.1 (`adapt`) | serial-experiments, a relations job after `diagnosis` |
 | Feedback that says only "worse", and late (a collision, drifting off a route): a reader that learns from consequences without being told the right output | serial-experiments `route` |
 | Outputs that are continuous and on a deadline (steering), not decisions on change: what the deployment file states for them | `route` |
 | Self-motion: a colony whose outputs move its own sensors must tell its own motion from a world shift (rebasing would absorb it) and from a fault (membership would prune it); an efference copy, the output as an input to the relations | `route` |

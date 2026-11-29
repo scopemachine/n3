@@ -3,13 +3,17 @@
   register         make a plug-in available to this runtime
   open_front       a registered plug-in's name, version and blob -> a Front, its declarations checked
   make_front       a registered plug-in's parameters -> its Front (host side)
-  run_front        inputs -> the units of every port, in declared order, each checked against its range
+  run_front        inputs -> the units of every port, in declared order, each checked against its range, from a
+                   fresh state
+  start_front      a fresh state (front.md, 6); step_front: inputs from a given state -> units and the state after
   port_units       one port's units, by id
   write_vectors    a plug-in's vectors (front.md, 5); check_vectors runs them in this runtime
 
 A plug-in has a `name` and a `version`, and read(blob) -> parameters (ValueError when malformed), write(parameters)
 -> blob, declare(parameters) -> Declarations, and step(parameters, inputs) -> one integer array (n, units) per port,
-for inputs (n, height, width, channels) of unsigned bytes. The standard plug-ins are in n3.plugins.
+for inputs (n, height, width, channels) of unsigned bytes. A plug-in that declares state bytes also has
+start(parameters) -> a fresh state, and its step takes the state and runs the inputs in order:
+step(parameters, inputs, state) -> (units, the state after). The standard plug-ins are in n3.plugins.
 """
 import hashlib
 import json
@@ -47,6 +51,7 @@ class Declarations:
     ports: tuple               # FrontPorts, in ascending port id
     scratch_bytes: int
     cost: int                  # 0 = not stated
+    state_bytes: int = 0       # kept between steps (front.md, 6)
 
 
 @dataclass(frozen=True, eq=False)
@@ -105,6 +110,7 @@ def _check_declarations(where, d):
         (all(1 <= p.units <= UINT16_MAX for p in d.ports), "a port with units outside 1-65535"),
         (all(1 <= p.largest <= LARGEST_MAX for p in d.ports), "a port whose largest value is outside 1 to 2^31 - 1"),
         (0 <= d.scratch_bytes <= UINT32_MAX and 0 <= d.cost <= UINT32_MAX, "scratch or cost outside a uint32"),
+        (0 <= d.state_bytes <= UINT32_MAX, "state bytes outside a uint32"),
     ]
     for holds, problem in problems:
         if not holds:
@@ -142,9 +148,37 @@ def _checked_input(front, x_u8):
 
 def run_front(front, x_u8):
     """The units of every declared port, in order: one int32 array (n, units) per port, for inputs (n, h, w, c) of
-    unsigned bytes ((n, h, w) when there is one channel)."""
+    unsigned bytes ((n, h, w) when there is one channel), run in order from a fresh state."""
+    return step_front(front, x_u8, start_front(front))[0]
+
+
+def start_front(front):
+    """A fresh state (front.md, 6): the plug-in's start, or b"" for a front that keeps none."""
+    if not front.declared.state_bytes:
+        return b""
+    return _checked_state(front, front.plugin.start(front.params), FrontError)
+
+
+def step_front(front, x_u8, state):
+    """Inputs run in order from `state`: the units of every declared port, each checked, and the state after. The
+    caller keeps the state after only when no FrontError was raised (front.md, 6)."""
     x_u8 = _checked_input(front, x_u8)
-    units, where = front.plugin.step(front.params, x_u8), f"{front.plugin.name} {front.plugin.version}"
+    _checked_state(front, state, ValueError)
+    if not front.declared.state_bytes:
+        return _checked_units(front, x_u8, front.plugin.step(front.params, x_u8)), b""
+    units, after = front.plugin.step(front.params, x_u8, bytes(state))
+    return _checked_units(front, x_u8, units), _checked_state(front, after, FrontError)
+
+
+def _checked_state(front, state, error):
+    if not isinstance(state, (bytes, bytearray)) or len(state) != front.declared.state_bytes:
+        raise error(f"{front.plugin.name} {front.plugin.version}: a state of {front.declared.state_bytes} bytes "
+                    f"expected, not {len(state) if isinstance(state, (bytes, bytearray)) else state!r}")
+    return bytes(state)
+
+
+def _checked_units(front, x_u8, units):
+    where = f"{front.plugin.name} {front.plugin.version}"
     if len(units) != len(front.declared.ports):
         raise FrontError(f"{where} gave {len(units)} ports, not the {len(front.declared.ports)} it declares")
     out = []

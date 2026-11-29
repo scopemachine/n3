@@ -136,7 +136,8 @@ def test_how_a_reader_learns_needs_what_its_device_keeps():
 
 def test_the_plugins_a_project_offers_must_be_in_the_runtime():
     check_plugins(parse(BOUNDARY))
-    with pytest.raises(ValueError, match="leaky-bank"):
-        check_plugins(parse(BOUNDARY.replace('plugins = ["conv"]', 'plugins = ["conv", "leaky-bank"]')))
+    check_plugins(parse(BOUNDARY.replace('plugins = ["conv"]', 'plugins = ["conv", "leaky-bank"]')))
+    with pytest.raises(ValueError, match="random-features"):
+        check_plugins(parse(BOUNDARY.replace('plugins = ["conv"]', 'plugins = ["conv", "random-features"]')))
     with pytest.raises(NotStated, match="plugins"):
         check_plugins(parse(BOUNDARY.replace('plugins = ["conv"]\n', "")))

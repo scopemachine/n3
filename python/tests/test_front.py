@@ -7,7 +7,7 @@ import pytest
 
 from n3 import front
 from n3.front import (Declarations, FrontError, FrontPort, Unsupported, check_vectors, make_front, open_front,
-                      port_units, register, run_front, write_vectors)
+                      port_units, register, run_front, start_front, step_front, write_vectors)
 
 
 class Echo:
@@ -51,10 +51,34 @@ class Liar(Echo):
         return (Echo.step(self, params, x_u8)[0] + 1,)
 
 
+class Tally(Echo):
+    """Keeps a state: a running count of steps (one byte), given as a unit beside the capped input."""
+    name = "tally"
+
+    def declare(self, params):
+        h, w, top = params
+        return Declarations((h, w, 1), (FrontPort(1, h * w, top), FrontPort(2, 1, 255)), 0, 0, state_bytes=1)
+
+    def start(self, params):
+        return bytes(1)
+
+    def step(self, params, x_u8, state):
+        counts = (state[0] + np.arange(1, len(x_u8) + 1)) % 256
+        return (Echo.step(self, params, x_u8)[0], counts[:, None].astype(np.int32)), bytes([int(counts[-1])])
+
+
+class Forgetful(Tally):
+    """Gives back a state of the wrong size."""
+    name = "forgetful"
+
+    def step(self, params, x_u8, state):
+        return Tally.step(self, params, x_u8, state)[0], bytes(2)
+
+
 @pytest.fixture(autouse=True)
 def registry(monkeypatch):
     monkeypatch.setattr(front, "_registry", dict(front._registry))
-    for plugin in (Echo(), Split(), Liar()):
+    for plugin in (Echo(), Split(), Liar(), Tally(), Forgetful()):
         register(plugin)
 
 
@@ -112,6 +136,7 @@ def test_a_version_is_a_uint16_and_a_taken_name_and_version_is_refused():
     Declarations((2, 3, 1), (FrontPort(1, 6, 2 ** 31),), 0, 0),  # beyond int32
     Declarations((2, 3, 1), (FrontPort(1, 6, 9),), -1, 0),       # negative scratch
     Declarations((2, 3, 1), (FrontPort(1, 6, 9),), 0, 2 ** 32),  # cost beyond a uint32
+    Declarations((2, 3, 1), (FrontPort(1, 6, 9),), 0, 0, state_bytes=2 ** 32),   # state beyond a uint32
 ])
 def test_declarations_outside_the_contract_are_refused(declared):
     odd = type("Odd", (Echo,), {"name": "odd", "declare": lambda self, params: declared})()
@@ -190,3 +215,35 @@ def test_one_directory_holds_one_plugins_vectors(tmp_path):
     with pytest.raises(ValueError, match="one plug-in"):
         write_vectors(tmp_path, {"a": (open_front("echo", 1, bytes([2, 3, 9])), images(1)),
                                  "b": (open_front("split", 1, bytes([2, 3, 9])), images(1))})
+
+
+# --- a front that keeps a state (front.md, 6) ----------------------------------------------------------------------
+
+def test_a_front_with_no_state_has_an_empty_one_that_never_changes():
+    echo = open_front("echo", 1, bytes([2, 3, 9]))
+    assert start_front(echo) == b""
+    units, state = step_front(echo, images(2), b"")
+    assert state == b"" and np.array_equal(units[0], run_front(echo, images(2))[0])
+
+
+def test_a_stateful_front_runs_its_inputs_in_order_from_the_state_it_is_given():
+    tally = open_front("tally", 1, bytes([2, 3, 9]))
+    assert tally.declared.state_bytes == 1 and start_front(tally) == bytes(1)
+    first, state = step_front(tally, images(3), start_front(tally))
+    second, state = step_front(tally, images(2, seed=1), state)
+    assert first[1].ravel().tolist() == [1, 2, 3] and second[1].ravel().tolist() == [4, 5] and state == bytes([5])
+
+
+def test_run_front_starts_a_stateful_front_fresh():
+    tally = open_front("tally", 1, bytes([2, 3, 9]))
+    assert run_front(tally, images(3))[1].ravel().tolist() == [1, 2, 3]
+
+
+def test_a_state_of_another_size_than_declared_is_an_error():
+    forgetful = open_front("forgetful", 1, bytes([2, 3, 9]))
+    with pytest.raises(FrontError, match="state"):
+        step_front(forgetful, images(1), start_front(forgetful))
+    tally = open_front("tally", 1, bytes([2, 3, 9]))
+    with pytest.raises(ValueError, match="state"):
+        step_front(tally, images(1), bytes(3))
+

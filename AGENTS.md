@@ -191,7 +191,7 @@ spec/        arithmetic.md, protocol.md, bundle.md, front.md, deployment.md, plu
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 python/n3/   quant, layout, front, plugins/ (the front plug-ins n³ ships), message, calibration, node, receiver,
              bundle, head, policy, rhythm, alarm, monitor, liveness, maintain, adapt, shim, recorder,
-             runtime (a node's tick), resolver, device, deployment, derive, sim, conformance
+             runtime (a node's tick), resolver, reader, device, deployment, derive, build, sim, conformance
 python/tests/
 c/           n3/ (the runtime, portable: include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake),
              plugins/ (n3_plugins: the front plug-ins n³ ships, against n3.h alone),

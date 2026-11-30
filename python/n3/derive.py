@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 import n3.plugins  # noqa: F401  (registers the standard set, for check_plugins)
 from n3.deployment import NotStated
 from n3.front import offered
+from n3.reader import SHIFT_MAX
 
 WINDOW_MIN, HOLD_MIN = 4, 2
 STUCK_TICKS_MAX = 65535         # the bundle's field (bundle.md, section 6)
@@ -81,6 +82,20 @@ def reader_learning(deployment, output):
         raise NotStated("devices", needed_for)
     kept = deployment.device_of(output).require("kept_bytes", needed_for)
     return "natural" if kept > 0 else "corrections"
+
+
+def rebase_shift(deployment, output):
+    """The rebase shift of `output`'s reader (arithmetic.md, 16e): its running statistics' time constant, 2^r ticks,
+    about the stated outputs.rebase_s; 0 (not rebased) when that is 0."""
+    seconds = deployment.output(output).require("rebase_s", f"the rebasing of {output}'s reader")
+    if seconds == 0:
+        return 0
+    tick = tick_s(deployment)
+    shift = round(math.log2(seconds / tick))
+    if not 1 <= shift <= SHIFT_MAX:
+        raise ValueError(f"outputs.{output}.rebase_s of {seconds} s is {seconds / tick:g} ticks; the reader's "
+                         f"rebasing takes about 2 to 2^{SHIFT_MAX} ticks ({2 * tick:g} to {2 ** SHIFT_MAX * tick:g} s)")
+    return shift
 
 
 def check_plugins(deployment):

@@ -4,6 +4,37 @@
 #include "n3_internal.h"
 
 #define STATE_MARK 0x6E33D3C1u /* as for a node: a blank or random state is unlikely to hold it */
+#define W_MAX (1L << 22)       /* arithmetic.md, 16e: the weights' bound and the target logit */
+#define TARGET (1L << 22)
+#define X_BIAS 64
+#define D_MIN (4 * 256)
+#define X_LIMIT 511
+#define START_SCALE 16384 /* 2^14: the fitted readout, scaled up (a multiplication: negative values too) */
+#define STEP_FULL 256
+#define SHIFT_MAX 16
+
+/* LEARNING (bundle.md, 15), when the bundle has it: the readout learns. */
+static int open_learning(n3_resolver_t *resolver, const uint8_t *bundle, size_t len)
+{
+    n3_cursor_t c;
+    const uint8_t *f;
+    int status = n3_open_section(&c, bundle, len, N3_TAG_LEARNING);
+    if (status != N3_OK) {
+        return status == N3_ERR_MISSING ? N3_OK : status;
+    }
+    f = n3_take(&c, 4, 4);
+    if (f == NULL || f[0] > SHIFT_MAX || f[1] != 0 || n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL) {
+        return N3_ERR_BUNDLE;
+    }
+    resolver->learns = 1;
+    resolver->rebase_shift = f[0];
+    resolver->step = n3_rd16(f + 2);
+    if (resolver->receiver.n_features > N3_MAX_READER_FEATURES ||
+        (uint32_t)resolver->receiver.n_features * resolver->receiver.n_classes > N3_MAX_READER_WEIGHTS) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    return N3_OK;
+}
 
 int n3_resolver_open(n3_resolver_t *resolver, const uint8_t *bundle, size_t len)
 {
@@ -31,7 +62,12 @@ int n3_resolver_open(n3_resolver_t *resolver, const uint8_t *bundle, size_t len)
         resolver->receiver.n_features > 2 * N3_MAX_UNITS) {
         return N3_ERR_UNSUPPORTED;
     }
-    return N3_OK;
+    return open_learning(resolver, bundle, len);
+}
+
+static int32_t saturated(int64_t value)
+{
+    return (int32_t)(value > W_MAX ? W_MAX : value < -W_MAX ? -W_MAX : value);
 }
 
 void n3_resolver_start(const n3_resolver_t *resolver, n3_resolver_state_t *state)
@@ -42,6 +78,132 @@ void n3_resolver_start(const n3_resolver_t *resolver, n3_resolver_state_t *state
     memset(state, 0, sizeof *state);
     state->decision = N3_NO_DECISION;
     state->mark = STATE_MARK;
+    if (resolver->learns) { /* the fitted readout, scaled up and saturated (arithmetic.md, 16e) */
+        const n3_receiver_t *r = &resolver->receiver;
+        size_t k;
+        uint8_t c;
+        for (k = 0; k < (size_t)r->n_features * r->n_classes; k++) {
+            state->weights[k] = saturated((int64_t)r->weights[k] * START_SCALE);
+        }
+        for (c = 0; c < r->n_classes; c++) {
+            state->bias[c] = saturated((int64_t)r->bias[c] * START_SCALE);
+        }
+    }
+}
+
+static int usable(const n3_resolver_t *resolver, const n3_resolver_state_t *state);
+
+/* --- the reader (arithmetic.md, 16e) ------------------------------------------------------------------------- */
+
+static int64_t rounded_div(int64_t n, int64_t d) /* half away from zero; d > 0 */
+{
+    return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
+}
+
+/* This tick's input from the features, rebased by running statistics when the bundle says so. */
+static void reader_input(const n3_resolver_t *resolver, n3_resolver_state_t *state)
+{
+    const uint8_t r = resolver->rebase_shift;
+    uint16_t j;
+    for (j = 0; j < resolver->receiver.n_features; j++) {
+        int32_t f = state->features[j], big, deviation;
+        int64_t x;
+        if (r == 0) {
+            state->input[j] = (int16_t)f;
+            continue;
+        }
+        big = f * 256;
+        if (!state->rebase_started) {
+            state->mean[j] = big;
+            state->deviation[j] = 64 * 256;
+        }
+        state->mean[j] += (big - state->mean[j]) >> r;
+        deviation = big > state->mean[j] ? big - state->mean[j] : state->mean[j] - big;
+        state->deviation[j] += (deviation - state->deviation[j]) >> r;
+        x = (int64_t)(big - state->mean[j]) * 64 / (state->deviation[j] > D_MIN ? state->deviation[j] : D_MIN);
+        state->input[j] = (int16_t)(x > X_LIMIT ? X_LIMIT : x < -X_LIMIT ? -X_LIMIT : x);
+    }
+    state->rebase_started = 1;
+}
+
+static void reader_logits(const n3_resolver_t *resolver, const n3_resolver_state_t *state, int64_t *logits)
+{
+    const uint8_t classes = resolver->receiver.n_classes;
+    uint16_t j;
+    uint8_t c;
+    for (c = 0; c < classes; c++) {
+        logits[c] = state->bias[c];
+    }
+    for (j = 0; j < resolver->receiver.n_features; j++) {
+        for (c = 0; c < classes; c++) {
+            logits[c] += (int64_t)state->weights[(size_t)j * classes + c] * state->input[j];
+        }
+    }
+}
+
+static uint8_t reader_decide(const n3_resolver_t *resolver, n3_resolver_state_t *state)
+{
+    int64_t logits[N3_MAX_CLASSES] = {0};
+    uint8_t c, best = 0;
+    reader_input(resolver, state);
+    reader_logits(resolver, state, logits);
+    for (c = 1; c < resolver->receiver.n_classes; c++) {
+        if (logits[c] > logits[best]) {
+            best = c;
+        }
+    }
+    return best;
+}
+
+int n3_resolver_correct(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t right)
+{
+    const int status = usable(resolver, state);
+    int64_t logits[N3_MAX_CLASSES] = {0}, sum = (int64_t)X_BIAS * X_BIAS, den;
+    uint8_t classes, c;
+    uint16_t j;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (!resolver->learns) {
+        return N3_ERR_MISSING;
+    }
+    classes = resolver->receiver.n_classes;
+    if (right >= classes) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (state->decision == N3_NO_DECISION || state->decision == right) {
+        return 0;
+    }
+    reader_logits(resolver, state, logits);
+    for (j = 0; j < resolver->receiver.n_features; j++) {
+        sum += (int64_t)state->input[j] * state->input[j];
+    }
+    den = STEP_FULL * sum;
+    for (c = 0; c < classes; c++) {
+        const int64_t error = (c == right ? TARGET : 0) - logits[c];
+        for (j = 0; j < resolver->receiver.n_features; j++) {
+            int32_t *w = &state->weights[(size_t)j * classes + c];
+            *w = saturated(*w + rounded_div((int64_t)resolver->step * state->input[j] * error, den));
+        }
+        state->bias[c] = saturated(state->bias[c] + rounded_div((int64_t)resolver->step * X_BIAS * X_BIAS * error, den));
+    }
+    return 1;
+}
+
+int n3_resolver_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state)
+{
+    const int status = usable(resolver, state);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (!resolver->learns) {
+        return N3_ERR_MISSING;
+    }
+    if (resolver->receiver.n_classes != 2) {
+        return N3_ERR_ARGUMENT; /* "wrong" names the right class only for two classes */
+    }
+    return state->decision == N3_NO_DECISION ? 0 : n3_resolver_correct(resolver, state, (uint8_t)(1 - state->decision));
 }
 
 static int usable(const n3_resolver_t *resolver, const n3_resolver_state_t *state)
@@ -210,8 +372,14 @@ static void decide(const n3_resolver_t *resolver, n3_resolver_state_t *state)
     for (state->used = 0, heard = round.heard; heard != 0; heard &= heard - 1) {
         state->used++;
     }
-    state->decision = state->used != 0 ? (uint8_t)n3_receiver_decide(receiver, &round, state->features, logits)
-                                       : N3_NO_DECISION;
+    if (state->used == 0) {
+        state->decision = N3_NO_DECISION;
+    } else if (resolver->learns) {
+        n3_receiver_means(receiver, &round, state->features);
+        state->decision = reader_decide(resolver, state);
+    } else {
+        state->decision = (uint8_t)n3_receiver_decide(receiver, &round, state->features, logits);
+    }
 }
 
 /* Active unless a known resolver of the task with a lower sender id was heard within 2 x heartbeat ticks. */

@@ -29,7 +29,7 @@ MANIFEST = "manifest.json"
 SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
 SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
 FRAGMENT_SLOT = 250                            # slice: a calibration fragment's slot
-OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE = 0, 1, 2, 3, 4, 5
+OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG = 0, 1, 2, 3, 4, 5, 6
 NO_SENDER = 255
 _EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender index or NO_SENDER, card period or 0
 
@@ -123,9 +123,10 @@ def run_node(bundles, given, settings):
 # --- resolver ----------------------------------------------------------------------------------------------------
 
 def run_resolver(bundles, given, settings):
-    """One resolver on a device of its own (device id in settings). ops: (events,) OP_MUTE or OP_UNMUTE of the sender
-    in `mute` before the tick, else 0; heard: (events, k, SLOT_BYTES). Outputs: the device's transmission slot (a
-    decision or a heartbeat) and the resolver's packed report of each tick."""
+    """One resolver on a device of its own (device id in settings). ops: (events,) before the tick, OP_MUTE or
+    OP_UNMUTE of the sender in `mute`, OP_WRONG (a press: the last decision was wrong, arithmetic.md 16e), else 0;
+    heard: (events, k, SLOT_BYTES). Outputs: the device's transmission slot (a decision or a heartbeat) and the
+    resolver's packed report of each tick."""
     resolver = Resolver(resolver_from_bundle(bundles["resolver.n3b"]))
     device, sender = Device(settings["device"], resolvers=[resolver]), resolver.parts.policy.sender_id
     out, report = [], []
@@ -134,6 +135,8 @@ def run_resolver(bundles, given, settings):
             resolver.mute(settings["mute"])
         elif op == OP_UNMUTE:
             resolver.unmute(settings["mute"])
+        elif op == OP_WRONG:
+            resolver.wrong()
         tick = device.step({}, heard_messages(arrived))
         out.append(only_frame(tick))
         report.append(np.frombuffer(tick.resolvers[sender].pack(), np.uint8))

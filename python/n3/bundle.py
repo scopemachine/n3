@@ -14,6 +14,7 @@ from n3.maintain import Canaries
 from n3.message import PORT_IDS, PortCode, Segment
 from n3.monitor import Novelty, Projection
 from n3.policy import Policy, ResolverPolicy
+from n3.reader import Learning
 from n3.receiver import Receiver, SenderTable
 
 MAGIC, FORMAT_VERSION = b"N3B\0", 1
@@ -24,7 +25,7 @@ _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
 _HEAD, _POLICY, _SELF = struct.Struct("<BBHHBx"), struct.Struct("<BBBBIHHHBB"), struct.Struct("<H2x")
 _NOVELTY, _COUNT, _PROJECTION = struct.Struct("<BxH"), struct.Struct("<B3x"), struct.Struct("<BbHi")
 _ALARM, _LEVEL, _CANARIES = struct.Struct("<BBBBHBx"), struct.Struct("<II"), struct.Struct("<BBBB")
-_RESOLVER = struct.Struct("<BBBB")
+_RESOLVER, _LEARNING = struct.Struct("<BBBB"), struct.Struct("<BBH")
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class Bundle:
     canaries: Canaries = None
     shadow: Front = None
     resolver: ResolverPolicy = None
+    learning: Learning = None
 
 
 class _Reader(Cursor):
@@ -260,6 +262,17 @@ def _read_resolver(r):
     return ResolverPolicy(*r.take(_RESOLVER))
 
 
+def _write_learning(learning):
+    return _LEARNING.pack(learning.rebase_shift, 0, learning.step)
+
+
+def _read_learning(r):
+    shift, reserved, step = r.take(_LEARNING)
+    if reserved:
+        raise ValueError("bundle: a LEARNING section's reserved byte is set")
+    return Learning(shift, step)
+
+
 # name -> (tag, write, read), in tag order
 _SECTIONS = {"front": (1, _write_front, _read_front), "ports": (2, _write_ports, _read_ports),
              "receiver": (3, _write_listener, _read_listener), "head": (4, _write_head, _read_head),
@@ -267,7 +280,7 @@ _SECTIONS = {"front": (1, _write_front, _read_front), "ports": (2, _write_ports,
              "novelty": (7, _write_novelty, _read_novelty), "projections": (8, _write_projections, _read_projections),
              "peers": (9, _write_listener, _read_listener), "alarms": (10, _write_alarms, _read_alarms),
              "canaries": (11, _write_canaries, _read_canaries), "shadow": (12, _write_front, _read_front),
-             "resolver": (13, _write_resolver, _read_resolver)}
+             "resolver": (13, _write_resolver, _read_resolver), "learning": (14, _write_learning, _read_learning)}
 _BY_TAG = {tag: (name, read) for name, (tag, _, read) in _SECTIONS.items()}
 assert set(_SECTIONS) == {f.name for f in fields(Bundle)}
 

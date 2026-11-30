@@ -1,0 +1,54 @@
+{
+ "format": 2,
+ "kind": "resolver",
+ "settings": {
+  "mute": 4,
+  "device": 60
+ },
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-11-30",
+  "data": "procedural (tools/make_vectors.py, light)",
+  "arithmetic": "spec/arithmetic.md draft 3",
+  "pipeline": "int8",
+  "reader": "rebase shift 8, step 128/256, from an empty readout; presses (op 6) when wrong about 'on while dim' (below 100), with a chance of 0.2 a tick",
+  "node": "a leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports messages in slot 0, the device's heartbeat of the tick before in slot 1"
+ },
+ "bundles": {
+  "resolver.n3b": "3a5a66d2e99e53f6533d55fa3d4059ecc0b8e84570e8ae44a2f33e835d0a617c"
+ },
+ "files": {
+  "ops": {
+   "dtype": "u1",
+   "shape": [
+    600
+   ],
+   "sha256": "51fdd5d9daa53fe412070143288ce2b59a9d8dd16a1ace1d9f388487971bdf0e"
+  },
+  "heard": {
+   "dtype": "u1",
+   "shape": [
+    600,
+    2,
+    140
+   ],
+   "sha256": "91b4f6922db6fc2d164a717ba29821ec539db1421c7a457313e39b2b8f933c6f"
+  },
+  "out": {
+   "dtype": "u1",
+   "shape": [
+    600,
+    140
+   ],
+   "sha256": "b01e4d960bfcc4de18453753fd217c661d58350eecd76105d054f5085a7947cf"
+  },
+  "report": {
+   "dtype": "u1",
+   "shape": [
+    600,
+    20
+   ],
+   "sha256": "0d8256a8c2e1b65c2ec024aa4b3c3ecf9867a331e429457bc586102dd16ac343"
+  }
+ }
+}

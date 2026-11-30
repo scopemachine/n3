@@ -42,6 +42,7 @@ A reader skips tags it does not know. A tag appears at most once.
 | 11 | CANARIES |
 | 12 | SHADOW |
 | 13 | RESOLVER |
+| 14 | LEARNING |
 
 Inside a payload, arrays of int32 or int16 start at an offset that is a multiple of 4 or 2 from the start of the
 payload; the layouts below include the padding that ensures it.
@@ -248,7 +249,20 @@ section (`arithmetic.md`, section 16b):
 | 1 | heartbeat ticks: a sender counts as fresh while heard within twice this many ticks |
 | 1 | heartbeat period, tenths of a second |
 
-## 15. Not yet in the format
+## 15. LEARNING (tag 14) *(experimental)*
+
+In a resolver bundle, it makes the readout learn from corrections (`arithmetic.md`, section 16e): the reader of an
+output. The readout starts from the RECEIVER section's.
+
+| Size | Field |
+| --- | --- |
+| 1 | rebase shift r, 0-16: each feature standardised by its running statistics over about 2^r ticks; 0 = not rebased |
+| 1 | reserved = 0 |
+| 2 | step (uint16), 1-256: the share of its error a correction removes, in 1/256 |
+
+A bundle with a step of 0 or above 256, or a shift above 16, is refused.
+
+## 16. Not yet in the format
 
 Several heads, the calibration to publish, the shared + wide shim, liveness and link configuration (a receiver
 passes them in code for now), a device's configuration (its id and what it hosts: passed in code), provenance records.

@@ -61,9 +61,9 @@ class Device:
             nodes[s] = node.finish()
         sent_now = [(s, p) for s, p in self._ports.items() if p]
         resolvers = {}
-        for s, resolver in self.resolvers.items():                # local: this tick's node messages, older decisions
-            local = [data for sender, data in sent_now] + [data for sender, data in before
-                                                          if sender in self.resolvers and sender != s]
+        for s, resolver in self.resolvers.items():                # local: this tick's node messages; older decisions
+            local = [data for sender, data in sent_now] + [data for sender, data in before   # and the heartbeat
+                                                          if sender in (*self.resolvers, self.device_id) and sender != s]
             resolvers[s] = resolver.step(heard + local)
         sent_now += [(s, r.out) for s, r in resolvers.items() if r.out]
         for s, _ in sent_now:
@@ -72,7 +72,7 @@ class Device:
         if self.rhythm.end_tick():
             heartbeat = self.rhythm.heartbeat({**{s: r.card for s, r in nodes.items()},
                                                **{s: r.card for s, r in resolvers.items()}})
-        self._local, self._ports = sent_now, None
+        self._local, self._ports = sent_now + ([(self.device_id, heartbeat)] if heartbeat else []), None
         return DeviceTick(tuple(data for _, data in sent_now) + ((heartbeat,) if heartbeat else ()), nodes, resolvers,
                           heartbeat)
 

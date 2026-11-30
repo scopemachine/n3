@@ -1,13 +1,21 @@
-"""spec/deployment.md, "Derived settings": a node's bundle built from a project's deployment file."""
+"""spec/deployment.md, "Derived settings": a node's bundle and its readers' built from a project's deployment file."""
+import numpy as np
 import pytest
 
 from n3.alarm import AlarmParams
-from n3.build import node_parts
+from n3.build import node_parts, reader_parts
+from n3.calibration import table_of
 from n3.deployment import NotStated, parse
+from n3.device import Device
 from n3.derive import alarm_for_reaction
 from n3.front import make_front
 from n3.node import build_node
 from n3.plugins import leaky_bank
+from n3.policy import DEFAULT_HEARTBEAT_TICKS
+from n3.reader import Learning
+from n3.resolver import NO_DECISION, Resolver
+from n3.resolver import from_bundle as reader_from_bundle
+from n3.resolver import to_bundle as reader_to_bundle
 from n3.runtime import NO_CLASS, NodeRuntime, from_bundle, to_bundle
 from tests.helpers import light
 
@@ -74,3 +82,83 @@ def test_the_input_must_be_stated():
     node, experience = light_node()
     with pytest.raises(KeyError, match="sound"):
         node_parts(parse(DEPLOYMENT), "sound", node, experience, to_input, sender_id=4, alarm=AlarmParams())
+
+
+# --- the readers ----------------------------------------------------------------------------------------------------
+
+READERS = DEPLOYMENT.replace('classes = ["off", "on"]\n', 'classes = ["off", "on"]\nrebase_s = 25.6\n') + """
+[[outputs]]
+name = "fan"
+classes = ["off", "on"]
+rebase_s = 0
+[[feedback]]
+output = "led"
+from = "button"
+[[devices]]
+name = "board"
+inputs = ["light"]
+outputs = ["led", "fan"]
+kept_bytes = 0
+"""
+
+
+def built_node(sender_id=4):
+    node, experience = light_node()
+    return node_parts(parse(DEPLOYMENT), "light", node, experience, to_input, sender_id, alarm=AlarmParams())
+
+
+def test_a_reader_reads_its_nodes_codes_from_an_empty_readout_and_learns_by_the_files_rule():
+    node = built_node()
+    parts = reader_parts(parse(READERS), "led", [node], sender_id=21, step=128)
+    table, = parts.receiver.senders
+    gain, offset = table_of(node.calibration)
+    assert (table.sender_id, table.group) == (4, 0) and (table.gain == gain).all() and (table.offset == offset).all()
+    assert parts.receiver.weights.shape == (len(gain), 2) and not parts.receiver.weights.any()
+    assert not parts.receiver.bias.any()
+    assert parts.learning == Learning(rebase_shift=8, step=128)                    # 25.6 s of 0.1 s ticks: 2^8
+    policy = parts.policy
+    assert (policy.sender_id, policy.task, policy.heartbeat_ticks) == (21, 1, DEFAULT_HEARTBEAT_TICKS)
+    assert policy.period_tenths == round(DEFAULT_HEARTBEAT_TICKS * 0.1 * 10)
+    assert reader_from_bundle(reader_to_bundle(parts)).learning == parts.learning
+
+
+def test_each_node_it_hears_is_a_group_of_its_own_and_its_task_is_its_outputs_place():
+    first, second = built_node(4), built_node(5)
+    parts = reader_parts(parse(READERS.replace('output = "led"', 'output = "fan"')), "fan", [first, second],
+                         sender_id=22, step=256)
+    assert [(t.sender_id, t.group) for t in parts.receiver.senders] == [(4, 0), (5, 1)]
+    assert parts.receiver.weights.shape == (2 * len(table_of(first.calibration)[0]), 2)
+    assert parts.policy.task == 2 and parts.learning == Learning(rebase_shift=0, step=256)
+
+
+@pytest.mark.parametrize("change, error, message", [
+    (('output = "led"', 'output = "fan"'), NotStated, "feedback"),            # nothing corrects it: it cannot learn
+    (("kept_bytes = 0", "kept_bytes = 4096"), NotImplementedError, "natural"),
+    (("rebase_s = 25.6\n", ""), NotStated, "rebase_s"),
+])
+def test_a_reader_is_refused_what_it_cannot_learn_by(change, error, message):
+    with pytest.raises(error, match=message):
+        reader_parts(parse(READERS.replace(*change)), "led", [built_node()], sender_id=21, step=128)
+
+
+def test_the_step_is_the_projects_and_must_fit_the_bundle():
+    with pytest.raises(ValueError, match="step"):
+        reader_parts(parse(READERS), "led", [built_node()], sender_id=21, step=0)
+
+
+def test_a_reader_built_so_learns_on_when_dim_from_presses_on_its_nodes_device():
+    """Not rebased (the level itself is what the LED answers), a full step: presses when it is wrong, at most one
+    tick in ten; it follows within a few."""
+    node = built_node()
+    deployment = parse(READERS.replace("rebase_s = 25.6", "rebase_s = 0"))
+    reader = Resolver(reader_parts(deployment, "led", [node], sender_id=21, step=256))
+    device = Device(40, nodes=[NodeRuntime(node)], resolvers=[reader])
+    stream, rng, decisions, presses = light(1600, seed=21), np.random.default_rng(0), [], 0
+    wish = (stream[:, 0, 0] < 120).astype(int)
+    for t, x in enumerate(stream):
+        if t and reader.decision not in (NO_DECISION, wish[t - 1]) and rng.random() < 0.1:
+            presses += reader.wrong()
+        device.step({node.policy.sender_id: x})
+        decisions.append(reader.decision)
+    late = np.array(decisions[800:]) == wish[800:]
+    assert presses <= 20 and late.mean() > 0.95, (presses, late.mean())

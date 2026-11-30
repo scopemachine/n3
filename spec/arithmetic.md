@@ -455,7 +455,8 @@ time, with three sides:
 
 **The device's tick**, in this order: (1) The tick counter t (from 0) gives the heartbeat's trace id `t mod 65536`.
 (2) Every node, in ascending sender id, runs its tick (section 16) on its sensor's input and on what it heard: the
-radio messages that arrived, and what the device's other components sent the tick before. (3) Every resolver, in
+radio messages that arrived, and what the device sent the tick before: its other components' messages and its
+heartbeat (so a resolver keeps its own device's silent nodes fresh, as any listener does). (3) Every resolver, in
 ascending sender id, runs its tick (section 16b) on the same, **plus what the device's nodes sent this tick** (local
 delivery: a resolver hears its own device's nodes without delay). (4) Transmissions, in this order: the nodes'
 messages, the resolvers' decision messages, then the heartbeat if one is due.
@@ -502,6 +503,55 @@ copy (a node card). An application that must share a state guards it itself (a m
 so a tick never waits for a task of lower priority. A Rust binding enforces the rule at compile time (a step takes
 the state mutably; a state may move between threads but not be shared); in C it is a contract, which a port layer
 may check (the owner task recorded, compared at each call, in debug builds).
+
+## 16e. A resolver that learns from corrections *(experimental)*
+
+A resolver whose bundle has a LEARNING section (`bundle.md`, 15) is the **reader** of an output: its readout learns
+from corrections on its mistakes (decision 26; corrections alone, decision 36, until natural is specified). Everything
+else is section 16b's.
+
+**State**, besides 16b's: the weights W[j][c] and biases B[c] (int32), which start as the RECEIVER readout's
+`weight × 2^14` and `bias × 2^14`, saturated to ±W_MAX; when rebased, a running mean m[j] and deviation d[j] per
+feature (int32, in 1/256 of a z unit) and whether they have started; the input x of its last decision, and that
+decision.
+
+```
+W_MAX = 2^22;  T = 2^22 (the target logit);  X_BIAS = 64 (the bias's input: one standard deviation);  D_MIN = 4 × 256
+```
+
+**Its input**, each tick, from the features f of section 7 (z units, 1/64 of a standard deviation), before deciding:
+
+```
+not rebased (r = 0):   x[j] = f[j]
+rebased:               F = f[j] × 256
+                       first tick: m[j] = F;  d[j] = 64 × 256
+                       m[j] = m[j] + ((F − m[j]) >> r)
+                       d[j] = d[j] + ((|F − m[j]| − d[j]) >> r)
+                       x[j] = clamp(div((F − m[j]) × 64, max(d[j], D_MIN)), −511, 511)
+```
+
+`div` truncates toward zero, as C does. A resolver with no qualifying kept message (decision 255) updates nothing.
+
+**Its decision** replaces 16b's step (3) readout: `logit[c] = B[c] + Σ over j of W[j][c] × x[j]` in
+int64, and the decision is the lowest c with the largest logit.
+
+**A correction** names the right class k for the resolver's last decision; for a two-class output, "wrong" names the
+other class. It changes the readout only when that decision was neither k nor 255:
+
+```
+S    = Σ over j of x[j]² + X_BIAS²                                   (int64)
+e[c] = T × [c = k] − logit[c]                                         (int64, for the last decision's x)
+W[j][c] = sat(W[j][c] + rdiv(step × x[j] × e[c], 256 × S))            (sat: to ±W_MAX)
+B[c]    = sat(B[c]    + rdiv(step × X_BIAS² × e[c], 256 × S))     (the bias: a weight on an input of X_BIAS)
+```
+
+`rdiv(n, d)` rounds half away from zero: `sign(n) × ((|n| + d / 2) / d)`. This is a normalised least-mean-squares step
+that removes `step / 256` of the error on that moment (mistake-driven, as the perceptron; the readers of
+serial-experiments `meaning`): with a step of 256 the corrected moment reads its right class at once. W_MAX keeps every
+logit within ±2^41 for up to 512 features, and every product within int64 (at most 2^61).
+
+**Not yet:** natural (each night's refit from the classes' running statistics, decision 36), keeping what was learnt
+across a reboot (in flash), and refusing a burst of presses.
 
 ## 17. Not yet specified
 

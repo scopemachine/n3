@@ -75,6 +75,7 @@ extern "C" {
 #define N3_TAG_CANARIES 11
 #define N3_TAG_SHADOW 12
 #define N3_TAG_RESOLVER 13
+#define N3_TAG_LEARNING 14
 
 /* --- bundle --------------------------------------------------------------------------------------------- */
 
@@ -517,14 +518,22 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 #define N3_NO_DECISION 255
 #define N3_ROLE_ACTIVE 1
 #define N3_MAX_KNOWN_RESOLVERS 4 /* known resolvers of the task: the first four it learns of */
+#ifndef N3_MAX_READER_FEATURES
+#define N3_MAX_READER_FEATURES 64 /* features a resolver that learns reads (arithmetic.md, 16e) */
+#endif
+#ifndef N3_MAX_READER_WEIGHTS
+#define N3_MAX_READER_WEIGHTS 256 /* its features x classes */
+#endif
 
-/* A resolver as its bundle describes it (RECEIVER with classes, RESOLVER): constant. */
+/* A resolver as its bundle describes it (RECEIVER with classes, RESOLVER, and LEARNING for a reader): constant. */
 typedef struct {
     n3_receiver_t receiver;
     uint8_t sender_id, task, heartbeat_ticks, period_tenths;
+    uint8_t learns, rebase_shift; /* LEARNING (bundle.md, 15): the readout learns from corrections; 0: not rebased */
+    uint16_t step;                /* in 1/256 of the error a correction removes */
 } n3_resolver_t;
 
-/* A resolver's memory between ticks (about 2.3 KB, plus 254 bytes per sender it listens to). */
+/* A resolver's memory between ticks (about 4 KB, plus 254 bytes per sender it listens to). */
 typedef struct {
     uint32_t mark;
     n3_counters_t counters;
@@ -536,6 +545,11 @@ typedef struct {
     uint32_t known_at[N3_MAX_KNOWN_RESOLVERS];
     uint8_t n_known, active, has_announced, announced, decision, used;
     int32_t features[2 * N3_MAX_UNITS];
+    /* a reader's (arithmetic.md, 16e): its readout, rebasing statistics and the input of its last decision */
+    int32_t weights[N3_MAX_READER_WEIGHTS], bias[N3_MAX_CLASSES];
+    int32_t mean[N3_MAX_READER_FEATURES], deviation[N3_MAX_READER_FEATURES];
+    int16_t input[N3_MAX_READER_FEATURES];
+    uint8_t rebase_started;
 } n3_resolver_state_t;
 
 /* What one tick did. */
@@ -559,6 +573,11 @@ int n3_resolver_step(const n3_resolver_t *resolver, n3_resolver_state_t *state, 
                      n3_resolver_report_t *report);
 int n3_resolver_mute(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t sender_id);
 int n3_resolver_unmute(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t sender_id);
+/* A correction (arithmetic.md, 16e): `right` is the class the last decision should have been. Returns 1 when it changed
+ * the readout (only a mistake does), 0 when not; N3_ERR_MISSING for a resolver that does not learn, N3_ERR_ARGUMENT
+ * for a class it does not have. n3_resolver_wrong is a press saying "wrong" to an output of two classes. */
+int n3_resolver_correct(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t right);
+int n3_resolver_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state);
 void n3_resolver_card(const n3_resolver_t *resolver, const n3_resolver_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
 #ifdef __cplusplus

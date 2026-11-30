@@ -23,10 +23,10 @@ read it.
    input kinds a plug-in can serve (`front.md`, 7), and n³'s tools building the readers and the device from it.
 2. **The standard plug-ins that need no training** (4, 8.3): the leaky bank (built, below; the light probe of 21 Nov
    2026 covers both of the light's time scales), then random features, both with `propose`; the standard samplers.
-3. **The reader** (6.2, 8.4): rebasing of each sender's units by running statistics over a window far shorter than
-   a day, natural refitted each night from its corrections (decision 36; corrections on mistakes alone where nothing
-   can be kept across nights), newcomers taken up on their first night (decision 35), one reader per declared output.
-   The reader per LED learns from presses this way.
+3. **The reader** (6.2, 8.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,
+   Done); still to come, the reader's state kept across restarts (n³ says how it is saved and restored, the port or
+   project stores it), natural refitted each night from its corrections (decision 36), and newcomers taken up on
+   their first night (decision 35).
 4. **Relations, re-expressed** (5.2-5.3, 8.5): one primitive for every relation; peer deviation (identity) and
    cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector
@@ -46,6 +46,15 @@ queue when a second board needs it); the stuck rule with a stuck time and a rest
 (light-habit `docs/data.md`); live view and recording over USB.
 
 ## Done since the scope was set
+
+**The reader, learning from corrections on its mistakes** (30 Nov 2026, Architecture 6.2; `arithmetic.md`, 16e;
+`bundle.md`, 15): a resolver whose bundle has LEARNING reads its features through running statistics (the rebase
+shift, 0 for none) and corrects its readout on a mistake only, by a normalised step of the error toward the right
+class, in integers, Python and C bit for bit (`reader_v1`). A press says "wrong" to an output of two classes.
+`build.reader_parts` builds a reader per output from the deployment: its classes, its rebasing from `outputs.rebase_s`
+(0: not rebased), an empty readout over the nodes it hears; the step is the project's. A device's components now
+hear its heartbeat the tick after (16c), so a reader on its node's device keeps a silent node fresh; every earlier
+vector set is unchanged.
 
 **A node built from a deployment file, and a node without a head** (30 Nov 2026, Architecture 3; `deployment.md`,
 "Derived settings"; `bundle.md`, 5): `build.node_parts` builds a node for a stated input from the front, encoding and

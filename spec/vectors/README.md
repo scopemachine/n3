@@ -72,7 +72,7 @@ Given: `ops.bin`, `heard.bin`. Settings: `mute` = 2, `device` = 60.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
-| `ops.bin` | uint8 | 360 | Before the tick: 0 nothing, 3 mute the sender in `mute`, 5 unmute it |
+| `ops.bin` | uint8 | 360 | Before the tick: 0 nothing, 3 mute the sender in `mute`, 5 unmute it (6, a press, is reader_v1's) |
 | `heard.bin` | uint8 | 360 × 4 × 140 | Message slots, as in node_v1; slot 3 holds resolver 20's messages where it has one, else the peers' device heartbeat |
 | `out.bin` | uint8 | 360 × 140 | The device's transmission as a slot: a decision (24), the device's heartbeat (27) or nothing |
 | `report.bin` | uint8 | 360 × 20 | decision (255: none), role (1: active), senders used, sent kind; the 16-byte resolver card |
@@ -137,3 +137,25 @@ Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 77 (no tick mute
 | `heard.bin` | uint8 | 360 × 1 × 140 | One message slot, as in node_v1: the stranger's ports message at ticks 3, 10, 17 … |
 | `out.bin` | uint8 | 360 × 140 | The device's transmission as a slot: the node's ports message, the device's heartbeat or nothing |
 | `report.bin` | uint8 | 360 × 36 | As in node_v1 |
+
+## reader_v1
+
+One reader (sender 25, task 1: a resolver that learns, `arithmetic.md`, 16e) of a light node, for 600 ticks. The
+node is node_state_v1's leaky bank without a head (sender 4), built on this set's own light. The reader starts from an
+empty two-class readout, rebases its input at shift 8 and takes half steps (128 of 256). It was run on the node's
+device (40), so it heard the node's ports messages the same tick and the device's heartbeat the tick after (16c),
+which keeps the node fresh while it is silent. The presses are a user's who wants the LED on (class 1) while the
+light is below 100: when the reader was wrong, a press came before the next tick with a chance of 0.2. The reader
+reads "off" until the first press at tick 10, and is right on every tick of the last third. The inputs are
+procedural, so the set is shared under the spec's licence.
+
+The replay runs the reader on a device of its own (60) and gives it what it heard on device 40.
+
+Given: `ops.bin`, `heard.bin`. Settings: `mute` = 4 (no tick mutes), `device` = 60.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 6 a press ("wrong" to the last decision: `n3_resolver_wrong`) |
+| `heard.bin` | uint8 | 600 × 2 × 140 | Message slots, as in node_v1: the node's ports message of the tick, the node's device heartbeat of the tick before |
+| `out.bin` | uint8 | 600 × 140 | The device's transmission as a slot: a decision (24), the device's heartbeat (27) or nothing |
+| `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |

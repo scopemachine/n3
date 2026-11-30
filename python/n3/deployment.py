@@ -57,9 +57,14 @@ class Input(Stated):
 
 
 @dataclass(frozen=True)
-class Output:
+class Output(Stated):
     name: str
     classes: tuple
+    rebase_s: float = None
+
+    @property
+    def _prefix(self):
+        return f"outputs.{self.name}."
 
 
 @dataclass(frozen=True)
@@ -200,8 +205,9 @@ def _input(table):
 
 def _output(table):
     name = _text(table, "name", "outputs.")
-    return Output(name=name, classes=_texts(table, "classes", f"outputs.{name}.", at_least=2, at_most=255,
-                                            required=True))
+    where = f"outputs.{name}."
+    return Output(name=name, classes=_texts(table, "classes", where, at_least=2, at_most=255, required=True),
+                  rebase_s=_number(table, "rebase_s", where, zero=True))
 
 
 def _feedback(table):
@@ -264,11 +270,16 @@ def _text(table, key, where):
 
 
 def _positive(table, key, where):
+    return _number(table, key, where, zero=False)
+
+
+def _number(table, key, where, zero):
     value = table.get(key)
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-        raise ValueError(f"{where}{key} must be a positive number, not {value!r}")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or (value == 0 and not zero):
+        raise ValueError(f"{where}{key} must be a {'number of at least 0' if zero else 'positive number'}, "
+                         f"not {value!r}")
     return value
 
 

@@ -10,6 +10,7 @@ import numpy as np
 from n3.bundle import read_bundle, write_bundle
 from n3.message import (KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, PORT_IDS, RADIO_FRAME_BYTES,
                         SENDER_RESOLVER, Header, parse_message)
+from n3.reader import Readout
 from n3.receiver import decide, pool
 from n3.rhythm import (DECISION_BYTES, Counters, ResolverCard, build_decision, parse_decision, parse_heartbeat,
                        senders_alive)
@@ -26,17 +27,18 @@ class ResolverParts:
     """Everything a resolver's bundle holds: whom it listens to and its readout, and its own settings."""
     receiver: object                    # Receiver, with C > 0 classes
     policy: object                      # ResolverPolicy
+    learning: object = None             # Learning: the readout learns from corrections (section 16e), the reader
 
 
 def to_bundle(parts):
-    return write_bundle(receiver=parts.receiver, resolver=parts.policy)
+    return write_bundle(receiver=parts.receiver, resolver=parts.policy, learning=parts.learning)
 
 
 def from_bundle(data):
     bundle = read_bundle(data)
     if bundle.receiver is None or bundle.resolver is None:
         raise ValueError("a resolver bundle holds RECEIVER and RESOLVER sections")
-    return ResolverParts(bundle.receiver, bundle.resolver)
+    return ResolverParts(bundle.receiver, bundle.resolver, bundle.learning)
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,9 @@ class Resolver:
         self.decision, self.used = NO_DECISION, 0
         self._tables = {t.sender_id: t for t in parts.receiver.senders}
         self._kept, self._heard_at, self._known = {}, {}, {}   # sender -> codes; sender -> tick; resolver -> tick
+        self.readout = None if parts.learning is None else Readout(parts.receiver.weights, parts.receiver.bias,
+                                                                   parts.learning)
+        self._input = None                                      # the input of the last decision (section 16e)
 
     # --- maintenance -------------------------------------------------------------------------------------------
 
@@ -74,6 +79,23 @@ class Resolver:
     def unmute(self, sender_id):
         self._listened(sender_id)
         self.muted.discard(sender_id)
+
+    def correct(self, right):
+        """A correction (section 16e): `right` is the class the last decision should have been. True when it changed
+        the readout: only a mistake does."""
+        if self.readout is None:
+            raise ValueError("this resolver does not learn: its bundle has no LEARNING section")
+        if not 0 <= right < self.parts.receiver.weights.shape[1]:
+            raise ValueError(f"class {right} is not one of the resolver's")
+        return self.decision != NO_DECISION and self.readout.correct(self._input, self.decision, right)
+
+    def wrong(self):
+        """A press saying the last decision was wrong: for two classes, the other one is right."""
+        if self.readout is None:
+            raise ValueError("this resolver does not learn: its bundle has no LEARNING section")
+        if self.parts.receiver.weights.shape[1] != 2:
+            raise ValueError("'wrong' names the right class only for an output of two classes")
+        return self.decision != NO_DECISION and self.correct(1 - self.decision)
 
     def _listened(self, sender_id):
         if sender_id not in self._tables:
@@ -129,7 +151,7 @@ class Resolver:
         self._hear(heard)
         fresh = {s: row for s, row in self._kept.items() if s not in self.muted and self._fresh(self._heard_at.get(s))}
         receiver, me = self.parts.receiver, self.parts.policy.sender_id
-        self.decision = int(decide(receiver, pool(receiver, fresh))[0][0]) if fresh else NO_DECISION
+        self.decision = self._decide(pool(receiver, fresh)[0]) if fresh else NO_DECISION
         self.used = len(fresh)
         active = not any(s < me and self._fresh(t) for s, t in self._known.items())
         due = active and self.decision != NO_DECISION and (self.decision != self.decision_sent or not self.active)
@@ -140,6 +162,13 @@ class Resolver:
             out = build_decision(header, self.card())
         return ResolverReport(self.decision, ROLE_ACTIVE * active, self.used, SENT_DECISION if out else SENT_NOTHING,
                               self.card().pack(), out)
+
+    def _decide(self, features):
+        """Section 7's readout, or the reader's (section 16e), which keeps the input it decided on."""
+        if self.readout is None:
+            return int(decide(self.parts.receiver, features[None])[0][0])
+        self._input = self.readout.input(features)
+        return self.readout.decide(self._input)
 
     def card(self):
         p = self.parts.policy

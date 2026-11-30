@@ -4,7 +4,7 @@ import pytest
 from n3.alarm import AlarmParams
 from n3.deployment import NotStated, parse
 from n3.derive import (HOLD_MIN, STUCK_TICKS_MAX, WINDOW_MIN, Stuck, alarm_for_deployment, alarm_for_reaction,
-                       check_plugins, reader_learning, stuck_for_input, stuck_ticks, tick_s)
+                       check_plugins, reader_learning, rebase_shift, stuck_for_input, stuck_ticks, tick_s)
 
 FITTED = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)
 
@@ -132,6 +132,31 @@ def test_how_a_reader_learns_needs_what_its_device_keeps():
         reader_learning(parse(BOUNDARY.replace("kept_bytes = 131072\n", "")), "led-1")
     with pytest.raises(NotStated, match=r"devices.*reader"):
         reader_learning(parse(BOUNDARY.split("[[devices]]")[0]), "led-1")
+
+
+def with_rebase(seconds, tick_ms=100):
+    return parse(BOUNDARY.replace("[board]\n", f"[board]\ntick_ms = {tick_ms}\n")
+                 .replace('classes = ["off", "on"]', f'classes = ["off", "on"]\nrebase_s = {seconds}'))
+
+
+@pytest.mark.parametrize("seconds, shift", [(25.6, 8), (20, 8), (30, 8), (40, 9), (0.2, 1), (6553.6, 16), (0, 0)])
+def test_the_rebase_shift_makes_the_statistics_time_constant_about_the_stated_time(seconds, shift):
+    """2^r ticks of 0.1 s: 25.6 s is 256 ticks, shift 8; log2 rounds to the nearest shift."""
+    assert rebase_shift(with_rebase(seconds), "led-1") == shift
+
+
+@pytest.mark.parametrize("seconds", [0.1, 0.14, 10000])
+def test_a_rebase_time_the_bundle_cannot_hold_is_refused(seconds):
+    with pytest.raises(ValueError, match="rebase_s"):
+        rebase_shift(with_rebase(seconds), "led-1")
+
+
+def test_the_rebase_shift_needs_the_stated_time_and_the_tick():
+    with pytest.raises(NotStated, match=r"outputs\.led-1\.rebase_s"):
+        rebase_shift(parse(BOUNDARY.replace("[board]\n", "[board]\ntick_ms = 100\n")), "led-1")
+    with pytest.raises(NotStated, match="tick_ms"):
+        rebase_shift(parse(BOUNDARY.replace('classes = ["off", "on"]', 'classes = ["off", "on"]\nrebase_s = 60')),
+                     "led-1")
 
 
 def test_the_plugins_a_project_offers_must_be_in_the_runtime():

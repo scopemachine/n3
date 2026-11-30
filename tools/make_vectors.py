@@ -19,6 +19,8 @@
   node_state_v1  360 ticks of one light node (sender 4) whose front keeps a state (a leaky bank): its canaries are
                sequences, a check at 100 leaves the front's state alone, a rollback at 200 starts the shadow fresh,
                and a check at 250 runs through the shadow
+  reader_v1    600 ticks of a reader (a resolver that learns, sender 25) of a headless light node: rebased, half
+               steps, presses when it is wrong about "on while dim"
 """
 import datetime
 import os
@@ -30,8 +32,9 @@ import numpy as np
 import data
 from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
-from n3.calibration import publish
-from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, liveness_events,
+from n3.calibration import publish, table_of
+from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, OP_WRONG,
+                            heard_messages, liveness_events,
                             run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
 from n3.plugins import leaky_bank
@@ -39,11 +42,13 @@ from n3.plugins.conv import CONV, ConvLayer, ConvParams, export_node, quantise
 from n3.maintain import canary_drift
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
 from n3.policy import ResolverPolicy
-from n3.resolver import ResolverParts, to_bundle as resolver_bundle
+from n3.device import Device
+from n3.reader import Learning
+from n3.resolver import Resolver, ResolverParts, to_bundle as resolver_bundle
 from n3.rhythm import Entry, NodeCard, ResolverCard, build_decision, build_heartbeat
 from n3.node import assemble_node, build_node, node_codes, node_messages
-from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
-from n3.runtime import to_bundle
+from n3.receiver import Receiver, SenderTable, fit_readout, pool, quantise_readout, sender_table
+from n3.runtime import NodeRuntime, to_bundle
 
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors"
 EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS, VERSION = 2000, 5000, 56, 0.1, (1, 2), 1
@@ -361,6 +366,54 @@ def node_state_set():
     assert (flags[STATE_ROLLBACK_AT:] & 16).all()                                     # on the shadow from the rollback
 
 
+# --- a reader: a resolver that learns from corrections (arithmetic.md, 16e) ----------------------------------------
+
+READER_ID, READER_SHIFT, READER_STEP, READER_PRESS, READER_DIM, READER_TICKS = 25, 8, 128, 0.2, 100, 600
+
+
+def reader_set():
+    rng = np.random.default_rng(7)
+    bank = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*STATE_SHIFTS))
+    experience = light(EXPERIENCE, rng)
+    node = build_node(bank, leaky_bank.port_segments(bank), experience)
+    node_parts = assemble_node(node, experience, None, NODE_ID, SENDER_NODE, alarm=NODE_ALARM)
+    inputs = light(READER_TICKS, rng)
+    table = SenderTable(NODE_ID, 0, *table_of(node_parts.calibration))
+    units = len(table.gain)
+    parts = ResolverParts(Receiver((table,), np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+                          ResolverPolicy(READER_ID, TASK, 20, 20), Learning(READER_SHIFT, READER_STEP))
+    # The node and its reader on one device, as a project hosts them. The user wants the LED on while the light is dim
+    # and presses, with a chance a tick, when it is wrong; the set gives the reader what it heard there (the node's
+    # message of the tick, the device's heartbeat of the tick before) and the presses as ops.
+    wish, resolver = (inputs[:, 0, 0] < READER_DIM).astype(int), Resolver(parts)
+    device = Device(NODE_DEVICE, nodes=[NodeRuntime(node_parts)], resolvers=[resolver])
+    ops, messages, beats, decided = np.zeros(READER_TICKS, np.uint8), [], [b""], []
+    for t, x in enumerate(inputs):
+        if t and resolver.decision not in (255, wish[t - 1]) and rng.random() < READER_PRESS:
+            ops[t] = OP_WRONG
+            resolver.wrong()
+        tick = device.step({NODE_ID: x})
+        messages.append(tick.nodes[NODE_ID].out)
+        beats.append(tick.heartbeat)
+        decided.append(resolver.decision)
+    heard = np.stack([slots(messages), slots(beats[:-1])], 1)
+    bundles, given = {"resolver.n3b": resolver_bundle(parts)}, {"ops": ops, "heard": heard}
+    settings = {"mute": NODE_ID, "device": RESOLVER_DEVICE}
+    write_vectors(OUT / "reader_v1", "resolver", given, settings, bundles, provenance(
+        data="procedural (tools/make_vectors.py, light)",
+        reader=f"rebase shift {READER_SHIFT}, step {READER_STEP}/256, from an empty readout; presses (op 6) when wrong "
+               f"about 'on while dim' (below {READER_DIM}), with a chance of {READER_PRESS} a tick",
+        node="a leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports "
+             "messages in slot 0, the device's heartbeat of the tick before in slot 1"))
+    decision = run_resolver(bundles, given, settings)["report"][:, 0]
+    assert decision.tolist() == decided                       # the replay hears what the reader heard on its device
+    right, first, third = decision == wish, int(np.argmax(ops == OP_WRONG)), READER_TICKS // 3
+    print(f"reader_v1: bundle {len(bundles['resolver.n3b']):,} B; {int((ops == OP_WRONG).sum())} presses, the first at "
+          f"tick {first}; right on {right[-third:].mean():.0%} of the last third", flush=True)
+    # It starts empty, reading "off" until a press, and ends following the wish.
+    assert first > 0 and not decision[:first].any() and 255 not in decided and right[-third:].mean() > 0.95
+
+
 if __name__ == "__main__":
     images, sounds = data.images(), data.sound()
     slice_set(images)
@@ -369,3 +422,4 @@ if __name__ == "__main__":
     conv_set(images, sounds)
     leaky_bank_set()
     node_state_set()
+    reader_set()

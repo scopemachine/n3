@@ -38,6 +38,7 @@ in its bundles.
 | `[[outputs]]` | table per output | the decisions the project wants | a reader per output |
 | `outputs.name` | text, required, unique | the name n³ hands the decision to the project under | finding it |
 | `outputs.classes` | list of 2 to 255 texts, required, unique | the decisions it can take | the reader's classes, in this order |
+| `outputs.rebase_s` | number ≥ 0 | about how long a level must last for the reader to take it as the new usual: slower changes are taken away, faster ones read; 0 when the level itself is what the output answers (not rebased) | the reader's rebase shift (`arithmetic.md`, 16e) |
 | `[[feedback]]` | table per source of corrections | what corrects which output | how its reader learns |
 | `feedback.output` | text, required: a stated output | the output it corrects | |
 | `feedback.from` | text, required | the name n³ receives the corrections from the project under (a button) | |
@@ -64,13 +65,15 @@ none. A plug-in the runtime does not offer is refused by `derive.check_plugins`,
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
 | How an output's reader learns | the `kept_bytes` of the device that decides it | natural when it is more than 0, corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
+| An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`) |
+| A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears and the step a correction takes | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback, and where its device keeps bytes for natural, not built yet; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); no head, the readers decide (`bundle.md`, 5; `build.node_parts`) |
 
 ## Planned: the rest of the project's boundary
 
 Decision 31: a project states its boundary and n³ builds the inside: the nodes (fronts from the plug-ins offered), a
 reader per output, the links, health and the membership; a project does not design, wire or train nodes. Read today
-and not yet used to build anything: outputs, feedback, health, devices and plug-ins (above). Still to come, each with
+and not yet used to build anything: `feedback.per_day`, health, the devices' budgets and the plug-ins (above). Still to come, each with
 the part of n³ that uses it:
 
 - the input kinds a plug-in can serve, and refusing an input that no offered plug-in takes (`front.md`, 7);
@@ -91,10 +94,12 @@ range = [0, 4095]
 [[outputs]]
 name = "led-1"
 classes = ["off", "on"]
+rebase_s = 0                      # on when dark: the light's level itself is what it answers
 
 [[outputs]]
 name = "led-2"
 classes = ["off", "on"]
+rebase_s = 0
 
 [[feedback]]
 output = "led-1"
@@ -126,10 +131,11 @@ The first project's file, abridged (light-habit `deployment.toml`):
 ```toml
 project = "light-habit"
 format = 0
+plugins = ["leaky-bank"]
 
 [board]
 target = "esp32s3"
-# tick_ms, worst_tick_ms: to measure with this project's bundles
+tick_ms = 100               # n³'s default tick: a press shows on its LED within 100 ms
 
 [needs]
 # reaction_s: to state
@@ -137,8 +143,28 @@ target = "esp32s3"
 [[inputs]]
 name = "light"
 kind = "photoresistor"
-gpio = 8                    # the project's own key: n³ leaves it alone
 range = [0, 4095]
 rest = [0, 5]               # the soak's night read a constant 0 for up to 40 minutes
 stuck_after_s = 300         # serial-experiments lift-your-skinny-fingers, stage 1
+
+[[outputs]]
+name = "led-1"
+classes = ["off", "on"]
+rebase_s = 0                # on when dark: the light's level itself is what it answers
+
+[[feedback]]
+output = "led-1"
+from = "button-1"           # its pin is the firmware's, not n³'s
+# per_day: to state
+
+# led-2 and button-2: the same
+
+[[devices]]
+name = "smart-lights"
+inputs = ["light"]
+outputs = ["led-1", "led-2"]
+kept_bytes = 0              # corrections on mistakes alone
+
+[resolver]                  # the project's own table: n³ leaves it alone
+checkpoint_after_s = 172800
 ```

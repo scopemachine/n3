@@ -78,10 +78,12 @@ BOUNDARY = LIGHT.replace("format = 0\n", 'format = 0\nplugins = ["conv"]\n') + "
 [[outputs]]
 name = "led-1"
 classes = ["off", "on"]
+rebase_s = 600
 
 [[outputs]]
 name = "led-2"
 classes = ["off", "on"]
+rebase_s = 0
 
 [[feedback]]
 output = "led-1"
@@ -105,7 +107,8 @@ kept_bytes = 131072
 def test_a_project_states_its_boundary():
     d = parse(BOUNDARY)
     assert d.plugins == ("conv",)
-    assert [(o.name, o.classes) for o in d.outputs] == [("led-1", ("off", "on")), ("led-2", ("off", "on"))]
+    assert [(o.name, o.classes, o.rebase_s) for o in d.outputs] == [("led-1", ("off", "on"), 600),
+                                                                    ("led-2", ("off", "on"), 0)]
     fb, = d.feedback
     assert (fb.output, fb.source, fb.per_day) == ("led-1", "button-1", 3)
     assert (d.health.report, d.health.commissioning_s) == ("usb-log", 604800)
@@ -118,6 +121,7 @@ def test_a_project_states_its_boundary():
 def test_a_boundary_not_stated_is_absent():
     d = parse(LIGHT)
     assert d.plugins is None and d.outputs == () and d.feedback == () and d.devices is None
+    assert parse(BOUNDARY.replace("rebase_s = 600\n", "")).output("led-1").rebase_s is None
     assert d.health.report is None and d.health.commissioning_s is None
     with pytest.raises(NotStated, match=r"health\.commissioning_s.*baseline"):
         d.health.require("commissioning_s", "each node's healthy baseline")
@@ -136,12 +140,14 @@ def test_a_device_may_keep_nothing_across_nights():
 @pytest.mark.parametrize("change, message", [
     (('plugins = ["conv"]', 'plugins = ["conv", "conv"]'), "plugins"),
     (('plugins = ["conv"]', 'plugins = ["no spaces"]'), "plug-in name"),
-    (('classes = ["off", "on"]\n\n[[outputs]]', 'classes = ["off"]\n\n[[outputs]]'), "classes"),
-    (('classes = ["off", "on"]\n\n[[outputs]]', 'classes = ["on", "on"]\n\n[[outputs]]'), "classes"),
+    (('classes = ["off", "on"]\nrebase_s = 600', 'classes = ["off"]\nrebase_s = 600'), "classes"),
+    (('classes = ["off", "on"]\nrebase_s = 600', 'classes = ["on", "on"]\nrebase_s = 600'), "classes"),
     (('name = "led-2"', 'name = "led-1"'), "led-1"),
     (('output = "led-1"', 'output = "led-3"'), "led-3"),
     (('from = "button-1"', 'from = ""'), "from"),
     (("per_day = 3", "per_day = 0"), "per_day"),
+    (("rebase_s = 600", "rebase_s = -1"), "rebase_s"),
+    (("rebase_s = 600", 'rebase_s = "ten minutes"'), "rebase_s"),
     (("commissioning_s = 604800", 'commissioning_s = "a week"'), "commissioning_s"),
     (('inputs = ["light"]', 'inputs = ["sound"]'), "sound"),
     (('outputs = ["led-1", "led-2"]', 'outputs = ["led-1"]'), "led-2"),

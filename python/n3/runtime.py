@@ -26,6 +26,7 @@ from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_FRONT, FL
                        FLAG_STUCK, Counters, NodeCard, senders_alive)
 
 SENT_NOTHING, SENT_PORTS = 0, KIND_PORTS
+NO_CLASS = 255                      # the class of a node without a head: its readers decide (arithmetic.md, 10)
 VALID_PEER, VALID_CROSS = 1, 2
 PEER_GROUP, PARTNER_GROUP = 0, 1
 ALARM_NOVELTY, ALARM_PEER, ALARM_CROSS = 0, 1, 2
@@ -39,7 +40,7 @@ class NodeParts:
     front: Front
     ports: tuple
     calibration: Published          # what the node publishes; its own table derives from it
-    head: Head
+    head: Head                      # None: a node whose readers decide (bundle.md, 5)
     policy: Policy
     novelty: Novelty
     alarms: tuple                   # AlarmParams: novelty, peer deviation, cross-modal distance
@@ -88,6 +89,8 @@ class NodeRuntime:
     def __init__(self, parts):
         if len(parts.alarms) != 3:
             raise ValueError("a node has three alarms: novelty, peer deviation, cross-modal distance")
+        if parts.head is None and parts.canaries is not None:
+            raise ValueError("canaries are read through a head, and this node has none (bundle.md, 5)")
         self.parts = parts
         self.table = SenderTable(parts.policy.sender_id, PEER_GROUP, *table_of(parts.calibration))
         if parts.peers is not None and parts.peers.weights.shape[1] > 0:
@@ -306,6 +309,13 @@ class NodeRuntime:
     def _wants_ports(self, z, cls):
         return self.z_sent is None or squared_change(z, self.z_sent) > self.parts.policy.change_threshold or cls != self.class_sent
 
+    def _decide(self, units):
+        """The node's own class and confidence (section 10); none without a head."""
+        head = self.parts.head
+        if head is None:
+            return NO_CLASS, 0
+        return (int(v[0]) for v in read_head(head, head_logits(head, port_units(self.front, units, head.port)))[:2])
+
     def sense(self, x_u8):
         """Steps 1-4 of the tick and the send decision. Returns the ports message the node sends this tick (b"" if
         none): the only transmission its peers listen to."""
@@ -318,7 +328,7 @@ class NodeRuntime:
         self._check_input(x_u8)
         codes = np.hstack([encode_codes(port, u) for port, u in zip(parts.ports, units)])
         z = standardise(self.table, codes)[0]
-        cls, confidence = (int(v[0]) for v in read_head(parts.head, head_logits(parts.head, port_units(self.front, units, parts.head.port)))[:2])
+        cls, confidence = self._decide(units)
         score = novelty(parts.novelty, z)
         out, sent, fired = b"", SENT_NOTHING, 0
         if self._wants_ports(z, cls):

@@ -314,4 +314,6 @@ def read_bundle(data):
             parts[name] = read(_Reader(payload, parts.get("front")))
     if parts.get("front") is not None and parts.get("shadow") is not None:
         _check_shadow(parts["front"], parts["shadow"])
+    if parts.get("canaries") is not None and parts.get("head") is None:
+        raise ValueError("bundle: canaries are read through a head, and this node has none (bundle.md, 5)")
     return Bundle(**parts)

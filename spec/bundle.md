@@ -132,6 +132,9 @@ Senders of one group have the same d. The number of features F is the sum of d o
 
 ## 5. HEAD (tag 4)
 
+Optional in a node. A node without a head leaves its decisions to the readers of its codes (decision 26): it has no
+class of its own and keeps no canaries, so a bundle with CANARIES and no HEAD is refused (`arithmetic.md`, 10).
+
 | Size | Field |
 | --- | --- |
 | 1 | classes C |

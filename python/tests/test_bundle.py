@@ -250,3 +250,13 @@ def test_canaries_of_several_steps_need_a_front_that_keeps_a_state():
     canaries = Canaries(np.zeros((4, h, w), np.uint8), np.zeros((2, 3), np.uint8), steps=2)
     with pytest.raises(ValueError, match="state"):
         read_bundle(write_bundle(front=front, canaries=canaries))
+
+
+# --- a node without a head (bundle.md, 5) -------------------------------------------------------------------------
+
+def test_a_node_without_a_head_reads_back_without_one_and_keeps_no_canaries():
+    parts, _ = bank_demo()
+    back = from_bundle(to_bundle(replace(parts, head=None, canaries=None)))
+    assert back.head is None and back.canaries is None and back.front == parts.front
+    with pytest.raises(ValueError, match="head"):
+        read_bundle(write_bundle(front=parts.front, canaries=parts.canaries))

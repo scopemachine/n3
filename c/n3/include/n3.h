@@ -406,6 +406,7 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
 #define N3_ALARM_CROSS 2
 #define N3_VALID_PEER 1
 #define N3_VALID_CROSS 2
+#define N3_NO_CLASS 255 /* the class of a node without a head (arithmetic.md, 10) */
 
 typedef struct {
     uint8_t count, n_classes, threshold;
@@ -432,6 +433,7 @@ typedef struct {
     uint16_t stuck_ticks;          /* identical input ticks that mean stuck; 0 = heartbeat_ticks (arithmetic.md, 12b) */
     uint8_t rest_low, rest_high;   /* the input bytes at which the sensor rests; none when rest_low > rest_high */
     uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
+    uint8_t has_head; /* 0: its readers decide; class 255, confidence 0, no canaries (bundle.md, 5) */
     uint8_t has_shadow, has_peers, has_projections, has_canaries;
     uint8_t kept_slot[N3_MAX_SENDERS]; /* listening sender index -> its kept-message slot, or N3_NOT_KEPT */
 } n3_node_t;

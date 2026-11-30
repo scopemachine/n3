@@ -496,6 +496,31 @@ static void test_canaries_of_several_steps_need_a_front_that_keeps_a_state(void)
     CHECK(n3_node_open(&twin, changed, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
 }
 
+/* bundle.md, 5: a node without a head leaves its decisions to its readers, and keeps no canaries. */
+static void test_a_node_without_a_head_has_no_class_and_keeps_no_canaries(void)
+{
+    static uint32_t words[1024];
+    static uint8_t scratch[256], out[SLOT];
+    uint8_t *changed = (uint8_t *)words, value = 90;
+    const uint8_t *payload;
+    size_t payload_len, written = 0;
+    n3_report_t report;
+
+    memcpy(changed, state_bundle, state_bundle_len);
+    CHECK(n3_bundle_section(changed, state_bundle_len, N3_TAG_HEAD, &payload, &payload_len) == N3_OK);
+    changed[(size_t)(payload - changed) - 8] = 99; /* the HEAD section under a tag nobody reads */
+    CHECK(n3_node_open(&twin, changed, state_bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE); /* canaries left */
+    CHECK(n3_bundle_section(changed, state_bundle_len, N3_TAG_CANARIES, &payload, &payload_len) == N3_OK);
+    changed[(size_t)(payload - changed) - 8] = 98;
+    CHECK(n3_node_open(&twin, changed, state_bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(!twin.has_head && !twin.has_canaries);
+    n3_node_start(&twin, &twin_state);
+    CHECK(n3_node_step(&twin, &twin_state, &value, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+                       &report) == N3_OK);
+    CHECK(report.cls == 255 && report.confidence == 0 && report.sent == N3_KIND_PORTS && written > 4 && out[4] == 0);
+    CHECK(n3_node_check_canaries(&twin, &twin_state, scratch, sizeof scratch) == N3_ERR_MISSING);
+}
+
 int main(int argc, char **argv)
 {
     int k;
@@ -527,5 +552,6 @@ int main(int argc, char **argv)
     test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass();
     test_a_front_starts_fresh_when_it_becomes_active_and_canaries_leave_it_alone();
     test_canaries_of_several_steps_need_a_front_that_keeps_a_state();
+    test_a_node_without_a_head_has_no_class_and_keeps_no_canaries();
     return report("test_node");
 }

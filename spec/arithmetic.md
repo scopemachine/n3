@@ -162,6 +162,10 @@ the rule of section 7. Below, `z` is that vector, in 1/64 of a unit's spread.
 The head reads the units u of one port: the port its bundle names (`bundle.md`, HEAD), or the front's first port.
 Its units d are that port's.
 
+A node without a head (`bundle.md`, 5) has no class: its class is 255 and its confidence 0 wherever they appear. Its
+send policy sends on change alone (section 11), and it keeps no canaries (section 14), whose drift is read through
+the head.
+
 ```
 logit[c] = bias[c] + Σ over units j of weight[j][c] × u[j]        (int32; weights int8, bias int32)
 class    = the lowest c with the largest logit
@@ -191,7 +195,7 @@ largest shift for which prob_mult fits uint16.
 
 ```
 first tick:                               send
-D = Σ (z[j] − z_sent[j])²   (int32);     send if D > T or class ≠ class_sent
+D = Σ (z[j] − z_sent[j])²   (int32);     send if D > T or class ≠ class_sent (a node without a head: D > T)
 on send:                                  z_sent = z; class_sent = class
 ```
 
@@ -391,7 +395,7 @@ s for a microphone between utterances) made one quiet neighbour of a dead node l
 In this order: (0) a canary check, when one is due (section 14). (1) The tick counter t (from 0) gives the trace id
 `t mod 65536`; uptime becomes t + 1.
 (2) Front (its units checked, section 4; a front's state after the step kept only when they pass, `front.md`, 6),
-codes, z; the input check (section 12b). (3) Head. (4) Novelty; its alarm
+codes, z; the input check (section 12b). (3) Head, if the node has one. (4) Novelty; its alarm
 takes the value **only on ticks where (6) sends a ports message** (the send decision depends only on z, the class and the policy's state, so it can
 be taken first). (5) Listening: the messages heard this tick update the kept peer messages (section 12); peer
 deviation (on ticks with a ports message) and cross-modal distance with their alarms, when they have a value. Muted

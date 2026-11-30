@@ -152,7 +152,7 @@ static int open_canaries(n3_node_t *node, const uint8_t *bundle, size_t len)
         return status;
     }
     f = n3_take(&c, 4, 4);
-    if (f == NULL || f[0] == 0 || f[1] != node->head.n_classes) {
+    if (f == NULL || f[0] == 0 || !node->has_head || f[1] != node->head.n_classes) { /* read through the head */
         return N3_ERR_BUNDLE;
     }
     canaries->count = f[0];
@@ -283,7 +283,7 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_pl
     memset(node, 0, sizeof *node);
     if ((status = n3_front_open(&node->front, plugins, bundle, len, N3_TAG_FRONT)) != N3_OK ||
         (status = n3_ports_open(&node->ports, bundle, len)) != N3_OK ||
-        (status = n3_head_open(&node->head, bundle, len, &node->front)) != N3_OK ||
+        (status = optional(n3_head_open(&node->head, bundle, len, &node->front), &node->has_head)) != N3_OK ||
         (status = open_policy(node, bundle, len)) != N3_OK ||
         (status = n3_calibration_open(&node->calibration, bundle, len)) != N3_OK ||
         (status = open_novelty(&node->novelty, bundle, len)) != N3_OK ||
@@ -979,7 +979,7 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
         state->z[j] = (int16_t)n3_standardise(state->codes[j], node->gain[j], node->offset[j]);
     }
     memset(report, 0, sizeof *report);
-    report->cls = (uint8_t)n3_head_read(&node->head, units, NULL, &report->confidence);
+    report->cls = node->has_head ? (uint8_t)n3_head_read(&node->head, units, NULL, &report->confidence) : N3_NO_CLASS;
     report->novelty = n3_novelty(&node->novelty, state->z);
     sends_ports = wants_ports(node, state, report);
     if (node->has_peers) {

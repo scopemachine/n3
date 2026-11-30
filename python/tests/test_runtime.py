@@ -497,3 +497,23 @@ def test_a_failed_check_rolls_back_to_a_shadow_that_starts_fresh():
     classes = [runtime.step(x).cls for x in stream]
     assert runtime.on_shadow and runtime.canary_drift > parts.canaries.threshold
     assert classes == classes_of(parts, parts.front, stream)
+
+
+# --- a node without a head: its readers decide (bundle.md, 5; arithmetic.md, 10) -------------------------------------
+
+def test_a_node_without_a_head_has_no_class_and_sends_on_change_alone():
+    parts, _ = bank_demo()
+    headless = replace(parts, head=None, canaries=None)
+    runtime, stream = NodeRuntime(headless), light(120, seed=8)
+    reports = [runtime.step(x) for x in stream]
+    assert {(r.cls, r.confidence) for r in reports} == {(255, 0)}
+    assert all(parse_message(r.out)[0].confidence == 0 for r in reports if r.sent == SENT_PORTS)
+    never = NodeRuntime(replace(headless, policy=replace(parts.policy, change_threshold=2 ** 32 - 1)))
+    assert [never.step(x).sent for x in stream] == [SENT_PORTS] + [SENT_NOTHING] * (len(stream) - 1)
+    assert runtime.front_state == step_front(parts.front, stream, start_front(parts.front))[1]
+
+
+def test_canaries_need_a_head_to_be_read_through():
+    parts, _ = bank_demo()
+    with pytest.raises(ValueError, match="head"):
+        NodeRuntime(replace(parts, head=None))

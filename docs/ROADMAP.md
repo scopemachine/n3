@@ -19,8 +19,8 @@ read it.
 
 ## Now
 
-1. **The project boundary** (3, 8.2): read and checked (below, Done); still to come, the input kinds a plug-in can
-   serve (`front.md`, 7), with the leaky bank, and n³'s tools building a node, its reader and its device from it.
+1. **The project boundary** (3, 8.2): read and checked, and a node built from it (below, Done); still to come, the
+   input kinds a plug-in can serve (`front.md`, 7), and n³'s tools building the readers and the device from it.
 2. **The standard plug-ins that need no training** (4, 8.3): the leaky bank (built, below; the light probe of 21 Nov
    2026 covers both of the light's time scales), then random features, both with `propose`; the standard samplers.
 3. **The reader** (6.2, 8.4): rebasing of each sender's units by running statistics over a window far shorter than
@@ -46,6 +46,13 @@ queue when a second board needs it); the stuck rule with a stuck time and a rest
 (light-habit `docs/data.md`); live view and recording over USB.
 
 ## Done since the scope was set
+
+**A node built from a deployment file, and a node without a head** (30 Nov 2026, Architecture 3; `deployment.md`,
+"Derived settings"; `bundle.md`, 5): `build.node_parts` builds a node for a stated input from the front, encoding and
+experience its project gives: codes and calibration, the stuck rule, the heartbeat period from the tick, the alarm from
+the reaction time (or one the builder chooses knowingly). A node's head is optional: without one it has no class,
+sends on change alone and keeps no canaries, and the readers of its codes decide. On the board: light-habit's light
+node, built so from its file and recordings, runs on n³'s runtime every 100 ms.
 
 **Fronts that keep a state, and the leaky bank** (29 Nov 2026, Architecture 4, 8.3; `front.md`, 6;
 `plugins/leaky-bank.md`): n³ holds a front's state with the node's, starts it fresh when the front becomes active

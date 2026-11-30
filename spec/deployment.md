@@ -64,6 +64,7 @@ none. A plug-in the runtime does not offer is refused by `derive.check_plugins`,
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
 | How an output's reader learns | the `kept_bytes` of the device that decides it | natural when it is more than 0, corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
+| A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); no head, the readers decide (`bundle.md`, 5; `build.node_parts`) |
 
 ## Planned: the rest of the project's boundary
 

@@ -74,10 +74,11 @@ def _typical(scores):
 def assemble_node(node, experience_u8, head, sender_id, node_type, *, theta=DEFAULT_THETA,
                   heartbeat_ticks=DEFAULT_HEARTBEAT_TICKS, period_tenths=20, versions=(1, 0), peers=(), peer_views=None,
                   partner=None, alarm=AlarmParams(), preset_peer_levels=False, canary_inputs=None, canary_steps=1,
-                  shadow=None, head_port=0):
+                  shadow=None, head_port=0, stuck=None):
     """The parts of a node's bundle (n3.runtime.NodeParts).
 
-    head: float (w, b) on the real values of port `head_port` (0: the front's first). peers: [(sender id, Node)] of the node's own kind;
+    head: float (w, b) on the real values of port `head_port` (0: the front's first), or None for a node whose readers
+    decide (bundle.md, 5). stuck: the input's stuck rule (n3.derive.Stuck), or None for n³'s default. peers: [(sender id, Node)] of the node's own kind;
     peer_views: their inputs (n, peers, h, w) for the scenes of `experience_u8`, to scale the peer-deviation alarm
     and, with preset_peer_levels, to fit its level with everyone in and with each single peer left out.
     partner: (sender id, Node, own inputs, partner inputs) of co-occurring events, for the cross-modal projection.
@@ -113,11 +114,16 @@ def assemble_node(node, experience_u8, head, sender_id, node_type, *, theta=DEFA
             params = replace(alarm, shift=shifts[1])
             levels = (fit_level(deviation(), params),) + (tuple(fit_level(deviation((peer_id,)), params) for peer_id, _ in peers)
                                                           if len(peers) > 1 else ())
-    index = 0 if head_port == 0 else [p.port_id for p in node.front.declared.ports].index(head_port)
-    integer_head = replace(quantise_head(*head, unit_scales(node.segments[index])[:, None]), port=head_port)
+    integer_head = None
+    if head is not None:
+        index = 0 if head_port == 0 else [p.port_id for p in node.front.declared.ports].index(head_port)
+        integer_head = replace(quantise_head(*head, unit_scales(node.segments[index])[:, None]), port=head_port)
+    rule = {} if stuck is None else {"stuck_ticks": stuck.ticks, **({} if stuck.rest is None else
+                                                                   {"rest_low": stuck.rest[0], "rest_high": stuck.rest[1]})}
     return NodeParts(
         front=node.front, ports=node.ports, calibration=published, head=integer_head,
-        policy=Policy(sender_id, node_type, heartbeat_ticks, period_tenths, change_threshold(theta, z.shape[1]), *versions),
+        policy=Policy(sender_id, node_type, heartbeat_ticks, period_tenths, change_threshold(theta, z.shape[1]), *versions,
+                      **rule),
         novelty=fitted, alarms=tuple(replace(alarm, shift=s, levels=l) for s, l in zip(shifts, ((), levels, ()))),
         peers=listener, projections=projections, shadow=shadow,
         canaries=(record_canaries(node.front, integer_head, canary_inputs, steps=canary_steps)

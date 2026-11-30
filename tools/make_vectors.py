@@ -14,6 +14,11 @@
                resolver 20 of its task announces decisions at 150-159 and appears in a heartbeat at 190, so it
                stands by until 40 ticks after; peer 2 is muted at 250 and unmuted at 310.
   liveness_v1  heartbeats of four senders on two links over a jittery link: one sender dies, one link has an outage
+  conv_v1      the conv plug-in's own cases: blobs, inputs and units
+  leaky_bank_v1  the leaky bank's own cases, each a stream run in order from a fresh state
+  node_state_v1  360 ticks of one light node (sender 4) whose front keeps a state (a leaky bank): its canaries are
+               sequences, a check at 100 leaves the front's state alone, a rollback at 200 starts the shadow fresh,
+               and a check at 250 runs through the shadow
 """
 import datetime
 import os
@@ -29,13 +34,14 @@ from n3.calibration import publish
 from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, liveness_events,
                             run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
+from n3.plugins import leaky_bank
 from n3.plugins.conv import CONV, ConvLayer, ConvParams, export_node, quantise
 from n3.maintain import canary_drift
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
 from n3.policy import ResolverPolicy
 from n3.resolver import ResolverParts, to_bundle as resolver_bundle
 from n3.rhythm import Entry, NodeCard, ResolverCard, build_decision, build_heartbeat
-from n3.node import assemble_node, node_codes, node_messages
+from n3.node import assemble_node, build_node, node_codes, node_messages
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
 from n3.runtime import to_bundle
 
@@ -266,9 +272,100 @@ def conv_set(img, snd):
     print(f"conv_v1: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
 
 
+# --- a front that keeps a state (front.md, 6) ---------------------------------------------------------------------
+
+STATE_SHIFTS, STATE_SHADOW = ((1, 3, 5, 7), (4,)), ((2, 4, 6, 8), (5,))
+STATE_CHECK_AT, STATE_ROLLBACK_AT, STATE_SHADOW_CHECK_AT, STATE_CANARY_STEPS = 100, 200, 250, 16
+
+
+def light(n, rng):
+    """A light sensor's bytes (n, 1, 1): levels held 20 to 120 ticks, reached by a switch or a slow change of 10 to
+    60 ticks, a fifth of them flickering; noise of 2 steps."""
+    out, level = [], 40.0
+    while len(out) < n:
+        target = rng.uniform(10, 230)
+        out.extend(np.linspace(level, target, (1 if rng.random() < 0.5 else int(rng.integers(10, 60))) + 1)[1:])
+        hold = np.full(int(rng.integers(20, 120)), target)
+        out.extend(hold + 25 * (np.arange(len(hold)) % 2) if rng.random() < 0.2 else hold)
+        level = target
+    return np.clip(np.rint(np.asarray(out[:n]) + 2 * rng.standard_normal(n)), 0, 255).astype(np.uint8).reshape(n, 1, 1)
+
+
+def leaky_bank_set():
+    rng = np.random.default_rng(4)
+    widest = leaky_bank.LeakyBankParams(tuple(int(v) for v in rng.integers(0, 17, 16)),
+                                        tuple(int(v) for v in rng.integers(0, 17, 4)))
+    extremes = np.repeat(np.array([255, 0, 255, 0, 128], np.uint8), [8, 24, 16, 4, 12])   # shift 16: a mean that only falls
+    cases = {"probe": (leaky_bank.probe_bank(0.1), light(800, rng)),
+             "two-means": (leaky_bank.LeakyBankParams((0, 16)), extremes.reshape(-1, 1, 1)),
+             "widest": (widest, rng.integers(0, 256, (300, 1, 1)).astype(np.uint8))}
+    cases = {name: (make_front(leaky_bank.LEAKY_BANK, params), x) for name, (params, x) in cases.items()}
+    write_plugin_vectors(OUT / "leaky_bank_v1", cases)
+    for name, (front, inputs) in cases.items():
+        units = np.hstack(run_front(front, inputs))
+        assert units.any() and len(np.unique(units)) > 10, name
+    assert np.hstack(run_front(*cases["two-means"])).max() == leaky_bank.LEVEL_TOP       # the largest value is reached
+    print(f"leaky_bank_v1: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
+
+
+def state_canaries(rng):
+    """Four canaries of STATE_CANARY_STEPS inputs: a lamp switched on, then off, steady light, a dusk."""
+    half = STATE_CANARY_STEPS // 2
+    on = np.repeat([40.0, 200.0], half)
+    levels = np.concatenate([on, on[::-1], np.full(STATE_CANARY_STEPS, 120.0), np.linspace(180, 60, STATE_CANARY_STEPS)])
+    noisy = levels + 2 * rng.standard_normal(len(levels))
+    return np.clip(np.rint(noisy), 0, 255).astype(np.uint8).reshape(-1, 1, 1)
+
+
+def state_head(front):
+    """Real-valued (w, b) on the change port: steady (class 0) until the fastest mean is about 100 input steps from
+    the slower ones in all, then brighter (1) when it is above them, darker (2) when below."""
+    k = len(front.params.shifts) - 1
+    w = np.zeros((2 * k, 3))
+    w[:, 0] = -1.0
+    w[:k, 1], w[k:, 1], w[:k, 2], w[k:, 2] = 1.0, -1.0, -1.0, 1.0
+    return w, np.array([100.0, 0.0, 0.0])
+
+
+def node_state_set():
+    rng = np.random.default_rng(5)
+    bank = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*STATE_SHIFTS))
+    shadow = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*STATE_SHADOW))
+    experience = light(EXPERIENCE, rng)
+    node = build_node(bank, leaky_bank.port_segments(bank), experience)
+    parts = assemble_node(node, experience, state_head(bank), NODE_ID, SENDER_NODE, alarm=NODE_ALARM,
+                          canary_inputs=state_canaries(rng), canary_steps=STATE_CANARY_STEPS, shadow=shadow,
+                          head_port=leaky_bank.PORT_CHANGE, versions=(2, 1))
+    parts = replace(parts, alarms=(replace(parts.alarms[0], calibrate=NOVELTY_CALIBRATE),) + parts.alarms[1:])
+    inputs = light(TICKS, rng)
+    stranger = node_messages(node, inputs, 77, SENDER_NODE)                          # a node it does not listen to
+    heard = slots([m if t % 7 == 3 else b"" for t, m in enumerate(stranger)])[:, None]
+    ops = np.zeros(TICKS, np.uint8)
+    ops[STATE_CHECK_AT], ops[STATE_ROLLBACK_AT], ops[STATE_SHADOW_CHECK_AT] = OP_CANARIES, OP_ROLLBACK, OP_CANARIES
+    bundles, given = {"node.n3b": to_bundle(parts)}, {"inputs": inputs, "ops": ops, "heard": heard}
+    settings = {"mute": 77, "device": NODE_DEVICE}
+    write_vectors(OUT / "node_state_v1", "node", given, settings, bundles, provenance(
+        data="procedural (tools/make_vectors.py, light)",
+        front=f"leaky-bank 1, shifts {STATE_SHIFTS[0]}, jitter {STATE_SHIFTS[1]}; shadow: shifts {STATE_SHADOW[0]}, "
+              f"jitter {STATE_SHADOW[1]}; head on the change port: steady, brighter, darker",
+        canaries=f"4 of {STATE_CANARY_STEPS} steps: a lamp on, off, steady light, a dusk",
+        alarm_rule=f"window 20, hold 10, 3 sd, calibrate 100 (novelty {NOVELTY_CALIBRATE})"))
+
+    report = run_node(bundles, given, settings)["report"]
+    classes, drift, flags = report[:, 0], report[:, 30], report[:, 31]
+    print(f"node_state_v1: bundle {len(bundles['node.n3b']):,} B; classes {np.bincount(classes, minlength=3).tolist()}; "
+          f"drift at {STATE_CHECK_AT} {drift[STATE_CHECK_AT]}, at {STATE_SHADOW_CHECK_AT} {drift[STATE_SHADOW_CHECK_AT]}",
+          flush=True)
+    assert set(classes.tolist()) == {0, 1, 2}                                         # steady, brighter and darker
+    assert drift[0] == drift[STATE_CHECK_AT] == 0 and not flags[STATE_ROLLBACK_AT - 1] & 16   # the live front passes
+    assert (flags[STATE_ROLLBACK_AT:] & 16).all()                                     # on the shadow from the rollback
+
+
 if __name__ == "__main__":
     images, sounds = data.images(), data.sound()
     slice_set(images)
     node_set(images, sounds)
     liveness_set()
     conv_set(images, sounds)
+    leaky_bank_set()
+    node_state_set()

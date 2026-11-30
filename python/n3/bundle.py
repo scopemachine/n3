@@ -18,12 +18,12 @@ from n3.receiver import Receiver, SenderTable
 
 MAGIC, FORMAT_VERSION = b"N3B\0", 1
 _CONTAINER, _SECTION = struct.Struct("<4sHH"), struct.Struct("<HHI")
-_FRONT, _FRONT_PORT = struct.Struct("<HBB24s32sBBBBIII"), struct.Struct("<BBHI")
+_FRONT, _FRONT_PORT = struct.Struct("<HBB24s32sBBBBIIII"), struct.Struct("<BBHI")
 _PORTS, _PORT, _SEGMENT = struct.Struct("<B3x"), struct.Struct("<BBH"), struct.Struct("<HHB3x")
 _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
 _HEAD, _POLICY, _SELF = struct.Struct("<BBHHBx"), struct.Struct("<BBBBIHHHBB"), struct.Struct("<H2x")
 _NOVELTY, _COUNT, _PROJECTION = struct.Struct("<BxH"), struct.Struct("<B3x"), struct.Struct("<BbHi")
-_ALARM, _LEVEL, _CANARIES = struct.Struct("<BBBBHBx"), struct.Struct("<II"), struct.Struct("<BBBx")
+_ALARM, _LEVEL, _CANARIES = struct.Struct("<BBBBHBx"), struct.Struct("<II"), struct.Struct("<BBBB")
 _RESOLVER = struct.Struct("<BBBB")
 
 
@@ -57,14 +57,14 @@ class _Reader(Cursor):
 def _write_front(front):
     d, name = front.declared, front.plugin.name.encode("ascii")
     out = _FRONT.pack(front.plugin.version, len(name), 0, name, front.digest, *d.input_shape, len(d.ports),
-                      d.scratch_bytes, d.cost, len(front.blob))
+                      d.scratch_bytes, d.cost, d.state_bytes, len(front.blob))
     return out + b"".join(_FRONT_PORT.pack(p.port_id, 0, p.units, p.largest) for p in d.ports) + front.blob
 
 
 def _read_front(r):
     """bundle.md, 2; front.md, 4: a well-formed header, the blob's digest, a registered plug-in that opens the blob,
     and declarations equal to the header's."""
-    version, name_length, reserved, name, digest, h, w, c, n_ports, scratch, cost, blob_length = r.take(_FRONT)
+    version, name_length, reserved, name, digest, h, w, c, n_ports, scratch, cost, state, blob_length = r.take(_FRONT)
     ports = [r.take(_FRONT_PORT) for _ in range(n_ports)]
     blob = r.rest()
     if not 1 <= name_length <= len(name) or reserved or any(name[name_length:]) or any(p[1] for p in ports):
@@ -74,7 +74,8 @@ def _read_front(r):
     if len(blob) != blob_length or hashlib.sha256(blob).digest() != digest:
         raise ValueError("bundle: the front's blob is damaged (its length or digest)")
     front = open_front(name, version, blob)
-    header = Declarations((h, w, c), tuple(FrontPort(i, units, top) for i, _, units, top in ports), scratch, cost)
+    header = Declarations((h, w, c), tuple(FrontPort(i, units, top) for i, _, units, top in ports), scratch, cost,
+                          state)
     if header != front.declared:
         raise ValueError(f"bundle: the FRONT header differs from what {name} {version} declares for its blob")
     return front
@@ -235,16 +236,20 @@ def _read_alarms(r):
 
 def _write_canaries(c):
     n, classes = c.recorded.shape
-    return _CANARIES.pack(n, classes, c.threshold) + array_bytes(c.inputs, "u1") + array_bytes(c.recorded, "u1")
+    return (_CANARIES.pack(n, classes, c.threshold, c.steps - 1) + array_bytes(c.inputs, "u1")
+            + array_bytes(c.recorded, "u1"))
 
 
 def _read_canaries(r):
     if r.front is None:
         raise ValueError("canaries need the front they are inputs of")
-    n, classes, threshold = r.take(_CANARIES)
+    n, classes, threshold, steps = r.take(_CANARIES)
+    steps += 1
+    if steps > 1 and not r.front.declared.state_bytes:
+        raise ValueError("bundle: canaries of several steps, but the front keeps no state (bundle.md, 12)")
     h, w, c = r.front.declared.input_shape
-    inputs = r.array("u1", n * h * w * c, (n, h, w) if c == 1 else (n, h, w, c))
-    return Canaries(inputs, r.array("u1", n * classes, (n, classes)), threshold)
+    inputs = r.array("u1", n * steps * h * w * c, (n * steps, h, w) if c == 1 else (n * steps, h, w, c))
+    return Canaries(inputs, r.array("u1", n * classes, (n, classes)), threshold, steps)
 
 
 def _write_resolver(p):

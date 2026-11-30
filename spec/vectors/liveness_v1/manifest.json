@@ -11,9 +11,9 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-11-16",
+  "date": "2026-11-29",
   "data": "fixtures/",
-  "arithmetic": "spec/arithmetic.md draft 2",
+  "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "simulation": "heartbeats every 2 s, delay 10 ms + 0.2 x period x LogNormal(0, 1), 1% lost; sender 3 dies at 60 s; link 0 is down from 100 to 130 s"
  },

@@ -54,6 +54,8 @@ changing nÂ³'s source. This is decision 30's split: a front is a plug-in, and nÂ
 - A new interface is tested with a plug-in defined in the test itself (like the ones in `test_front.py`). That test
   shows an outside plug-in gets through registration, export, bundles, vectors and both conformance harnesses
   unchanged.
+- Vector sets are found by their folder. Python checks every set in `spec/vectors`; in C, `test_plugins <vectors root>
+  <set>` runs any plug-in's own vectors and `test_node <vectors root> <set>` any node set.
 
 ## Rules for the spec and the code
 

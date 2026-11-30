@@ -7,7 +7,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-11-28",
+  "date": "2026-11-29",
   "data": "fixtures/",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -16,7 +16,7 @@
   "alarm_rule": "window 20, hold 10, 3 sd, calibrate 100 (novelty 40)"
  },
  "bundles": {
-  "node.n3b": "c662d7196d75d80fe6631886efd8e41512df8e8fa52ce000b53ccb75e00a06d8"
+  "node.n3b": "7db4d669c935ba29848c1487f15c468305af1d1a5dbb2a0492d7e34f2426ebb6"
  },
  "files": {
   "inputs": {

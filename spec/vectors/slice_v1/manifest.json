@@ -10,7 +10,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-11-28",
+  "date": "2026-11-29",
   "data": "fixtures/",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -19,7 +19,7 @@
   "activation_scale": "maximum over 2,000 training digits"
  },
  "bundles": {
-  "node.n3b": "35fcb430ed3411125da745b5bb754434cd17b8cdf8cc0f3ee2794cbcdc87bc71",
+  "node.n3b": "04558684796854b0cc8cbcef1a6aed0156c911dab7d13fd411217bb085da7d7f",
   "receiver.n3b": "0b50ac95097eaa1156f91d8368784114cb6864829f63ae16a27d3999c3260d1f"
  },
  "files": {

@@ -1,27 +1,32 @@
-/* A node's ticks on a device of its own against spec/vectors/node_v1, the device's Rhythm Machine and the alarm rule by
- * hand, and what the node refuses.
+/* A node's ticks on a device of its own against the node vector sets (spec/vectors/README.md), the device's Rhythm
+ * Machine and the alarm rule by hand, a front that keeps a state (front.md, 6), and what the node refuses.
  *
- *   test_node <vectors root>
+ *   test_node <vectors root> [node set ...]     (with no set named, node_v1 and node_state_v1)
  */
 #include "check.h"
 #include "n3.h"
 #include "n3_plugins.h"
 
-#define SET "node_v1"
+#define SET "node_v1" /* the tests after the replays use its bundle and inputs */
+#define STATE_SET "node_state_v1"
 #define TICKS 360
-#define SLOTS 4
 #define SLOT 140
 #define INPUT 196
 #define REPORT 36
-#define MUTED_SENDER 2
-#define DEVICE 40 /* the vectors' device (manifest settings) */
+#define MAX_TICKS 360 /* a replayed set's largest sizes */
+#define MAX_SLOTS 4
+#define MAX_INPUT 196
+#define DEVICE 40 /* node_v1's device (its manifest's settings) */
 enum { OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE };
 
-static uint32_t bundle_words[16384];
-static uint8_t inputs[TICKS][INPUT], ops[TICKS], heard[TICKS][SLOTS][SLOT], expected_out[TICKS][SLOT];
-static uint8_t expected_report[TICKS][REPORT];
-static const uint8_t *bundle = (const uint8_t *)bundle_words;
-static size_t bundle_len;
+static const char *const standard_sets[] = {SET, STATE_SET};
+static uint32_t bundle_words[16384], replay_words[16384], state_bundle_words[1024];
+static uint8_t inputs[TICKS][INPUT];
+static uint8_t given[MAX_TICKS * MAX_INPUT], ops[MAX_TICKS], heard[MAX_TICKS * MAX_SLOTS * SLOT];
+static uint8_t expected_out[MAX_TICKS * SLOT], expected_report[MAX_TICKS * REPORT];
+static char manifest[4096];
+static const uint8_t *bundle = (const uint8_t *)bundle_words, *state_bundle = (const uint8_t *)state_bundle_words;
+static size_t bundle_len, state_bundle_len;
 static n3_node_t node;
 static n3_node_state_t state;
 
@@ -53,53 +58,67 @@ static void device_tick_ends(n3_rhythm_t *rhythm, uint8_t sender, const uint8_t 
     }
 }
 
-static void test_the_node_reproduces_the_golden_stream(void)
+/* One set: its sizes from its files and the front its bundle declares, its settings from its manifest. */
+static void test_the_node_reproduces_a_golden_stream(const char *root, const char *set)
 {
     static uint8_t scratch[4096]; /* static: the board's 16 KB main task cannot hold the tests' buffers (PSRAM there) */
+    const uint8_t *replay = (const uint8_t *)replay_words, *messages[MAX_SLOTS];
     uint8_t out[SLOT], packed[REPORT];
-    const uint8_t *messages[SLOTS];
-    size_t lengths[SLOTS], written = 0, n;
+    size_t replay_len, lengths[MAX_SLOTS], written = 0, n, input_bytes, ticks, slots, t, s;
+    long muted, device;
     n3_report_t report;
     n3_rhythm_t rhythm;
-    int t, s;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
-    CHECK(node.units == 252 && node.scratch_bytes == 2352 && node.has_shadow && node.has_peers && node.has_canaries);
+    load_manifest(root, set, manifest, sizeof manifest);
+    muted = manifest_number(manifest, "mute");
+    device = manifest_number(manifest, "device");
+    CHECK(muted >= 0 && muted <= 255 && device >= 0 && device <= 255);
+    replay_len = load_bundle(root, set, "node.n3b", replay_words, sizeof replay_words);
+    CHECK(n3_node_open(&node, replay, replay_len, &n3_standard_plugins) == N3_OK);
+    CHECK(node.scratch_bytes <= sizeof scratch);
+    input_bytes = (size_t)node.front.declared.in_h * node.front.declared.in_w * node.front.declared.in_c;
+    ticks = load_bundle(root, set, "ops.bin", ops, sizeof ops);
+    slots = load_bundle(root, set, "heard.bin", heard, sizeof heard) / (ticks * SLOT);
+    CHECK(input_bytes <= MAX_INPUT && slots <= MAX_SLOTS);
+    CHECK(load_bundle(root, set, "inputs.bin", given, sizeof given) == ticks * input_bytes);
+    CHECK(load_bundle(root, set, "out.bin", expected_out, sizeof expected_out) == ticks * SLOT);
+    CHECK(load_bundle(root, set, "report.bin", expected_report, sizeof expected_report) == ticks * REPORT);
     n3_node_start(&node, &state);
-    CHECK(n3_rhythm_start(&rhythm, DEVICE, node.heartbeat_ticks, node.period_tenths, &node.sender_id, &node.node_type, 1) ==
-          N3_OK);
-    CHECK(n3_node_step(&node, &state, inputs[0], messages, lengths, 0, scratch, 100, out, sizeof out, &written, &report) ==
-          N3_ERR_BUFFER);
-    CHECK(n3_node_step(&node, &state, inputs[0], messages, lengths, 0, scratch, sizeof scratch, out, 20, &written, &report) ==
-          N3_ERR_BUFFER);
+    CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, node.heartbeat_ticks, node.period_tenths, &node.sender_id,
+                          &node.node_type, 1) == N3_OK);
+    CHECK(node.scratch_bytes == 0 || n3_node_step(&node, &state, given, messages, lengths, 0, scratch,
+                                                  node.scratch_bytes - 1, out, sizeof out, &written,
+                                                  &report) == N3_ERR_BUFFER);
+    CHECK(n3_node_step(&node, &state, given, messages, lengths, 0, scratch, sizeof scratch, out,
+                       n3_message_size(&node.ports) - 1, &written, &report) == N3_ERR_BUFFER);
     CHECK(state.counters.ticks == 0); /* a refused tick leaves the node as it was */
-    for (t = 0; t < TICKS; t++) {
+    for (t = 0; t < ticks; t++) {
         if (ops[t] == OP_CANARIES) {
             CHECK(n3_node_check_canaries(&node, &state, scratch, sizeof scratch) >= 0);
         } else if (ops[t] == OP_ROLLBACK) {
             CHECK(n3_node_rollback(&node, &state) == N3_OK);
         } else if (ops[t] == OP_MUTE) {
-            CHECK(n3_node_mute(&node, &state, MUTED_SENDER) == N3_OK);
+            CHECK(n3_node_mute(&node, &state, (uint8_t)muted) == N3_OK);
         } else if (ops[t] == OP_RECALIBRATE) {
             n3_node_recalibrate(&node, &state);
         } else if (ops[t] == OP_UNMUTE) {
-            CHECK(n3_node_unmute(&node, &state, MUTED_SENDER) == N3_OK);
+            CHECK(n3_node_unmute(&node, &state, (uint8_t)muted) == N3_OK);
         }
-        for (n = 0, s = 0; s < SLOTS; s++) {
-            if (heard[t][s][0] != 0) {
-                messages[n] = heard[t][s] + 1;
-                lengths[n++] = heard[t][s][0];
+        for (n = 0, s = 0; s < slots; s++) {
+            const uint8_t *slot = heard + (t * slots + s) * SLOT;
+            if (slot[0] != 0) {
+                messages[n] = slot + 1;
+                lengths[n++] = slot[0];
             }
         }
         (void)n3_rhythm_tick(&rhythm);
-        CHECK(n3_node_step(&node, &state, inputs[t], messages, lengths, n, scratch, sizeof scratch, out, sizeof out,
-                           &written, &report) == N3_OK);
+        CHECK(n3_node_step(&node, &state, given + t * input_bytes, messages, lengths, n, scratch, sizeof scratch, out,
+                           sizeof out, &written, &report) == N3_OK);
         device_tick_ends(&rhythm, node.sender_id, report.card, out, sizeof out, &written);
         pack_report(&report, packed);
-        CHECK(memcmp(packed, expected_report[t], REPORT) == 0);
-        CHECK(written == expected_out[t][0] && memcmp(out, expected_out[t] + 1, written) == 0);
+        CHECK(memcmp(packed, expected_report + t * REPORT, REPORT) == 0);
+        CHECK(written == expected_out[t * SLOT] && memcmp(out, expected_out + t * SLOT + 1, written) == 0);
     }
-    CHECK(n3_node_mute(&node, &state, 77) == N3_ERR_MISSING);
 }
 
 static void test_the_alarm_rule_by_hand(void)
@@ -146,14 +165,19 @@ static void test_the_node_publishes_its_calibration(void)
     const uint8_t *mean, *spread;
     n3_header_t header;
     size_t written = 0;
-    uint16_t sequence = state.counters.sequence;
+    uint16_t sequence;
     uint8_t k;
 
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(node.units == 252 && node.scratch_bytes == 2352 && node.has_shadow && node.has_peers && node.has_canaries);
+    n3_node_start(&node, &state);
+    CHECK(n3_node_rollback(&node, &state) == N3_OK && n3_node_mute(&node, &state, 77) == N3_ERR_MISSING);
+    sequence = state.counters.sequence;
     for (k = 0; k < n3_calibration_fragments(&node.calibration); k++) {
         CHECK(n3_node_publish(&node, &state, k, out, sizeof out, &written) == N3_OK);
         CHECK(n3_calibration_read(out, written, &header, &version, &first, &count, &mean, &spread) == N3_OK);
         CHECK(header.sender_id == node.sender_id && header.sequence == (uint16_t)(sequence + k));
-        CHECK(version == node.shadow_version); /* the stream ended on the shadow front */
+        CHECK(version == node.shadow_version); /* the version of the front in use */
         n3_calibration_table(mean, spread, count, gain + first, offset + first);
     }
     CHECK(k == 3 && state.counters.sequence == (uint16_t)(sequence + 3));
@@ -367,19 +391,127 @@ static void test_missed_ticks_count_as_silence_and_advance_the_devices_time(void
     CHECK(n3_rhythm_missed(&rhythm, 0) == N3_ERR_ARGUMENT && n3_rhythm_missed(NULL, 1) == N3_ERR_ARGUMENT);
 }
 
+/* --- a front that keeps a state (front.md, 6) ---------------------------------------------------------------- */
+
+static int brittle; /* while set, the brittle bank's level leaves its range */
+
+static int bank_open(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
+{
+    return n3_leaky_bank_plugin.open(params, params_len, blob, len, declared);
+}
+
+static void bank_start(const void *params, uint8_t *fresh)
+{
+    n3_leaky_bank_plugin.start(params, fresh);
+}
+
+static int brittle_step(const void *params, const uint8_t *input, uint8_t *work, const uint8_t *before, uint8_t *after,
+                        int32_t *out)
+{
+    const int status = n3_leaky_bank_plugin.step(params, input, work, before, after, out);
+    if (brittle) {
+        out[0] = 65281;
+    }
+    return status;
+}
+
+static const n3_front_plugin_t brittle_bank = {"leaky-bank", 1, bank_open, bank_start, brittle_step};
+static n3_node_t twin;
+static n3_node_state_t twin_state;
+static const uint8_t light[12] = {40, 41, 39, 200, 202, 199, 201, 60, 58, 61, 120, 121};
+
+static int light_tick(const n3_node_t *n, n3_node_state_t *s, uint8_t value, uint8_t *cls)
+{
+    static uint8_t scratch[256], out[SLOT];
+    n3_report_t report;
+    size_t written;
+    int status;
+    memset(&report, 0, sizeof report);
+    status = n3_node_step(n, s, &value, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, &report);
+    *cls = report.cls;
+    return status;
+}
+
+static void test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass(void)
+{
+    static const n3_front_plugin_t *const set[] = {&brittle_bank};
+    const n3_plugins_t offered = {set, 1};
+    uint8_t kept[N3_MAX_FRONT_STATE], cls = 0, twin_cls = 0;
+    int t, same = 1;
+
+    brittle = 0;
+    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &offered) == N3_OK);
+    CHECK(n3_node_open(&twin, state_bundle, state_bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(node.scratch_bytes == 2 * 24 && node.canaries.steps == 16);
+    n3_node_start(&node, &state);
+    n3_node_start(&twin, &twin_state);
+    for (t = 0; t < 6; t++) {
+        CHECK(light_tick(&node, &state, light[t], &cls) == N3_OK && light_tick(&twin, &twin_state, light[t], &cls) == N3_OK);
+    }
+    memcpy(kept, state.front_state, sizeof kept);
+    brittle = 1;
+    CHECK(light_tick(&node, &state, 90, &cls) == N3_ERR_FRONT);
+    CHECK(memcmp(kept, state.front_state, sizeof kept) == 0); /* the state after a failed step is not kept */
+    brittle = 0;
+    for (t = 6; t < 12; t++) {
+        CHECK(light_tick(&node, &state, light[t], &cls) == N3_OK && light_tick(&twin, &twin_state, light[t], &twin_cls) == N3_OK);
+        same &= cls == twin_cls;
+    }
+    CHECK(same && memcmp(state.front_state, twin_state.front_state, sizeof kept) == 0);
+}
+
+static void test_a_front_starts_fresh_when_it_becomes_active_and_canaries_leave_it_alone(void)
+{
+    static uint8_t scratch[256];
+    uint8_t fresh[N3_MAX_FRONT_STATE], kept[N3_MAX_FRONT_STATE], cls;
+    int t;
+
+    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &n3_standard_plugins) == N3_OK && node.has_shadow);
+    n3_node_start(&node, &state);
+    CHECK(n3_front_start(&node.front, fresh, sizeof fresh) == N3_OK);
+    CHECK(memcmp(state.front_state, fresh, 24) == 0);
+    for (t = 0; t < 12; t++) {
+        CHECK(light_tick(&node, &state, light[t], &cls) == N3_OK);
+    }
+    CHECK(memcmp(state.front_state, fresh, 24) != 0);
+    memcpy(kept, state.front_state, sizeof kept);
+    CHECK(n3_node_check_canaries(&node, &state, scratch, sizeof scratch) == 0); /* sequences from states of their own */
+    CHECK(memcmp(state.front_state, kept, sizeof kept) == 0);
+    CHECK(n3_node_rollback(&node, &state) == N3_OK);
+    CHECK(n3_front_start(&node.shadow, fresh, sizeof fresh) == N3_OK);
+    CHECK(memcmp(state.front_state, fresh, 24) == 0); /* the shadow did not run beside the front */
+}
+
+/* bundle.md, 12: a front that keeps no state has canaries of one step. */
+static void test_canaries_of_several_steps_need_a_front_that_keeps_a_state(void)
+{
+    static uint32_t words[16384];
+    uint8_t *changed = (uint8_t *)words;
+    const uint8_t *payload;
+    size_t payload_len;
+
+    memcpy(changed, bundle, bundle_len);
+    CHECK(n3_bundle_section(changed, bundle_len, N3_TAG_CANARIES, &payload, &payload_len) == N3_OK);
+    changed[(size_t)(payload - changed) + 3] = 1;
+    CHECK(n3_node_open(&twin, changed, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
-        fprintf(stderr, "usage: %s <vectors root>\n", argv[0]);
+    int k;
+    if (argc < 2) {
+        fprintf(stderr, "usage: %s <vectors root> [node set ...]\n", argv[0]);
         return 2;
     }
     bundle_len = load_bundle(argv[1], SET, "node.n3b", bundle_words, sizeof bundle_words);
+    state_bundle_len = load_bundle(argv[1], STATE_SET, "node.n3b", state_bundle_words, sizeof state_bundle_words);
     load_file(argv[1], SET, "inputs.bin", inputs, sizeof inputs);
-    load_file(argv[1], SET, "ops.bin", ops, sizeof ops);
-    load_file(argv[1], SET, "heard.bin", heard, sizeof heard);
-    load_file(argv[1], SET, "out.bin", expected_out, sizeof expected_out);
-    load_file(argv[1], SET, "report.bin", expected_report, sizeof expected_report);
-    test_the_node_reproduces_the_golden_stream();
+    for (k = 0; argc == 2 && k < (int)(sizeof standard_sets / sizeof standard_sets[0]); k++) {
+        test_the_node_reproduces_a_golden_stream(argv[1], standard_sets[k]);
+    }
+    for (k = 2; k < argc; k++) {
+        test_the_node_reproduces_a_golden_stream(argv[1], argv[k]);
+    }
     test_the_node_publishes_its_calibration();
     test_the_alarm_rule_by_hand();
     test_a_senders_counters();
@@ -392,5 +524,8 @@ int main(int argc, char **argv)
     test_the_measurement_adds_up_and_the_decision_needs_the_front_it_measured();
     test_missed_ticks_count_as_silence_and_advance_the_devices_time();
     test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone();
+    test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass();
+    test_a_front_starts_fresh_when_it_becomes_active_and_canaries_leave_it_alone();
+    test_canaries_of_several_steps_need_a_front_that_keeps_a_state();
     return report("test_node");
 }

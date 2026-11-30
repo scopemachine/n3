@@ -1,0 +1,29 @@
+{
+  "plugin": {
+    "name": "leaky-bank",
+    "version": 1
+  },
+  "cases": [
+    {
+      "name": "probe",
+      "count": 800,
+      "blob": "probe.blob",
+      "inputs": "probe.inputs.bin",
+      "units": "probe.units.bin"
+    },
+    {
+      "name": "two-means",
+      "count": 64,
+      "blob": "two-means.blob",
+      "inputs": "two-means.inputs.bin",
+      "units": "two-means.units.bin"
+    },
+    {
+      "name": "widest",
+      "count": 300,
+      "blob": "widest.blob",
+      "inputs": "widest.inputs.bin",
+      "units": "widest.units.bin"
+    }
+  ]
+}

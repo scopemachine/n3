@@ -94,7 +94,7 @@ static uint32_t scratch_needed(const conv_t *conv)
     return need;
 }
 
-static int conv_open(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
+static int conv_open(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
 {
     conv_t *conv = (conv_t *)params;
     reader_t r;
@@ -103,7 +103,7 @@ static int conv_open(void *params, const uint8_t *blob, size_t len, n3_front_dec
     uint64_t cost = 0;
     uint8_t i;
 
-    if (((uintptr_t)blob & 3u) != 0) {
+    if (params_len < sizeof(conv_t) || ((uintptr_t)blob & 3u) != 0) {
         return N3_ERR_UNSUPPORTED;
     }
     r.data = blob;
@@ -215,7 +215,8 @@ static void max_pool(uint8_t *map, int32_t h, int32_t w, int32_t channels)
 }
 
 /* The input bytes p are already values minus their zero point: (p - 128) - (-128). */
-static int conv_step(const void *params, const uint8_t *input, uint8_t *scratch, int32_t *units)
+static int conv_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
+                     int32_t *units)
 {
     const conv_t *conv = (const conv_t *)params;
     const uint8_t *in = input;
@@ -223,6 +224,7 @@ static int conv_step(const void *params, const uint8_t *input, uint8_t *scratch,
     uint16_t j;
     uint8_t i;
 
+    (void)before, (void)after; /* conv keeps no state */
     for (i = 0; i < conv->n_layers; i++) {
         const conv_layer_t *layer = &conv->layers[i];
         uint8_t *out = scratch + ((i & 1) ? conv->scratch_bytes - layer->out_bytes : 0);
@@ -241,4 +243,4 @@ static int conv_step(const void *params, const uint8_t *input, uint8_t *scratch,
     return N3_OK;
 }
 
-const n3_front_plugin_t n3_conv_plugin = {"conv", 1, conv_open, conv_step};
+const n3_front_plugin_t n3_conv_plugin = {"conv", 1, conv_open, NULL, conv_step};

@@ -50,6 +50,43 @@ static inline size_t load_bundle(const char *root, const char *set, const char *
     return size;
 }
 
+/* A set's manifest.json as text, ending in a zero byte. */
+static inline void load_manifest(const char *root, const char *set, char *text, size_t max)
+{
+    const size_t size = load_bundle(root, set, "manifest.json", text, max - 1);
+    text[size] = '\0';
+}
+
+/* Where the value of the next "key" after `from` starts in a manifest, or NULL. A scan, not a parser: the manifests are
+ * tools/make_vectors.py's (spec/vectors/README.md), a key, a colon, a space and the value. */
+static inline const char *manifest_value(const char *from, const char *key)
+{
+    char quoted[64];
+    const char *at;
+    snprintf(quoted, sizeof quoted, "\"%s\": ", key);
+    at = strstr(from, quoted);
+    return at == NULL ? NULL : at + strlen(quoted);
+}
+
+/* The number after the next "key", or -1. */
+static inline long manifest_number(const char *from, const char *key)
+{
+    const char *at = manifest_value(from, key);
+    return at == NULL ? -1 : strtol(at, NULL, 10);
+}
+
+/* The string after the next "key" into `out` (size bytes); returns where the scan goes on, or NULL. */
+static inline const char *manifest_text(const char *from, const char *key, char *out, size_t size)
+{
+    const char *at = manifest_value(from, key), *end;
+    if (at == NULL || *at != '"' || (end = strchr(at + 1, '"')) == NULL || (size_t)(end - at - 1) >= size) {
+        return NULL;
+    }
+    memcpy(out, at + 1, (size_t)(end - at - 1));
+    out[end - at - 1] = '\0';
+    return end + 1;
+}
+
 static inline int report(const char *name)
 {
     printf("%s: %d checks, %d failed\n", name, n3_checks, n3_failures);

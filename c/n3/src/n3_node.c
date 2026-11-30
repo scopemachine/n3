@@ -146,6 +146,7 @@ static int open_canaries(n3_node_t *node, const uint8_t *bundle, size_t len)
     n3_canaries_t *canaries = &node->canaries;
     n3_cursor_t c;
     const uint8_t *f;
+    uint64_t inputs_len;
     int status = n3_open_section(&c, bundle, len, N3_TAG_CANARIES);
     if (status != N3_OK) {
         return status;
@@ -157,8 +158,16 @@ static int open_canaries(n3_node_t *node, const uint8_t *bundle, size_t len)
     canaries->count = f[0];
     canaries->n_classes = f[1];
     canaries->threshold = f[2];
+    canaries->steps = (uint16_t)(f[3] + 1u);
+    if (canaries->steps > 1 && node->front.declared.state_bytes == 0) {
+        return N3_ERR_BUNDLE; /* bundle.md, 12: one step per canary for a front that keeps no state */
+    }
     canaries->input_bytes = (uint32_t)node->front.declared.in_h * node->front.declared.in_w * node->front.declared.in_c;
-    canaries->inputs = n3_take(&c, (size_t)canaries->count * canaries->input_bytes, 4);
+    inputs_len = (uint64_t)canaries->count * canaries->steps * canaries->input_bytes; /* beyond a 32-bit size_t */
+    if (inputs_len > c.len - c.at) {
+        return N3_ERR_BUNDLE;
+    }
+    canaries->inputs = n3_take(&c, (size_t)inputs_len, 4);
     canaries->recorded = n3_take(&c, (size_t)canaries->count * canaries->n_classes, 4);
     return canaries->inputs != NULL && canaries->recorded != NULL ? N3_OK : N3_ERR_BUNDLE;
 }
@@ -239,6 +248,31 @@ static int assign_kept_slots(n3_node_t *node)
     return N3_OK;
 }
 
+/* A state buffer in the scratch, padded to 8 bytes. */
+static size_t state_room(const n3_front_t *front)
+{
+    return ((size_t)front->declared.state_bytes + 7u) & ~(size_t)7u;
+}
+
+/* The scratch a front needs (front.md, 6): two state buffers (the state after a tick; a canary's two), then its own. */
+static uint64_t front_scratch(const n3_front_t *front)
+{
+    return 2u * (uint64_t)state_room(front) + front->declared.scratch_bytes;
+}
+
+static int scratch_for(n3_node_t *node)
+{
+    uint64_t need = front_scratch(&node->front);
+    if (node->has_shadow && front_scratch(&node->shadow) > need) {
+        need = front_scratch(&node->shadow);
+    }
+    if (need > UINT32_MAX) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    node->scratch_bytes = (uint32_t)need;
+    return N3_OK;
+}
+
 int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins)
 {
     int status;
@@ -276,11 +310,7 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_pl
         return N3_ERR_BUNDLE; /* deciding for the network is a resolver's job (bundle.md, section 10) */
     }
     n3_calibration_table(node->calibration.mean, node->calibration.spread, node->units, node->gain, node->offset);
-    node->scratch_bytes = node->front.declared.scratch_bytes;
-    if (node->has_shadow && node->shadow.declared.scratch_bytes > node->scratch_bytes) {
-        node->scratch_bytes = node->shadow.declared.scratch_bytes;
-    }
-    return N3_OK;
+    return scratch_for(node);
 }
 
 void n3_node_start(const n3_node_t *node, n3_node_state_t *state)
@@ -292,6 +322,7 @@ void n3_node_start(const n3_node_t *node, n3_node_state_t *state)
     memset(state, 0, sizeof *state);
     state->check_due = 1;
     state->mark = STATE_MARK;
+    (void)n3_front_start(&node->front, state->front_state, sizeof state->front_state);
     for (i = 0; i < 3; i++) {
         n3_alarm_rebase(&state->alarms[i], &node->alarms[i], node->alarms[i].n_levels ? 0 : -1);
     }
@@ -313,11 +344,13 @@ static const n3_front_t *active_front(const n3_node_t *node, const n3_node_state
     return state->on_shadow ? &node->shadow : &node->front;
 }
 
-/* The node moves to its shadow front; the fault flag described the front it leaves (protocol.md, 5). */
-static void use_shadow(n3_node_state_t *state)
+/* The node moves to its shadow front, which starts fresh: it did not run beside the front (front.md, 6). The fault flag
+ * described the front it leaves (protocol.md, 5). */
+static void use_shadow(const n3_node_t *node, n3_node_state_t *state)
 {
     state->on_shadow = 1;
     state->front_fault = 0;
+    (void)n3_front_start(&node->shadow, state->front_state, sizeof state->front_state);
 }
 
 /* front.md, 4: a step of the front in use that broke its contract flags the node until it changes front. */
@@ -339,7 +372,39 @@ int n3_node_rollback(const n3_node_t *node, n3_node_state_t *state)
         return N3_ERR_MISSING;
     }
     if (!state->on_shadow) {
-        use_shadow(state);
+        use_shadow(node, state);
+    }
+    return N3_OK;
+}
+
+/* Canary i's units after its last input, its inputs run in order from a fresh state of its own in the scratch
+ * (arithmetic.md, 14). A front with no state needs only the last input. */
+static int canary_units(const n3_front_t *front, const n3_canaries_t *canaries, uint8_t i, uint8_t *scratch,
+                        size_t scratch_len, int32_t *units)
+{
+    const size_t room = state_room(front);
+    const uint8_t *input = canaries->inputs + (size_t)i * canaries->steps * canaries->input_bytes;
+    uint8_t *before = scratch, *after = scratch + room, *swap;
+    uint16_t s;
+    int status;
+
+    if (scratch_len < 2 * room) {
+        return N3_ERR_BUFFER;
+    }
+    if (front->declared.state_bytes == 0) {
+        return n3_front_run(front, input + (size_t)(canaries->steps - 1u) * canaries->input_bytes, scratch + 2 * room,
+                            scratch_len - 2 * room, NULL, NULL, units);
+    }
+    (void)n3_front_start(front, before, room);
+    for (s = 0; s < canaries->steps; s++) {
+        status = n3_front_run(front, input + (size_t)s * canaries->input_bytes, scratch + 2 * room, scratch_len - 2 * room,
+                              before, after, units);
+        if (status != N3_OK) {
+            return status;
+        }
+        swap = before;
+        before = after;
+        after = swap;
     }
     return N3_OK;
 }
@@ -365,8 +430,7 @@ static int measure(const n3_node_t *node, int shadow, uint8_t first, uint8_t cou
     }
     for (i = first; i < first + count; i++) {
         const uint8_t *recorded = canaries->recorded + (size_t)i * canaries->n_classes;
-        const int status = n3_front_run(shadow ? &node->shadow : &node->front,
-                                        canaries->inputs + (size_t)i * canaries->input_bytes, scratch, scratch_len, units);
+        const int status = canary_units(shadow ? &node->shadow : &node->front, canaries, i, scratch, scratch_len, units);
         if (status != N3_OK) {
             return status;
         }
@@ -406,7 +470,7 @@ int n3_node_decide_canaries(const n3_node_t *node, n3_node_state_t *state, int s
     state->canary_drift = (uint8_t)(drift < 255u ? drift : 255u);
     state->canary_alarm = state->canary_drift > canaries->threshold;
     if (state->canary_alarm && node->has_shadow && !state->on_shadow) {
-        use_shadow(state); /* a failed check rolls back at once */
+        use_shadow(node, state); /* a failed check rolls back at once */
     }
     return state->canary_drift;
 }
@@ -879,6 +943,7 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
     uint16_t trace;
     int32_t units[N3_MAX_UNITS];
     uint16_t j;
+    size_t room;
     int status = usable(node, state), sends_ports;
 
     if (status != N3_OK && node != NULL && state != NULL) {
@@ -898,13 +963,16 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
         state->check_due = status == 1 ? 0 : 1;
     }
     front = active_front(node, state);
-    status = noted(state, n3_front_run(front, input, scratch, scratch_len, units));
+    room = state_room(front); /* the state after the step goes to the scratch's first buffer, kept on success (front.md, 6) */
+    status = noted(state, n3_front_run(front, input, scratch + 2 * room, scratch_len - 2 * room, state->front_state,
+                                       scratch, units));
     if (status == N3_OK) {
         status = n3_ports_encode(&node->ports, units, front->units, state->codes, sizeof state->codes);
     }
     if (status != N3_OK) {
         return status;
     }
+    memcpy(state->front_state, scratch, front->declared.state_bytes);
     trace = n3_counters_tick(&state->counters);
     check_input(node, state, input);
     for (j = 0; j < node->units; j++) {

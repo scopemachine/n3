@@ -61,7 +61,7 @@ static int same_declarations(const n3_front_declared_t *a, const n3_front_declar
 {
     uint8_t i;
     if (a->in_h != b->in_h || a->in_w != b->in_w || a->in_c != b->in_c || a->n_ports != b->n_ports ||
-        a->scratch_bytes != b->scratch_bytes || a->cost != b->cost) {
+        a->scratch_bytes != b->scratch_bytes || a->cost != b->cost || a->state_bytes != b->state_bytes) {
         return 0;
     }
     for (i = 0; i < a->n_ports; i++) {
@@ -73,12 +73,12 @@ static int same_declarations(const n3_front_declared_t *a, const n3_front_declar
     return 1;
 }
 
-/* The header's declarations; N3_ERR_UNSUPPORTED for more ports than this runtime holds. */
+/* The header's declarations; N3_ERR_UNSUPPORTED for more ports or state than this runtime holds. */
 static int read_header(n3_cursor_t *c, const uint8_t *f, n3_front_declared_t *header)
 {
     uint8_t i;
     memset(header, 0, sizeof *header);
-    if (f[N3_FRONT_N_PORTS_AT] > N3_MAX_PORTS) {
+    if (f[N3_FRONT_N_PORTS_AT] > N3_MAX_PORTS || n3_rd32(f + 72) > N3_MAX_FRONT_STATE) {
         return N3_ERR_UNSUPPORTED;
     }
     header->in_h = f[60];
@@ -87,6 +87,7 @@ static int read_header(n3_cursor_t *c, const uint8_t *f, n3_front_declared_t *he
     header->n_ports = f[N3_FRONT_N_PORTS_AT];
     header->scratch_bytes = n3_rd32(f + 64);
     header->cost = n3_rd32(f + 68);
+    header->state_bytes = n3_rd32(f + 72);
     for (i = 0; i < header->n_ports; i++) {
         const uint8_t *p = n3_take(c, N3_FRONT_PORT_BYTES, 4);
         if (p == NULL || p[1] != 0) {
@@ -126,7 +127,7 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
     blob = c.data + c.at;
     blob_len = c.len - c.at;
     n3_sha256(blob, blob_len, front->digest);
-    if (blob_len != n3_rd32(f + 72) || memcmp(front->digest, f + N3_FRONT_DIGEST_AT, N3_DIGEST_BYTES) != 0) {
+    if (blob_len != n3_rd32(f + 76) || memcmp(front->digest, f + N3_FRONT_DIGEST_AT, N3_DIGEST_BYTES) != 0) {
         return N3_ERR_BUNDLE;
     }
     front->plugin = offered(plugins, f + 4, f[2], n3_rd16(f));
@@ -134,12 +135,15 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
         return N3_ERR_UNSUPPORTED;
     }
     memset(&declared, 0, sizeof declared);
-    status = front->plugin->open(front->params, blob, blob_len, &declared);
+    status = front->plugin->open(front->params, sizeof front->params, blob, blob_len, &declared);
     if (status != N3_OK) {
         return status == N3_ERR_UNSUPPORTED ? status : N3_ERR_BUNDLE;
     }
     if (!declarations_hold(&declared) || !same_declarations(&header, &declared)) {
         return N3_ERR_BUNDLE;
+    }
+    if (declared.state_bytes != 0 && front->plugin->start == NULL) {
+        return N3_ERR_UNSUPPORTED; /* a plug-in that declares a state it cannot begin */
     }
     for (i = 0; i < declared.n_ports; i++) {
         units += declared.ports[i].units;
@@ -152,18 +156,43 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
     return N3_OK;
 }
 
-int n3_front_run(const n3_front_t *front, const uint8_t *input, uint8_t *scratch, size_t scratch_len, int32_t *units)
+/* Two buffers of n bytes that share one: compared as addresses, since they may belong to different objects. */
+static int overlap(const uint8_t *a, const uint8_t *b, uint32_t n)
 {
+    const uintptr_t x = (uintptr_t)a, y = (uintptr_t)b;
+    return x < y + n && y < x + n;
+}
+
+int n3_front_start(const n3_front_t *front, uint8_t *state, size_t state_len)
+{
+    if (front == NULL || front->plugin == NULL || (front->declared.state_bytes != 0 && state == NULL)) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (state_len < front->declared.state_bytes) {
+        return N3_ERR_BUFFER;
+    }
+    if (front->declared.state_bytes != 0) {
+        front->plugin->start(front->params, state);
+    }
+    return N3_OK;
+}
+
+int n3_front_run(const n3_front_t *front, const uint8_t *input, uint8_t *scratch, size_t scratch_len,
+                 const uint8_t *before, uint8_t *after, int32_t *units)
+{
+    const uint32_t state_bytes = front != NULL ? front->declared.state_bytes : 0;
     uint16_t at = 0;
     uint8_t p;
 
-    if (front == NULL || front->plugin == NULL || input == NULL || units == NULL || scratch == NULL) {
+    if (front == NULL || front->plugin == NULL || input == NULL || units == NULL || scratch == NULL ||
+        (state_bytes != 0 && (before == NULL || after == NULL || overlap(before, after, state_bytes)))) {
         return N3_ERR_ARGUMENT;
     }
     if (scratch_len < front->declared.scratch_bytes) {
         return N3_ERR_BUFFER;
     }
-    if (front->plugin->step(front->params, input, scratch, units) != N3_OK) {
+    if (front->plugin->step(front->params, input, scratch, state_bytes ? before : NULL, state_bytes ? after : NULL,
+                            units) != N3_OK) {
         return N3_ERR_FRONT;
     }
     for (p = 0; p < front->declared.n_ports; p++) {

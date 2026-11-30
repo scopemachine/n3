@@ -45,7 +45,7 @@ tick catches and rolls back. Scenes stay 1 to 6 ticks; ticks 110–164 are perfe
 brighter; from tick 225 the partner's microphone is dead (silent clips). The still stretch repeats exactly, so it shows
 the stuck flag (`arithmetic.md`, section 12b). The peers' device sends a heartbeat listing both every 20 ticks (slot 3).
 While the standard is pre-alpha the set keeps its name when the rules change; it is regenerated with them (last on
-27 Nov 2026: the FRONT section, with every output unchanged).
+29 Nov 2026: the front's state bytes and the canaries' steps, with every output unchanged).
 
 Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 2, `device` = 40.
 
@@ -103,3 +103,37 @@ compares every unit. Unlike the sets above, the manifest is the plug-in vectors'
 
 Per case: `<case>.blob`; `<case>.inputs.bin`, uint8, n × height × width × channels; `<case>.units.bin`, int32, n × the
 units of every port, ports in declared order.
+
+## leaky_bank_v1
+
+The leaky bank's own vectors (`front.md`, 5; `plugins/leaky-bank.md`), as conv_v1 is conv's. Each case's inputs run
+in order from one fresh state, so its units also check the state carried from step to step.
+
+| Case | Inputs | What it covers |
+| --- | --- | --- |
+| `probe` | 800 × 1 × 1 × 1: a procedural light (levels switched on or changed slowly, some flickering, noise) | the probe's bank at 0.1 s (`plugins/leaky-bank.md`, 5): 8 means up to shift 16 and 2 jitters, 17 units |
+| `two-means` | 64: 255, 0, 255, 0 and 128, held 8, 24, 16, 4 and 12 steps | the smallest bank, shifts 0 and 16, no jitter: a mean that follows at once, one that can only fall, the largest value 65,280 |
+| `widest` | 300 random bytes | the largest bank: 16 means and 4 jitters at random shifts, 84 bytes of state |
+
+Per case, the files of conv_v1.
+
+## node_state_v1
+
+One light node (sender 4) whose front keeps a state, for 360 ticks on a device of its own (device 40): a leaky bank
+with means at shifts 1, 3, 5 and 7 and a jitter at 4 (8 units, 24 bytes of state), and a head on its change port
+that reads steady, brighter or darker. Its four canaries are 16 steps each (a lamp switched on, then off, steady
+light, a dusk), each run from a fresh state of its own (`arithmetic.md`, 14). The checks at the first tick and at
+tick 100 pass and leave the front's state alone; tick 200 rolls back to the shadow (shifts 2, 4, 6 and 8, a jitter
+at 5), which starts fresh (`front.md`, 6); tick 250 checks through the shadow. The node listens to nobody: the ports
+messages of a stranger (sender 77) arrive every seventh tick and are ignored. The inputs are procedural, so the set
+is shared under the spec's licence.
+
+Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 77 (no tick mutes), `device` = 40.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `inputs.bin` | uint8 | 360 × 1 × 1 | The light at each tick |
+| `ops.bin` | uint8 | 360 | Before the tick, as in node_v1: 1 at ticks 100 and 250, 2 at tick 200 |
+| `heard.bin` | uint8 | 360 × 1 × 140 | One message slot, as in node_v1: the stranger's ports message at ticks 3, 10, 17 … |
+| `out.bin` | uint8 | 360 × 140 | The device's transmission as a slot: the node's ports message, the device's heartbeat or nothing |
+| `report.bin` | uint8 | 360 × 36 | As in node_v1 |

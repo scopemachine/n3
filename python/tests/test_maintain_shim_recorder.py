@@ -2,12 +2,15 @@
 import numpy as np
 import pytest
 
-from n3.maintain import canary_drift, drift_byte, record_canaries
+from n3.front import make_front, port_units, run_front
+from n3.head import head_logits, read_head
+from n3.maintain import Canaries, canary_distance, canary_drift, drift_byte, record_canaries
 from n3.message import fit_calibration
 from n3.receiver import sender_table, standardise
 from n3.recorder import Capture, contributions, node_alarms, peer_deviation, pinpoint, render_report
 from n3.shim import fit_shim, shim_table
-from tests.helpers import demo
+from n3.plugins.leaky_bank import LEAKY_BANK, LeakyBankParams
+from tests.helpers import CANARY_STEPS, bank_demo, demo
 
 
 def test_drift_is_the_mean_total_variation_distance_in_255ths():
@@ -23,6 +26,31 @@ def test_canaries_are_silent_on_the_front_that_recorded_them_and_speak_on_anothe
     assert canaries.recorded.shape == (5, 4) and canary_drift(parts.shadow, parts.head, canaries) == 0
     assert canary_drift(parts.front, parts.head, canaries) > 0
 
+
+
+def test_a_canary_of_a_stateful_front_runs_its_inputs_in_order_from_a_fresh_state_of_its_own():
+    parts, _ = bank_demo()
+    canaries, steps = parts.canaries, CANARY_STEPS
+    assert canaries.steps == steps and canaries.recorded.shape == (3, 2) and len(canaries.inputs) == 3 * steps
+    for k in range(3):
+        units = run_front(parts.front, canaries.inputs[k * steps:(k + 1) * steps])
+        last = port_units(parts.front, tuple(u[-1:] for u in units), parts.head.port)
+        assert np.array_equal(read_head(parts.head, head_logits(parts.head, last))[2][0], canaries.recorded[k])
+    assert canaries.recorded[0].argmax() == 0 and canaries.recorded[1].argmax() == 1          # a rise, then a fall
+    assert canary_drift(parts.front, parts.head, canaries) == 0
+    numb = make_front(LEAKY_BANK, LeakyBankParams((0, 0, 0), (3,)))                          # its means never lag
+    whole = canary_distance(numb, parts.head, canaries, 0, 3)
+    assert whole > 0 and whole == sum(canary_distance(numb, parts.head, canaries, k, 1) for k in range(3))
+
+
+def test_canaries_hold_their_steps_for_every_canary():
+    with pytest.raises(ValueError, match="steps"):
+        Canaries(np.zeros((5, 1, 1), np.uint8), np.zeros((2, 2), np.uint8), steps=2)
+    with pytest.raises(ValueError, match="steps"):
+        Canaries(np.zeros((514, 1, 1), np.uint8), np.zeros((2, 2), np.uint8), steps=257)       # beyond a byte's L
+    parts, _, _, experience = demo()
+    with pytest.raises(ValueError, match="state"):                                           # bundle.md, 12
+        record_canaries(parts.shadow, parts.head, experience[:4], steps=2)
 
 def anchors(n, seed):
     rng = np.random.default_rng(seed)

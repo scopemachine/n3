@@ -12,6 +12,7 @@
 #include "n3_plugins.h"
 
 #define SET "node_v1"
+#define STATE_SET "node_state_v1" /* a node whose front keeps a state: the leaky bank's parser and step */
 #define TICKS 360
 #define SLOTS 4
 #define SLOT 140
@@ -24,12 +25,13 @@
 #endif
 #define MAX_MESSAGE 300
 
-static uint32_t bundle_words[16384], mutated_words[16384], resolver_words[4096];
+static uint32_t bundle_words[16384], mutated_words[16384], resolver_words[4096], state_bundle_words[1024];
 static uint8_t inputs[TICKS][INPUT], heard[TICKS][SLOTS][SLOT];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
 static uint8_t *mutated = (uint8_t *)mutated_words;
 static const uint8_t *resolver_bundle = (const uint8_t *)resolver_words;
-static size_t bundle_len, resolver_len;
+static const uint8_t *state_bundle = (const uint8_t *)state_bundle_words;
+static size_t bundle_len, resolver_len, state_bundle_len;
 static n3_node_t node;
 static n3_node_state_t state;
 static n3_resolver_t resolver;
@@ -145,16 +147,16 @@ static void mutate(uint8_t *bytes, size_t len)
     }
 }
 
-static void test_damaged_bundles_are_refused_or_run_safely(void)
+static void test_damaged_bundles_are_refused_or_run_safely(const uint8_t *original, size_t original_len)
 {
     int k, t, opened = 0, refused = 0;
     for (k = 0; k < BUNDLE_MUTATIONS; k++) {
-        size_t len = bundle_len;
+        size_t len = original_len;
         int status;
-        memcpy(mutated, bundle, bundle_len);
+        memcpy(mutated, original, original_len);
         mutate(mutated, len);
         if (next() % 4 == 0) {
-            len = next() % bundle_len; /* cut short */
+            len = next() % original_len; /* cut short */
         }
         status = n3_node_open(&node, mutated, len, &n3_standard_plugins);
         CHECK(status == N3_OK || is_error(status));
@@ -204,15 +206,15 @@ static void forge_front(uint8_t *bytes, size_t len, uint16_t tag)
     n3_sha256(payload + blob_at, payload_len - blob_at, bytes + at + N3_FRONT_DIGEST_AT);
 }
 
-static void test_forged_fronts_are_refused_or_run_safely(void)
+static void test_forged_fronts_are_refused_or_run_safely(const uint8_t *original, size_t original_len)
 {
     int k, t, opened = 0, refused = 0;
     for (k = 0; k < BUNDLE_MUTATIONS; k++) {
         uint32_t distance = 0;
         int status;
-        memcpy(mutated, bundle, bundle_len);
-        forge_front(mutated, bundle_len, (next() & 1) ? N3_TAG_FRONT : N3_TAG_SHADOW);
-        status = n3_node_open(&node, mutated, bundle_len, &n3_standard_plugins);
+        memcpy(mutated, original, original_len);
+        forge_front(mutated, original_len, (next() & 1) ? N3_TAG_FRONT : N3_TAG_SHADOW);
+        status = n3_node_open(&node, mutated, original_len, &n3_standard_plugins);
         CHECK(status == N3_OK || is_error(status));
         if (status != N3_OK) {
             refused++;
@@ -345,10 +347,13 @@ int main(int argc, char **argv)
     resolver_len = load_bundle(root, "resolver_v1", "resolver.n3b", resolver_words, sizeof resolver_words);
     load_file(root, SET, "inputs.bin", inputs, sizeof inputs);
     load_file(root, SET, "heard.bin", heard, sizeof heard);
+    state_bundle_len = load_bundle(root, STATE_SET, "node.n3b", state_bundle_words, sizeof state_bundle_words);
     test_null_arguments_are_refused_not_followed();
     test_a_state_that_was_never_started_is_refused();
-    test_damaged_bundles_are_refused_or_run_safely();
-    test_forged_fronts_are_refused_or_run_safely();
+    test_damaged_bundles_are_refused_or_run_safely(bundle, bundle_len);
+    test_damaged_bundles_are_refused_or_run_safely(state_bundle, state_bundle_len);
+    test_forged_fronts_are_refused_or_run_safely(bundle, bundle_len);
+    test_forged_fronts_are_refused_or_run_safely(state_bundle, state_bundle_len);
     test_damaged_resolver_bundles_are_refused_or_run_safely();
     test_any_message_is_heard_safely();
     return report("test_robust");

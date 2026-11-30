@@ -1,7 +1,7 @@
 /* The front contract (spec/front.md) as the C runtime holds it: a FRONT section opens only with a plug-in the runtime
  * offers, a blob that has its digest and a header equal to what the plug-in declares; its ports may have any id 1-254
  * (protocol.md, 2); a step's units stay within their declared ranges or the step fails, and the node's card flags the
- * front until the node changes front.
+ * front until the node changes front; a front that keeps a state steps from one buffer into another (section 6).
  *
  *   test_front <vectors root>
  */
@@ -11,45 +11,49 @@
 #include "n3_plugins.h"
 
 #define SET "node_v1"
+#define STATE_SET "node_state_v1"
 #define TICKS 360
 #define INPUT 196
 #define FRONT_AT 16       /* the FRONT payload: a node bundle's first section */
 #define DIGEST_AT (FRONT_AT + N3_FRONT_DIGEST_AT)
 #define BLOB_AT (FRONT_AT + N3_FRONT_HEADER_BYTES + 2 * N3_FRONT_PORT_BYTES)
 
-static uint32_t bundle_words[16384], copy_words[16384], blob_words[16384], given_words[16384], expected_words[16384];
-static const uint8_t *bundle = (const uint8_t *)bundle_words;
+static uint32_t bundle_words[16384], copy_words[16384], state_bundle_words[1024];
+static const uint8_t *bundle = (const uint8_t *)bundle_words, *state_bundle = (const uint8_t *)state_bundle_words;
 static uint8_t *copy = (uint8_t *)copy_words;
-static size_t bundle_len;
+static size_t bundle_len, state_bundle_len;
 static uint8_t inputs[TICKS][INPUT];
 static uint8_t scratch[4096];
 static int32_t units[N3_MAX_UNITS];
 
-static int liar_open(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
+static int liar_open(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
 {
-    return n3_conv_plugin.open(params, blob, len, declared);
+    return n3_conv_plugin.open(params, params_len, blob, len, declared);
 }
 
 static int32_t lie; /* what the liar puts in the columnar port's last unit */
 
-static int liar_step(const void *params, const uint8_t *input, uint8_t *work, int32_t *out)
+static int liar_step(const void *params, const uint8_t *input, uint8_t *work, const uint8_t *before, uint8_t *after,
+                     int32_t *out)
 {
-    const int status = n3_conv_plugin.step(params, input, work, out);
+    const int status = n3_conv_plugin.step(params, input, work, before, after, out);
     out[215] = lie;
     return status;
 }
 
-static int failing_step(const void *params, const uint8_t *input, uint8_t *work, int32_t *out)
+static int failing_step(const void *params, const uint8_t *input, uint8_t *work, const uint8_t *before, uint8_t *after,
+                        int32_t *out)
 {
-    (void)params, (void)input, (void)work, (void)out;
+    (void)params, (void)input, (void)work, (void)before, (void)after, (void)out;
     return N3_ERR_BUNDLE;
 }
 
 static int breaking; /* while set, the flaky plug-in gives a unit below its range */
 
-static int flaky_step(const void *params, const uint8_t *input, uint8_t *work, int32_t *out)
+static int flaky_step(const void *params, const uint8_t *input, uint8_t *work, const uint8_t *before, uint8_t *after,
+                      int32_t *out)
 {
-    const int status = n3_conv_plugin.step(params, input, work, out);
+    const int status = n3_conv_plugin.step(params, input, work, before, after, out);
     if (breaking) {
         out[0] = -1;
     }
@@ -57,24 +61,39 @@ static int flaky_step(const void *params, const uint8_t *input, uint8_t *work, i
 }
 
 /* conv under other port ids, as another plug-in might declare them. */
-static int renumbered_open(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
+static int renumbered_open(void *params, size_t params_len, const uint8_t *blob, size_t len,
+                           n3_front_declared_t *declared)
 {
-    const int status = n3_conv_plugin.open(params, blob, len, declared);
+    const int status = n3_conv_plugin.open(params, params_len, blob, len, declared);
     declared->ports[0].port_id = 3;
     declared->ports[1].port_id = 254;
     return status;
 }
 
-static int conv_step(const void *params, const uint8_t *input, uint8_t *work, int32_t *out)
+static int conv_step(const void *params, const uint8_t *input, uint8_t *work, const uint8_t *before, uint8_t *after,
+                     int32_t *out)
 {
-    return n3_conv_plugin.step(params, input, work, out);
+    return n3_conv_plugin.step(params, input, work, before, after, out);
 }
 
-static const n3_front_plugin_t liar = {"conv", 1, liar_open, liar_step};
-static const n3_front_plugin_t failing = {"conv", 1, liar_open, failing_step};
-static const n3_front_plugin_t flaky = {"conv", 1, liar_open, flaky_step};
-static const n3_front_plugin_t renumbered = {"conv", 1, renumbered_open, conv_step};
-static const n3_front_plugin_t conv2 = {"conv", 2, NULL, NULL}; /* never called: no bundle names it */
+static const n3_front_plugin_t liar = {"conv", 1, liar_open, NULL, liar_step};
+static const n3_front_plugin_t failing = {"conv", 1, liar_open, NULL, failing_step};
+static const n3_front_plugin_t flaky = {"conv", 1, liar_open, NULL, flaky_step};
+static const n3_front_plugin_t renumbered = {"conv", 1, renumbered_open, NULL, conv_step};
+static const n3_front_plugin_t conv2 = {"conv", 2, NULL, NULL, NULL}; /* never called: no bundle names it */
+static int bank_open(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
+{
+    return n3_leaky_bank_plugin.open(params, params_len, blob, len, declared);
+}
+
+static int bank_step(const void *params, const uint8_t *input, uint8_t *work, const uint8_t *before, uint8_t *after,
+                     int32_t *out)
+{
+    return n3_leaky_bank_plugin.step(params, input, work, before, after, out);
+}
+
+/* The leaky bank without its `start`: a plug-in that declares a state it cannot begin. */
+static const n3_front_plugin_t unstarted = {"leaky-bank", 1, bank_open, NULL, bank_step};
 
 static n3_node_t node;        /* static: whole node states do not belong on a test's stack */
 static n3_node_state_t state;
@@ -114,17 +133,22 @@ static void put32(uint8_t *at, uint32_t value)
     at[3] = (uint8_t)(value >> 24);
 }
 
-/* The bundle with one byte of the FRONT section changed, or a 32-bit field when `wide`. */
-static int open_changed(size_t at, uint32_t value, int wide)
+/* A bundle with one byte of its FRONT section changed, or a 32-bit field when `wide`. */
+static int open_changed_in(const uint8_t *source, size_t len, size_t at, uint32_t value, int wide)
 {
     n3_front_t front;
-    memcpy(copy, bundle, bundle_len);
+    memcpy(copy, source, len);
     if (wide) {
         put32(copy + at, value);
     } else {
         copy[at] = (uint8_t)value;
     }
-    return n3_front_open(&front, &n3_standard_plugins, copy, bundle_len, N3_TAG_FRONT);
+    return n3_front_open(&front, &n3_standard_plugins, copy, len, N3_TAG_FRONT);
+}
+
+static int open_changed(size_t at, uint32_t value, int wide)
+{
+    return open_changed_in(bundle, bundle_len, at, value, wide);
 }
 
 static void test_a_header_that_disagrees_with_its_blob_is_damaged(void)
@@ -141,12 +165,14 @@ static void test_a_header_that_disagrees_with_its_blob_is_damaged(void)
     CHECK(open_changed(FRONT_AT + 63, 0, 0) == N3_ERR_BUNDLE);                /* no port */
     CHECK(open_changed(FRONT_AT + 64, 1, 1) == N3_ERR_BUNDLE);                /* scratch bytes */
     CHECK(open_changed(FRONT_AT + 68, 1, 1) == N3_ERR_BUNDLE);                /* cost */
-    CHECK(open_changed(FRONT_AT + 72, 8, 1) == N3_ERR_BUNDLE);                /* blob length */
-    CHECK(open_changed(FRONT_AT + 77, 1, 0) == N3_ERR_BUNDLE);                /* a port's reserved byte */
-    CHECK(open_changed(FRONT_AT + 80, 254, 1) == N3_ERR_BUNDLE);              /* the columnar port's largest value */
+    CHECK(open_changed(FRONT_AT + 72, 4, 1) == N3_ERR_BUNDLE);                /* state bytes: conv keeps none */
+    CHECK(open_changed(FRONT_AT + 76, 8, 1) == N3_ERR_BUNDLE);                /* blob length */
+    CHECK(open_changed(FRONT_AT + 81, 1, 0) == N3_ERR_BUNDLE);                /* a port's reserved byte */
+    CHECK(open_changed(FRONT_AT + 84, 254, 1) == N3_ERR_BUNDLE);              /* the columnar port's largest value */
     CHECK(open_changed(FRONT_AT + 4, 'k', 0) == N3_ERR_UNSUPPORTED);          /* "konv": a plug-in nobody offers */
     CHECK(open_changed(FRONT_AT, 2, 0) == N3_ERR_UNSUPPORTED);                /* conv 2 */
     CHECK(open_changed(FRONT_AT + 63, N3_MAX_PORTS + 1, 0) == N3_ERR_UNSUPPORTED); /* more ports than this runtime */
+    CHECK(open_changed(FRONT_AT + 72, N3_MAX_FRONT_STATE + 1, 1) == N3_ERR_UNSUPPORTED); /* more state than it holds */
 }
 
 /* FIPS 180-4's examples: one block, none, and a message whose padding takes a second block. */
@@ -180,15 +206,15 @@ static void test_a_step_fills_every_port_within_its_range(void)
     int ok = 1;
 
     CHECK(n3_front_open(&front, &n3_standard_plugins, bundle, bundle_len, N3_TAG_FRONT) == N3_OK);
-    CHECK(n3_front_run(&front, inputs[0], scratch, front.declared.scratch_bytes - 1, units) == N3_ERR_BUFFER);
-    CHECK(n3_front_run(&front, inputs[0], scratch, front.declared.scratch_bytes, units) == N3_OK);
-    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, again) == N3_OK);
+    CHECK(n3_front_run(&front, inputs[0], scratch, front.declared.scratch_bytes - 1, NULL, NULL, units) == N3_ERR_BUFFER);
+    CHECK(n3_front_run(&front, inputs[0], scratch, front.declared.scratch_bytes, NULL, NULL, units) == N3_OK);
+    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, again) == N3_OK);
     for (j = 0; j < front.units; j++) {
         const uint32_t largest = front.declared.ports[j < 216 ? 0 : 1].largest;
         ok &= units[j] == again[j] && units[j] >= 0 && (uint32_t)units[j] <= largest;
     }
     CHECK(ok);
-    CHECK(n3_front_run(&front, NULL, scratch, sizeof scratch, units) == N3_ERR_ARGUMENT);
+    CHECK(n3_front_run(&front, NULL, scratch, sizeof scratch, NULL, NULL, units) == N3_ERR_ARGUMENT);
 }
 
 static void test_a_unit_outside_its_range_fails_the_step_not_the_runtime(void)
@@ -199,13 +225,13 @@ static void test_a_unit_outside_its_range_fails_the_step_not_the_runtime(void)
 
     CHECK(n3_front_open(&front, &with_liar, bundle, bundle_len, N3_TAG_FRONT) == N3_OK);
     lie = 255;
-    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, units) == N3_OK); /* the largest value is allowed */
+    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, units) == N3_OK); /* the largest value is allowed */
     lie = 256;
-    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, units) == N3_ERR_FRONT);
+    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, units) == N3_ERR_FRONT);
     lie = -1;
-    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, units) == N3_ERR_FRONT);
+    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, units) == N3_ERR_FRONT);
     CHECK(n3_front_open(&front, &with_failing, bundle, bundle_len, N3_TAG_FRONT) == N3_OK);
-    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, units) == N3_ERR_FRONT);
+    CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, units) == N3_ERR_FRONT);
 }
 
 /* The offset of a section's payload in `bytes`. */
@@ -304,44 +330,39 @@ static void test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_fro
     breaking = 0;
 }
 
-/* front.md, 5: the conv plug-in alone, outside any bundle, gives the units of its own vectors (spec/vectors/conv_v1). */
-static void test_the_conv_plugin_reproduces_its_vectors(const char *root)
+/* front.md, 6: a leaky bank's state lives in buffers its caller holds; a step reads one and writes the other. */
+static void test_a_front_that_keeps_a_state_steps_from_one_buffer_into_another(void)
 {
-    static const char *const cases[] = {"imagery", "sound", "three-layers"};
-    const int32_t *expected = (const int32_t *)(const void *)expected_words;
-    char file[64];
-    size_t k, n, at, j;
+    static uint8_t before[N3_MAX_FRONT_STATE], after[N3_MAX_FRONT_STATE], fresh[N3_MAX_FRONT_STATE];
+    const uint8_t dark = 40, bright = 200;
+    n3_front_t front;
 
-    for (k = 0; k < sizeof cases / sizeof cases[0]; k++) {
-        n3_front_t front;
-        size_t blob_len, given_len, expected_len, input_bytes, count;
-        uint8_t p;
-        int same = 1;
+    CHECK(n3_front_open(&front, &n3_standard_plugins, state_bundle, state_bundle_len, N3_TAG_FRONT) == N3_OK);
+    CHECK(front.plugin == &n3_leaky_bank_plugin && front.declared.state_bytes == 24 && front.units == 8);
+    memset(before, 0xAB, sizeof before);
+    CHECK(n3_front_start(&front, before, 23) == N3_ERR_BUFFER);
+    CHECK(n3_front_start(&front, before, sizeof before) == N3_OK);
+    memcpy(fresh, before, sizeof fresh);
+    CHECK(n3_front_run(&front, &dark, scratch, sizeof scratch, before, after, units) == N3_OK);
+    CHECK(memcmp(before, fresh, sizeof fresh) == 0 && units[0] == 40 * 256); /* the state before is only read */
+    CHECK(n3_front_run(&front, &bright, scratch, sizeof scratch, after, before, units) == N3_OK);
+    CHECK(units[0] > 40 * 256 && units[1] > 0); /* the fastest mean rose above the slower ones */
+    CHECK(n3_front_run(&front, &dark, scratch, sizeof scratch, NULL, after, units) == N3_ERR_ARGUMENT);
+    CHECK(n3_front_run(&front, &dark, scratch, sizeof scratch, before, before + 4, units) == N3_ERR_ARGUMENT); /* shared */
+    CHECK(n3_front_start(&front, NULL, sizeof before) == N3_ERR_ARGUMENT);
+}
 
-        memset(&front, 0, sizeof front);
-        snprintf(file, sizeof file, "%s.blob", cases[k]);
-        blob_len = load_bundle(root, "conv_v1", file, blob_words, sizeof blob_words);
-        CHECK(n3_conv_plugin.open(front.params, (const uint8_t *)blob_words, blob_len, &front.declared) == N3_OK);
-        front.plugin = &n3_conv_plugin;
-        for (p = 0; p < front.declared.n_ports; p++) {
-            front.units = (uint16_t)(front.units + front.declared.ports[p].units);
-        }
-        snprintf(file, sizeof file, "%s.inputs.bin", cases[k]);
-        given_len = load_bundle(root, "conv_v1", file, given_words, sizeof given_words);
-        snprintf(file, sizeof file, "%s.units.bin", cases[k]);
-        expected_len = load_bundle(root, "conv_v1", file, expected_words, sizeof expected_words);
-        input_bytes = (size_t)front.declared.in_h * front.declared.in_w * front.declared.in_c;
-        count = given_len / input_bytes;
-        CHECK(count > 0 && count * input_bytes == given_len && expected_len == count * front.units * 4u);
-        for (n = 0, at = 0; n < count && expected_len == count * front.units * 4u; n++) {
-            CHECK(n3_front_run(&front, (const uint8_t *)given_words + n * input_bytes, scratch, sizeof scratch, units) ==
-                  N3_OK);
-            for (j = 0; j < front.units; j++, at++) {
-                same &= units[j] == expected[at];
-            }
-        }
-        CHECK(same);
-    }
+static void test_a_state_the_header_and_the_runtime_disagree_on_is_refused(void)
+{
+    static const n3_front_plugin_t *const set[] = {&unstarted};
+    const n3_plugins_t without_start = {set, 1};
+    n3_front_t front;
+
+    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 72, 20, 1) == N3_ERR_BUNDLE); /* it declares 24 */
+    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 72, 0, 1) == N3_ERR_BUNDLE);
+    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 72, N3_MAX_FRONT_STATE + 1, 1) ==
+          N3_ERR_UNSUPPORTED);
+    CHECK(n3_front_open(&front, &without_start, state_bundle, state_bundle_len, N3_TAG_FRONT) == N3_ERR_UNSUPPORTED);
 }
 
 int main(int argc, char **argv)
@@ -352,6 +373,7 @@ int main(int argc, char **argv)
     }
     bundle_len = load_bundle(argv[1], SET, "node.n3b", bundle_words, sizeof bundle_words);
     load_file(argv[1], SET, "inputs.bin", inputs, sizeof inputs);
+    state_bundle_len = load_bundle(argv[1], STATE_SET, "node.n3b", state_bundle_words, sizeof state_bundle_words);
     test_conv_opens_node_v1_and_declares_its_ports();
     test_a_plugin_the_runtime_does_not_offer_is_unsupported();
     test_sha256_gives_the_standards_digests();
@@ -360,6 +382,7 @@ int main(int argc, char **argv)
     test_a_unit_outside_its_range_fails_the_step_not_the_runtime();
     test_a_node_sends_the_port_ids_its_front_declares();
     test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_front();
-    test_the_conv_plugin_reproduces_its_vectors(argv[1]);
+    test_a_front_that_keeps_a_state_steps_from_one_buffer_into_another();
+    test_a_state_the_header_and_the_runtime_disagree_on_is_refused();
     return report("test_front");
 }

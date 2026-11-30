@@ -86,6 +86,9 @@ int n3_bundle_section(const uint8_t *bundle, size_t len, uint16_t tag, const uin
 #define N3_FRONT_NAME_MAX 24
 #define N3_DIGEST_BYTES 32 /* SHA-256 */
 #define N3_FRONT_PARAMS_BYTES 256 /* room for a plug-in's opened parameters; most point into the blob */
+#ifndef N3_MAX_FRONT_STATE
+#define N3_MAX_FRONT_STATE 256 /* bytes of a front's own state a node holds (front.md, 6) */
+#endif
 
 typedef struct {
     uint8_t port_id;
@@ -98,18 +101,23 @@ typedef struct {
     uint8_t in_h, in_w, in_c, n_ports;
     n3_front_port_t ports[N3_MAX_PORTS]; /* in ascending port id */
     uint32_t scratch_bytes, cost;
+    uint32_t state_bytes; /* kept between steps; 0 = none (front.md, 6) */
 } n3_front_declared_t;
 
-/* A front plug-in (front.md, section 3). `open` reads a blob into `params` (N3_FRONT_PARAMS_BYTES, aligned for any
- * type; it may point into the blob, which outlives the front) and declares for it: N3_ERR_BUNDLE for a malformed blob,
- * N3_ERR_UNSUPPORTED for one beyond this target. `step` turns in_h x in_w x in_c input bytes into the units of every
- * port, in declared order; it writes only `scratch` (scratch_bytes) and `units`, allocates nothing and keeps no
- * state. */
+/* A front plug-in (front.md, section 3). `open` reads a blob into `params` (params_len bytes, aligned for any type; it
+ * may point into the blob, which outlives the front) and declares for it: N3_ERR_BUNDLE for a malformed blob,
+ * N3_ERR_UNSUPPORTED for one beyond this target or its parameters' room. `start` writes a fresh state of state_bytes
+ * into `state`; NULL for a plug-in whose fronts keep none. `step` turns in_h x in_w x in_c input bytes into the units of
+ * every port, in declared order, reading the state `before` and writing the state `after` (state_bytes each, NULL when
+ * the front keeps none; byte arrays with no alignment); it writes only `scratch` (scratch_bytes), `after` and `units`,
+ * and allocates nothing. */
 typedef struct {
     const char *name; /* 1-24 ASCII letters, digits or '-' */
     uint16_t version;
-    int (*open)(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
-    int (*step)(const void *params, const uint8_t *input, uint8_t *scratch, int32_t *units);
+    int (*open)(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
+    void (*start)(const void *params, uint8_t *state);
+    int (*step)(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
+                int32_t *units);
 } n3_front_plugin_t;
 
 /* The plug-ins a runtime offers: the only ones its bundles may name. */
@@ -127,13 +135,20 @@ typedef struct {
 } n3_front_t;
 
 /* Opens the FRONT (or SHADOW) section (front.md, section 4): N3_ERR_UNSUPPORTED unless `plugins` offers its plug-in
- * and its ports fit this runtime; N3_ERR_BUNDLE unless the blob has its digest, opens, and declares what the header
- * says. */
+ * (with a `start` if it keeps a state) and its ports and state fit this runtime; N3_ERR_BUNDLE unless the blob has its
+ * digest, opens, and declares what the header says. */
 int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len, uint16_t tag);
 
-/* One step: front->units units into `units`, every port in declared order. N3_ERR_BUFFER if the scratch is smaller
- * than declared; N3_ERR_FRONT if the step fails or a unit lies outside its port's range (arithmetic.md, section 4). */
-int n3_front_run(const n3_front_t *front, const uint8_t *input, uint8_t *scratch, size_t scratch_len, int32_t *units);
+/* A fresh state (front.md, 6) into `state` (state_len bytes, at least the declared state bytes); nothing for a front
+ * that keeps none. */
+int n3_front_start(const n3_front_t *front, uint8_t *state, size_t state_len);
+
+/* One step from the state `before`, writing the state `after` (each the declared state bytes, apart; NULL for a front
+ * that keeps none): front->units units into `units`, every port in declared order. The caller keeps `after` only when
+ * the step returns N3_OK. N3_ERR_BUFFER if the scratch is smaller than declared; N3_ERR_FRONT if the step fails or a
+ * unit lies outside its port's range (arithmetic.md, section 4). */
+int n3_front_run(const n3_front_t *front, const uint8_t *input, uint8_t *scratch, size_t scratch_len,
+                 const uint8_t *before, uint8_t *after, int32_t *units);
 
 /* arithmetic.md, section 2. */
 int32_t n3_mbqm(int32_t x, int32_t multiplier, int shift);
@@ -394,6 +409,7 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
 
 typedef struct {
     uint8_t count, n_classes, threshold;
+    uint16_t steps; /* inputs per canary, run in order from a fresh state (arithmetic.md, 14) */
     uint32_t input_bytes;
     const uint8_t *inputs, *recorded;
 } n3_canaries_t;
@@ -411,7 +427,7 @@ typedef struct {
     n3_calibration_t calibration;
     uint16_t gain[N3_MAX_UNITS]; /* the node's own table, derived from its calibration */
     int16_t offset[N3_MAX_UNITS];
-    uint32_t change_threshold, scratch_bytes;
+    uint32_t change_threshold, scratch_bytes; /* scratch: two state buffers, then the larger front's own (front.md, 6) */
     uint16_t units, front_version, shadow_version;
     uint16_t stuck_ticks;          /* identical input ticks that mean stuck; 0 = heartbeat_ticks (arithmetic.md, 12b) */
     uint8_t rest_low, rest_high;   /* the input bytes at which the sensor rests; none when rest_low > rest_high */
@@ -420,7 +436,7 @@ typedef struct {
     uint8_t kept_slot[N3_MAX_SENDERS]; /* listening sender index -> its kept-message slot, or N3_NOT_KEPT */
 } n3_node_t;
 
-/* A node's memory between ticks (about 4 KB, plus 254 bytes per kept message). */
+/* A node's memory between ticks (about 4 KB and N3_MAX_FRONT_STATE bytes, plus 254 bytes per kept message). */
 typedef struct {
     n3_counters_t counters;
     uint32_t muted;
@@ -439,6 +455,7 @@ typedef struct {
     uint8_t kept_len[N3_MAX_KEPT];
     uint32_t heard_at[N3_MAX_KEPT];                  /* the tick counter when that sender was last heard */
     int32_t features[2 * N3_MAX_UNITS];
+    uint8_t front_state[N3_MAX_FRONT_STATE]; /* the active front's own (front.md, 6): fresh when it becomes active */
 } n3_node_state_t;
 
 /* What one tick did. */

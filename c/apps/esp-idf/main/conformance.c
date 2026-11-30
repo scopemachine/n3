@@ -12,6 +12,7 @@
 int test_front_main(int argc, char **argv);
 int test_liveness_main(int argc, char **argv);
 int test_node_main(int argc, char **argv);
+int test_plugins_main(int argc, char **argv);
 int test_port_main(int argc, char **argv);
 int test_resolver_main(int argc, char **argv);
 int test_robust_main(int argc, char **argv);
@@ -23,9 +24,9 @@ typedef struct {
 } conformance_test_t;
 
 static conformance_test_t tests[] = {
-    {"test_front", test_front_main},   {"test_liveness", test_liveness_main}, {"test_node", test_node_main},
-    {"test_resolver", test_resolver_main}, {"test_robust", test_robust_main},     {"test_slice", test_slice_main},
-    {"test_port", test_port_main},
+    {"test_front", test_front_main},       {"test_liveness", test_liveness_main}, {"test_node", test_node_main},
+    {"test_plugins", test_plugins_main},   {"test_resolver", test_resolver_main}, {"test_robust", test_robust_main},
+    {"test_slice", test_slice_main},       {"test_port", test_port_main},
 };
 #define N_TESTS (sizeof tests / sizeof tests[0])
 

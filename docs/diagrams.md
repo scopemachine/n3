@@ -47,7 +47,7 @@ flowchart TB
         sim["simulation: real runtimes in a network, a trace for the viewer"]
     end
     bundle[["bundle .n3b: front, ports, calibration, head, policy, checks"]]
-    vectors[("spec/vectors/: slice, node, resolver, liveness, conv")]
+    vectors[("spec/vectors/: slice, node, node_state, resolver, liveness, conv, leaky_bank")]
     subgraph Devices["On the device (c/)"]
         c["c/n3: the runtime, portable C99, no malloc, one library for any chip"]
         port["c/port: n3_port (deadlines, missed ticks, ownership), n3_freertos (pacemaker, clock, watchdog)"]
@@ -66,13 +66,14 @@ flowchart TB
     apps --> c & port
 ```
 
-A front is a plug-in (`spec/front.md`), and the spec holds no front rule; conv, from `k-winners-taking-all`, is the
-one plug-in n³ ships (`spec/plugins/conv.md`). Outside its plug-in, conv is still assumed on the host:
+A front is a plug-in (`spec/front.md`), and the spec holds no front rule. n³ ships two: conv, from
+`k-winners-taking-all` (`spec/plugins/conv.md`), and the leaky bank, the first front that keeps a state
+(`spec/plugins/leaky-bank.md`). A node is exported from any front: its plug-in gives the parameters and each port's
+segments, and n³ fits the calibration and codes. Outside its plug-in, conv is still assumed on the host:
 
 | Where conv is still assumed | Today | What another plug-in would need |
 | --- | --- | --- |
-| Host export (`n3.node`) | Builds a node from a float conv trunk with conv's export (`plugins/conv.md`, 7), which also gives the port segments | An export per plug-in: parameters and segments, then the same calibration and codes |
-| Training and adaptation (`adapt.py`) | A conv trunk in JAX, requantised with the old per-layer scales | Its own training, or none: `learn` is reserved in the contract |
+| Training and adaptation (`adapt.py`, conv's plug-in) | A conv trunk in JAX, requantised with the old per-layer scales | Its own training, or none: `learn` is reserved in the contract |
 | Shim (`shim.py`, shared + wide) | One 24 × 24 channel map shared by 9 columnar positions: node_v1's shape | Only kinds that assume no layout (the affine shim already does not) |
 
 **Independent of the front:** the bundle (a FRONT header n³ reads, then a blob only the plug-in reads), the ports
@@ -176,14 +177,14 @@ sequenceDiagram
     participant P as Send policy
     participant Radio
     opt a canary check is due (first tick, or a peer or cross-modal alarm fired last tick)
-        M->>C: run the canaries, compare with their recorded probabilities
+        M->>C: run the canaries (each its L inputs from a fresh state of its own), compare with their recorded probabilities
         M->>M: drift above 26/255 means canary alarm and rollback to the shadow front at once
     end
     R->>R: tick: trace id = the node's ticks, uptime + 1
     S->>M: input check: FNV-1a of the input bytes, repeats counted unless resting (stuck after stuck ticks)
     S->>C: the input bytes (an image or a spectrogram)
-    C->>C: the front's plug-in, to port units, each checked (node_v1, conv: columnar 216 + wide 36)
-    Note over C: a unit outside its declared range, or the plug-in's error, fails the step whole. The node's state stays as step 0 left it and card flag bit 7 is set until the node changes front
+    C->>C: the front's plug-in, from the front's state, to port units, each checked (node_v1, conv: columnar 216 + wide 36)
+    Note over C: a unit outside its declared range, or the plug-in's error, fails the step whole. The node's state, the front's own included, stays as step 0 left it and card flag bit 7 is set until the node changes front
     C->>M: int4 codes, then z = standardised (own table)
     C->>H: the units of the port its bundle names
     H-->>P: class, confidence (head margin)
@@ -310,7 +311,7 @@ stateDiagram-v2
     Alarmed --> Running: level drops back (re-armed)
     Alarmed --> Suspect: peer deviation or cross-modal alarm, canaries checked at the next tick, drift above 26/255
     Running --> Suspect: canary check at the first tick or on request, drift above 26/255
-    Suspect --> RolledBack: the node rolls back to the shadow front at once (exact)
+    Suspect --> RolledBack: the node rolls back to the shadow front at once (exact), which starts fresh
     RolledBack --> Running
     Running --> Muted: a peer is blamed (quarantine, above the node)
     Muted --> Running: peer alarm rebased to the level for who is still out (also when probation ends and it is unmuted)
@@ -400,26 +401,30 @@ case, measured with the bench firmware (decision 13).
 
 ## 7. The code
 
-Python (reference and host tools) and C (device runtime and ports). Arrows point from a module to what it uses.
+Python (reference and host tools) and C (device runtime and ports). Inside `python/n3` and `c/n3/src`, arrows point
+from a module to those built on it; elsewhere, from a part to what it uses.
 
 ```mermaid
 flowchart BT
     subgraph python["python/n3"]
-        layout --> front
+        message --> front
         front --> plugins_conv["plugins/conv"]
+        front --> plugins_leaky["plugins/leaky_bank"]
+        layout --> plugins_conv
         quant --> plugins_conv
         quant --> message
         message --> calibration
         calibration --> receiver
         front --> node
-        plugins_conv --> node
+        node --> plugins_conv
         head --> node
         monitor --> node
         alarm --> node
         policy --> node
         maintain --> node
         receiver --> node
-        node --> runtime
+        runtime --> node
+        maintain --> runtime
         rhythm --> runtime
         bundle --> runtime
         receiver --> resolver
@@ -435,7 +440,7 @@ flowchart BT
         plugins_conv --> adapt
         layout --> bundle
         front --> bundle
-        shim --> node
+        shim --> plugins_conv
         front --> deployment
         deployment --> derive
         front --> derive
@@ -462,6 +467,7 @@ flowchart BT
     end
     subgraph cplugins["c/plugins: against n3.h alone"]
         n3_plugins["n3_plugins: the standard set"] --> n3_conv
+        n3_plugins --> n3_leaky_bank
     end
     n3_conv --> n3_quant
     subgraph cport["c/port"]
@@ -511,5 +517,5 @@ network (tick phases per node, delivery, the receiver, and above the nodes quara
 rule); `tools/simulate.py` builds the scenario and the viewer replays it. `sweep` reruns the scenario with each fixed
 setting halved and doubled; `make_fixtures` copies what the tools need from the experiments into `fixtures/`, which
 `data` reads; `soak_report` summarises a soak log written by `serial_log`. `n3_sha256` gives a front its identity
-(decision 32). The C tests (`c/tests`) check the runtime
-against every vector set, under the sanitisers too, and `n3_port` on the host.
+(decision 32). The C tests (`c/tests`) check the runtime against every vector set, under the sanitisers too, and
+`n3_port` on the host; `test_plugins` runs any plug-in's own vectors, found by the set's folder alone.

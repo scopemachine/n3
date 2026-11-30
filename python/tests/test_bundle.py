@@ -9,9 +9,12 @@ import pytest
 from n3.bundle import read_bundle, write_bundle
 from n3.front import Unsupported, make_front
 from n3.head import Head
+from n3.maintain import Canaries
 from n3.message import fit_port_code
 from n3.receiver import Receiver, SenderTable
 from n3.plugins.conv import CONV, PORT_COLUMNAR, PORT_WIDE, ConvParams
+from n3.runtime import from_bundle, to_bundle
+from tests.helpers import CANARY_STEPS, bank_demo
 from tests.test_plugin_conv import random_layer, tiny_front
 
 
@@ -163,13 +166,13 @@ def test_the_front_header_carries_identity_and_declarations():
     version, name_length, reserved = struct.unpack_from("<HBB", data, FRONT_AT)
     name = bytes(data[FRONT_AT + 4:FRONT_AT + 28])
     digest = bytes(data[FRONT_AT + 28:FRONT_AT + 60])
-    h, w, c, n_ports, scratch, cost, blob_length = struct.unpack_from("<BBBBIII", data, FRONT_AT + 60)
+    h, w, c, n_ports, scratch, cost, state, blob_length = struct.unpack_from("<BBBBIIII", data, FRONT_AT + 60)
     assert (version, name_length, reserved, name) == (1, 4, 0, b"conv" + bytes(20))
     assert digest == hashlib.sha256(front.blob).digest() == front.digest and (h, w, c) == front.declared.input_shape
-    assert (n_ports, scratch, cost) == (2, front.declared.scratch_bytes, front.declared.cost)
-    ports = [struct.unpack_from("<BBHI", data, FRONT_AT + 76 + 8 * k) for k in range(n_ports)]
+    assert (n_ports, scratch, cost, state) == (2, front.declared.scratch_bytes, front.declared.cost, 0)
+    ports = [struct.unpack_from("<BBHI", data, FRONT_AT + 80 + 8 * k) for k in range(n_ports)]
     assert ports == [(p.port_id, 0, p.units, p.largest) for p in front.declared.ports]
-    blob_at = FRONT_AT + 76 + 8 * n_ports
+    blob_at = FRONT_AT + 80 + 8 * n_ports
     assert blob_length == len(front.blob) and bytes(data[blob_at:blob_at + blob_length]) == front.blob
 
 
@@ -189,13 +192,14 @@ def test_a_plugin_the_runtime_has_not_registered_is_unsupported(change):
     lambda d: d.__setitem__(FRONT_AT + 9, 1),                       # a byte after the name
     lambda d: d.__setitem__(FRONT_AT + 28, d[FRONT_AT + 28] ^ 1),   # the digest
     lambda d: d.__setitem__(FRONT_AT + 59, d[FRONT_AT + 59] ^ 1),   # its last byte
-    lambda d: d.__setitem__(FRONT_AT + 112, d[FRONT_AT + 112] ^ 1), # the blob itself: its digest no longer holds
+    lambda d: d.__setitem__(FRONT_AT + 116, d[FRONT_AT + 116] ^ 1), # the blob itself: its digest no longer holds
     lambda d: d.__setitem__(FRONT_AT + 60, 7),                      # input height
     lambda d: struct.pack_into("<I", d, FRONT_AT + 64, 1),          # scratch bytes
     lambda d: struct.pack_into("<I", d, FRONT_AT + 68, 1),          # cost
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 72, 8),          # blob length
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 80, 254),        # the columnar port's largest value
-    lambda d: d.__setitem__(FRONT_AT + 77, 1),                      # a port's reserved byte
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 72, 4),          # state bytes, for a front that keeps none
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 76, 8),          # blob length
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 84, 254),        # the columnar port's largest value
+    lambda d: d.__setitem__(FRONT_AT + 81, 1),                      # a port's reserved byte
 ])
 def test_a_front_header_that_disagrees_with_its_blob_is_damaged(damage):
     _, data = front_bytes()
@@ -214,3 +218,35 @@ def test_a_shadow_has_the_fronts_plugin_input_and_ports():
     other = make_front(CONV, ConvParams((6, 6, 1), (random_layer(rng, 1, 2, True), random_layer(rng, 2, 4, True))))
     with pytest.raises(ValueError, match="shadow"):
         read_bundle(write_bundle(front=front, ports=ports, shadow=other))
+
+
+
+# --- a front that keeps a state, and its canaries (bundle.md, 2 and 12; front.md, 6) ---------------------------------
+
+def payload(data, tag):
+    at = 8
+    for _ in range(struct.unpack_from("<H", data, 6)[0]):
+        found, _, length = struct.unpack_from("<HHI", data, at)
+        if found == tag:
+            return data[at + 8:at + 8 + length]
+        at += 8 + length + (-length % 4)
+    raise AssertionError(f"no section {tag}")
+
+
+def test_a_stateful_front_and_its_canaries_of_several_steps_read_back():
+    parts, _ = bank_demo()
+    data = to_bundle(parts)
+    back = from_bundle(data)
+    assert back.front == parts.front and back.front.declared.state_bytes == 4 * (1 + 3 + 1)
+    assert struct.unpack_from("<I", payload(data, 1), 72)[0] == back.front.declared.state_bytes
+    assert payload(data, 11)[:4] == bytes([3, 2, parts.canaries.threshold, CANARY_STEPS - 1])
+    assert back.canaries.steps == CANARY_STEPS and np.array_equal(back.canaries.recorded, parts.canaries.recorded)
+    assert np.array_equal(back.canaries.inputs, parts.canaries.inputs)
+
+
+def test_canaries_of_several_steps_need_a_front_that_keeps_a_state():
+    front = tiny_front()
+    h, w, _ = front.declared.input_shape
+    canaries = Canaries(np.zeros((4, h, w), np.uint8), np.zeros((2, 3), np.uint8), steps=2)
+    with pytest.raises(ValueError, match="state"):
+        read_bundle(write_bundle(front=front, canaries=canaries))

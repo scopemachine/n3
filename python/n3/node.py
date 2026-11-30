@@ -73,15 +73,16 @@ def _typical(scores):
 
 def assemble_node(node, experience_u8, head, sender_id, node_type, *, theta=DEFAULT_THETA,
                   heartbeat_ticks=DEFAULT_HEARTBEAT_TICKS, period_tenths=20, versions=(1, 0), peers=(), peer_views=None,
-                  partner=None, alarm=AlarmParams(), preset_peer_levels=False, canary_inputs=None, shadow=None,
-                  head_port=0):
+                  partner=None, alarm=AlarmParams(), preset_peer_levels=False, canary_inputs=None, canary_steps=1,
+                  shadow=None, head_port=0):
     """The parts of a node's bundle (n3.runtime.NodeParts).
 
     head: float (w, b) on the real values of port `head_port` (0: the front's first). peers: [(sender id, Node)] of the node's own kind;
     peer_views: their inputs (n, peers, h, w) for the scenes of `experience_u8`, to scale the peer-deviation alarm
     and, with preset_peer_levels, to fit its level with everyone in and with each single peer left out.
     partner: (sender id, Node, own inputs, partner inputs) of co-occurring events, for the cross-modal projection.
-    alarm: the rule's parameters; each score gets its own shift (and levels)."""
+    alarm: the rule's parameters; each score gets its own shift (and levels). canary_inputs: canary_steps inputs per
+    canary, in order (arithmetic.md, 14)."""
     published = publish(node.calibrations)
     table = sender_table(sender_id, PEER_GROUP, node.calibrations)
     z = standardise(table, node_codes(node, experience_u8))
@@ -119,4 +120,5 @@ def assemble_node(node, experience_u8, head, sender_id, node_type, *, theta=DEFA
         policy=Policy(sender_id, node_type, heartbeat_ticks, period_tenths, change_threshold(theta, z.shape[1]), *versions),
         novelty=fitted, alarms=tuple(replace(alarm, shift=s, levels=l) for s, l in zip(shifts, ((), levels, ()))),
         peers=listener, projections=projections, shadow=shadow,
-        canaries=record_canaries(node.front, integer_head, canary_inputs) if canary_inputs is not None else None)
+        canaries=(record_canaries(node.front, integer_head, canary_inputs, steps=canary_steps)
+                  if canary_inputs is not None else None))

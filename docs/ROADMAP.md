@@ -21,9 +21,8 @@ read it.
 
 1. **The project boundary** (3, 8.2): read and checked (below, Done); still to come, the input kinds a plug-in can
    serve (`front.md`, 7), with the leaky bank, and n³'s tools building a node, its reader and its device from it.
-2. **The standard plug-ins that need no training** (4, 8.3): the leaky bank first (the light probe of 21 Nov 2026
-   covers both of the light's time scales with 40 bytes), then random features, both with `propose`; the standard
-   samplers.
+2. **The standard plug-ins that need no training** (4, 8.3): the leaky bank (built, below; the light probe of 21 Nov
+   2026 covers both of the light's time scales), then random features, both with `propose`; the standard samplers.
 3. **The reader** (6.2, 8.4): rebasing of each sender's units by running statistics over a window far shorter than
    a day, natural refitted each night from its corrections (decision 36; corrections on mistakes alone where nothing
    can be kept across nights), newcomers taken up on their first night (decision 35), one reader per declared output.
@@ -48,6 +47,19 @@ queue when a second board needs it); the stuck rule with a stuck time and a rest
 
 ## Done since the scope was set
 
+**Fronts that keep a state, and the leaky bank** (29 Nov 2026, Architecture 4, 8.3; `front.md`, 6;
+`plugins/leaky-bank.md`): n³ holds a front's state with the node's, starts it fresh when the front becomes active
+(node start, install, rollback), keeps the state after a step only when its units pass, and runs a canary of such a
+front as L inputs from a fresh state of its own. The leaky bank in Python and in C against `n3.h` alone, with its own
+vectors (`leaky_bank_v1`) and a light node whose front keeps a state (`node_state_v1`: canary checks that leave the
+state alone, a rollback to a shadow that starts fresh). Any front exports as a node from the segments its plug-in
+gives; conv's export lives with conv. The C plug-in contract gained `start`, a step from one state buffer into
+another and, from the hardening backlog, the size of the parameters' room at `open`. The C harness runs any
+plug-in's vectors (`test_plugins`) and any node set (`test_node`) by folder. Every output of the earlier sets is
+unchanged bit for bit; only the node bundles' bytes changed (decision 19). On the ESP32-S3
+(`out/hw/conformance_3.log`): 8 of 8 test sets pass with the host's checks, at least 7,472 of 16,384 bytes of stack
+left free.
+
 **The project boundary, read** (29 Nov 2026, Architecture 3; `deployment.md`, Keys): outputs and their classes,
 feedback per output, the health report's name and a commissioning period, devices with their inputs, outputs and
 budgets (bytes, a share of the tick, bytes kept across nights) and the plug-ins offered, each refused when stated
@@ -59,7 +71,7 @@ FRONT section, a header n³ reads and a blob only the plug-in reads (`bundle.md`
 `arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`spec/plugins/conv.md`), in C against the public
 header alone; the conformance harness and conv's own vectors (`conv_v1`). Every output of every vector set is
 unchanged bit for bit; only the bundles' bytes changed (decision 19). Still open: input kinds (with the project
-boundary), `propose` and `learn`, and stateful fronts (specified, `front.md`, 6; to build with the leaky bank).
+boundary), `propose` and `learn`.
 
 **The conformance firmware on the board with the new sets** (29 Nov 2026, `out/hw/conformance_2.log`): 7 of 7 test
 sets pass on the ESP32-S3, front, liveness, node, resolver, the fuzzing test, slice and port; the deepest left at
@@ -107,7 +119,6 @@ they are critical.
 | Integrity of the bundle at rest: its signature verified at every start, before the canary check | Damage to a front's blob is caught at open by its digest (decision 32); damage elsewhere in the bundle, and any tampering, only if the structural checks or the canaries notice it (`arithmetic.md` 14). Messages carry no CRC (E2c); integrity against tampering comes from the security design (signed bundles, authenticated messages) | With the security step; before anything travels over the air |
 | A watchdog and the worst-case time of a tick on each board | Firm real-time: a tick that misses its deadline is dropped, a hung one must reset the node | Hardware milestone |
 | Authenticated messages and signed bundles | A forged message or bundle is well-formed by construction; only keys tell it apart | Security step |
-| A plug-in's buffers: `open` is handed the parameters buffer without its size | Plug-ins are code linked into the firmware, so this guards against a programming mistake, not an attacker; conv checks its own size at compile time, a plug-in that forgets would write into the node | Hardening phase, or with stateful fronts (`front.md`, 6), which change the contract anyway |
 | What a bundle's signature covers | The whole bundle: the head, calibration, policy and canaries guard a front too; the front's digest is its identity inside it. Fronts a device proposes itself (`propose`) have no host to sign them, so the design covers them too, for example by the plug-in's identity and the seed, since `propose` is deterministic | Hardening phase, with the security step |
 | Coverage of the C runtime (`gcov`, part of GCC) | To see which error paths the tests never reach | When convenient |
 | A MISRA C subset, or similar | A recognised rule set for embedded C, if a customer needs it | When a deployment asks for it |

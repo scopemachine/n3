@@ -4,15 +4,17 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.front import FrontError
+from n3.front import FrontError, make_front, port_units, run_front, start_front, step_front
+from n3.head import head_logits, read_head
 from n3.maintain import canary_distance
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, Header, build_message, parse_message
 from n3.monitor import input_hash
 from n3.plugins.conv import CONV, PORT_COLUMNAR, PORT_WIDE
+from n3.plugins.leaky_bank import LEAKY_BANK, LeakyBankParams
 from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_FRONT, FLAG_PEER, FLAG_SHADOW, FLAG_STUCK, Entry, NodeCard,
                        build_heartbeat)
 from n3.runtime import SENT_NOTHING, SENT_PORTS, VALID_CROSS, VALID_PEER, NodeRuntime, from_bundle, to_bundle
-from tests.helpers import PARTNER, PEERS, SENDER, demo, heard_for, noisy, steady
+from tests.helpers import BANK_SHIFTS, PARTNER, PEERS, SENDER, bank_demo, demo, heard_for, light, noisy, steady
 from tests.test_plugin_conv import smooth_images
 
 
@@ -416,3 +418,82 @@ def test_a_peer_is_heard_whatever_port_ids_its_front_declares():
     as_renamed = [NodeRuntime(steady()).step(s, h) for s, h in zip(scenes, other_ids)]
     assert as_renamed[0].valid == VALID_PEER | VALID_CROSS
     assert [(r.peer_deviation, r.cross_distance) for r in as_renamed] == [(r.peer_deviation, r.cross_distance) for r in as_sent]
+
+
+
+# --- a front that keeps a state (front.md, 6) ------------------------------------------------------------------------
+
+def classes_of(parts, front, inputs):
+    """The head's classes for inputs run in order through `front` from a fresh state."""
+    units = run_front(front, inputs)
+    return read_head(parts.head, head_logits(parts.head, port_units(front, units, parts.head.port)))[0].tolist()
+
+
+def test_a_stateful_front_carries_its_state_from_tick_to_tick():
+    parts, _ = bank_demo()
+    runtime, stream = NodeRuntime(replace(parts, canaries=None)), light(120, seed=3)
+    classes = [runtime.step(x).cls for x in stream]
+    assert classes == classes_of(parts, parts.front, stream) and {0, 1} <= set(classes)    # rises and falls
+    assert runtime.front_state == step_front(parts.front, stream, start_front(parts.front))[1]
+
+
+class Brittle:
+    """The leaky bank, but while `breaking` its level unit leaves its range."""
+    name, version, breaking = LEAKY_BANK.name, LEAKY_BANK.version, False
+
+    def start(self, params):
+        return LEAKY_BANK.start(params)
+
+    def step(self, params, x_u8, state):
+        units, after = LEAKY_BANK.step(params, x_u8, state)
+        if self.breaking:
+            units = (units[0] + units[0].max() + 2 ** 16,) + units[1:]
+        return units, after
+
+
+def test_a_failed_step_leaves_the_fronts_state_as_it_was():
+    brittle, parts = Brittle(), replace(bank_demo()[0], canaries=None, shadow=None)
+    runtime, twin = NodeRuntime(replace(parts, front=replace(parts.front, plugin=brittle))), NodeRuntime(parts)
+    stream = light(60, seed=4)
+    for x in stream[:30]:
+        runtime.step(x), twin.step(x)
+    state, brittle.breaking = runtime.front_state, True
+    with pytest.raises(FrontError):
+        runtime.step(stream[30])
+    assert runtime.front_state == state
+    brittle.breaking = False
+    assert [runtime.step(x).cls for x in stream[30:]] == [twin.step(x).cls for x in stream[30:]]
+    assert runtime.front_state == twin.front_state
+
+
+def test_a_front_starts_fresh_whenever_it_becomes_the_active_one():
+    parts, _ = bank_demo()
+    runtime, stream = NodeRuntime(replace(parts, canaries=None)), light(50, seed=5)
+    assert runtime.front_state == start_front(parts.front)
+    for x in stream:
+        runtime.step(x)
+    assert runtime.front_state != start_front(parts.front)
+    runtime.rollback()                                                       # the shadow did not run beside it
+    assert runtime.front_state == start_front(parts.shadow)
+    assert runtime.step(stream[-1]).cls == classes_of(parts, parts.shadow, stream[-1:])[0]
+    new = make_front(LEAKY_BANK, LeakyBankParams((1, 3, 5), (3,)))
+    runtime.install(new)
+    assert runtime.front_state == start_front(new)
+
+
+def test_a_canary_check_leaves_the_fronts_state_alone():
+    parts, _ = bank_demo()
+    runtime, stream = NodeRuntime(parts), light(50, seed=6)
+    for x in stream:
+        runtime.step(x)
+    state = runtime.front_state
+    assert runtime.check_canaries() == 0 and runtime.front_state == state and not runtime.on_shadow
+
+
+def test_a_failed_check_rolls_back_to_a_shadow_that_starts_fresh():
+    parts, _ = bank_demo()
+    numb = make_front(LEAKY_BANK, LeakyBankParams((0, 0, 0), BANK_SHIFTS[1]))               # its means never lag
+    runtime, stream = NodeRuntime(replace(parts, front=numb, shadow=parts.front)), light(60, seed=7)
+    classes = [runtime.step(x).cls for x in stream]
+    assert runtime.on_shadow and runtime.canary_drift > parts.canaries.threshold
+    assert classes == classes_of(parts, parts.front, stream)

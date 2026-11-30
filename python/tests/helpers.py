@@ -1,13 +1,15 @@
-"""A small complete node for tests: random fronts, two peers, a cross-modal partner, canaries and a shadow front."""
+"""Small complete nodes for tests: a conv node with random fronts, two peers, a cross-modal partner, canaries and a
+shadow front; and a leaky-bank node, whose front keeps a state, with canaries of several steps and a shadow."""
 from dataclasses import replace
 from functools import lru_cache
 
 import numpy as np
 
 from n3.alarm import AlarmParams
-from n3.front import run_front
+from n3.front import make_front, run_front
 from n3.message import SENDER_NODE
-from n3.node import assemble_node, node_messages
+from n3.node import assemble_node, build_node, node_messages
+from n3.plugins import leaky_bank
 from n3.plugins.conv import export_node, quantise, real_ports
 from tests.test_plugin_conv import random_trunk, smooth_images
 
@@ -55,3 +57,28 @@ def heard_for(scenes, seed=0, peers=PEERS):
     by_peer = [node_messages(node, noisy(scenes, seed + 100 + k), p, SENDER_NODE) for k, p in enumerate(peers)]
     by_partner = node_messages(partner, partner_view(scenes), PARTNER, SENDER_NODE)
     return [list(m) for m in zip(*by_peer, by_partner)]
+
+
+BANK_SHIFTS, SHADOW_SHIFTS, CANARY_STEPS = ((1, 4, 6), (3,)), ((2, 5, 7), (4,)), 8
+
+
+def light(n, seed=0):
+    """A light level that switches between dim and bright every 40 ticks, with noise: frames (n, 1, 1)."""
+    level = np.where(np.arange(n) // 40 % 2, 200.0, 40.0)
+    return noisy(level.reshape(-1, 1, 1), seed, sd=4.0)
+
+
+@lru_cache(maxsize=None)
+def bank_demo():
+    """(parts, experience): a leaky-bank node whose head reads its change port, rising (class 0) or falling (class 1),
+    so its class depends on the front's state. Three canaries of CANARY_STEPS inputs: a rise, a fall, steady light."""
+    bank = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*BANK_SHIFTS))
+    experience = light(800)
+    node = build_node(bank, leaky_bank.port_segments(bank), experience)
+    above, below = np.tile([1.0, -1.0], (2, 1)), np.tile([-1.0, 1.0], (2, 1))
+    head = (np.vstack([above, below]), np.zeros(2))
+    canaries = np.concatenate([experience[36:44], experience[76:84], experience[10:18]])
+    shadow = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*SHADOW_SHIFTS))
+    parts = assemble_node(node, experience, head, SENDER, SENDER_NODE, alarm=ALARM, canary_inputs=canaries,
+                          canary_steps=CANARY_STEPS, shadow=shadow, head_port=leaky_bank.PORT_CHANGE, versions=(2, 1))
+    return parts, experience

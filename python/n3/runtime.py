@@ -14,7 +14,7 @@ import numpy as np
 from n3.alarm import Alarm
 from n3.bundle import read_bundle, write_bundle
 from n3.calibration import Published, fragments, table_of
-from n3.front import Front, FrontError, port_units, run_front
+from n3.front import Front, FrontError, port_units, start_front, step_front
 from n3.head import Head, head_logits, read_head
 from n3.maintain import Canaries, canary_distance, drift_from_distance
 from n3.message import (KIND_CALIBRATION, KIND_PORTS, PORT_IDS, RADIO_FRAME_BYTES, Header, build_message,
@@ -102,6 +102,7 @@ class NodeRuntime:
         self._kept, self._heard_at = {}, {}             # sender -> its last ports message's codes; sender -> tick last heard
         self.muted, self.on_shadow, self.canary_drift, self.canary_alarm = set(), False, 0, False
         self.front_fault = False                        # the front in use failed a step (protocol.md, flag bit 7)
+        self.front_state = start_front(parts.front)     # the active front's own state (front.md, 6)
         self._tables = {s.sender_id: s for s in parts.peers.senders} if parts.peers else {}
         self._peer_ids = [s.sender_id for s in self._tables.values() if s.group == PEER_GROUP]
         sizes = parts.peers.group_sizes if parts.peers else []
@@ -122,7 +123,8 @@ class NodeRuntime:
 
     def _use_shadow(self):
         if not self.on_shadow:
-            self.on_shadow, self.front_fault = True, False              # the flag described the front it leaves
+            fresh = start_front(self.parts.shadow)                      # the shadow did not run beside the front
+            self.on_shadow, self.front_fault, self.front_state = True, False, fresh   # the flag described the front left
 
     def _run(self, run, *args):
         """A run of the front in use (front.md, 4): one that breaks the contract flags it until the node changes front;
@@ -136,8 +138,10 @@ class NodeRuntime:
     def install(self, front):
         """A new front arrives (on a device, in a new bundle): the front running until now becomes its shadow, and
         the canaries are checked at the start of the next tick, before the new front is used (section 14)."""
+        fresh = start_front(front)
         self.parts = replace(self.parts, front=front, shadow=self.front)
         self.on_shadow, self._check_due, self._check, self.front_fault = False, True, None, False
+        self.front_state = fresh
 
     def check_canaries(self):
         """Section 14: the whole check at once (whatever the budget): the drift of the canaries; a failed check rolls
@@ -309,7 +313,7 @@ class NodeRuntime:
         if self._check_due and self._step_canaries():                           # step 0 (section 14)
             self._check_due = False
         parts, policy = self.parts, self.parts.policy
-        units = self._run(run_front, self.front, np.asarray(x_u8)[None])      # a FrontError leaves the tick undone
+        units, self.front_state = self._run(step_front, self.front, np.asarray(x_u8)[None], self.front_state)
         trace = self.counters.tick()
         self._check_input(x_u8)
         codes = np.hstack([encode_codes(port, u) for port, u in zip(parts.ports, units)])

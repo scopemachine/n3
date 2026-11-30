@@ -119,17 +119,23 @@ def test_the_liveness_set_records_suspicions_and_link_alarms(tmp_path):
     assert check_vectors(tmp_path) == []
 
 
-@pytest.mark.parametrize("name", ["slice_v1", "node_v1", "resolver_v1", "liveness_v1"])
-def test_the_committed_vectors_still_hold(name):
-    if not (COMMITTED / name).exists():
-        pytest.skip(f"spec/vectors/{name} not generated yet")
-    assert check_vectors(COMMITTED / name) == []
+SETS = sorted(path.parent.name for path in COMMITTED.glob("*/manifest.json"))
 
 
-def test_the_conv_plugins_committed_vectors_still_hold():
-    """front.md, 5: the conv plug-in's own vectors, run by the harness every plug-in goes through."""
+def test_the_standard_sets_are_all_there():
+    assert {"slice_v1", "node_v1", "node_state_v1", "resolver_v1", "liveness_v1", "conv_v1", "leaky_bank_v1"} <= set(SETS)
+
+
+@pytest.mark.parametrize("name", SETS)
+def test_every_committed_set_still_holds(name):
+    """A set of n³'s (its manifest names a kind) or a plug-in's own (it names the plug-in: front.md, 5), each run by
+    the harness every set goes through: a new set is checked without a change here."""
     from n3.front import check_vectors as check_plugin_vectors
-    check_plugin_vectors(COMMITTED / "conv_v1")
+    directory = COMMITTED / name
+    if "plugin" in json.loads((directory / "manifest.json").read_text()):
+        check_plugin_vectors(directory)
+    else:
+        assert check_vectors(directory) == []
 
 
 def test_every_vector_path_fits_the_boards_file_system():

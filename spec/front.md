@@ -40,7 +40,8 @@ The declarations follow from the parameters alone: the same blob always declares
 ## 3. What a plug-in provides
 
 - **open(blob) → parameters and declarations.** Reads the blob, refuses one that is malformed or that could break the
-  guarantees below (for example an accumulator that could overflow), and gives the declarations of section 2.
+  guarantees below (for example an accumulator that could overflow), and gives the declarations of section 2. A
+  runtime that holds parameters in a fixed room (C) tells open its size, and open refuses parameters beyond it.
 - **start(parameters, state)** (a front with state bytes): writes a fresh state (section 6).
 - **step(parameters, input, scratch, state before, state after) → units.** For input bytes of the declared shape,
   the units of every port, in declared order, and, for a front with state bytes, the state after the step. It must
@@ -62,8 +63,9 @@ The declarations follow from the parameters alone: the same blob always declares
 | --- | --- | --- |
 | a bundle is opened | the FRONT section's header (`bundle.md`, 2) names a registered plug-in and version | refused as unsupported, naming the plug-in |
 | a bundle is opened | the SHA-256 of the blob equals the header's | refused as damaged |
-| a bundle is opened | the plug-in opens the blob, and its declarations equal the header's (input shape, ports, scratch bytes, cost) | refused as damaged |
-| a bundle is opened | every declared port fits the runtime's limits (units, ports) | refused as unsupported |
+| a bundle is opened | the plug-in opens the blob, and its declarations equal the header's (input shape, ports, scratch bytes, cost, state bytes) | refused as damaged |
+| a bundle is opened | every declared port, and the state, fits the runtime's limits (units, ports, state bytes) | refused as unsupported |
+| a bundle is opened | a plug-in that declares state bytes provides `start` | refused as unsupported |
 | every step | every unit lies within its port's declared range | an error for that step, never a crash: the step changes nothing else, and the node's card flags the front in use until the node changes front (`protocol.md`, 5) |
 | before a plug-in is trusted | its vectors give their units bit for bit in every runtime it claims (the conformance harness) | the plug-in is not registered in that runtime |
 | on the board | the worst tick, measured with the plug-ins in place (`arithmetic.md`, 16d) | the deployment is refused (`deployment.md`) |

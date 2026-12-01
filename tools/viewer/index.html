@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>n³ — simulação de uma rede</title>
+<title>n³ · simulação de uma rede</title>
 <style>
   :root {
     --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #d9dee5; --dim: #8b95a3;
@@ -11,18 +11,27 @@
     --quarantine: #ff8a3d; --ok: #3fb67a; --calib: #59636f; --decision: #e879f9; --device: #3a4452;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; }
   header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { font-size: 15px; margin: 0 12px 0 0; font-weight: 600; }
   button, select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
   button:hover { border-color: var(--dim); }
   #clock { font-variant-numeric: tabular-nums; color: var(--dim); min-width: 150px; }
-  main { display: grid; grid-template-columns: minmax(480px, 1fr) 380px; gap: 10px; padding: 10px; }
+  /* the map and the timeline share the window's height, so the timeline is always in view */
+  main { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(480px, 1fr) 380px;
+         grid-template-rows: minmax(0, 1fr); gap: 10px; padding: 10px; }
+  main > section { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
   .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
-  #map { width: 100%; aspect-ratio: 1.25; display: block; }
-  #timeline { width: 100%; height: 150px; display: block; cursor: pointer; }
-  #side { display: flex; flex-direction: column; gap: 10px; }
+  #mapPanel { flex: 1; min-height: 540px; display: flex; flex-direction: column; }
+  #map { flex: 1 1 0; min-height: 0; width: 100%; display: block; }
+  #timeline { width: 100%; height: 170px; display: block; cursor: pointer; }
+  @media (max-height: 900px) { #timeline { height: 130px; } #mapPanel { min-height: 440px; } }
+  #side { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+  #tip { position: fixed; z-index: 5; display: none; pointer-events: none; max-width: 340px; padding: 6px 9px;
+         background: var(--bg); border: 1px solid var(--dim); border-radius: 6px; font-size: 12px; }
+  #tip .t { color: var(--dim); font-variant-numeric: tabular-nums; }
   .row { display: flex; gap: 10px; align-items: center; }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-variant-numeric: tabular-nums; }
   .kv span:nth-child(odd) { color: var(--dim); }
@@ -38,32 +47,35 @@
   #log { max-height: 210px; overflow: auto; font-size: 12px; }
   #log div { padding: 2px 0; border-bottom: 1px solid var(--line); }
   #log .t { color: var(--dim); font-variant-numeric: tabular-nums; display: inline-block; width: 64px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--dim); font-size: 12px; margin-top: 8px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--dim); font-size: 11px; margin-top: 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
   #drop { position: fixed; inset: 0; display: none; place-items: center; background: rgba(15,18,22,.96); z-index: 9; text-align: center; }
   #drop.show { display: grid; }
   #drop code { background: var(--panel); padding: 2px 6px; border-radius: 4px; }
-  canvas.codes { image-rendering: pixelated; border: 1px solid var(--line); }
+  canvas.codes { image-rendering: pixelated; display: block; }
   .muted { color: var(--dim); }
 </style>
 </head>
 <body>
 <header>
-  <h1>n³ — simulação de uma rede</h1>
+  <h1>n³ · simulação de uma rede</h1>
   <button id="play">▶ Play</button>
+  <button id="prev" title="momento anterior: evento do cenário ou ação ([)">⏮</button>
   <button id="back" title="tick anterior (←)">◀</button>
   <button id="fwd" title="próximo tick (→)">▶</button>
+  <button id="next" title="próximo momento: evento do cenário ou ação (])">⏭</button>
   <label class="muted">velocidade <select id="speed">
     <option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1× (tempo real)</option>
     <option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
   <span id="clock"></span>
-  <span class="muted">espaço: play/pausa · ←/→: um tick · clique num nó, num resolver ou no receptor para ver detalhes</span>
+  <span class="muted" title="espaço: play/pausa · ←/→: um tick · [/]: momento anterior/seguinte (evento do cenário ou ação) · clique num nó, num resolver ou no receptor para ver detalhes · o endereço da página guarda o tick e a escolha, para partilhar um momento">atalhos: espaço, ←/→, [/] · clique para detalhes</span>
 </header>
 
 <main>
   <section>
-    <div class="panel">
+    <div class="panel" id="mapPanel">
       <canvas id="map"></canvas>
+      <details id="mapLegend" open><summary class="muted" style="font-size:11px;cursor:pointer;margin-top:4px">legenda do mapa</summary>
       <div class="legend">
         <span><i style="background:var(--ports)"></i>mensagem de portas do nó (138 B)</span>
         <span><i style="background:var(--beat)"></i>heartbeat do dispositivo, um por todos os que hospeda (9 + 18 por emissor)</span>
@@ -75,18 +87,19 @@
         <span><i style="background:var(--alarm)"></i>alarme ativo</span>
         <span><i style="background:var(--quarantine)"></i>em quarentena</span>
         <span><i style="background:var(--shadow)"></i>no shadow core (rollback)</span>
-      </div>
+      </div></details>
     </div>
-    <div class="panel" style="margin-top:10px">
+    <div class="panel">
       <h2>Linha do tempo <span id="tlname" class="muted" style="text-transform:none;letter-spacing:0"></span></h2>
       <canvas id="timeline"></canvas>
       <div class="legend">
-        <span>faixa de cima: decisão do receptor (verde certa, vermelha errada)</span>
-        <span>saúde do nó selecionado (escala log, 32 = habitual); para um resolver: o seu papel e se a decisão acerta</span>
+        <span>faixa: decisão do receptor (verde certa, vermelha errada)</span>
+        <span title="para um resolver: o seu papel e se a decisão acerta">linhas: saúde do nó escolhido (escala log, 32 = habitual)</span>
         <span><i style="background:var(--ports)"></i>novidade</span>
         <span><i style="background:var(--quarantine)"></i>desvio dos pares</span>
         <span><i style="background:var(--shadow)"></i>cross-modal</span>
-        <span>▲ ações (quarentena e libertação, canary, rollback, parceiro fora) · traços verticais: eventos do cenário · clique/arraste para navegar</span>
+        <span title="quarentena e libertação, canary, rollback, parceiro fora">▲ ações</span>
+        <span>números: eventos do cenário · aponte para ler, clique ou arraste para navegar</span>
       </div>
     </div>
   </section>
@@ -104,6 +117,7 @@
      ou arraste para aqui o arquivo <code>out/sim/trace.json</code>.</p>
   <p><input type="file" id="file" accept=".json"></p>
 </div></div>
+<div id="tip"></div>
 
 <script src="../../out/sim/trace.js"></script>
 <script>
@@ -112,22 +126,30 @@
 // ---- trace and derived indexes --------------------------------------------------------------------------------
 
 const KIND = { 1: "portas", 2: "heartbeat (do dispositivo)", 3: "calibração", 5: "decisão" };
-const TYPE = { 1: "nó de imagem", 2: "nó de som", 3: "nó de som (bandas)", 4: "dispositivo", 5: "resolver" };
+const TYPE = { 1: "nó", 4: "dispositivo", 5: "resolver" };              // a node's sender type names no front (decision 33)
 const ALARMS = [["novelty", "novidade"], ["peer", "desvio dos pares"], ["cross", "cross-modal"]];
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const C = Object.fromEntries(["ports", "beat", "alarm", "warn", "shadow", "quarantine", "ok", "calib", "dim", "line", "text", "panel",
-  "decision", "device"]
+  "decision", "device", "bg"]
   .map(k => [k, css("--" + k)]));
 
 let T = null;            // the trace
-let idx = null;          // per node: tick -> tick of its last input / last message
+let idx = null;          // per node: tick -> tick of its last input / last message; the scenario's events by tick; moments to jump to
 let pos = 0, playing = false, speed = 1, selected = null, lastFrame = 0;
 const imageCache = new Map();
 
 function load(trace) {
   T = trace;
   const ids = T.meta.nodes.map(n => String(n.id));
-  idx = { input: {}, message: {} };
+  const ticks = [...new Set(T.meta.events.map(e => e.tick))].sort((a, b) => a - b);
+  const actionTicks = T.ticks.flatMap((t, k) => t.actions.length ? [k] : []);
+  const ys = T.meta.nodes.map(n => n.position[1]).concat([T.meta.receiver.position[1]]);
+  idx = { input: {}, message: {}, events: ticks.map((tick, i) => ({ tick, number: i + 1, texts: T.meta.events.filter(e => e.tick === tick).map(e => e.text) })),
+          moments: [...new Set(ticks.concat(actionTicks))].sort((a, b) => a - b), y0: Math.min(...ys), y1: Math.max(...ys) };
+  // the closest two devices in one column, as a share of the height the rows spread over
+  const ns = T.meta.nodes, gaps = ns.flatMap((a, i) => ns.slice(i + 1).filter(b => Math.abs(a.position[0] - b.position[0]) < 0.2)
+    .map(b => Math.abs(a.position[1] - b.position[1]) / ((idx.y1 - idx.y0) || 1)));
+  idx.rowShare = gaps.length ? Math.min(...gaps) : 1;
   for (const id of ids) {
     let lastIn = -1, lastMsg = -1;
     idx.input[id] = new Int32Array(T.ticks.length);
@@ -211,14 +233,18 @@ function resize() {
   TW = tl.getBoundingClientRect().width; TH = tl.getBoundingClientRect().height;
 }
 
-const at = p => [p[0] * W, p[1] * H];
-const tileSize = () => Math.min(W, H) * 0.13;
+const tileSize = () => Math.max(32, Math.min(Math.min(W, H) * 0.13, (idx.rowShare * (H - 92) - 136) / (1 + idx.rowShare / 2)));
+// x is a share of the width; the rows spread over the height there is, so the top device's frame and the receiver fit
+const at = p => {
+  const top = tileSize() / 2 + 56, bottom = 36;
+  return [p[0] * W, top + (p[1] - idx.y0) / ((idx.y1 - idx.y0) || 1) * (H - top - bottom)];
+};
 
 // A member is a device: a frame around its node and, if it hosts one, its resolver (arithmetic.md, section 16c).
 function deviceFrame(n, size) {
-  const [x, y] = at(n.position), w = Math.max(size + 52, 176), top = y - size / 2 - 34;
-  const bottom = y + size / 2 + (n.resolver != null ? 108 : 74);
-  const chip = n.resolver != null ? [x - w / 2 + 6, y + size / 2 + 72, w - 12, 30] : null;
+  const [x, y] = at(n.position), w = Math.max(size + 52, 176), top = y - size / 2 - 44;
+  const bottom = y + size / 2 + (n.resolver != null ? 92 : 60);
+  const chip = n.resolver != null ? [x - w / 2 + 6, y + size / 2 + 58, w - 12, 28] : null;
   return { x, y, w, top, bottom, chip, left: x - w / 2 };
 }
 const rxPos = () => at(T.meta.receiver.position);
@@ -235,6 +261,14 @@ function drawImage(ctx, pixels, x, y, size) {
 
 function lerp(a, b, f) { return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; }
 
+function pill(ctx, text, x, y, color) {
+  ctx.font = "600 11px system-ui"; ctx.textAlign = "center";
+  const w = ctx.measureText(text).width + 12;
+  ctx.fillStyle = C.bg; ctx.strokeStyle = color; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - 9, w, 18, 9); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = color; ctx.fillText(text, x, y + 4);
+}
+
 function drawMap() {
   const tick = tickNow(), t = T.ticks[tick], frac = pos - Math.floor(pos);
   mctx.clearRect(0, 0, W, H);
@@ -248,15 +282,10 @@ function drawMap() {
     mctx.lineWidth = 1.5;
     mctx.beginPath(); mctx.moveTo(...p); mctx.lineTo(...rx); mctx.stroke();
     mctx.setLineDash([]);
-    if (cut) {
-      const m = lerp(p, rx, 0.5);
-      mctx.fillStyle = C.alarm; mctx.font = "600 11px system-ui"; mctx.textAlign = "center";
-      mctx.fillText(`link ${n.link} em baixo`, m[0], m[1] - 6);
-    }
   }
 
   // the scene
-  const sc = [W * 0.5, H * 0.42];
+  const sc = at([0.5, 0.42]);
   mctx.fillStyle = C.dim; mctx.font = "11px system-ui"; mctx.textAlign = "center";
   mctx.fillText("cena", sc[0], sc[1] - 34);
   mctx.fillStyle = C.text; mctx.font = "600 40px system-ui";
@@ -272,7 +301,7 @@ function drawMap() {
       mctx.beginPath(); mctx.arc(p[0], p[1], r, 0, 7); mctx.fill();
     }
     mctx.globalAlpha = 1;
-    if (targets.includes(rx)) {
+    if (targets.includes(rx) && frac > 0.2) {                       // labelled once clear of the device's own title
       const p = lerp(from, rx, frac);
       mctx.fillStyle = color; mctx.font = "10px system-ui"; mctx.textAlign = "left";
       mctx.fillText(label, p[0] + 8, p[1] + 3);
@@ -302,6 +331,9 @@ function drawMap() {
   for (const n of T.meta.nodes) drawNode(n, t, size);
   for (const n of T.meta.nodes) drawResolver(n, t, size);
   drawReceiver(t, rx);
+  for (const n of T.meta.nodes) {
+    if (t.links_down && t.links_down.includes(n.link)) { const m = lerp(at(n.position), rx, 0.55); pill(mctx, `link ${n.link} em baixo`, m[0], m[1], C.alarm); }
+  }
 }
 
 function drawDevice(n, t, size) {
@@ -311,7 +343,7 @@ function drawDevice(n, t, size) {
   mctx.lineWidth = beat ? 2 : 1.2; mctx.setLineDash([5, 4]);
   mctx.beginPath(); mctx.roundRect(f.left, f.top, f.w, f.bottom - f.top, 10); mctx.fill(); mctx.stroke(); mctx.setLineDash([]);
   mctx.fillStyle = beat ? C.beat : C.dim; mctx.font = "10px system-ui"; mctx.textAlign = "left";
-  mctx.fillText(`dispositivo #${n.device} · link ${n.link}${beat ? " · ♥" : ""}`, f.left + 8, f.top + 12);
+  mctx.fillText(`dispositivo #${n.device} · link ${n.link}${beat ? " · ♥" : ""}`, f.left + 8, f.top + 13);
 }
 
 function drawResolver(n, t, size) {
@@ -323,12 +355,12 @@ function drawResolver(n, t, size) {
   mctx.lineWidth = String(selected) === id ? 2.5 : 1.5;
   mctx.beginPath(); mctx.roundRect(cx, cy, cw, ch, 6); mctx.fill(); mctx.stroke();
   mctx.textAlign = "left"; mctx.font = "600 11px system-ui"; mctx.fillStyle = active ? C.decision : C.dim;
-  mctx.fillText(`resolver #${n.resolver}`, cx + 8, cy + 13);
+  mctx.fillText(`resolver #${n.resolver}`, cx + 8, cy + 12);
   mctx.font = "10px system-ui"; mctx.fillStyle = C.dim;
-  mctx.fillText(!res ? "desligado" : active ? "ativo: decide pela rede" : "em espera: decide calado", cx + 8, cy + 25);
+  mctx.fillText(!res ? "desligado" : active ? "ativo: decide pela rede" : "em espera: decide calado", cx + 8, cy + 23);
   if (res && res.decision !== 255) {
     mctx.textAlign = "right"; mctx.font = "600 18px system-ui"; mctx.fillStyle = !active ? C.dim : right ? C.ok : C.alarm;
-    mctx.fillText(T.meta.classes[res.decision], cx + cw - 8, cy + 21);
+    mctx.fillText(T.meta.classes[res.decision], cx + cw - 8, cy + 20);
   }
 }
 
@@ -339,6 +371,7 @@ function drawNode(n, t, size) {
   let ring = C.line;
   if (rec && rec.shadow) ring = C.shadow;
   if (rec && (rec.card.flags.canary || rec.card.flags.stuck)) ring = C.warn;
+  if (rec && rec.card.flags.front) ring = C.alarm;
   if (quarantined) ring = C.quarantine;
   if (!rec) ring = C.alarm;
   mctx.lineWidth = id === String(selected) ? 3 : 2;
@@ -357,20 +390,20 @@ function drawNode(n, t, size) {
   }
   // name, class, confidence
   mctx.textAlign = "center"; mctx.fillStyle = C.text; mctx.font = "600 12px system-ui";
-  mctx.fillText(n.device == null ? `${n.name} · #${n.id} · L${n.link}` : `nó #${n.id} · ${n.name}`, x, box[1] - 12);
+  mctx.fillText(n.device == null ? `${n.name} · #${n.id} · L${n.link}` : `nó #${n.id} · ${n.name}`, x, box[1] - 15);
   if (rec) {
     mctx.font = "12px system-ui"; mctx.fillStyle = C.dim;
-    mctx.fillText(`vê ${T.meta.classes[rec.cls] ?? rec.cls} · confiança ${Math.round(rec.confidence / 2.55)}%`, x, box[1] + size + 20);
+    mctx.fillText(`vê ${T.meta.classes[rec.cls] ?? rec.cls} · confiança ${Math.round(rec.confidence / 2.55)}%`, x, box[1] + size + 19);
   }
-  // three lamps
+  // three lamps, each named inside: novelty, peers, cross-modal
   ALARMS.forEach(([, label], k) => {
-    const lx = x - 22 + 22 * k, ly = box[1] + size + 34;
+    const lx = x - 22 + 22 * k, ly = box[1] + size + 33;
     mctx.fillStyle = lampColor(rec, k);
-    mctx.beginPath(); mctx.arc(lx, ly, 6, 0, 7); mctx.fill();
-    mctx.fillStyle = C.dim; mctx.font = "9px system-ui"; mctx.fillText("NPC"[k], lx, ly + 17);
+    mctx.beginPath(); mctx.arc(lx, ly, 7.5, 0, 7); mctx.fill();
+    mctx.fillStyle = C.bg; mctx.font = "700 9px system-ui"; mctx.fillText("NPC"[k], lx, ly + 3);
   });
-  if (quarantined) { mctx.fillStyle = C.quarantine; mctx.font = "600 11px system-ui"; mctx.fillText("quarentena", x, box[1] + size + 64); }
-  else if (rec && rec.shadow) { mctx.fillStyle = C.shadow; mctx.font = "600 11px system-ui"; mctx.fillText("rollback: shadow core", x, box[1] + size + 64); }
+  if (quarantined) { mctx.fillStyle = C.quarantine; mctx.font = "600 11px system-ui"; mctx.fillText("quarentena", x, box[1] + size + 54); }
+  else if (rec && rec.shadow) { mctx.fillStyle = C.shadow; mctx.font = "600 11px system-ui"; mctx.fillText("rollback: shadow core", x, box[1] + size + 54); }
 }
 
 function drawReceiver(t, [x, y]) {
@@ -381,7 +414,7 @@ function drawReceiver(t, [x, y]) {
   mctx.textAlign = "left"; mctx.fillStyle = C.dim; mctx.font = "11px system-ui";
   mctx.fillText("receptor (supervisor) decide", x - w / 2 + 12, y - 12);
   mctx.fillStyle = r.decision === null ? C.dim : right ? C.ok : C.alarm; mctx.font = "600 30px system-ui";
-  mctx.fillText(r.decision === null ? "—" : T.meta.classes[r.decision], x - w / 2 + 12, y + 22);
+  mctx.fillText(r.decision === null ? "?" : T.meta.classes[r.decision], x - w / 2 + 12, y + 22);
   mctx.fillStyle = C.dim; mctx.font = "11px system-ui";
   mctx.fillText(`usa: ${r.used.join(", ") || "ninguém"}`, x - w / 2 + 60, y + 2);
   const s = r.suspected.length ? `suspeitos: ${r.suspected.join(", ")}` : "todos vivos";
@@ -391,8 +424,11 @@ function drawReceiver(t, [x, y]) {
 
 // ---- the timeline -----------------------------------------------------------------------------------------------
 
+const timelineX = k => 8 + (TW - 16) * k / (T.ticks.length - 1);
+const timelineTick = px => Math.max(0, Math.min(T.ticks.length - 1, Math.round((px - 8) / (TW - 16) * (T.ticks.length - 1))));
+
 function drawTimeline() {
-  const n = T.ticks.length, x = k => 8 + (TW - 16) * k / (n - 1);
+  const n = T.ticks.length, x = timelineX;
   tctx.clearRect(0, 0, TW, TH);
   // receiver right / wrong strip
   T.ticks.forEach((t, k) => {
@@ -400,10 +436,13 @@ function drawTimeline() {
     tctx.fillRect(x(k), 4, Math.max(1, (TW - 16) / n), 8);
   });
   // health of the selected node, log scale: 32 = usual
-  const top = 22, bottom = TH - 22, y = h => bottom - (bottom - top) * Math.min(1, Math.log2(1 + h) / 8);
-  tctx.strokeStyle = C.line; tctx.setLineDash([3, 4]);
-  tctx.beginPath(); tctx.moveTo(8, y(32)); tctx.lineTo(TW - 8, y(32)); tctx.stroke(); tctx.setLineDash([]);
-  tctx.fillStyle = C.dim; tctx.font = "10px system-ui"; tctx.textAlign = "left"; tctx.fillText("habitual", 10, y(32) - 3);
+  const top = 30, bottom = TH - 44, y = h => bottom - (bottom - top) * Math.min(1, Math.log2(1 + h) / 8);
+  const node = !String(selected).startsWith("r");
+  if (node) {
+    tctx.strokeStyle = C.line; tctx.setLineDash([3, 4]);
+    tctx.beginPath(); tctx.moveTo(8, y(32)); tctx.lineTo(TW - 8, y(32)); tctx.stroke(); tctx.setLineDash([]);
+    tctx.fillStyle = C.dim; tctx.font = "10px system-ui"; tctx.textAlign = "left"; tctx.fillText("habitual", 10, y(32) - 3);
+  }
   if (String(selected).startsWith("r") && selected !== "rx") {
     const rid = selected.slice(1), mid = (top + bottom) / 2;
     tctx.fillStyle = C.dim; tctx.font = "10px system-ui"; tctx.textAlign = "left";
@@ -432,13 +471,17 @@ function drawTimeline() {
       tctx.stroke();
       T.ticks.forEach((t, k) => {
         const rec = t.nodes[selected];
-        if (rec && rec.card.flags[ALARMS[a][0]]) { tctx.fillStyle = colors[a]; tctx.fillRect(x(k), TH - 18 + 4 * a, 2, 3); }
+        if (rec && rec.card.flags[ALARMS[a][0]]) { tctx.fillStyle = colors[a]; tctx.fillRect(x(k), TH - 40 + 4 * a, 2, 3); }
       });
     });
   }
-  // events and actions
-  for (const e of T.meta.events) {
-    tctx.strokeStyle = C.dim; tctx.beginPath(); tctx.moveTo(x(e.tick), 14); tctx.lineTo(x(e.tick), TH - 20); tctx.stroke();
+  // the scenario's events, numbered as in the log, and the actions
+  tctx.font = "600 10px system-ui"; tctx.textAlign = "center";
+  for (const e of idx.events) {
+    tctx.strokeStyle = C.dim; tctx.setLineDash([2, 3]);
+    tctx.beginPath(); tctx.moveTo(x(e.tick), 14); tctx.lineTo(x(e.tick), TH - 20); tctx.stroke(); tctx.setLineDash([]);
+    tctx.fillStyle = C.line; tctx.beginPath(); tctx.arc(x(e.tick), TH - 11, 8, 0, 7); tctx.fill();
+    tctx.fillStyle = C.text; tctx.fillText(e.number, x(e.tick), TH - 7.5);
   }
   T.ticks.forEach((t, k) => t.actions.forEach(a => {
     tctx.fillStyle = a.action === "quarantine" ? C.quarantine : a.action === "rollback" ? C.shadow : C.warn;
@@ -468,7 +511,7 @@ function resolverDetails(t, rid) {
     baixo que se ouve; os outros decidem calados e assumem quando ele se cala.</p>
     <div class="kv">
       <span>papel</span><span><b style="color:${res.role & 1 ? C.decision : C.dim}">${res.role & 1 ? "ativo" : "em espera"}</b></span>
-      <span>decide</span><span><b style="color:${res.decision === 255 ? C.dim : res.decision === t.truth ? C.ok : C.alarm}">${res.decision === 255 ? "—" : T.meta.classes[res.decision]}</b> (cena: ${T.meta.classes[t.truth]})</span>
+      <span>decide</span><span><b style="color:${res.decision === 255 ? C.dim : res.decision === t.truth ? C.ok : C.alarm}">${res.decision === 255 ? "?" : T.meta.classes[res.decision]}</b> (cena: ${T.meta.classes[t.truth]})</span>
       <span>emissores usados</span><span>${res.used}</span>
       <span>neste tick</span><span>${res.sent === 5 ? `anunciou a decisão (${res.bytes.length / 2} B)` : "ficou calado"}</span>
     </div>
@@ -492,7 +535,7 @@ function renderNodePanel() {
       + `<span></span><span class="muted" style="font-size:11px;grid-column:span 2">pontuação deste tick: ${raw}</span>`;
   }).join("");
   const chips = [["novelty", "novidade", C.alarm], ["peer", "pares", C.alarm], ["cross", "cross-modal", C.alarm],
-    ["canary", "canary", C.warn], ["shadow", "shadow core", C.shadow], ["calibrating", "a calibrar", C.calib], ["stuck", "entrada parada", C.warn]]
+    ["canary", "canary", C.warn], ["shadow", "shadow core", C.shadow], ["calibrating", "a calibrar", C.calib], ["stuck", "entrada parada", C.warn], ["front", "front falhou", C.alarm]]
     .map(([k, label, color]) => `<span class="chip ${f[k] ? "on" : ""}" style="${f[k] ? "background:" + color : ""}">${label}</span>`).join("");
   el.innerHTML = `<h2>${esc(meta.name)} · nó #${meta.id} · ${TYPE[meta.type] || meta.type} · link ${meta.link}</h2>
     <div class="row" style="align-items:flex-start">
@@ -500,12 +543,12 @@ function renderNodePanel() {
       <div class="kv" style="flex:1">
         <span>vê</span><span><b>${T.meta.classes[rec.cls] ?? rec.cls}</b> (confiança ${Math.round(rec.confidence / 2.55)}%)</span>
         ${meta.device != null ? `<span>dispositivo</span><span>#${meta.device}: hospeda este nó${meta.resolver != null ? ` e o resolver #${meta.resolver}` : ""}; um tick e um heartbeat para todos</span>` : ""}
-        ${res ? `<span>resolver #${meta.resolver}</span><span><b>${res.role & 1 ? "ativo" : "em espera"}</b>, decide ${T.meta.classes[res.decision] ?? "—"} (${res.used} emissores)</span>` : ""}
+        ${res ? `<span>resolver #${meta.resolver}</span><span><b>${res.role & 1 ? "ativo" : "em espera"}</b>, decide ${T.meta.classes[res.decision] ?? "?"} (${res.used} emissores)</span>` : ""}
         <span>neste tick</span><span>${rec.sent === 1 ? `enviou portas (${rec.bytes.length / 2} B)` : rec.sent === 2 ? `o dispositivo levou o seu cartão no heartbeat (${rec.bytes.length / 2} B)` : "ficou calado"}</span>
         <span>ouviu</span><span>${rec.heard.length ? rec.heard.join(", ") : "ninguém"}</span>
-        <span>silenciou</span><span>${rec.muted.length ? rec.muted.join(", ") : "—"}</span>
+        <span>silenciou</span><span>${rec.muted.length ? rec.muted.join(", ") : "ninguém"}</span>
         <span>uptime</span><span>${c.uptime} ticks</span>
-        <span>core / shadow</span><span>v${c.core_version} / v${c.shadow_version}</span>
+        <span>front / shadow</span><span>v${c.front_version ?? c.core_version} / v${c.shadow_version}</span>
         <span>deriva canary</span><span>${c.canary_drift}/255 (limiar 26)</span>
       </div>
     </div>
@@ -529,22 +572,30 @@ function lastMessage(id, tick) {
       <span>tipo</span><span>${KIND[h.kind]} · ${b.length} bytes</span>
       <span>cabeçalho</span><span>emissor ${h.sender} (${TYPE[h.type] || h.type}), seq ${h.sequence}, confiança ${h.confidence}/255, trace ${h.trace}</span>
     </div>
-    ${h.kind === 1 ? `<div class="row" style="margin:6px 0"><canvas id="codes" class="codes" width="270" height="72" style="width:270px;height:72px"></canvas>
-      <span class="muted" style="font-size:11px">códigos de 4 bits:<br>colunar (216) e<br>campo largo (36)</span></div>` : ""}
+    ${h.kind === 1 ? `<p class="muted" style="font-size:11px;margin:6px 0 2px">códigos de 4 bits, porta por porta</p>
+      <canvas id="codes" class="codes" style="width:${CODE_COLS * CODE_CELL}px;height:${codesHeight(m.ports)}px;margin-bottom:6px"></canvas>` : ""}
     <div class="hex"><span class="h">${head}</span> ${body}</div>`;
 }
 
+const CODE_COLS = 45, CODE_CELL = 6, CODE_LABEL = 14;
+const codesHeight = ports => Object.values(ports).reduce((h, codes) => h + CODE_LABEL + Math.ceil(codes.length / CODE_COLS) * CODE_CELL + 4, 0);
+
 function drawCodes(cv) {
-  const ctx = cv.getContext("2d"), ports = window._codes, s = 6;
-  ctx.fillStyle = C.panel; ctx.fillRect(0, 0, cv.width, cv.height);
-  const grids = [[ports[1], 36, 0], [ports[2], 6, 228]];
-  for (const [codes, cols, x0] of grids) {
-    if (!codes) continue;
+  const ports = window._codes, dpr = window.devicePixelRatio || 1, s = CODE_CELL, ctx = cv.getContext("2d");
+  cv.width = CODE_COLS * s * dpr; cv.height = codesHeight(ports) * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = C.panel; ctx.fillRect(0, 0, CODE_COLS * s, codesHeight(ports));
+  let y = 0;
+  for (const [id, codes] of Object.entries(ports)) {
+    ctx.fillStyle = C.dim; ctx.font = "10px system-ui"; ctx.textAlign = "left";
+    ctx.fillText(`porta ${id} · ${codes.length} códigos`, 1, y + 10);
+    y += CODE_LABEL;
     codes.forEach((v, i) => {
       const g = Math.round(v * 17);
       ctx.fillStyle = `rgb(${Math.round(g * 0.3)},${Math.round(g * 0.63)},${g})`;
-      ctx.fillRect(x0 + (i % cols) * s, Math.floor(i / cols) * s, s - 1, s - 1);
+      ctx.fillRect((i % CODE_COLS) * s, y + Math.floor(i / CODE_COLS) * s, s - 1, s - 1);
     });
+    y += Math.ceil(codes.length / CODE_COLS) * s + 4;
   }
 }
 
@@ -559,13 +610,13 @@ function rxBody(t) {
   const r = t.receiver, ok = r.decision === t.truth;
   const until = T.ticks.slice(0, tickNow() + 1), acc = until.filter(x => x.receiver.decision === x.truth).length / until.length;
   return `<div class="kv">
-    <span>decisão</span><span style="color:${r.decision === null ? C.dim : ok ? C.ok : C.alarm}"><b>${r.decision === null ? "—" : T.meta.classes[r.decision]}</b> (cena: ${T.meta.classes[t.truth]})</span>
+    <span>decisão</span><span style="color:${r.decision === null ? C.dim : ok ? C.ok : C.alarm}"><b>${r.decision === null ? "?" : T.meta.classes[r.decision]}</b> (cena: ${T.meta.classes[t.truth]})</span>
     <span>acerto até agora</span><span>${(100 * acc).toFixed(0)}%</span>
     <span>ouviu neste tick</span><span>${r.heard.join(", ") || "ninguém"}</span>
     <span>usa</span><span>${r.used.join(", ") || "ninguém"}</span>
-    <span>suspeitos</span><span style="color:${r.suspected.length ? C.warn : "inherit"}">${r.suspected.join(", ") || "—"}</span>
-    <span>alarme de link</span><span style="color:${r.link_alarm.length ? C.alarm : "inherit"}">${r.link_alarm.join(", ") || "—"}</span>
-    <span>em quarentena</span><span style="color:${t.quarantined.length ? C.quarantine : "inherit"}">${t.quarantined.join(", ") || "—"}</span>
+    <span>suspeitos</span><span style="color:${r.suspected.length ? C.warn : "inherit"}">${r.suspected.join(", ") || "nenhum"}</span>
+    <span>alarme de link</span><span style="color:${r.link_alarm.length ? C.alarm : "inherit"}">${r.link_alarm.join(", ") || "nenhum"}</span>
+    <span>em quarentena</span><span style="color:${t.quarantined.length ? C.quarantine : "inherit"}">${t.quarantined.join(", ") || "nenhum"}</span>
   </div>`;
 }
 
@@ -589,7 +640,7 @@ const ACTION = { "quarantine": "quarentena de", "canary alarm": "alarme de canar
 
 function renderLog() {
   const tick = tickNow(), items = [];
-  for (const e of T.meta.events) if (e.tick <= tick) items.push([e.tick, `<span class="muted">cenário:</span> ${esc(e.text)}`]);
+  for (const e of idx.events) if (e.tick <= tick) e.texts.forEach(text => items.push([e.tick, `<span class="muted">cenário ${e.number}:</span> ${esc(text)}`]));
   T.ticks.slice(0, tick + 1).forEach((t, k) => {
     t.actions.forEach(a => items.push([k, `<b style="color:${a.action === "quarantine" ? C.quarantine : a.action === "rollback" ? C.shadow : C.warn}">${ACTION[a.action] || a.action} ${a.sender}</b>${a.drift !== undefined ? ` (deriva ${a.drift}/255)` : ""}`]));
     for (const [id, rec] of Object.entries(t.nodes)) if (rec) rec.fired.forEach(name =>
@@ -597,8 +648,12 @@ function renderLog() {
   });
   items.sort((a, b) => b[0] - a[0]);
   document.getElementById("log").innerHTML = items.slice(0, 80)
-    .map(([k, html]) => `<div><span class="t">${(k * T.meta.tick_ms / 1000).toFixed(1)} s</span>${html}</div>`).join("");
+    .map(([k, html]) => `<div data-tick="${k}" title="ir para o tick ${k}"><span class="t">${(k * T.meta.tick_ms / 1000).toFixed(1)} s</span>${html}</div>`).join("");
 }
+document.getElementById("log").addEventListener("click", e => {
+  const row = e.target.closest("[data-tick]");
+  if (row) { setPlaying(false); seek(Number(row.dataset.tick)); }
+});
 
 // ---- loop and controls ------------------------------------------------------------------------------------------
 
@@ -612,6 +667,8 @@ function frame(now) {
     drawMap(); drawTimeline();
     const tick = tickNow();
     if (tick !== lastPanelTick) { renderNodePanel(); renderRxPanel(); renderLog(); lastPanelTick = tick; }
+    const hash = `#t=${tick}&n=${selected}`;
+    if (!playing && location.hash !== hash) history.replaceState(null, "", hash);
     document.getElementById("clock").textContent = `tick ${tick} / ${T.ticks.length - 1} · ${(tick * T.meta.tick_ms / 1000).toFixed(1)} s`;
   }
   lastFrame = now;
@@ -626,17 +683,38 @@ document.getElementById("play").onclick = () => { if (pos >= T.ticks.length - 1)
 document.getElementById("back").onclick = () => { setPlaying(false); seek(Math.floor(pos) - 1); };
 document.getElementById("fwd").onclick = () => { setPlaying(false); seek(Math.floor(pos) + 1); };
 document.getElementById("speed").onchange = e => speed = Number(e.target.value);
+function jump(direction) {
+  const tick = tickNow(), m = idx.moments;
+  const to = direction > 0 ? m.find(k => k > tick) : [...m].reverse().find(k => k < tick);
+  setPlaying(false); seek(to ?? (direction > 0 ? T.ticks.length - 1 : 0));
+}
+document.getElementById("prev").onclick = () => jump(-1);
+document.getElementById("next").onclick = () => jump(1);
 window.addEventListener("keydown", e => {
   if (!T || e.target.tagName === "SELECT") return;
   if (e.code === "Space") { e.preventDefault(); document.getElementById("play").click(); }
   if (e.code === "ArrowLeft") document.getElementById("back").click();
   if (e.code === "ArrowRight") document.getElementById("fwd").click();
+  if (e.key === "[") jump(-1);
+  if (e.key === "]") jump(1);
 });
 
-function scrub(e) {
-  const r = tl.getBoundingClientRect();
-  seek(Math.round((e.clientX - r.left - 8) / (r.width - 16) * (T.ticks.length - 1)));
-}
+function scrub(e) { seek(timelineTick(e.clientX - tl.getBoundingClientRect().left)); }
+
+const tip = document.getElementById("tip");
+tl.addEventListener("mousemove", e => {
+  const px = e.clientX - tl.getBoundingClientRect().left, k = timelineTick(px), t = T.ticks[k], r = t.receiver;
+  const near = idx.events.filter(ev => Math.abs(timelineX(ev.tick) - px) <= 6);
+  const acts = T.ticks.flatMap((tk, j) => Math.abs(timelineX(j) - px) <= 4 ? tk.actions.map(a => `${ACTION[a.action] || a.action} ${a.sender}`) : []);
+  tip.innerHTML = `<span class="t">${(k * T.meta.tick_ms / 1000).toFixed(1)} s · tick ${k}</span><br>`
+    + `cena ${T.meta.classes[t.truth] ?? "?"}, receptor decide <b style="color:${r.decision === null ? C.dim : r.decision === t.truth ? C.ok : C.alarm}">${r.decision === null ? "?" : T.meta.classes[r.decision]}</b>`
+    + near.flatMap(ev => ev.texts.map(text => `<br><b>${ev.number}</b> ${esc(text)}`)).join("")
+    + acts.map(a => `<br><span style="color:${C.warn}">▲</span> ${esc(a)}`).join("");
+  tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + "px";
+  tip.style.top = (e.clientY - tip.offsetHeight - 12) + "px";
+});
+tl.addEventListener("mouseleave", () => tip.style.display = "none");
 tl.addEventListener("mousedown", e => { scrub(e); const move = ev => scrub(ev); window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", () => window.removeEventListener("mousemove", move), { once: true }); });
 
@@ -656,6 +734,8 @@ document.getElementById("file").onchange = e => readFile(e.target.files[0]);
 window.addEventListener("dragover", e => e.preventDefault());
 window.addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
 
+document.getElementById("mapLegend").open = window.innerHeight >= 900;        // on a short screen the map needs the room
+document.getElementById("mapLegend").addEventListener("toggle", () => T && resize());
 if (window.N3_TRACE) load(window.N3_TRACE); else document.getElementById("drop").classList.add("show");
 requestAnimationFrame(frame);
 </script>

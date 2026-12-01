@@ -30,15 +30,15 @@ from n3.liveness import Liveness
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, PORT_IDS, Header, parse_message
 from n3.receiver import decide, pool
 from n3.resolver import Resolver
-from n3.rhythm import (CARD_PERIOD, FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW,
-                       FLAG_STUCK, NodeCard, parse_heartbeat)
+from n3.rhythm import (CARD_PERIOD, FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_FRONT, FLAG_NOVELTY, FLAG_PEER,
+                       FLAG_SHADOW, FLAG_STUCK, NodeCard, parse_heartbeat)
 from n3.runtime import ALARM_CROSS, ALARM_NOVELTY, ALARM_PEER, PARTNER_GROUP, PEER_GROUP, VALID_PEER, NodeRuntime
 
 TICK_MS = 100
 DEVICE_BASE = 100                   # a member's device id: DEVICE_BASE + its node's sender id, unless given
 MIN_PEERS_IN = 2
 _FLAGS = {"novelty": FLAG_NOVELTY, "peer": FLAG_PEER, "cross": FLAG_CROSS, "canary": FLAG_CANARY,
-          "shadow": FLAG_SHADOW, "calibrating": FLAG_CALIBRATING, "stuck": FLAG_STUCK}
+          "shadow": FLAG_SHADOW, "calibrating": FLAG_CALIBRATING, "stuck": FLAG_STUCK, "front": FLAG_FRONT}
 _ALARMS = ("novelty", "peer", "cross")
 
 

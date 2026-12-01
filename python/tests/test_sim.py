@@ -10,7 +10,7 @@ import pytest
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, SENDER_NODE, parse_message
 from n3.node import assemble_node
 from n3.receiver import Receiver, sender_table
-from n3.rhythm import FLAG_CANARY, FLAG_PEER, FLAG_SHADOW, NodeCard
+from n3.rhythm import FLAG_CANARY, FLAG_FRONT, FLAG_PEER, FLAG_SHADOW, NodeCard
 from n3.sim import (Member, Network, Trace, blame_first_alarm, blame_partner, card_fields, same_kind,
                     summarise_runs)
 from tests.helpers import ALARM, PARTNER, PEERS, SENDER, demo, noisy, partner_view, steady
@@ -206,10 +206,12 @@ def test_the_receiver_leaves_out_a_partner_its_listeners_disagree_with_and_takes
 
 
 def test_card_fields_names_every_flag():
-    card = NodeCard(2, 1, 99, 7, 30, FLAG_PEER | FLAG_CANARY | FLAG_SHADOW, 20, 32, 64, 16).pack()
+    card = NodeCard(2, 1, 99, 7, 30, FLAG_PEER | FLAG_CANARY | FLAG_SHADOW | FLAG_FRONT, 20, 32, 64, 16).pack()
     fields = card_fields(card)
+    assert (fields["front_version"], fields["shadow_version"]) == (2, 1)
     assert (fields["uptime"], fields["messages_sent"], fields["canary_drift"], fields["health"]) == (99, 7, 30, [32, 64, 16])
-    assert fields["flags"] == {"novelty": False, "peer": True, "cross": False, "canary": True, "shadow": True, "calibrating": False, "stuck": False}
+    assert fields["flags"] == {"novelty": False, "peer": True, "cross": False, "canary": True, "shadow": True,
+                               "calibrating": False, "stuck": False, "front": True}
 
 
 def test_the_trace_is_json_and_keeps_an_input_only_when_it_changes():

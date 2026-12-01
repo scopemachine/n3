@@ -2,8 +2,7 @@
 
 A library for local intelligent systems on edge and tiny hardware: small nodes that share one message format,
 learn locally and watch their own health. One spec, one bundle format, three implementations (Python reference,
-C99 runtime, Rust `no_std` crate). N³ stands for **neuronodal network** (its three n's); in code the name
-is `n3`.
+C99 runtime, Rust `no_std` crate). N³ reads as "n cubed"; in code the name is `n3`.
 
 Three kinds of part: a **node** perceives (one sensor stream in, one small message out, its own checks); a
 **resolver** decides for the network from the messages it hears; a **device** is the hardware that hosts them, with

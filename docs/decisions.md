@@ -270,3 +270,12 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     `diagnosis`), a reader can read its own device or every code (`diagnosis`), and the nodes that pay are many
     different views of one sensor (`scaling`); no run has needed a radio. One ESP32-S3 ran n³ for 1.65 million ticks
     over 23 hours with no missed tick (the soak, 19-20 Nov). `docs/architecture.md`, 8.
+44. **A reader of decisions refits at each correction as well as each night** (1 Dec). A correction to an output that
+    decides is kept in its class's statistics (36) and the readout is refitted from them at once, the same refit the
+    night does; the night still refits for what only it does (the take-ups of 35 and 38). Such a reader takes no step
+    at once. Refines 36. Why: on budding's frozen life, a reader refitted at each correction read the new classes'
+    first days 4.1 ± 1.3 points better as the day is lived [10/10], lost nothing elsewhere (+0.2), and read as natural
+    within 0.1 after the night, at 20 and at 5 corrections a task a day (+2.3 ± 0.9 on the new classes' first days);
+    a full step at once lost 9 points all day on what the reader knew, and a tenth of one barely moved (`awake`,
+    local, 10 seeds). Its price is a solve per correction, the solve the night needs anyway. `docs/architecture.md`,
+    6.

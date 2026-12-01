@@ -5,7 +5,7 @@ they are: `docs/decisions.md`; the rules themselves: `spec/`.
 
 ## v0 is ready when the architecture works on a board
 
-The direction is `docs/architecture.md` (decisions 24 to 43). v0 is ready when n³ builds a device on a board from a
+The direction is `docs/architecture.md` (decisions 24 to 44). v0 is ready when n³ builds a device on a board from a
 project's deployment file alone: nodes whose fronts are plug-ins of more than one kind behind one contract, a reader per
 declared output that rebases what it hears, refits each night from its corrections and takes up newcomers and mutes,
 nodes that relate instead of being averaged as clones, health on each device (the report; a dead sensor muted and
@@ -25,10 +25,11 @@ read it.
    2026 covers both of the light's time scales), then random features, both with `propose`; the standard samplers.
 3. **The reader** (6, 12.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,
    Done); still to come, the reader's state kept across restarts (n³ says how it is saved and restored, the port or
-   project stores it), natural refitted each night from its corrections (decision 36), and newcomers taken up on
-   their first night (decision 35) and mutes the night they come (decision 38). After light-habit, outputs that act
-   (decisions 39 and 40): a value every tick, corrections taken at once, a source that gives only a side, no rebasing
-   by its own codes except behind a gate that opens only while every sensor's codes have moved together.
+   project stores it), natural refitted from its corrections at each correction and each night (decisions 36 and
+   44), and newcomers taken up on their first night (decision 35) and mutes the night they come (decision 38).
+   After light-habit, outputs that act (decisions 39 and 40): a value every tick, corrections taken at once, a source
+   that gives only a side, no rebasing by its own codes except behind a gate that opens only while every sensor's
+   codes have moved together.
 4. **Relations, re-expressed** (5.3, 8.2, 12.5): one primitive for every relation; peer deviation (identity) and
    cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector

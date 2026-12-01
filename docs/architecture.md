@@ -2,7 +2,7 @@
 
 The direction, written from what the serial-experiments runs and the first board have shown. `spec/` stays the
 authority for what runs, and each part becomes spec through its experiment, spec first and tests before code.
-Decisions 24 to 43 (`docs/decisions.md`) record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every
+Decisions 24 to 44 (`docs/decisions.md`) record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every
 part is marked by how it stands: **settled** (runs agree, read as a device would read them), **open** (with the job
 that decides it) or **parked** (with what would bring it back).
 
@@ -66,7 +66,7 @@ flowchart LR
     end
     subgraph L2["2. Adapt: a reader per output"]
         direction TB
-        Q["at once<br/>a step per correction"]
+        Q["at once<br/>a refit or a step<br/>per correction"]
         N["at night<br/>refit from statistics"]
         R["read: decide or act"]
         Q --> R
@@ -133,7 +133,7 @@ output learns, fast; the codes themselves do not** (decision 42).
 
 | What | Speed | Stands |
 | --- | --- | --- |
-| a reader's step on a correction | at once, seconds | settled: 20 corrections a task a day read better than a readout refitted daily on 600 labelled moments (`meaning`); a robot drove best from 25 corrections in 34 days taken at once (`route`), -85 % on new seeds (`reroute`); light-habit's LEDs each learn a behaviour of their own from their buttons (the owner's report from the board, 30 Nov 2026, to be recorded) |
+| a reader's refit or step on a correction | at once, seconds | settled: 20 corrections a task a day read better than a readout refitted daily on 600 labelled moments (`meaning`); refitted from natural's statistics at each press, the new classes' first days read 4.1 points better as the day is lived, the night unchanged (`awake`); a robot drove best from 25 corrections in 34 days taken at once (`route`), -85 % on new seeds (`reroute`); light-habit's LEDs each learn a behaviour of their own from their buttons (the owner's report from the board, 30 Nov 2026, to be recorded) |
 | a reader's nightly refit (natural) | nights | settled: names a class youth never showed from 20 corrections a day, costs at most 0.3 where nothing is new (`overnight`, `transfer`); slow on a small budget, about 8 days at 5 a day |
 | whom a reader hears (take-up of newcomers and mutes) | the night it happens | settled (`newcomers`, `route`; decisions 35, 38) |
 | which nodes exist (growth for coverage) | nights to weeks | open (`long-life`) |
@@ -269,12 +269,13 @@ differently:
 | when | on change | every tick |
 | closes a loop? | no: deciding does not change what is sensed | yes: acting changes what its own nodes sense next |
 | rebasing | yes, by the day's moments: a dim day costs a reader 19 points without it in rendered pictures (`transfer`) | only behind a gate, open while every camera's codes have moved together from youth's, mapped back to youth's scale: dim's cost -82 %, nothing lost elsewhere (`reroute`). Always on, it takes its own errors for the world's: +6 to +11 worse events a lap in calm (`route`; decision 40) |
-| a correction | on its mistakes, kept as statistics, refitted at night (natural, decision 36) | taken at once (decision 39) |
+| a correction | on its mistakes, kept as statistics, the readout refitted from them at once and each night (natural, decisions 36 and 44) | a step at once (decision 39) |
 | feedback without a person | not yet shown | the side it erred on, from its own sensors (-57 % and -74 % worse events, `route`, `reroute`); beside a person's corrections it adds nothing; "worse" alone teaches nothing |
 
 **Figure 3. The reader's two speeds.** Codes reach the reading through rebasing: always for an output that decides,
-only through the gate for one that acts. On a correction the reader steps at once; each night it refits from the
-statistics kept. Health and newcomers enter only through the take-up.
+only through the gate for one that acts. On a correction a reader of decisions refits at once from the statistics
+kept, and one that acts takes a bounded step; each night the reader refits from the statistics. Health and newcomers
+enter only through the take-up.
 
 ```mermaid
 flowchart LR
@@ -284,7 +285,7 @@ flowchart LR
     gate -- yes --> rg["rebase, mapped<br/>to youth's scale"] --> read
     gate -- no --> read
     read --> out["the output"]
-    fb["feedback<br/>a correction or a side"] --> step["at once<br/>a bounded step"]
+    fb["feedback<br/>a correction or a side"] --> step["at once<br/>decides: a refit<br/>acts: a bounded step"]
     fb --> kept["kept<br/>as statistics"]
     step --> read
     night(["each night"]) --> refit["refit from the statistics<br/>natural: each class weighs as in youth"]
@@ -302,10 +303,13 @@ flowchart LR
   change's first day (`diagnosis`, `transfer`).
 - **Corrections on mistakes**: a correction is a mistake with a known answer, as the perceptron's; silence is no
   update. Feedback goes to the reader, not the nodes: sent to the nodes it added little and moved them (decision 26).
-- **Natural** (decision 36), the default for decisions: statistics of the codes and the corrections, refitted each
-  night, each class weighing what it weighed in youth, a new class an even share; no moments kept. Its size, per
-  output: classes × (units + 1)² numbers (16,641 a class for 8 nodes of 16 units; 2,401 for one device's 3 nodes).
-  A device that cannot keep them across nights reads by corrections alone.
+- **Natural** (decision 36), the default for decisions: statistics of the codes and the corrections, refitted at
+  each correction and each night (decision 44), each class weighing what it weighed in youth, a new class an even
+  share; no moments kept. Refitted at each press, a press shows the same day: the new classes' first days read 4.1 ±
+  1.3 points better as lived, nothing lost elsewhere, natural within 0.1 after the night; a step at once instead
+  loses 9 points all day at a full step and barely moves at a tenth (`awake`). Its size, per output: classes ×
+  (units + 1)² numbers (16,641 a class for 8 nodes of 16 units; 2,401 for one device's 3 nodes). A device that
+  cannot keep them across nights reads by corrections alone.
 - **Take-ups** (decisions 35 and 38): a newcomer is regressed onto what the colony sent before it, its class meaning
   taken from the reader's own decisions that night, on its first night (being told the truth adds 1.3 at most,
   `newcomers`); a muted sensor's nodes are refitted out the night they are muted, and back in when heard again. A muted
@@ -552,7 +556,7 @@ flowchart LR
 
 | Clock | What changes | Stands |
 | --- | --- | --- |
-| tick | nothing lasting, except an action's step on a correction | the protocol as it is; decision 39 |
+| tick | nothing lasting, except a reader's refit or step on a correction | the protocol as it is; decisions 39 and 44 |
 | day | the readers' rebasing; corrections kept; a dead sensor muted within the day | settled (`meaning`, `transfer`, `reroute`) |
 | night | readers refitted and take-ups; health, the report, mutes and reinstatements; growth for coverage | settled except growth (open) |
 | install | a front, a plug-in or a calibration, through the guard | settled machinery (7.3) |

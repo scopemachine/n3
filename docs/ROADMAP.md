@@ -49,6 +49,16 @@ light node, a reader per LED learning from presses), end to end, logged over USB
 queue when a second board needs it); the stuck rule with a stuck time and a rest range (done); the recordings
 (light-habit `docs/data.md`); live view and recording over USB.
 
+**Planned (the owner's, a weekend): the C runtime reached from Python.** Two implementations stay for what the spec
+defines and a device computes, since their agreement on the vectors is the check (a binding alone would make the
+vectors check themselves); what is duplicated without being a check is the C replay harnesses per kind of set, and a
+simulation that can only run the Python runtime. A spike: a cffi binding generated from `n3.h` (caller-owned structs,
+no allocation, so nothing to annotate), checked against the header; `check_vectors` run on both runtimes, so C keeps
+only what needs C (sanitisers, misuse, the board); `tools/simulate.py` able to run on either. Then a decision on what
+is implemented twice, Python alone (host tooling: build, deployment, bundles) and C alone (the port), and where the
+Rust crate would sit. Already in place: `python/tests/test_constants.py` checks that each constant both runtimes
+write down agrees.
+
 ## Done since the scope was set
 
 **Natural: the reader refitted from the statistics it keeps** (1 Dec 2026, Architecture 6; `arithmetic.md`, 16f;
@@ -155,6 +165,8 @@ they are critical.
 | Fuzzing guided by coverage (libFuzzer or AFL) | Finds deeper paths than random mutation | Needs a toolchain approval |
 
 ## Approvals needed
+
+cffi in the n3 image, for the C runtime reached from Python (planned, above).
 
 Downloading data for `like-antennas-from-heaven`'s real-video stage, downloading ESP-IDF components (ESP-NN), a camera or
 second board, any work in the experiments folder.

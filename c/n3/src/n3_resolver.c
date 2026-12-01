@@ -12,6 +12,7 @@
 #define START_SCALE 16384 /* 2^14: the fitted readout, scaled up (a multiplication: negative values too) */
 #define STEP_FULL 256
 #define SHIFT_MAX 16
+#define NATURAL_FEATURES 128 /* arithmetic.md, 16f: the most a natural reader reads */
 
 /* LEARNING (bundle.md, 15), when the bundle has it: the readout learns. */
 static int open_learning(n3_resolver_t *resolver, const uint8_t *bundle, size_t len)
@@ -23,14 +24,20 @@ static int open_learning(n3_resolver_t *resolver, const uint8_t *bundle, size_t 
         return status == N3_ERR_MISSING ? N3_OK : status;
     }
     f = n3_take(&c, 4, 4);
-    if (f == NULL || f[0] > SHIFT_MAX || f[1] != 0 || n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL) {
+    if (f == NULL || f[0] > SHIFT_MAX || f[1] > N3_LEARN_NATURAL) {
+        return N3_ERR_BUNDLE;
+    }
+    if (f[1] == N3_LEARN_CORRECTIONS ? n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL
+                                     : n3_rd16(f + 2) != 0 || resolver->receiver.n_features > NATURAL_FEATURES) {
         return N3_ERR_BUNDLE;
     }
     resolver->learns = 1;
     resolver->rebase_shift = f[0];
+    resolver->kind = f[1];
     resolver->step = n3_rd16(f + 2);
     if (resolver->receiver.n_features > N3_MAX_READER_FEATURES ||
-        (uint32_t)resolver->receiver.n_features * resolver->receiver.n_classes > N3_MAX_READER_WEIGHTS) {
+        (uint32_t)resolver->receiver.n_features * resolver->receiver.n_classes > N3_MAX_READER_WEIGHTS ||
+        (resolver->kind == N3_LEARN_NATURAL && resolver->receiver.n_classes > N3_MAX_NATURAL_CLASSES)) {
         return N3_ERR_UNSUPPORTED;
     }
     return N3_OK;
@@ -165,8 +172,8 @@ int n3_resolver_correct(const n3_resolver_t *resolver, n3_resolver_state_t *stat
     if (status != N3_OK) {
         return status;
     }
-    if (!resolver->learns) {
-        return N3_ERR_MISSING;
+    if (!resolver->learns || resolver->kind != N3_LEARN_CORRECTIONS) {
+        return N3_ERR_MISSING; /* a natural reader is corrected with its statistics: n3_reader_correct */
     }
     classes = resolver->receiver.n_classes;
     if (right >= classes) {
@@ -197,13 +204,18 @@ int n3_resolver_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state)
     if (status != N3_OK) {
         return status;
     }
-    if (!resolver->learns) {
+    if (!resolver->learns || resolver->kind != N3_LEARN_CORRECTIONS) {
         return N3_ERR_MISSING;
     }
     if (resolver->receiver.n_classes != 2) {
         return N3_ERR_ARGUMENT; /* "wrong" names the right class only for two classes */
     }
     return state->decision == N3_NO_DECISION ? 0 : n3_resolver_correct(resolver, state, (uint8_t)(1 - state->decision));
+}
+
+int n3_resolver_usable(const n3_resolver_t *resolver, const n3_resolver_state_t *state)
+{
+    return usable(resolver, state);
 }
 
 static int usable(const n3_resolver_t *resolver, const n3_resolver_state_t *state)

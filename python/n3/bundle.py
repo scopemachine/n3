@@ -263,14 +263,12 @@ def _read_resolver(r):
 
 
 def _write_learning(learning):
-    return _LEARNING.pack(learning.rebase_shift, 0, learning.step)
+    return _LEARNING.pack(learning.rebase_shift, learning.kind, learning.step)
 
 
 def _read_learning(r):
-    shift, reserved, step = r.take(_LEARNING)
-    if reserved:
-        raise ValueError("bundle: a LEARNING section's reserved byte is set")
-    return Learning(shift, step)
+    shift, kind, step = r.take(_LEARNING)
+    return Learning(shift, step, kind)
 
 
 # name -> (tag, write, read), in tag order

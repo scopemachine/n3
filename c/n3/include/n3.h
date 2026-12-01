@@ -524,13 +524,21 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 #ifndef N3_MAX_READER_WEIGHTS
 #define N3_MAX_READER_WEIGHTS 256 /* its features x classes */
 #endif
+#ifndef N3_MAX_NATURAL_CLASSES
+#define N3_MAX_NATURAL_CLASSES 4 /* classes a natural reader keeps statistics for (arithmetic.md, 16f) */
+#endif
+#define N3_LEARN_CORRECTIONS 0 /* LEARNING's kind (bundle.md, 15): a step on each mistake (arithmetic.md, 16e) */
+#define N3_LEARN_NATURAL 1     /* a refit from kept statistics (16f) */
+#define N3_NATURAL_D (N3_MAX_READER_FEATURES + 1)                /* a row: the bias input, then the features */
+#define N3_NATURAL_PAIRS (N3_NATURAL_D * (N3_NATURAL_D + 1) / 2) /* a symmetric matrix, by its upper triangle */
 
 /* A resolver as its bundle describes it (RECEIVER with classes, RESOLVER, and LEARNING for a reader): constant. */
 typedef struct {
     n3_receiver_t receiver;
     uint8_t sender_id, task, heartbeat_ticks, period_tenths;
     uint8_t learns, rebase_shift; /* LEARNING (bundle.md, 15): the readout learns from corrections; 0: not rebased */
-    uint16_t step;                /* in 1/256 of the error a correction removes */
+    uint8_t kind;                 /* N3_LEARN_CORRECTIONS or N3_LEARN_NATURAL */
+    uint16_t step;                /* in 1/256 of the error a correction removes; 0 for natural */
 } n3_resolver_t;
 
 /* A resolver's memory between ticks (about 4 KB, plus 254 bytes per sender it listens to). */
@@ -578,6 +586,42 @@ int n3_resolver_unmute(const n3_resolver_t *resolver, n3_resolver_state_t *state
  * for a class it does not have. n3_resolver_wrong is a press saying "wrong" to an output of two classes. */
 int n3_resolver_correct(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t right);
 int n3_resolver_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state);
+
+/* --- natural: a reader refitted from the statistics it keeps (arithmetic.md, 16f) ------------------------------- */
+
+/* What a natural reader keeps across nights (the device's kept bytes): per class its count, and the sum and gram (by
+ * its upper triangle) of its rows [X_BIAS, input]; even until a reset. About 17.7 KB a class at 64 features. */
+typedef struct {
+    uint32_t mark;
+    uint8_t counted, n_classes;
+    uint16_t d;
+    uint32_t count[N3_MAX_NATURAL_CLASSES];
+    int64_t sum[N3_MAX_NATURAL_CLASSES][N3_NATURAL_D];
+    int64_t gram[N3_MAX_NATURAL_CLASSES][N3_NATURAL_PAIRS];
+} n3_natural_t;
+
+/* A refit's scratch, kept by no one between refits (about 27 KB at 64 features). */
+typedef struct {
+    int64_t a[N3_NATURAL_PAIRS];
+    int32_t l[N3_NATURAL_PAIRS]; /* L below the diagonal, in Q20 */
+    int64_t pivot[N3_NATURAL_D], v[N3_NATURAL_D], z[N3_NATURAL_D], w[N3_NATURAL_D];
+    int64_t share[N3_MAX_NATURAL_CLASSES];
+    int32_t weights[N3_MAX_READER_WEIGHTS], bias[N3_MAX_NATURAL_CLASSES]; /* the refit, before it is taken */
+} n3_natural_work_t;
+
+/* Empty statistics for a natural reader (nothing when either is NULL or the reader is not natural). */
+void n3_natural_start(const n3_resolver_t *resolver, n3_natural_t *natural);
+/* A correction to a natural reader: folds the last decision's input into class `right` and refits at once. Returns 1
+ * when it changed the statistics (only a mistake does), 0 when not; N3_ERR_MISSING for a reader that is not natural,
+ * N3_ERR_STATE for statistics n3_natural_start did not prepare for it, N3_ERR_ARGUMENT for a class it does not have.
+ * n3_resolver_correct and n3_resolver_wrong refuse a natural reader (N3_ERR_MISSING): it needs its statistics. */
+int n3_reader_correct(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+                      n3_natural_work_t *work, uint8_t right);
+int n3_reader_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+                    n3_natural_work_t *work);
+/* The night's refit: 1 when the readout was refitted, 0 when no class has rows or a bound did not hold (kept). */
+int n3_reader_night(const n3_resolver_t *resolver, n3_resolver_state_t *state, const n3_natural_t *natural,
+                    n3_natural_work_t *work);
 void n3_resolver_card(const n3_resolver_t *resolver, const n3_resolver_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
 #ifdef __cplusplus

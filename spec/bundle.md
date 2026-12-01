@@ -251,16 +251,17 @@ section (`arithmetic.md`, section 16b):
 
 ## 15. LEARNING (tag 14) *(experimental)*
 
-In a resolver bundle, it makes the readout learn from corrections (`arithmetic.md`, section 16e): the reader of an
-output. The readout starts from the RECEIVER section's.
+In a resolver bundle, it makes the readout learn from corrections: the reader of an output. The readout starts from
+the RECEIVER section's.
 
 | Size | Field |
 | --- | --- |
 | 1 | rebase shift r, 0-16: each feature standardised by its running statistics over about 2^r ticks; 0 = not rebased |
-| 1 | reserved = 0 |
-| 2 | step (uint16), 1-256: the share of its error a correction removes, in 1/256 |
+| 1 | kind: 0 = corrections, a step on each mistake (`arithmetic.md`, 16e); 1 = natural, a refit from kept statistics (16f) |
+| 2 | step (uint16): for corrections 1-256, the share of its error a correction removes, in 1/256; for natural 0 |
 
-A bundle with a step of 0 or above 256, or a shift above 16, is refused.
+A bundle with a shift above 16, a kind above 1, a step outside its kind's range, or a natural reader of more than 128
+features is refused.
 
 ## 16. Not yet in the format
 

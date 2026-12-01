@@ -540,8 +540,91 @@ that removes `step / 256` of the error on that moment (mistake-driven, as the pe
 serial-experiments `meaning`): with a step of 256 the corrected moment reads its right class at once. W_MAX keeps every
 logit within ±2^41 for up to 512 features, and every product within int64 (at most 2^61).
 
-**Not yet:** natural (each night's refit from the classes' running statistics, decision 36), keeping what was learnt
-across a reboot (in flash), and refusing a burst of presses.
+**Not yet:** keeping what was learnt across a reboot (in flash), and refusing a burst of presses.
+
+## 16f. Natural: the readout refitted from kept statistics *(experimental)*
+
+A reader whose LEARNING section names the kind **natural** (`bundle.md`, 15) takes no step on a correction (decision
+44). It keeps statistics of the corrected moments, per class, and refits its readout from them at once and each night,
+as a ridge on the classes' means (decision 36). Its input, decision and rebasing are section 16e's. It reads at most
+128 features.
+
+**Kept statistics** (the bytes a device keeps for its reader, `deployment.md`: `kept_bytes`), for each class c, over
+the rows u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1 entries, the bias input first):
+
+```
+n[c]      the count (uint32)                     0 at the start
+s[c][i]   Σ u[i] over its rows (int64)           d entries
+G[c][i][l] Σ u[i] × u[l] (int64)                 for i ≤ l: d (d + 1) / 2 entries
+```
+
+and the classes' **weighing**: *even* (every class with rows weighs the same) or *counted* (each weighs its count).
+A reader starts even; a reset (decision 45, to come) makes it counted.
+
+**A correction** naming class k, when the last decision was neither k nor 255, folds that decision's input into k's
+statistics and refits. A class at N_MAX = 2^31 − 1 rows folds no more (its statistics stay).
+
+```
+n[k] += 1;  s[k][i] += u[i];  G[k][i][l] += u[i] × u[l]
+```
+
+With |u[i]| ≤ 511, every product is below 2^18, so G stays below 2^49 and s below 2^40.
+
+**The refit**, at each correction and each night. The classes **present** are those with n[c] > 0; with none, nothing
+changes. Constants:
+
+```
+P = 104858          the ridge: 0.1 × 64^2 × 2^8 (α = 0.1 of one standard deviation squared, in A's units)
+Q = 20              L's fraction bits
+```
+
+1. **Shares** (Q16): a[c] = 1 (even) or n[c] (counted) for each present class;
+   `q[c] = rdiv(a[c] × 2^16, Σ a)`.
+2. **The system**, A (d × d, symmetric) and b (d × classes), in 2^-8 of x's units squared and of x's units:
+
+   ```
+   A[i][l] = rdiv(Σ over present c of q[c] × rdiv(G[c][i][l] × 2^8, n[c]), 2^16)     for i ≤ l; A[l][i] = A[i][l]
+   A[i][i] = A[i][i] + P                                                               for i ≥ 1 (not the bias)
+   b[i][c] = rdiv(q[c] × rdiv(s[c][i] × 2^8, n[c]), 2^16)                              present c; 0 for the others
+   ```
+
+   Every mean is at most 511^2 × 2^8 < 2^26 (A) or 511 × 2^8 < 2^17 (b), and Σ q ≤ 2^16 + 16, so every sum is below
+   2^43.
+3. **Factor** A = L D L^T, the bias first, L unit lower triangular in Q20:
+
+   ```
+   for j = 0 … d − 1:
+       v[k] = rdiv(L[j][k] × D[k], 2^Q)                                      k < j
+       D[j] = A[j][j] − Σ over k < j of rdiv(L[j][k] × v[k], 2^Q)
+       L[i][j] = rdiv((A[i][j] − Σ over k < j of rdiv(L[i][k] × v[k], 2^Q)) × 2^Q, D[j])     i > j
+   ```
+
+   With the bias as the first pivot, every later pivot is a weighted variance plus P: at least P, at most A's
+   diagonal. So |L[i][0]| ≤ 511 / 64 and |L[i][j]| ≤ √((2^26 + P) / P) < 26 for j ≥ 1. The refit is **refused**,
+   and the readout kept, if D[0] ≤ 0, any later D[j] < P / 2 or any |L| ≥ 2^25 (32 in Q20): it cannot happen within
+   these bounds, and is checked all the same.
+4. **Solve** for each class c, the target T = 2^22 taken as 2^12 before the pivots and 2^10 at them (so every product
+   stays below 2^55):
+
+   ```
+   z[i] = b[i][c] × 2^12 − Σ over k < i of rdiv(L[i][k] × z[k], 2^Q)
+   y[i] = rdiv(z[i] × 2^10, D[i])
+   w[i] = y[i] − Σ over k > i of rdiv(L[k][i] × w[k], 2^Q)                     i from d − 1 down to 0
+   ```
+
+   |z| ≤ 2^12 × √D[i] × 2^4 < 2^30, since b^T A^-1 b ≤ 2^8 (A holds each class's second moment).
+5. **The readout**: `W[j][c] = sat(w[j + 1])` (to ±W_MAX) and `B[c] = sat31(w[0] × X_BIAS)` (to ±(2^31 − 1)). A
+   class not present reads a logit of 0. The feature weights are below 2^18 (w^T A w ≤ T^2 × 2^8 and the feature
+   pivots are at least P); the bias, which cancels the features' means when they are not rebased, is below 2^31 for up
+   to 128 features.
+
+**The night** refits the same way; it changes the readout only once what the reader hears has changed (a mute taken
+up, decision 38: to come).
+
+The refit is natural's ridge (`docs/decisions.md`, 36 and 44) in integers: on statistics of 17 to 128 features it
+decides as the float ridge on 99.7-100 % of moments, logits within 0.5 % (the integer refit probe, serial-experiments
+05). Its price: d^3 / 6 multiply-adds a refit (about 46,000 for 64 features), and for the kept statistics
+classes × (d (d + 1) / 2 + d) int64 and a count (17.7 KB a class for 64 features).
 
 ## 17. Not yet specified
 

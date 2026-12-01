@@ -5,7 +5,8 @@ their experience, its encoding of a reading and the step its readers take; n³ d
   node_parts     a node's parts for one stated input: codes and calibration on its experience, the stuck rule and
                  rhythm from the file, the alarm from the reaction time (or one the builder chose knowingly)
   reader_parts   a reader's parts for one stated output: an empty readout over the nodes it hears, learning from
-                 corrections on its mistakes, rebased as the file says
+                 corrections on its mistakes (natural where its device keeps bytes for it), rebased as the file says
+  natural_bytes  what a natural reader keeps (arithmetic.md, 16f)
 """
 from dataclasses import replace
 
@@ -45,20 +46,33 @@ def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id,
 
 def reader_parts(deployment, output_name, nodes, sender_id, *, step):
     """`nodes`: the parts of the nodes it hears, each a group of its own in this order; `step`: in 1/256 of the error
-    a correction removes, the project's. NotStated when nothing corrects the output; natural, where its device keeps
-    bytes for it, is not built yet."""
+    a correction removes, the project's, for a reader of corrections. NotStated when nothing corrects the output.
+    Where its device keeps bytes the reader is natural (decision 36): refused when its statistics do not fit them."""
     output = deployment.output(output_name)
-    if derive.reader_learning(deployment, output_name) == "natural":
-        raise NotImplementedError(f"{output_name}'s device keeps bytes for the natural reader, which is not built yet")
     if not any(fb.output == output_name for fb in deployment.feedback):
         raise NotStated(f"feedback for {output_name}", "its reader's learning")
-    learning = Learning(derive.rebase_shift(deployment, output_name), step)
     senders = tuple(SenderTable(n.policy.sender_id, group, *table_of(n.calibration)) for group, n in enumerate(nodes))
     features, classes = sum(len(t.gain) for t in senders), len(output.classes)
+    shift = derive.rebase_shift(deployment, output_name)
+    if derive.reader_learning(deployment, output_name) == "natural":
+        kept, needed = deployment.device_of(output_name).kept_bytes, natural_bytes(features, classes)
+        if kept < needed:
+            raise ValueError(f"{output_name}'s natural reader keeps {needed:,} bytes ({features} features, {classes} "
+                             f"classes); its device's kept_bytes is {kept:,}")
+        learning = Learning.natural(shift)
+    else:
+        learning = Learning(shift, step)
     receiver = Receiver(senders, np.zeros((features, classes), np.int8), np.zeros(classes, np.int32))
     task = deployment.outputs.index(output) + 1
     policy = ResolverPolicy(sender_id, task, DEFAULT_HEARTBEAT_TICKS, _period_tenths(derive.tick_s(deployment)))
     return ResolverParts(receiver, policy, learning)
+
+
+def natural_bytes(features, classes):
+    """A natural reader's kept statistics: per class a count (uint32), and the sum and the gram's upper triangle of
+    [X_BIAS, x] (int64)."""
+    d = features + 1
+    return classes * (4 + 8 * (d + d * (d + 1) // 2))
 
 
 def _period_tenths(tick):

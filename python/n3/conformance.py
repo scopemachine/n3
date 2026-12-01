@@ -29,7 +29,7 @@ MANIFEST = "manifest.json"
 SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
 SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
 FRAGMENT_SLOT = 250                            # slice: a calibration fragment's slot
-OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG = 0, 1, 2, 3, 4, 5, 6
+OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT = 0, 1, 2, 3, 4, 5, 6, 7
 NO_SENDER = 255
 _EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender index or NO_SENDER, card period or 0
 
@@ -124,12 +124,14 @@ def run_node(bundles, given, settings):
 
 def run_resolver(bundles, given, settings):
     """One resolver on a device of its own (device id in settings). ops: (events,) before the tick, OP_MUTE or
-    OP_UNMUTE of the sender in `mute`, OP_WRONG (a press: the last decision was wrong, arithmetic.md 16e), else 0;
-    heard: (events, k, SLOT_BYTES). Outputs: the device's transmission slot (a decision or a heartbeat) and the
-    resolver's packed report of each tick."""
+    OP_UNMUTE of the sender in `mute`, OP_WRONG (a press: the last decision was wrong, arithmetic.md 16e), OP_NIGHT
+    (a natural reader's nightly refit, 16f), else 0; heard: (events, k, SLOT_BYTES). Outputs: the device's
+    transmission slot (a decision or a heartbeat) and the resolver's packed report of each tick; for a natural reader
+    also its readout after each tick (the weights, features x classes, then the biases, int32)."""
     resolver = Resolver(resolver_from_bundle(bundles["resolver.n3b"]))
     device, sender = Device(settings["device"], resolvers=[resolver]), resolver.parts.policy.sender_id
-    out, report = [], []
+    natural = resolver.readout is not None and resolver.readout.stats is not None
+    out, report, readout = [], [], []
     for op, arrived in zip(given["ops"], given["heard"]):
         if op == OP_MUTE:
             resolver.mute(settings["mute"])
@@ -137,10 +139,15 @@ def run_resolver(bundles, given, settings):
             resolver.unmute(settings["mute"])
         elif op == OP_WRONG:
             resolver.wrong()
+        elif op == OP_NIGHT:
+            resolver.night()
         tick = device.step({}, heard_messages(arrived))
         out.append(only_frame(tick))
         report.append(np.frombuffer(tick.resolvers[sender].pack(), np.uint8))
-    return {"out": slots(out), "report": np.stack(report)}
+        if natural:
+            readout.append(np.concatenate([resolver.readout.weights.ravel(), resolver.readout.bias]).astype(np.int32))
+    outputs = {"out": slots(out), "report": np.stack(report)}
+    return outputs | ({"readout": np.stack(readout)} if natural else {})
 
 
 # --- liveness --------------------------------------------------------------------------------------------------
@@ -170,6 +177,7 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
                     "calibration": "u1", "gain": "<u2", "offset": "<i2"}),
          "node": (run_node, {"inputs": "u1", "ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
          "resolver": (run_resolver, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
+         "natural": (run_resolver, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1", "readout": "<i4"}),
          "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"})}
 assert REPORT_BYTES % 4 == 0 and RESOLVER_REPORT_BYTES % 4 == 0
 

@@ -33,7 +33,7 @@ import data
 from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
 from n3.calibration import publish, table_of
-from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, OP_WRONG,
+from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, OP_WRONG,
                             heard_messages, liveness_events,
                             run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
@@ -414,6 +414,61 @@ def reader_set():
     assert first > 0 and not decision[:first].any() and 255 not in decided and right[-third:].mean() > 0.95
 
 
+# --- natural: a reader refitted from the statistics it keeps (arithmetic.md, 16f) ----------------------------------
+
+NATURAL_NIGHT = 150                                       # ticks between nights
+
+
+def natural_set():
+    """reader_v1's node, light and user, read by a natural reader: each press folds the decision's input into its
+    class and refits at once; a night every NATURAL_NIGHT ticks refits again."""
+    rng = np.random.default_rng(11)
+    bank = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*STATE_SHIFTS))
+    experience = light(EXPERIENCE, rng)
+    node = build_node(bank, leaky_bank.port_segments(bank), experience)
+    node_parts = assemble_node(node, experience, None, NODE_ID, SENDER_NODE, alarm=NODE_ALARM)
+    inputs = light(READER_TICKS, rng)
+    table = SenderTable(NODE_ID, 0, *table_of(node_parts.calibration))
+    units = len(table.gain)
+    parts = ResolverParts(Receiver((table,), np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+                          ResolverPolicy(READER_ID, TASK, 20, 20), Learning.natural(READER_SHIFT))
+    wish, resolver = (inputs[:, 0, 0] < READER_DIM).astype(int), Resolver(parts)
+    device = Device(NODE_DEVICE, nodes=[NodeRuntime(node_parts)], resolvers=[resolver])
+    ops, messages, beats, decided = np.zeros(READER_TICKS, np.uint8), [], [b""], []
+    for t, x in enumerate(inputs):
+        if t and t % NATURAL_NIGHT == 0:
+            ops[t] = OP_NIGHT
+            resolver.night()
+        elif t and resolver.decision not in (255, wish[t - 1]) and rng.random() < READER_PRESS:
+            ops[t] = OP_WRONG
+            resolver.wrong()
+        tick = device.step({NODE_ID: x})
+        messages.append(tick.nodes[NODE_ID].out)
+        beats.append(tick.heartbeat)
+        decided.append(resolver.decision)
+    heard = np.stack([slots(messages), slots(beats[:-1])], 1)
+    bundles, given = {"resolver.n3b": resolver_bundle(parts)}, {"ops": ops, "heard": heard}
+    settings = {"mute": NODE_ID, "device": RESOLVER_DEVICE}
+    write_vectors(OUT / "natural_v1", "natural", given, settings, bundles, provenance(
+        data="procedural (tools/make_vectors.py, light)",
+        reader=f"natural (arithmetic.md 16f), rebase shift {READER_SHIFT}, from an empty readout; presses (op 6) when "
+               f"wrong about 'on while dim' (below {READER_DIM}), with a chance of {READER_PRESS} a tick; a night (op 7) "
+               f"every {NATURAL_NIGHT} ticks",
+        node="a leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports "
+             "messages in slot 0, the device's heartbeat of the tick before in slot 1"))
+    replay = run_resolver(bundles, given, settings)
+    decision = replay["report"][:, 0]
+    assert decision.tolist() == decided
+    right, presses = decision == wish, int((ops == OP_WRONG).sum())
+    third = READER_TICKS // 3
+    print(f"natural_v1: bundle {len(bundles['resolver.n3b']):,} B; {presses} presses, the first at tick "
+          f"{int(np.argmax(ops == OP_WRONG))}; right on {right[-third:].mean():.0%} of the last third; readout "
+          f"{replay['readout'].shape[1]} int32 a tick", flush=True)
+    # A conformance set, not a contest: this light ramps slowly through the wish's threshold, where a stepping reader
+    # errs at the same ticks (both about 13 % of the last 300 on this stream).
+    assert 0 < presses and right[-third:].mean() >= 0.8
+
+
 if __name__ == "__main__":
     images, sounds = data.images(), data.sound()
     slice_set(images)
@@ -423,3 +478,4 @@ if __name__ == "__main__":
     leaky_bank_set()
     node_state_set()
     reader_set()
+    natural_set()

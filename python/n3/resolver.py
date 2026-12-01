@@ -81,8 +81,8 @@ class Resolver:
         self.muted.discard(sender_id)
 
     def correct(self, right):
-        """A correction (section 16e): `right` is the class the last decision should have been. True when it changed
-        the readout: only a mistake does."""
+        """A correction (sections 16e and 16f): `right` is the class the last decision should have been. True when it
+        changed the readout: only a mistake does."""
         if self.readout is None:
             raise ValueError("this resolver does not learn: its bundle has no LEARNING section")
         if not 0 <= right < self.parts.receiver.weights.shape[1]:
@@ -96,6 +96,12 @@ class Resolver:
         if self.parts.receiver.weights.shape[1] != 2:
             raise ValueError("'wrong' names the right class only for an output of two classes")
         return self.decision != NO_DECISION and self.correct(1 - self.decision)
+
+    def night(self):
+        """A natural reader's nightly refit from its kept statistics (section 16f)."""
+        if self.readout is None:
+            raise ValueError("this resolver does not learn: its bundle has no LEARNING section")
+        self.readout.night()
 
     def _listened(self, sender_id):
         if sender_id not in self._tables:

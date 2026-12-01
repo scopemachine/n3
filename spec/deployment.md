@@ -50,7 +50,7 @@ in its bundles.
 | `devices.inputs`, `devices.outputs` | lists of stated inputs and outputs | what this device senses and decides | where nodes and readers run |
 | `devices.bytes` | whole number > 0 | memory for n³ on this device: nodes, readers, shadows | how many nodes fit (not derived yet) |
 | `devices.tick_share` | number, 0 < share ≤ 1 | the share of each tick n³ may use | which candidates fit (not derived yet) |
-| `devices.kept_bytes` | whole number ≥ 0 | what n³ may keep across nights (flash): its readers' statistics | how its readers learn (decision 36): natural with some, corrections alone with 0 |
+| `devices.kept_bytes` | whole number ≥ 0 | what n³ may keep across nights (flash): its readers' statistics | how its readers learn (decision 36): natural with some, corrections alone with 0; a natural reader whose statistics do not fit is refused |
 
 **Refused**, besides a key stated with the wrong type or out of range: a name stated twice among inputs, outputs or
 devices; an output while no input is stated (nothing could serve it); feedback for an output that is not stated; a
@@ -64,16 +64,16 @@ none. A plug-in the runtime does not offer is refused by `derive.check_plugins`,
 | Tick length | `board.tick_ms` | as stated; refused when `worst_tick_ms` is larger |
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
-| How an output's reader learns | the `kept_bytes` of the device that decides it | natural when it is more than 0, corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
+| How an output's reader learns | the `kept_bytes` of the device that decides it | natural when it is more than 0 (`arithmetic.md`, 16f: per class a count and the sum and gram of its rows, `build.natural_bytes`), corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
 | An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`) |
-| A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears and the step a correction takes | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback, and where its device keeps bytes for natural, not built yet; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
+| A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears and the step a correction takes | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); no head, the readers decide (`bundle.md`, 5; `build.node_parts`) |
 
 ## Planned: the rest of the project's boundary
 
 Decision 31: a project states its boundary and n³ builds the inside: the nodes (fronts from the plug-ins offered), a
 reader per output, the links, health and the membership; a project does not design, wire or train nodes. Read today
-and not yet used to build anything: `feedback.per_day`, health, the devices' budgets and the plug-ins (above). Still to come, each with
+and not yet used to build anything: `feedback.per_day`, health, the devices' budgets other than `kept_bytes`, and the plug-ins (above). Still to come, each with
 the part of n³ that uses it:
 
 - the input kinds a plug-in can serve, and refusing an input that no offered plug-in takes (`front.md`, 7);

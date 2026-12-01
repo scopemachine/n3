@@ -19,6 +19,7 @@ float models with v0 messages; it is used as is and still has to be re-measured 
 | Novelty | 10 directions | E3 follow-up | int8: basis fitted on integer-pipeline messages at export |
 | Cross-modal projection | CCA, 10 dimensions, regularisation 1e-3 | E3 | int8: fitted on integer-pipeline messages at export |
 | Alarm rule | window 20, 3 sd, hold 50, calibrate on 500 values (novelty: one value per ports message) | E3 (fixed in advance; E3's values were events) | parameters **float**; the usual level and threshold are int8 (calibrated on the device, or preset from integer-pipeline scores) |
+| Natural's ridge | α = 0.1 of one standard deviation squared on the features, none on the bias (P = 104858 in `arithmetic.md` 16f's units); classes weigh evenly until a reset | serial-experiments 05 (every reader since `meaning`; `overnight`, `awake`, `reteach`); the integer refit probe | int8: the integer refit decides as the float ridge on 99.7-100 % of moments |
 | Canary drift threshold | 26 / 255 (0.103) | E1c tuning | **float** |
 | Installed front's unit scales | the replaced front's, for life | design (arithmetic.md, section 14) | int8 |
 | Stuck input | identical for `heartbeat_ticks` ticks; no rest range. A deployment sets its own stuck time and rest range per input | design, 18 Nov 2026; parameters 21 Nov 2026 (decision 21) | – |

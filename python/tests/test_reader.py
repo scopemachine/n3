@@ -61,7 +61,7 @@ def test_a_learning_out_of_range_is_refused(bad):
 def test_a_damaged_learning_section_is_refused():
     parts = reader_parts(light_node())
     data = bytearray(to_bundle(parts))
-    data[-3] = 1                                                        # the reserved byte
+    data[-3] = 1                                                        # natural, with a step
     with pytest.raises(ValueError):
         read_bundle(bytes(data))
 

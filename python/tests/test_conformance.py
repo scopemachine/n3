@@ -123,7 +123,8 @@ SETS = sorted(path.parent.name for path in COMMITTED.glob("*/manifest.json"))
 
 
 def test_the_standard_sets_are_all_there():
-    assert {"slice_v1", "node_v1", "node_state_v1", "resolver_v1", "liveness_v1", "conv_v1", "leaky_bank_v1", "reader_v1"} <= set(SETS)
+    assert {"slice_v1", "node_v1", "node_state_v1", "resolver_v1", "liveness_v1", "conv_v1", "leaky_bank_v1", "reader_v1",
+            "natural_v1"} <= set(SETS)
 
 
 @pytest.mark.parametrize("name", SETS)

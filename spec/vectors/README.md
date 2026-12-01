@@ -159,3 +159,23 @@ Given: `ops.bin`, `heard.bin`. Settings: `mute` = 4 (no tick mutes), `device` = 
 | `heard.bin` | uint8 | 600 × 2 × 140 | Message slots, as in node_v1: the node's ports message of the tick, the node's device heartbeat of the tick before |
 | `out.bin` | uint8 | 600 × 140 | The device's transmission as a slot: a decision (24), the device's heartbeat (27) or nothing |
 | `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |
+
+## natural_v1
+
+reader_v1's scene read by a **natural** reader (sender 25, task 1; `arithmetic.md`, 16f): the same kind of node and
+light, on this set's own draw (seed 11), the reader starting empty and rebasing at shift 8. A press folds the input of
+the last decision into the right class's statistics and refits the readout at once; a night (op 7) every 150 ticks
+refits again. The user presses as in reader_v1. 9 presses, the first at tick 4; the reader is right on 84 % of the
+last third (this light ramps slowly through the wish's threshold, where a reader that steps errs at the same ticks).
+The readout after every tick is part of the set, so a refit must agree in every weight, not only in the decisions.
+
+Given: `ops.bin`, `heard.bin`. Settings: `mute` = 4 (no tick mutes), `device` = 60. Kind: `natural` (a resolver's
+outputs and the readout).
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 6 a press (`n3_reader_wrong`), 7 a night (`n3_reader_night`) |
+| `heard.bin` | uint8 | 600 × 2 × 140 | As in reader_v1 |
+| `out.bin` | uint8 | 600 × 140 | As in reader_v1 |
+| `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |
+| `readout.bin` | int32 | 600 × 18 | After the tick: the weights (features × classes, row by row), then the biases |

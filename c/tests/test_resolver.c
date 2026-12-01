@@ -1,7 +1,7 @@
 /* A resolver's ticks on a device of its own against the resolver vector sets (spec/vectors/README.md), a reader's
- * learning (arithmetic.md, 16e), and what a resolver refuses.
+ * learning (arithmetic.md, 16e and 16f), and what a resolver refuses.
  *
- *   test_resolver <vectors root> [resolver set ...]     (with no set named, resolver_v1 and reader_v1)
+ *   test_resolver <vectors root> [resolver set ...]     (with no set named, resolver_v1, reader_v1 and natural_v1)
  */
 #include "check.h"
 #include "n3.h"
@@ -11,9 +11,13 @@
 #define REPORT 20
 #define MAX_TICKS 600 /* a replayed set's largest sizes */
 #define MAX_SLOTS 4
-enum { OP_STEP, OP_MUTE = 3, OP_UNMUTE = 5, OP_WRONG = 6 };
+#define READOUT (N3_MAX_READER_WEIGHTS + N3_MAX_CLASSES)
+enum { OP_STEP, OP_MUTE = 3, OP_UNMUTE = 5, OP_WRONG = 6, OP_NIGHT = 7 };
 
-static const char *const standard_sets[] = {SET, "reader_v1"};
+static const char *const standard_sets[] = {SET, "reader_v1", "natural_v1"};
+static n3_natural_t natural;
+static n3_natural_work_t work;
+static int32_t expected_readout[MAX_TICKS * READOUT];
 static uint32_t bundle_words[4096], replay_words[4096];
 static uint8_t ops[MAX_TICKS], heard[MAX_TICKS * MAX_SLOTS * SLOT], expected_out[MAX_TICKS * SLOT];
 static uint8_t expected_report[MAX_TICKS * REPORT];
@@ -38,9 +42,22 @@ static void apply_op(uint8_t op, long muted)
         CHECK(n3_resolver_mute(&resolver, &state, (uint8_t)muted) == N3_OK);
     } else if (op == OP_UNMUTE) {
         CHECK(n3_resolver_unmute(&resolver, &state, (uint8_t)muted) == N3_OK);
+    } else if (op == OP_WRONG && resolver.kind == N3_LEARN_NATURAL) {
+        CHECK(n3_reader_wrong(&resolver, &state, &natural, &work) >= 0);
     } else if (op == OP_WRONG) {
         CHECK(n3_resolver_wrong(&resolver, &state) >= 0);
+    } else if (op == OP_NIGHT) {
+        CHECK(n3_reader_night(&resolver, &state, &natural, &work) >= 0);
     }
+}
+
+/* A natural reader's readout after the tick against the set's: its weights (features x classes), then its biases. */
+static void check_readout(size_t t)
+{
+    const size_t weights = (size_t)resolver.receiver.n_features * resolver.receiver.n_classes;
+    const int32_t *expected = expected_readout + t * (weights + resolver.receiver.n_classes);
+    CHECK(memcmp(state.weights, expected, weights * sizeof(int32_t)) == 0);
+    CHECK(memcmp(state.bias, expected + weights, resolver.receiver.n_classes * sizeof(int32_t)) == 0);
 }
 
 static void test_the_resolver_reproduces_a_golden_stream(const char *root, const char *set)
@@ -64,7 +81,12 @@ static void test_the_resolver_reproduces_a_golden_stream(const char *root, const
     CHECK(slots <= MAX_SLOTS);
     CHECK(load_bundle(root, set, "out.bin", expected_out, sizeof expected_out) == ticks * SLOT);
     CHECK(load_bundle(root, set, "report.bin", expected_report, sizeof expected_report) == ticks * REPORT);
+    if (resolver.kind == N3_LEARN_NATURAL) {
+        CHECK(load_bundle(root, set, "readout.bin", expected_readout, sizeof expected_readout) ==
+              ticks * ((size_t)resolver.receiver.n_features + 1) * resolver.receiver.n_classes * sizeof(int32_t));
+    }
     n3_resolver_start(&resolver, &state);
+    n3_natural_start(&resolver, &natural);
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, resolver.heartbeat_ticks, resolver.period_tenths,
                           &resolver.sender_id, &sender_type, 1) == N3_OK);
     CHECK(n3_resolver_step(&resolver, &state, messages, lengths, 0, out, 20, &written, &report) == N3_ERR_BUFFER);
@@ -90,6 +112,9 @@ static void test_the_resolver_reproduces_a_golden_stream(const char *root, const
         pack_report(&report, packed);
         CHECK(memcmp(packed, expected_report + t * REPORT, REPORT) == 0);
         CHECK(written == expected_out[t * SLOT] && memcmp(out, expected_out + t * SLOT + 1, written) == 0);
+        if (resolver.kind == N3_LEARN_NATURAL) {
+            check_readout(t);
+        }
     }
     CHECK(n3_resolver_mute(&resolver, &state, 77) == N3_ERR_MISSING);
 }
@@ -170,6 +195,52 @@ static void test_a_reader_learns_only_from_its_mistakes(const char *root)
     CHECK(state.bias[1] > before.bias[1] && state.bias[0] <= before.bias[0]);
 }
 
+static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const char *root)
+{
+    static uint32_t words[1024];
+    static n3_natural_t blank_natural;
+    uint8_t *data = (uint8_t *)words, *learning;
+    size_t len;
+    n3_resolver_t corrections;
+
+    len = load_bundle(root, "reader_v1", "resolver.n3b", words, sizeof words);
+    CHECK(n3_resolver_open(&corrections, data, len) == N3_OK && corrections.kind == N3_LEARN_CORRECTIONS);
+    n3_resolver_start(&corrections, &state);
+    n3_natural_start(&corrections, &natural);
+    CHECK(n3_reader_correct(&corrections, &state, &natural, &work, 1) == N3_ERR_MISSING); /* it steps, keeps nothing */
+    CHECK(n3_reader_night(&corrections, &state, &natural, &work) == N3_ERR_MISSING);
+
+    len = load_bundle(root, "natural_v1", "resolver.n3b", words, sizeof words);
+    CHECK(n3_resolver_open(&resolver, data, len) == N3_OK);
+    CHECK(resolver.learns && resolver.kind == N3_LEARN_NATURAL && resolver.step == 0 && resolver.rebase_shift == 8);
+    n3_resolver_start(&resolver, &state);
+    CHECK(n3_resolver_wrong(&resolver, &state) == N3_ERR_MISSING); /* natural needs its statistics */
+    CHECK(n3_resolver_correct(&resolver, &state, 1) == N3_ERR_MISSING);
+    memset(&blank_natural, 0, sizeof blank_natural);
+    CHECK(n3_reader_wrong(&resolver, &state, &blank_natural, &work) == N3_ERR_STATE);
+    CHECK(n3_reader_night(&resolver, &state, &blank_natural, &work) == N3_ERR_STATE);
+    CHECK(n3_reader_wrong(&resolver, &state, NULL, &work) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_wrong(&resolver, &state, &natural, NULL) == N3_ERR_ARGUMENT);
+    n3_natural_start(&resolver, &natural);
+    CHECK(n3_reader_correct(&resolver, &state, &natural, &work, 2) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_wrong(&resolver, &state, &natural, &work) == 0); /* no decision yet */
+    CHECK(n3_reader_night(&resolver, &state, &natural, &work) == 0);  /* nothing kept: no refit */
+    CHECK(natural.count[0] == 0 && natural.count[1] == 0);
+    n3_natural_start(NULL, &natural);
+    n3_natural_start(&resolver, NULL);
+
+    learning = data + len - 4; /* LEARNING is the last section: shift, kind, step */
+    CHECK(learning[0] == 8 && learning[1] == N3_LEARN_NATURAL);
+    learning[1] = 2;
+    CHECK(n3_resolver_open(&resolver, data, len) == N3_ERR_BUNDLE); /* no such kind */
+    learning[1] = N3_LEARN_NATURAL;
+    learning[2] = 1;
+    CHECK(n3_resolver_open(&resolver, data, len) == N3_ERR_BUNDLE); /* natural takes no step */
+    learning[2] = 0;
+    learning[1] = N3_LEARN_CORRECTIONS;
+    CHECK(n3_resolver_open(&resolver, data, len) == N3_ERR_BUNDLE); /* corrections take one */
+}
+
 int main(int argc, char **argv)
 {
     int k;
@@ -186,5 +257,6 @@ int main(int argc, char **argv)
     }
     test_a_resolver_refuses_misuse(argv[1]);
     test_a_reader_learns_only_from_its_mistakes(argv[1]);
+    test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(argv[1]);
     return report("test_resolver");
 }

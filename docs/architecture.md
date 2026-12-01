@@ -305,13 +305,13 @@ flowchart LR
   change's first day (`diagnosis`, `transfer`).
 - **Corrections on mistakes**: a correction is a mistake with a known answer, as the perceptron's; silence is no
   update. Feedback goes to the reader, not the nodes: sent to the nodes it added little and moved them (decision 26).
-- **Natural** (decision 36), the default for decisions: statistics of the codes and the corrections, refitted at
-  each correction and each night (decision 44), each class weighing what it weighed in youth, a new class an even
-  share; no moments kept. Refitted at each press, a press shows the same day: the new classes' first days read 4.1 ±
-  1.3 points better as lived, nothing lost elsewhere, natural within 0.1 after the night; a step at once instead
-  loses 9 points all day at a full step and barely moves at a tenth (`awake`). Its size, per output: classes ×
-  (units + 1)² numbers (16,641 a class for 8 nodes of 16 units; 2,401 for one device's 3 nodes). A device that
-  cannot keep them across nights reads by corrections alone.
+- **Natural** (decision 36; `arithmetic.md`, 16f), the default for decisions: statistics of the codes and the
+  corrections, refitted at each correction and each night (decision 44), each class weighing what it weighed in youth,
+  a new class an even share; no moments kept. Refitted at each press, a press shows the same day: the new classes'
+  first days read 4.1 ± 1.3 points better as lived, nothing lost elsewhere, natural within 0.1 after the night; a step
+  at once instead loses 9 points all day at a full step and barely moves at a tenth (`awake`). Its size, per output:
+  classes × (units + 1)² numbers (16,641 a class for 8 nodes of 16 units; 2,401 for one device's 3 nodes). A device
+  that cannot keep them across nights reads by corrections alone.
 - **The reset** (decision 45): a third kind of feedback, from a source the project states (light-habit's long press).
   Natural weighs each class as in youth, so a day's presses cannot outweigh youth's moments, and in a toy no reader
   without one taught a changed habit again and kept it. On a reset the output keeps each class's statistics scaled to

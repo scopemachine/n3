@@ -24,10 +24,10 @@ read it.
 2. **The standard plug-ins that need no training** (5.2, 12.3): the leaky bank (built, below; the light probe of 21 Nov
    2026 covers both of the light's time scales), then random features, both with `propose`; the standard samplers.
 3. **The reader** (6, 12.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,
-   Done); still to come, the reader's state kept across restarts (n³ says how it is saved and restored, the port or
-   project stores it), natural refitted from its corrections at each correction and each night (decisions 36 and
-   44), a reset that lets a familiar behaviour be taught again (decision 45), and newcomers taken up on their first
-   night (decision 35) and mutes the night they come (decision 38).
+   Done), and natural refitted from kept statistics at each correction and each night (below, Done); still to come,
+   the reader's state kept across restarts (n³ says how it is saved and restored, the port or project stores it), a
+   reset that lets a familiar behaviour be taught again (decision 45), and newcomers taken up on their first night
+   (decision 35) and mutes the night they come (decision 38).
    After light-habit, outputs that act (decisions 39 and 40): a value every tick, corrections taken at once, a source
    that gives only a side, no rebasing by its own codes except behind a gate that opens only while every sensor's
    codes have moved together.
@@ -50,6 +50,16 @@ queue when a second board needs it); the stuck rule with a stuck time and a rest
 (light-habit `docs/data.md`); live view and recording over USB.
 
 ## Done since the scope was set
+
+**Natural: the reader refitted from the statistics it keeps** (1 Dec 2026, Architecture 6; `arithmetic.md`, 16f;
+`bundle.md`, 15; decisions 36 and 44): LEARNING names its kind, corrections (a step, 16e) or natural. A natural reader
+keeps per class the count, sum and gram of its corrected rows [X_BIAS, x] and refits its readout from them at each
+correction and each night: natural's ridge in integers, LDL^T with the bias as the first pivot (so every later pivot
+is at least the ridge and every factor has a proved bound), checked and refused when a bound fails; classes weigh
+evenly until a reset. Python and C bit for bit, the readout after every tick in `natural_v1`; C keeps the statistics
+in a caller's `n3_natural_t` (the device's kept bytes, 17.7 KB a class at 64 features) and refits in a caller's
+scratch. `build.reader_parts` builds a natural reader where the device keeps bytes, and refuses one whose statistics
+do not fit them. Nothing earlier changed: every other vector set is the same bit for bit.
 
 **The reader, learning from corrections on its mistakes** (30 Nov 2026, Architecture 6; `arithmetic.md`, 16e;
 `bundle.md`, 15): a resolver whose bundle has LEARNING reads its features through running statistics (the rebase

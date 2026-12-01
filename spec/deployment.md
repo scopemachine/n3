@@ -77,9 +77,13 @@ and not yet used to build anything: `feedback.per_day`, health, the devices' bud
 the part of n³ that uses it:
 
 - the input kinds a plug-in can serve, and refusing an input that no offered plug-in takes (`front.md`, 7);
-- outputs that are values or come on a period, not only classes decided on change (serial-experiments `route`);
+- outputs that are values or come on a period, not only classes decided on change, and outputs that act (their
+  action changes what their own nodes sense next): that they act, their range, and feedback sources of a second kind,
+  which say only which way the output erred (decisions 39 and 40);
 - refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
-- what `feedback.per_day` and `health.commissioning_s` set, once the reader and the report are built.
+- what `feedback.per_day` and `health.commissioning_s` set, once the reader and the report are built;
+- `health.mute`, `day` or `night` (decision 41): when a dead sensor is muted; unstated, n³ derives it from the
+  device's budget of operations.
 
 The boundary as a whole, for one board (the keys above; the project's own keys left out):
 

@@ -5,13 +5,13 @@ they are: `docs/decisions.md`; the rules themselves: `spec/`.
 
 ## v0 is ready when the architecture works on a board
 
-The direction is `docs/architecture.md` (decisions 24 to 37). v0 is ready when n³ builds a colony on a board from a
-project's deployment file alone: nodes whose fronts are plug-ins of more than one kind behind one contract, a reader
-per declared output that rebases what it hears, refits each night from its corrections and takes up newcomers, nodes
-that relate instead of being averaged as clones, health on each device (the report; a dead sensor muted and
+The direction is `docs/architecture.md` (decisions 24 to 41). v0 is ready when n³ builds a colony on a board from a
+project's deployment file alone: nodes whose fronts are plug-ins of more than one kind behind one contract, a reader per
+declared output that rebases what it hears, refits each night from its corrections and takes up newcomers and mutes,
+nodes that relate instead of being averaged as clones, health on each device (the report; a dead sensor muted and
 reinstated), and a membership that grows for coverage through the shadow and the canaries. light-habit's board (an
-ESP32-S3, a photoresistor, two LEDs, two buttons) is the first test bed, for a node alone. A second board, with a
-camera or a second sensor, is the test bed for relations, health and membership.
+ESP32-S3, a photoresistor, two LEDs, two buttons) is the first test bed, for a node alone. A second board, with a camera
+or a second sensor, is the test bed for relations, health and membership.
 
 Every item below passes decision 29's test: it makes a node more flexible alone or the network more of a whole, it
 runs on a device or ends on real data, it is new or a step something new needs, and it is measured as a device would
@@ -26,14 +26,16 @@ read it.
 3. **The reader** (6.2, 8.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,
    Done); still to come, the reader's state kept across restarts (n³ says how it is saved and restored, the port or
    project stores it), natural refitted each night from its corrections (decision 36), and newcomers taken up on
-   their first night (decision 35).
+   their first night (decision 35) and mutes the night they come (decision 38). After light-habit, outputs that act
+   (decisions 39 and 40): a value every tick, corrections taken at once, a source that gives only a side, no rebasing
+   by its own codes except behind a gate that opens only while every sensor's codes have moved together.
 4. **Relations, re-expressed** (5.2-5.3, 8.5): one primitive for every relation; peer deviation (identity) and
    cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector
    set unchanged bit for bit. Learned relations are parked (below) until a run shows they pay.
 5. **Health and membership** (6.3, 6.5, 8.6): the nightly scores over a node's device-mates and two relations, the
-   device's report and its mute and reinstatement (decisions 34 and 37), and the report's place on the wire (the node
-   card is full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
+   device's report and its mute and reinstatement (decisions 34 and 37), the mute within the day where the budget
+   covers it (decision 41), and the report's place on the wire (the node card is full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
    machinery, no swaps. New nodes for new things wait for something new to the nodes, not only to the names.
 6. **The network** (6.1, 8.7): links drawn at random and kept; where the reader sits waits for serial-experiments
    `long-life` (a factor).

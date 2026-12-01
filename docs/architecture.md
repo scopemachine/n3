@@ -3,7 +3,7 @@
 Rewritten 27 Nov 2026 around one split: **n³ starts at the units.** How a node turns what it senses into units is a
 plug-in's business; everything from the units on is n³'s. This is the direction, not the spec: `spec/` stays the
 authority for what runs, and each part becomes spec through its experiment, spec first and tests before code.
-Decisions 24 to 37 (`docs/decisions.md`) record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every
+Decisions 24 to 41 (`docs/decisions.md`) record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every
 part is marked by how it stands: **settled** (runs agree, under a reader a device could have where accuracy is the
 claim), **open** (with the serial-experiments job that decides it) or **parked**.
 
@@ -266,6 +266,10 @@ A reader per declared output reads the codes of the nodes it hears and decides. 
   decisions on that night's moments; corrections then refine it. Learning a newcomer from corrections alone, or
   reading it through the slot of the node it replaced, cost a changing colony 3 points more (`newcomers`); being told
   the truth adds 1.3 at most;
+- **mutes** (decision 38): when its device mutes a sensor, the reader refits from its statistics without the muted
+  nodes the same night, and with them when they are heard again. Read as silence, a muted camera cost a robot's
+  controller 7.7 worse events a lap on every calm day it stayed muted; refitted, the day after each fault cost
+  nothing (`route`);
 - **natural** (decision 36), the default: each night the readout is refitted from running statistics of the codes and
   the corrections, each class weighing what it weighed in youth and a new class an even share, no moments kept. It
   names a class youth never showed from 20 corrections a task a day (+19 to +21 on the new classes) and costs at
@@ -273,6 +277,20 @@ A reader per declared output reads the codes of the nodes it hears and decides. 
   those statistics across nights is configured for corrections alone. They are, per output, a gram per class over the
   units the reader hears: classes × (units + 1)² numbers, 16,641 a class for 8 nodes of 16 units, 2,401 for one
   device's 3 nodes.
+
+**Outputs that act** (decisions 39 and 40): an output whose action changes what its own nodes sense next, such as a
+robot's steering, a turn rate every tick read from the codes. It learns from a correction the tick it comes: a robot
+made 1.4 worse events a lap from 25 corrections taken at once, 6.5 from 137 refitted at night, 2.8 with the right
+turn given at every moment and refitted at night; on new seeds corrections at once cut worse events 85 % (`route`,
+`reroute`). Its device's own sensors can be feedback that needs no person: the side it erred on (a line sensor, a
+bumper) cut worse events by 57 % and 74 %, while "worse" alone taught nothing; beside a person's corrections the side
+adds nothing. Rebased all the time by its own recent codes, which are statistics of its own driving, it lost 6 to 11
+worse events a lap in calm; behind a gate that opens only while every camera's codes have moved together from youth's,
+mapped back to youth's scale, rebasing cut dim's cost 82 % in every seed, cost nothing elsewhere, and the gate opened
+on no other day (`route`, `reroute`). A reader that learns at once takes a mute up by itself. **Open:** learning at
+once can drift where calm days do not test it: in 6 of 34 lives a controller that learnt at once turned at its limit
+on a returning dim, never the first; none of 7 that also refitted at night did, at the price of some of the day's
+fixes (`reroute`); how often a known change must come back for the night's fold to pay.
 
 **Settled against:** rebasing by the day before's moments (a device's running statistics trailing the world by a
 day) cost 1 to 2.3 points over a life in the drawn world and 4.4 in rendered pictures against the day's own moments,
@@ -306,7 +324,9 @@ and by its relevance (does it predict anything its neighbours will send?):
   useless, where no flag ever comes (`wear`). The report is an output for the project (which sensors to replace)
   whether or not the colony acts on it;
 - **the remedy**: the device mutes a dead sensor (its nodes stop sending) at once, on a zero, and listens to it again
-  when its nodes score again; no node is hired for health. +2.0 to +2.6 over a life under every reader a device can
+  when its nodes score again, and every reader takes the mute up (decision 38); no node is hired for health. The mute
+  comes within the day, at the first window of 250 scored moments in which two of a sensor's nodes score zero, where
+  the budget covers it (decision 41): a fault's first day fell 83 to 85 % (`reroute`). +2.0 to +2.6 over a life under every reader a device can
   have, on short and ten-day outages and a flickering sensor alike; waiting two nights loses most of it; stand-ins,
   successors and swaps cost more than they save, because every newcomer is a node the readers must learn, and a
   ten-day outage is not long enough to change that (`health`, `wear`, `succession`, `newcomers`). **Wear is not
@@ -434,12 +454,12 @@ by n³ from light-habit's deployment file.
 | Robustness to sudden stress (a sensor dies, a noise burst): no tested design withstands it better than fixed nodes (`architectures`); muting cuts a dead sensor's cost once it is named | serial-experiments `long-life` (spare nodes, muted until a sensor is muted) |
 | A health report that knows what the colony did: warnings in calm fall on sensors whose neighbour was muted (`wear`); a severity against a baseline of the same scope; listening again as soon as a sensor's report clears | serial-experiments, the report's third round; **parked** until its warnings are about to reach a person, something would act on a warning, or faults recur often enough that the first good day's cost adds up |
 | Replacing a sensor's nodes for an outage of weeks (not paid at ten days) | serial-experiments `long-life` |
-| Something new: natural names a class it never saw (decision 36), slowly at 5 corrections a day; whether a new class is noticed without labels (an unnamed concept in the codes): not in the drawn world, where the new classes are new names over familiar features (the notice probe); and whether a new node then adds anything | the notice probe on rendered objects; `route` |
+| Something new: natural names a class it never saw (decision 36), slowly at 5 corrections a day; whether a new class is noticed without labels (an unnamed concept in the codes): not in the drawn world, where the new classes are new names over familiar features (the notice probe); and whether a new node then adds anything. In a closed loop, something new to the nodes is lost at the code: a box that appeared on a robot's route was passed by no controller reading the codes (fitted on day 0, before any box), linear or not, and by one reading the encoders' raw units in one seed of two (`reroute`'s probe) | the notice probe on rendered objects; a code that can take up what its first day never showed |
 | Whether changing a front pays on a device at all: not in a closed world (four tries, the last `memory`), nor in rendered pictures (`transfer`: -0.1 under a device's reader) | real streams (`long-life`'s tail) |
 | Whether a learned relation (fitted on the device by integer LMS, with a delay) adds to the structure rule's two halves: a fault they miss, or one caught within the day instead of nights later. Hearing other nodes helped only nodes that decide alone; under a reader of codes that a device could have, edges added -0.5 to +1.1 (`adapt`) | serial-experiments, a relations job after `diagnosis` |
-| Feedback that says only "worse", and late (a collision, drifting off a route): a reader that learns from consequences without being told the right output | serial-experiments `route` |
-| Outputs that are continuous and on a deadline (steering), not decisions on change: what the deployment file states for them | `route` |
-| Self-motion: a colony whose outputs move its own sensors must tell its own motion from a world shift (rebasing would absorb it) and from a fault (membership would prune it); an efference copy, the output as an input to the relations | `route` |
+| Outputs that act (6.2, decisions 39 and 40): whether the night's fold keeps learning at once from drifting (6 of 34 lives that learnt only at once spun on a returning dim, 0 of 7 that folded), and at what price; and what the deployment file states for them (a value every tick, its range, its feedback sources and their kind, a gate for rebasing) | a job that brings a known change back often; the deployment keys with the reader |
+| A mute within the day (decision 41): its cost on a device's tick, and a cheaper check than the full score for a zero (a sensor that sends nothing new: no variance, no follow-on) | measured with health on the board |
+| Self-motion: a colony whose outputs move its own sensors must tell its own motion from a world shift and from a fault (membership would prune it); an efference copy, the output as an input to the relations. Rebasing failed in a closed loop for exactly this: it took the robot's own error for the world's (`route`) | a later closed-loop job |
 | Time: prediction over sequences, not one frame back | serial-experiments native time (05, planned) |
 | Whether the standard samplers and encoders give membership enough to choose from on real streams | light-habit's board; `transfer` |
 | Integer LMS stability over months of a stream | a measurement on recorded streams |

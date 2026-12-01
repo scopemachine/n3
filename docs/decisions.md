@@ -197,3 +197,54 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     lost 0.5 in calm, by muting healthy sensors whose neighbour had been muted; stand-ins for a ten-day outage cost 1.1
     to 1.7 under every reader a device can have; waiting longer after each relapse cost 0.2 to 0.9 on its days, since
     each relapse was named the night it began (`wear`, local, 10 seeds). `docs/architecture.md`, 6.3.
+38. **A reader takes a mute up, as it takes a newcomer up** (30 Nov). When its device mutes a sensor (34), a reader
+    refits its readout from its running statistics without the muted nodes, the same night, and with them again when
+    they are heard again; a muted node is not read as silence. Refines 34 and 35. Why: a robot's controller that read
+    a muted camera's nodes as zeros drove worse on every calm day the mute lasted (7.7 worse events a lap, against
+    0.05 on days with nothing muted), and over its life muting bought nothing against never muting; refitted without
+    them, the day after each fault cost nothing (a blind camera's second day 0.0 worse events a lap, against 13.1),
+    calm cost nothing, and the gain came only on days with a node muted (+0.00 on the others) (`route`, server, 6
+    seeds). On six new seeds the take-up cut worse events over the life by 1.9 a lap against never muting, every seed
+    (`reroute`, local). The fault windows fell by about half (a stuck camera -60 % and -51 %, a blind one -49 %), every
+    seed or all but one, with intervals that did not clear. Beside corrections taken at once (39) it made no difference:
+    a reader that learns at once takes a mute up by itself (`reroute`). For a reader of classes it is untested: the
+    readers in `health` gained from a mute without it. A reader configured for corrections alone keeps no statistics
+    to refit from. `docs/architecture.md`, 6.2 and 6.3.
+39. **An output that acts learns from its feedback at once, and its device's own consequences are feedback** (30
+    Nov). An output that acts (its action changes what its own nodes sense next, as a robot's steering does) takes a
+    correction the tick it comes, not at night. A project may also state a source that says only which way the output
+    erred (a line sensor's side, a bumper's), and the reader steps the other way; beside a person's corrections it adds
+    nothing, without one it is the best feedback there is. A source that says only that things got worse is not
+    enough. Refines 26 and 36 for outputs that act. Why: a robot driving a band while its cameras failed and its lamp
+    dimmed made 1.4 worse events a lap over its life from 25 corrections taken at once, against 6.5 from 137
+    corrections folded and refitted at night, and 2.8 with the right steering given at every moment and refitted at
+    night; the side alone, with no person, cut worse events by 57 % against no feedback, every seed; learning from
+    "worse" alone, at either step size, did not (+73 %, and -12 % with an interval that did not clear) (`route`,
+    server, 6 seeds). On six new seeds: corrections at once -85 % against none, every seed; the side alone -74 %;
+    both together no better than corrections alone (`reroute`, local). Folding the corrections into a nightly refit as
+    well cost a little and needed more corrections. **Open**: learning at once can drift where calm days do not test
+    it: in 6 of 34 lives a controller that learnt at once turned at its limit on a returning dim, never the first;
+    none of 7 that also refitted at night did, and theirs were the only known changes that got clearly cheaper the
+    second time (`reroute`). `docs/architecture.md`, 6.2.
+40. **An output that acts is rebased only while the world has moved** (1 Dec). Rebasing (26) stands for
+    outputs that decide on what is sensed. An output that acts is rebased only while a gate is open, and the gate
+    opens only while every sensor's codes over a recent window have moved together from youth's (a dimmed world moves
+    them all; a broken sensor moves one; the output's own errors move none much); rebased, codes are mapped back to
+    youth's scale, which the readout was fitted on. Refines 26. Why: rebased all the time, an output that acts takes
+    its own errors for the world's: by the last lap, by the last lap while centred, or by the day before, each cost a
+    robot 6 to 11 worse events a lap on calm days, and after an upset the window held the robot's off-centre view as
+    normal for days (`route`, server, 6 seeds). Behind the gate, dim's cost fell 82 % in every seed with nothing lost in
+    calm or on camera faults, and the gate opened on no tick of any other day, only for a lap after each dim while its
+    window still held dim (`reroute`, local, 6 seeds; the gate's threshold set by a full-size probe, dim 0.97 to 1.41
+    youth deviations, every other day at most 0.37). `docs/architecture.md`, 6.2.
+41. **A dead sensor is muted within the day** (1 Dec). Besides its nightly score, the device scores its nodes over
+    each window of scored moments during the day and mutes a sensor at the first window in which two of its nodes
+    score zero; it listens again by the nightly rule (34). The window is n³'s parameter, 250 scored moments, the
+    shortest at which the score still judges. A project may state `health.mute` as `day` or `night`; left unstated,
+    n³ mutes within the day when the device's budget of operations covers scoring a window, and at night otherwise.
+    Refines 34. Why: a robot's dead camera cost its whole first day while the score waited for the night; muted after
+    the first window instead (half a lap), a fault's first day fell 83 to 85 %, halved in every seed, with no false
+    mute and nothing lost in calm; muting from the fault's first moment (an oracle) took all of it, so a fault's
+    whole cost is listening to the dead sensor (`reroute`, local, 6 seeds; the blind camera's interval did not clear).
+    Over shorter windows (50 or 100 moments) healthy nodes scored zero too; over 250 every dead camera was found and
+    no healthy one in two probe seeds (`reroute`'s probe). `docs/architecture.md`, 6.3.

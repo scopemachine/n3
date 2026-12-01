@@ -607,6 +607,7 @@ typedef struct {
     int64_t pivot[N3_NATURAL_D], v[N3_NATURAL_D], z[N3_NATURAL_D], w[N3_NATURAL_D];
     int64_t share[N3_MAX_NATURAL_CLASSES];
     int32_t weights[N3_MAX_READER_WEIGHTS], bias[N3_MAX_NATURAL_CLASSES]; /* the refit, before it is taken */
+    uint8_t heard[N3_NATURAL_D]; /* per row entry: 0 for a feature of a group whose every sender is muted */
 } n3_natural_work_t;
 
 /* Empty statistics for a natural reader (nothing when either is NULL or the reader is not natural). */

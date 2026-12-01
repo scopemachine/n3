@@ -1,10 +1,16 @@
 """arithmetic.md section 16f: natural, a reader's readout refitted from the statistics it keeps (bundle.md, 15)."""
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from n3.bundle import read_bundle
+from n3.calibration import table_of
+from n3.policy import ResolverPolicy
 from n3.reader import NATURAL, P, T, X_BIAS, Learning, Natural, Readout, refit
-from n3.resolver import from_bundle, to_bundle
+from n3.receiver import Receiver, SenderTable
+from n3.resolver import NO_DECISION, Resolver, ResolverParts, from_bundle, to_bundle
+from n3.runtime import NodeRuntime
 from tests.helpers import light
 from tests.test_reader import light_node, reader_parts, run
 
@@ -196,3 +202,67 @@ def test_a_reader_that_steps_has_no_night():
     reader, _, _ = run(node_parts, reader_parts(node_parts), light(3))
     with pytest.raises(ValueError, match="natural"):
         reader.night()
+
+
+# --- mutes taken up (decision 38) -----------------------------------------------------------------------------------
+
+def test_a_refit_without_some_features_gives_them_zero_and_the_rest_exactly_as_if_they_were_not_there():
+    rng = np.random.default_rng(8)
+    x, y = rows(400, 9, 2, rng)
+    active = np.array([True] * 4 + [False] * 3 + [True] * 2)
+    weights, bias, _ = refit(folded(x, y, 2, 9), active)
+    alone, alone_bias, _ = refit(folded(x[:, active], y, 2, int(active.sum())))
+    assert not weights[~active].any()
+    assert np.array_equal(weights[active], alone) and np.array_equal(bias, alone_bias)
+
+
+def two_node_reader():
+    """A natural reader of two light nodes (senders 4 and 5), each a group of its own: the demo's shape."""
+    first = light_node()
+    second = replace(first, policy=replace(first.policy, sender_id=5))
+    tables = tuple(SenderTable(n.policy.sender_id, g, *table_of(n.calibration)) for g, n in enumerate((first, second)))
+    units = sum(len(t.gain) for t in tables)
+    parts = ResolverParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+                          ResolverPolicy(21, 1, 20, 20), natural())
+    return first, second, parts
+
+
+def run_two(first, second, parts, stream, wish, mute_at=None):
+    """Both nodes and the reader on one device; a press every seventh tick the reader is wrong."""
+    a, b, reader = NodeRuntime(first), NodeRuntime(second), Resolver(parts)
+    for t, x in enumerate(stream):
+        if t == mute_at:
+            reader.mute(5)
+        heard = []
+        for node in (a, b):
+            out = node.sense(x)
+            node.listen()
+            node.finish()
+            heard += [out] if out else []
+        reader.step(heard)
+        if reader.decision not in (NO_DECISION, wish[t]) and t % 7 == 0:
+            reader.wrong()
+    return reader
+
+
+def test_the_night_after_a_mute_refits_without_the_muted_node_and_after_the_unmute_with_it_again():
+    first, second, parts = two_node_reader()
+    stream = light(300, seed=4)
+    half = parts.receiver.weights.shape[0] // 2
+    reader = run_two(first, second, parts, stream, (stream[:, 0, 0] < 120).astype(int))
+    assert reader.readout.weights[half:].any()
+    reader.mute(5)
+    reader.night()
+    assert not reader.readout.weights[half:].any() and reader.readout.weights[:half].any()
+    reader.unmute(5)
+    reader.night()
+    assert np.array_equal(reader.readout.weights, refit(reader.readout.stats)[0])
+
+
+def test_a_correction_while_muted_refits_without_the_muted_node_and_folds_zeros_for_it():
+    first, second, parts = two_node_reader()
+    stream = light(400, seed=5)
+    half = parts.receiver.weights.shape[0] // 2
+    reader = run_two(first, second, parts, stream, (stream[:, 0, 0] < 120).astype(int), mute_at=100)
+    assert reader.readout.stats.count.sum() > 0 and not reader.readout.weights[half:].any()
+    assert reader._input[half:].tolist() == [0] * half                          # read as section 7 reads nobody

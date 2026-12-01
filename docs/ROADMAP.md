@@ -24,10 +24,10 @@ read it.
 2. **The standard plug-ins that need no training** (5.2, 12.3): the leaky bank (built, below; the light probe of 21 Nov
    2026 covers both of the light's time scales), then random features, both with `propose`; the standard samplers.
 3. **The reader** (6, 12.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,
-   Done), and natural refitted from kept statistics at each correction and each night (below, Done); still to come,
-   the reader's state kept across restarts (n³ says how it is saved and restored, the port or project stores it), a
-   reset that lets a familiar behaviour be taught again (decision 45), and newcomers taken up on their first night
-   (decision 35) and mutes the night they come (decision 38).
+   Done), and natural refitted from kept statistics at each correction and each night, taking mutes up (below,
+   Done); still to come, the reader's state kept across restarts (n³ says how it is saved and restored, the port or
+   project stores it), a reset that lets a familiar behaviour be taught again (decision 45), and newcomers taken up on
+   their first night (decision 35).
    After light-habit, outputs that act (decisions 39 and 40): a value every tick, corrections taken at once, a source
    that gives only a side, no rebasing by its own codes except behind a gate that opens only while every sensor's
    codes have moved together.
@@ -69,7 +69,10 @@ is at least the ridge and every factor has a proved bound), checked and refused 
 evenly until a reset. Python and C bit for bit, the readout after every tick in `natural_v1`; C keeps the statistics
 in a caller's `n3_natural_t` (the device's kept bytes, 17.7 KB a class at 64 features) and refits in a caller's
 scratch. `build.reader_parts` builds a natural reader where the device keeps bytes, and refuses one whose statistics
-do not fit them. Nothing earlier changed: every other vector set is the same bit for bit.
+do not fit them. It takes mutes up (decision 38): every refit runs over the groups heard, a muted group's features
+left with the ridge alone, so their weights come out exactly 0 and the rest exactly as without them; `natural_v1` is
+the demo's shape, two sensors' nodes and one reader, with a mute and an unmute. Nothing earlier changed: every other
+vector set is the same bit for bit.
 
 **The reader, learning from corrections on its mistakes** (30 Nov 2026, Architecture 6; `arithmetic.md`, 16e;
 `bundle.md`, 15): a resolver whose bundle has LEARNING reads its features through running statistics (the rebase

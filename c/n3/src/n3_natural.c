@@ -83,7 +83,25 @@ static void fold(const n3_resolver_state_t *state, n3_natural_t *natural, uint8_
     }
 }
 
-/* Steps 1 and 2: the shares and A; 0 when no class has rows. */
+/* Which row entries are heard (decision 38): the bias, and the features of groups with a sender not muted. */
+static void heard(const n3_resolver_t *resolver, const n3_resolver_state_t *state, n3_natural_work_t *work)
+{
+    const n3_receiver_t *r = &resolver->receiver;
+    uint8_t g, s;
+    uint16_t u;
+    memset(work->heard, 0, sizeof work->heard);
+    work->heard[0] = 1;
+    for (s = 0; s < r->n_senders; s++) {
+        if (!(state->muted & ((uint32_t)1 << s))) {
+            g = r->senders[s].group;
+            for (u = 0; u < r->group_units[g]; u++) {
+                work->heard[1u + r->group_start[g] + u] = 1;
+            }
+        }
+    }
+}
+
+/* Steps 1 and 2: the shares and A, a feature not heard left with P alone; 0 when no class has rows. */
 static int system(const n3_natural_t *natural, n3_natural_work_t *work)
 {
     const uint16_t d = natural->d;
@@ -111,7 +129,14 @@ static int system(const n3_natural_t *natural, n3_natural_work_t *work)
         work->a[k] = rdiv(acc, 65536);
     }
     for (i = 1; i < d; i++) {
+        uint16_t l;
         work->a[pair(i, i, d)] += RIDGE;
+        if (!work->heard[i]) {
+            for (l = 0; l < d; l++) {
+                work->a[l < i ? pair(l, i, d) : pair(i, l, d)] = 0;
+            }
+            work->a[pair(i, i, d)] = RIDGE;
+        }
     }
     return 1;
 }
@@ -152,7 +177,8 @@ static void solve(const n3_natural_t *natural, n3_natural_work_t *work, uint8_t 
     const uint32_t n = natural->count[c];
     uint16_t i, k;
     for (i = 0; i < d; i++) {
-        int64_t z = n == 0 ? 0 : rdiv(work->share[c] * rdiv(natural->sum[c][i] * 256, n), 65536) * 4096;
+        int64_t z = n == 0 || !work->heard[i] ? 0
+                                               : rdiv(work->share[c] * rdiv(natural->sum[c][i] * 256, n), 65536) * 4096;
         for (k = 0; k < i; k++) {
             z -= rdiv((int64_t)work->l[pair(k, i, d)] * work->z[k], ONE_Q);
         }
@@ -166,13 +192,15 @@ static void solve(const n3_natural_t *natural, n3_natural_work_t *work, uint8_t 
     }
 }
 
-/* Steps 1 to 5; the readout is taken only when every bound held. 1 when refitted. */
-static int refit(n3_resolver_state_t *state, const n3_natural_t *natural, n3_natural_work_t *work)
+/* Steps 1 to 5 over what is heard; the readout is taken only when every bound held. 1 when refitted. */
+static int refit(const n3_resolver_t *resolver, n3_resolver_state_t *state, const n3_natural_t *natural,
+                 n3_natural_work_t *work)
 {
     const uint16_t d = natural->d;
     const uint8_t classes = natural->n_classes;
     uint16_t j;
     uint8_t c;
+    heard(resolver, state, work);
     if (!system(natural, work) || !factor(d, work)) {
         return 0;
     }
@@ -206,7 +234,7 @@ int n3_reader_correct(const n3_resolver_t *resolver, n3_resolver_state_t *state,
         return 0;
     }
     fold(state, natural, right);
-    (void)refit(state, natural, work);
+    (void)refit(resolver, state, natural, work);
     return 1;
 }
 
@@ -229,5 +257,5 @@ int n3_reader_night(const n3_resolver_t *resolver, n3_resolver_state_t *state, c
                     n3_natural_work_t *work)
 {
     const int status = checked(resolver, state, natural, work);
-    return status != N3_OK ? status : refit(state, natural, work);
+    return status != N3_OK ? status : refit(resolver, state, natural, work);
 }

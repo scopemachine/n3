@@ -416,57 +416,70 @@ def reader_set():
 
 # --- natural: a reader refitted from the statistics it keeps (arithmetic.md, 16f) ----------------------------------
 
-NATURAL_NIGHT = 150                                       # ticks between nights
+NATURAL_NIGHTS, NATURAL_MUTE, NATURAL_UNMUTE, SECOND_NODE = (150, 300, 450), 220, 400, 5
 
 
 def natural_set():
-    """reader_v1's node, light and user, read by a natural reader: each press folds the decision's input into its
-    class and refits at once; a night every NATURAL_NIGHT ticks refits again."""
+    """The demo's shape: two light sensors, each read by a leaky-bank node on device 40 (senders 4 and 5), and a
+    natural reader of both (two groups). The user wants the LED on while the first sensor's light is dim and presses
+    as in reader_v1; the second sensor's node is muted from NATURAL_MUTE to NATURAL_UNMUTE (decision 38: the reader
+    refits without it, then with it), and a night comes at NATURAL_NIGHTS."""
     rng = np.random.default_rng(11)
     bank = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*STATE_SHIFTS))
     experience = light(EXPERIENCE, rng)
     node = build_node(bank, leaky_bank.port_segments(bank), experience)
-    node_parts = assemble_node(node, experience, None, NODE_ID, SENDER_NODE, alarm=NODE_ALARM)
-    inputs = light(READER_TICKS, rng)
-    table = SenderTable(NODE_ID, 0, *table_of(node_parts.calibration))
-    units = len(table.gain)
-    parts = ResolverParts(Receiver((table,), np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+    nodes = [assemble_node(node, experience, None, sender, SENDER_NODE, alarm=NODE_ALARM)
+             for sender in (NODE_ID, SECOND_NODE)]
+    first = light(READER_TICKS, rng)
+    second = np.clip(first + rng.normal(0, 6, first.shape), 0, 255).astype(first.dtype)   # the same room, its own noise
+    tables = tuple(SenderTable(n.policy.sender_id, g, *table_of(n.calibration)) for g, n in enumerate(nodes))
+    units = sum(len(t.gain) for t in tables)
+    parts = ResolverParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
                           ResolverPolicy(READER_ID, TASK, 20, 20), Learning.natural(READER_SHIFT))
-    wish, resolver = (inputs[:, 0, 0] < READER_DIM).astype(int), Resolver(parts)
-    device = Device(NODE_DEVICE, nodes=[NodeRuntime(node_parts)], resolvers=[resolver])
+    wish, resolver = (first[:, 0, 0] < READER_DIM).astype(int), Resolver(parts)
+    device = Device(NODE_DEVICE, nodes=[NodeRuntime(n) for n in nodes], resolvers=[resolver])
     ops, messages, beats, decided = np.zeros(READER_TICKS, np.uint8), [], [b""], []
-    for t, x in enumerate(inputs):
-        if t and t % NATURAL_NIGHT == 0:
+    for t in range(READER_TICKS):
+        if t in NATURAL_NIGHTS:
             ops[t] = OP_NIGHT
             resolver.night()
+        elif t == NATURAL_MUTE:
+            ops[t] = OP_MUTE
+            resolver.mute(SECOND_NODE)
+        elif t == NATURAL_UNMUTE:
+            ops[t] = OP_UNMUTE
+            resolver.unmute(SECOND_NODE)
         elif t and resolver.decision not in (255, wish[t - 1]) and rng.random() < READER_PRESS:
             ops[t] = OP_WRONG
             resolver.wrong()
-        tick = device.step({NODE_ID: x})
-        messages.append(tick.nodes[NODE_ID].out)
+        tick = device.step({NODE_ID: first[t], SECOND_NODE: second[t]})
+        messages.append([tick.nodes[NODE_ID].out, tick.nodes[SECOND_NODE].out])
         beats.append(tick.heartbeat)
         decided.append(resolver.decision)
-    heard = np.stack([slots(messages), slots(beats[:-1])], 1)
+    heard = np.stack([slots([m[0] for m in messages]), slots([m[1] for m in messages]), slots(beats[:-1])], 1)
     bundles, given = {"resolver.n3b": resolver_bundle(parts)}, {"ops": ops, "heard": heard}
-    settings = {"mute": NODE_ID, "device": RESOLVER_DEVICE}
+    settings = {"mute": SECOND_NODE, "device": RESOLVER_DEVICE}
     write_vectors(OUT / "natural_v1", "natural", given, settings, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
-        reader=f"natural (arithmetic.md 16f), rebase shift {READER_SHIFT}, from an empty readout; presses (op 6) when "
-               f"wrong about 'on while dim' (below {READER_DIM}), with a chance of {READER_PRESS} a tick; a night (op 7) "
-               f"every {NATURAL_NIGHT} ticks",
-        node="a leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports "
-             "messages in slot 0, the device's heartbeat of the tick before in slot 1"))
+        reader=f"natural (arithmetic.md 16f) of two nodes, rebase shift {READER_SHIFT}, from an empty readout; presses "
+               f"(op 6) when wrong about 'on while the first light is dim' (below {READER_DIM}), with a chance of "
+               f"{READER_PRESS} a tick; the second node muted (op 3) at {NATURAL_MUTE} and unmuted (op 5) at "
+               f"{NATURAL_UNMUTE}; nights (op 7) at {list(NATURAL_NIGHTS)}",
+        node="two leaky-bank light nodes without a head (node_state_v1's bank; senders 4 and 5, one light each, the "
+             "second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, "
+             "the device's heartbeat of the tick before in slot 2"))
     replay = run_resolver(bundles, given, settings)
-    decision = replay["report"][:, 0]
+    decision, readout = replay["report"][:, 0], replay["readout"]
     assert decision.tolist() == decided
+    second_weights = readout[:, units // 2 * 2:units * 2]                       # rows of the second group, both classes
+    taken_up = not second_weights[NATURAL_NIGHTS[1]].any()                      # the night while muted
+    back = second_weights[NATURAL_NIGHTS[2]].any()                              # the night after the unmute
     right, presses = decision == wish, int((ops == OP_WRONG).sum())
     third = READER_TICKS // 3
     print(f"natural_v1: bundle {len(bundles['resolver.n3b']):,} B; {presses} presses, the first at tick "
-          f"{int(np.argmax(ops == OP_WRONG))}; right on {right[-third:].mean():.0%} of the last third; readout "
-          f"{replay['readout'].shape[1]} int32 a tick", flush=True)
-    # A conformance set, not a contest: this light ramps slowly through the wish's threshold, where a stepping reader
-    # errs at the same ticks (both about 13 % of the last 300 on this stream).
-    assert 0 < presses and right[-third:].mean() >= 0.8
+          f"{int(np.argmax(ops == OP_WRONG))}; right on {right[-third:].mean():.0%} of the last third; the muted "
+          f"node's weights 0 after the night while muted: {taken_up}, back after the unmute: {back}", flush=True)
+    assert 0 < presses and taken_up and back and right[-third:].mean() >= 0.8
 
 
 if __name__ == "__main__":

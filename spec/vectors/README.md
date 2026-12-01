@@ -162,20 +162,23 @@ Given: `ops.bin`, `heard.bin`. Settings: `mute` = 4 (no tick mutes), `device` = 
 
 ## natural_v1
 
-reader_v1's scene read by a **natural** reader (sender 25, task 1; `arithmetic.md`, 16f): the same kind of node and
-light, on this set's own draw (seed 11), the reader starting empty and rebasing at shift 8. A press folds the input of
-the last decision into the right class's statistics and refits the readout at once; a night (op 7) every 150 ticks
-refits again. The user presses as in reader_v1. 9 presses, the first at tick 4; the reader is right on 84 % of the
-last third (this light ramps slowly through the wish's threshold, where a reader that steps errs at the same ticks).
-The readout after every tick is part of the set, so a refit must agree in every weight, not only in the decisions.
+The demo's shape (`arithmetic.md`, 16f): two light sensors, each read by a leaky-bank node without a head on device 40
+(senders 4 and 5, node_state_v1's bank; the second light is the first with its own noise), and a **natural** reader of
+both (sender 25, task 1; one group per node), starting empty and rebasing at shift 8. The user wants the LED on while
+the first light is below 100 and presses as in reader_v1: a press folds the input of the last decision into the right
+class and refits at once. The second node is muted at tick 220 and unmuted at 400 (decision 38: the next refit runs
+without its features, whose weights come out 0, then with them again); nights (op 7) at 150, 300 and 450 refit too.
+10 presses, the first at tick 3; right on 85 % of the last third (the light ramps slowly through the wish's threshold,
+where a reader that steps errs at the same ticks). The readout after every tick is part of the set, so a refit must
+agree in every weight, not only in the decisions.
 
-Given: `ops.bin`, `heard.bin`. Settings: `mute` = 4 (no tick mutes), `device` = 60. Kind: `natural` (a resolver's
+Given: `ops.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `natural` (a resolver's
 outputs and the readout).
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
-| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 6 a press (`n3_reader_wrong`), 7 a night (`n3_reader_night`) |
-| `heard.bin` | uint8 | 600 × 2 × 140 | As in reader_v1 |
+| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 3 mute sender 5, 5 unmute it, 6 a press (`n3_reader_wrong`), 7 a night (`n3_reader_night`) |
+| `heard.bin` | uint8 | 600 × 3 × 140 | Message slots: the two nodes' ports messages of the tick, the device's heartbeat of the tick before |
 | `out.bin` | uint8 | 600 × 140 | As in reader_v1 |
 | `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |
-| `readout.bin` | int32 | 600 × 18 | After the tick: the weights (features × classes, row by row), then the biases |
+| `readout.bin` | int32 | 600 × 34 | After the tick: the weights (features × classes, row by row), then the biases |

@@ -618,8 +618,16 @@ Q = 20              L's fraction bits
    pivots are at least P); the bias, which cancels the features' means when they are not rebased, is below 2^31 for up
    to 128 features.
 
-**The night** refits the same way; it changes the readout only once what the reader hears has changed (a mute taken
-up, decision 38: to come).
+**Mutes are taken up** (decision 38): a muted node is not read as silence. Every refit runs over the features of the
+groups heard, those with a sender not muted (section 16b's muted set); for each feature i of a group whose every
+sender is muted, A's row and column are 0 but for A[i][i] = P, and b[i][c] = 0. Its weights then come out exactly 0
+and every other weight exactly as a refit without those features, since each term that meets them is 0. So the
+night after a mute (or a correction before it) refits the reader without the muted nodes, and the night after an
+unmute with them again. A row folded while a group is muted holds 0 for its features, the level section 7 reads
+for a group nobody is present in.
+
+**The night** refits the same way; it changes the readout only once what the reader hears has changed (a mute or an
+unmute).
 
 The refit is natural's ridge (`docs/decisions.md`, 36 and 44) in integers: on statistics of 17 to 128 features it
 decides as the float ridge on 99.7-100 % of moments, logits within 0.5 % (the integer refit probe, serial-experiments

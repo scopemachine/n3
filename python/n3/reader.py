@@ -81,13 +81,18 @@ class Natural:
         self.gram[k] += np.outer(u, u)
 
 
-def refit(stats):
+def refit(stats, heard=None):
     """Natural's ridge from `stats` (16f): (weights (features, classes), bias (classes), (L, D)), or None when no class
-    has rows or a bound does not hold (the readout is then kept)."""
+    has rows or a bound does not hold (the readout is then kept). `heard`: a bool per feature, False for the features
+    of groups whose every sender is muted (decision 38): their weights come out 0, the rest as if they were not there."""
     present = np.flatnonzero(stats.count > 0)
     if len(present) == 0:
         return None
     A, b = _system(stats, present)
+    if heard is not None:
+        out = np.flatnonzero(~np.asarray(heard, bool)) + 1                       # past the bias
+        A[out, :], A[:, out], b[out, :] = 0, 0, 0
+        A[out, out] = P
     factors = _factor(A)
     if factors is None:
         return None
@@ -173,7 +178,7 @@ class Readout:
         """The lowest class with the largest logit."""
         return int(np.argmax(self.logits(x)))
 
-    def correct(self, x, decision, right):
+    def correct(self, x, decision, right, heard=None):
         """A correction naming the right class for the decision taken on input x; True when it changed the readout
         (only a mistake does)."""
         if decision == right or decision == 255:
@@ -181,7 +186,7 @@ class Readout:
         x = np.asarray(x, np.int64)
         if self.stats is not None:
             self.stats.fold(x, right)
-            self.night()
+            self.night(heard)
             return True
         target = np.zeros(self.weights.shape[1], np.int64)
         target[right] = T
@@ -191,10 +196,11 @@ class Readout:
         self.bias = _sat(self.bias + _rdiv(self.learning.step * X_BIAS * X_BIAS * error, den))
         return True
 
-    def night(self):
-        """Natural's refit from the kept statistics (16f): at each correction and each night."""
+    def night(self, heard=None):
+        """Natural's refit from the kept statistics (16f): at each correction and each night, over the features
+        `heard` (every one when None)."""
         if self.stats is None:
             raise ValueError("only a natural reader refits at night; this one steps on each mistake (16e)")
-        fitted = refit(self.stats)
+        fitted = refit(self.stats, heard)
         if fitted is not None:
             self.weights, self.bias, _ = fitted

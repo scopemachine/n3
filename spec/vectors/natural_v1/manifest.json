@@ -2,7 +2,7 @@
  "format": 2,
  "kind": "natural",
  "settings": {
-  "mute": 4,
+  "mute": 5,
   "device": 60
  },
  "provenance": {
@@ -11,11 +11,11 @@
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "reader": "natural (arithmetic.md 16f), rebase shift 8, from an empty readout; presses (op 6) when wrong about 'on while dim' (below 100), with a chance of 0.2 a tick; a night (op 7) every 150 ticks",
-  "node": "a leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports messages in slot 0, the device's heartbeat of the tick before in slot 1"
+  "reader": "natural (arithmetic.md 16f) of two nodes, rebase shift 8, from an empty readout; presses (op 6) when wrong about 'on while the first light is dim' (below 100), with a chance of 0.2 a tick; the second node muted (op 3) at 220 and unmuted (op 5) at 400; nights (op 7) at [150, 300, 450]",
+  "node": "two leaky-bank light nodes without a head (node_state_v1's bank; senders 4 and 5, one light each, the second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
  },
  "bundles": {
-  "resolver.n3b": "ecfdd135e6a60daaaad25be9ec27adb96650004e966fc90321b1ca57228d8e1e"
+  "resolver.n3b": "3211ba69df612f447f8172d2552db6c67f4ac3e547c958de15a0768097487a3d"
  },
  "files": {
   "ops": {
@@ -23,16 +23,16 @@
    "shape": [
     600
    ],
-   "sha256": "7960678146bedd988858f3e910e3bf248f0ab6ae5289a13f2dbee80f3901a22c"
+   "sha256": "9e1eade2a98c54370b106e35611a2290d04ec6ffc94d3a9270d99e89fb1bdf2d"
   },
   "heard": {
    "dtype": "u1",
    "shape": [
     600,
-    2,
+    3,
     140
    ],
-   "sha256": "ba04f14ebc06e382ed85ddfec6344061d73dd055e28e13cf7eec0671b0705e0a"
+   "sha256": "4e5ba0050899e908da74a42dec39de2dda348fb0e4ebe06720d5b2012a410355"
   },
   "out": {
    "dtype": "u1",
@@ -40,7 +40,7 @@
     600,
     140
    ],
-   "sha256": "70e50369804563cf4340919b42ec4d59878901c7173d775d9e58f4b6de9031a8"
+   "sha256": "b44b8fab46e3c2cd3e84bf38ffe8e1da1369fe6dff8662bd7406aeb4002a39ac"
   },
   "report": {
    "dtype": "u1",
@@ -48,15 +48,15 @@
     600,
     20
    ],
-   "sha256": "46bd0ebcc823e9be37cfed0aa53cd99e2316b740155b396a696c30d3d3ccb430"
+   "sha256": "728467f621524f48a1ff60493a8da30eba7fecab5d1e19231d1ffeceea598792"
   },
   "readout": {
    "dtype": "<i4",
    "shape": [
     600,
-    18
+    34
    ],
-   "sha256": "ca4cb1d4a7fa18f08b999824a3684634f3123ec8769f8313f51f5d776a957a53"
+   "sha256": "9ea8a353119a8a2a3a1a19c17f4090d0d9189984b3eed2f91f4233c6bbd7ff68"
   }
  }
 }

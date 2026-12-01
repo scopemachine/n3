@@ -87,7 +87,7 @@ class Resolver:
             raise ValueError("this resolver does not learn: its bundle has no LEARNING section")
         if not 0 <= right < self.parts.receiver.weights.shape[1]:
             raise ValueError(f"class {right} is not one of the resolver's")
-        return self.decision != NO_DECISION and self.readout.correct(self._input, self.decision, right)
+        return self.decision != NO_DECISION and self.readout.correct(self._input, self.decision, right, self._heard())
 
     def wrong(self):
         """A press saying the last decision was wrong: for two classes, the other one is right."""
@@ -101,7 +101,15 @@ class Resolver:
         """A natural reader's nightly refit from its kept statistics (section 16f)."""
         if self.readout is None:
             raise ValueError("this resolver does not learn: its bundle has no LEARNING section")
-        self.readout.night()
+        self.readout.night(self._heard())
+
+    def _heard(self):
+        """A bool per feature: False for the features of a group whose every sender is muted (section 16f)."""
+        receiver, heard = self.parts.receiver, []
+        for group, units in enumerate(receiver.group_sizes):
+            on = any(s.group == group and s.sender_id not in self.muted for s in receiver.senders)
+            heard += [on] * units
+        return np.array(heard, bool)
 
     def _listened(self, sender_id):
         if sender_id not in self._tables:

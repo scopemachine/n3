@@ -126,9 +126,8 @@ A receiver rejects a decision message of any other length.
 ## 7. Calibration update (kind 3) *(experimental)*
 
 What a receiver needs to standardise a sender's codes: per unit, its usual code and spread (`arithmetic.md`,
-section 7b), two bytes per unit. A node sends it when its code changes (a new front installed; after
-protected adaptation it carries the receivers' shim, `arithmetic.md`, section 7b) and may repeat it at any time,
-for example when a newcomer starts listening.
+section 7b), two bytes per unit. A node sends it when its code changes (a new front installed) and may repeat it at
+any time, for example when a newcomer starts listening.
 
 The update is cut into **fragments**, each a message on its own, so that every fragment fits a 250-byte radio
 packet and a receiver needs no reassembly buffer:

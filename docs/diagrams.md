@@ -10,7 +10,7 @@ becomes spec.
 2. [The network](#2-the-network): devices, nodes, resolvers and what travels between them
 3. [Inside a node: one tick](#3-inside-a-node-one-tick), and a device's tick
 4. [The integer data path](#4-the-integer-data-path): number formats from sensor to decision
-5. [Maintenance](#5-maintenance): detect, roll back, adapt, re-announce
+5. [Maintenance](#5-maintenance): detect, roll back, install, re-announce
 6. [On a board](#6-on-a-board): the FreeRTOS port that paces the ticks
 7. [The code](#7-the-code): modules and how they depend on each other
 
@@ -41,7 +41,7 @@ flowchart TB
     end
     subgraph Host["Python, on the host (python/n3)"]
         derive["deployment, derive: settings from what the project states"]
-        train["train, adapt, fit: calibration, heads, shims, projections, alarm levels"]
+        train["train, fit: calibration, heads, projections, alarm levels"]
         export["export a node"]
         ref["reference implementation of the integer rules"]
         sim["simulation: real runtimes in a network, a trace for the viewer"]
@@ -73,8 +73,7 @@ segments, and n³ fits the calibration and codes. Outside its plug-in, conv is s
 
 | Where conv is still assumed | Today | What another plug-in would need |
 | --- | --- | --- |
-| Training and adaptation (`adapt.py`, conv's plug-in) | A conv trunk in JAX, requantised with the old per-layer scales | Its own training, or none: `learn` is reserved in the contract |
-| Shim (`shim.py`, shared + wide) | One 24 × 24 channel map shared by 9 columnar positions: node_v1's shape | Only kinds that assume no layout (the affine shim already does not) |
+| Training (conv's plug-in, on the host) | A conv trunk trained in the experiments, quantised on export | Its own training, or none: fronts are fixed on the device, and `learn` is parked |
 
 **Independent of the front:** the bundle (a FRONT header n³ reads, then a blob only the plug-in reads), the ports
 (declared, not defined), the head (it reads the port its bundle names), the C node (it runs whatever plug-in it is
@@ -299,8 +298,8 @@ flowchart TB
 
 ## 5. Maintenance
 
-How a node detects a problem, repairs itself, and how an adapted front re-enters the network. Adaptation runs on
-the host for now (and only for conv fronts); everything else runs on the device.
+How a node detects a problem, repairs itself, and how a new front enters the network. Fronts are fixed on the
+device; a new one is built on the host and installed.
 
 ```mermaid
 stateDiagram-v2
@@ -320,10 +319,8 @@ stateDiagram-v2
     Running --> FrontFlagged: a front step breaks its contract, the step fails whole (flag bit 7)
     FrontFlagged --> Running: the node changes front (a rollback, an installed front, a restart)
 
-    Adapting: Host - protected adaptation, self-distillation from the shadow
-    Exporting: Host - quantise with the old scales, fit the shim on the canaries, fold it into the calibration
-    Running --> Adapting: new task, or drift
-    Adapting --> Exporting
+    Exporting: Host - a new front, quantised with the replaced front's unit scales
+    Running --> Exporting: an update
     Exporting --> Installed: new bundle, the old front as shadow, version + 1
     Installed --> Suspect: canary check at its first tick fails
     Installed --> Running: canaries pass, calibration update sent, receivers rebuild their tables
@@ -437,10 +434,8 @@ flowchart BT
         device --> conformance
         device --> sim
         liveness --> sim
-        plugins_conv --> adapt
         layout --> bundle
         front --> bundle
-        shim --> plugins_conv
         front --> deployment
         deployment --> derive
         front --> derive
@@ -486,7 +481,6 @@ flowchart BT
     end
     subgraph tools
         make_vectors --> conformance
-        adapt_check --> adapt
         accuracy_slice
         simulate --> sim
         simulate --> make_vectors
@@ -510,7 +504,7 @@ flowchart BT
     vectors -- checked by --> c
 ```
 
-`adapt` (training) and `recorder` (influence, blame, reports) are host only. `deployment` reads a project's
+`recorder` (influence, blame, reports) is host only. `deployment` reads a project's
 deployment file (plug-in names by `front`'s rule), and `derive` turns what it states into settings (the tick, the
 alarm from a reaction time, the stuck rule, how each reader learns) and checks its plug-ins against the runtime's. `liveness` sits on the receiving side and is independent of the node. `sim` runs real `NodeRuntime`s as a
 network (tick phases per node, delivery, the receiver, and above the nodes quarantine, probation and the partner

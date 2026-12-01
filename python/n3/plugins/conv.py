@@ -7,8 +7,6 @@ by 2 × 2 max pooling; ports columnar and wide-field.
   port_segments    per port, its segments: units, the real value of one unit, the largest unit value
   real_ports       port units as real values
   export_node      float trunk + unlabelled experience -> an exported node (n3.node), its activation scales kept
-  adapted_node     the node with an adapted trunk, quantised with the old scales; fit_adaptation_shim and
-                   adaptation_calibration bring receivers back to the old code
 
 A float trunk is a list of {"w": (kh, kw, ci, co), "b": (co,)} per conv layer, as the experiments saved it.
 """
@@ -19,14 +17,10 @@ from pathlib import Path
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from n3.calibration import fold_shim, publish
 from n3.front import Declarations, FrontPort, make_front
 from n3.layout import Cursor, array_bytes
-from n3.node import build_node, node_codes
+from n3.node import build_node
 from n3.quant import INT32_MAX, mbqm, quantize_multiplier, round_half_away
-from n3.receiver import Z_ONE, sender_table, standardise
-from n3.runtime import PEER_GROUP
-from n3.shim import fit_shim
 
 PORT_COLUMNAR, PORT_WIDE = 1, 2                 # conv's port ids (spec/plugins/conv.md)
 
@@ -268,37 +262,12 @@ def real_ports(front, scales, columnar, wide):
     return columnar * scales[-1], wide * per_unit
 
 
-# --- a node on a conv front, and its adaptation (host side) --------------------------------------------------------
+# --- a node on a conv front (host side) ---------------------------------------------------------------------------
 
 def export_node(trunk, experience_u8, pools=(True, True), act_percentile=100.0, clip_percentile=99.9):
     """Quantise a float trunk and calibrate its ports on `experience_u8` (n, h, w) unsigned bytes; the activation
-    scales stay with the node as its plug-in data, for adapted_node."""
+    scales stay with the node as its plug-in data (the real value of its units, arithmetic.md, section 14)."""
     front, scales = quantise(trunk, experience_u8, pools, act_percentile)
     segments = port_segments(front, scales)
     node = build_node(front, (segments["columnar"], segments["wide"]), experience_u8, clip_percentile)
     return replace(node, plugin_data=scales)
-
-
-def adapted_node(node, trunk):
-    """The node with an adapted float trunk: quantised with the old activation scales, so its ports, calibration and
-    heads keep their meaning and the old front can serve as its exact shadow (arithmetic.md, section 14)."""
-    shape = node.front.declared.input_shape[:2]
-    front, _ = quantise(trunk, np.zeros((1,) + shape, np.uint8), act_scales=node.plugin_data)
-    return replace(node, front=front)
-
-
-def fit_adaptation_shim(old, new, anchors_u8):
-    """The affine shim receivers fold into their table for this node (n3.shim.shim_table): it turns the adapted
-    front's standardised messages into the old front's, fitted on a few anchors both fronts have seen (the canaries)."""
-    table = sender_table(0, PEER_GROUP, old.calibrations)
-    cut = old.ports[0].count
-    z_old, z_new = (standardise(table, node_codes(n, anchors_u8)) / Z_ONE for n in (old, new))
-    return fit_shim("affine", (z_new[:, :cut], z_new[:, cut:]), (z_old[:, :cut], z_old[:, cut:]))
-
-
-def adaptation_calibration(old, new, anchors_u8):
-    """What an adapted node publishes: its old calibration with the receivers' shim folded in (protocol.md,
-    section 6). Receivers then need nothing but the calibration update; the node's own checks see its messages in
-    the old convention too."""
-    return fold_shim(publish(old.calibrations), fit_adaptation_shim(old, new, anchors_u8))
-

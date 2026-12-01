@@ -40,8 +40,8 @@ changing n³'s source. This is decision 30's split: a front is a plug-in, and n�
 
 - Before adding code to base n³ (`python/n3/` outside `plugins/`, `c/n3/`, or `spec/` outside `spec/plugins/`), ask
   whether it names one plug-in. If it does, it belongs to that plug-in (`python/n3/plugins/<name>.py`,
-  `c/plugins/`, `spec/plugins/<name>.md`) or to the project that uses it. Example: conv's trunk export, its
-  activation scales and its adaptation live in `n3.plugins.conv`, not in `n3.node`.
+  `c/plugins/`, `spec/plugins/<name>.md`) or to the project that uses it. Example: conv's trunk export and its
+  activation scales live in `n3.plugins.conv`, not in `n3.node`.
 - Base n³ offers only general interfaces, such as:
   - registration at run time (Python `n3.front.register`);
   - a plug-in set handed over when a node opens (C `n3_plugins_t`);
@@ -153,7 +153,6 @@ podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only 
 tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
 tools/run.sh c_tests make -C c test                            # also: make -C c analyze, make -C c fuzz
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
-tools/run.sh adapt_check python tools/adapt_check.py           # protected adaptation against E1c (about 1 min)
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
 tools/run.sh simulate python tools/simulate.py                 # a small network for one minute (seed 5; --seed N for another)
 tools/run.sh simulate python tools/simulate.py --skew          # the same, each node ticking at its own phase
@@ -190,14 +189,14 @@ owner has connected the board for the work in hand.
 spec/        arithmetic.md, protocol.md, bundle.md, front.md, deployment.md, plugins/, defaults.md, vectors/
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 python/n3/   quant, layout, front, plugins/ (the front plug-ins n³ ships), message, calibration, node, receiver,
-             bundle, head, policy, rhythm, alarm, monitor, liveness, maintain, adapt, shim, recorder,
+             bundle, head, policy, rhythm, alarm, monitor, liveness, maintain, recorder,
              runtime (a node's tick), resolver, reader, device, deployment, derive, build, sim, conformance
 python/tests/
 c/           n3/ (the runtime, portable: include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake),
              plugins/ (n3_plugins: the front plug-ins n³ ships, against n3.h alone),
              port/ (n3_port: what every OS's port shares; n3_freertos: the FreeRTOS port), tests/, Makefile,
              apps/esp-idf/ (n³'s firmware for any ESP chip)
-tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, adapt_check.py, make_vectors.py,
+tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, simulate.py, sweep.py, serial_log.py, soak_report.py, viewer/index.html
 out/         logs and generated files (not versioned)
 ```

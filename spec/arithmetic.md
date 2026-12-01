@@ -79,7 +79,7 @@ A receiver reads a code as the real value `code × port_scale / 15`.
 ## 7. Receiver
 
 Per sender, the receiver keeps a table with one `gain` (uint16) and one `offset` (int16) per unit, both in units
-of 1/1024. The table holds the sender's published calibration and, when there is one, its affine shim.
+of 1/1024. The table holds the sender's published calibration.
 
 ```
 z = clamp((code × gain + offset + 8) >> 4, −511, 511)       (int32; z is in units of 1/64 standard deviation)
@@ -120,16 +120,7 @@ offset = clamp(−((gain × m + 8) >> 4), −32768, 32767)                     (
 ```
 
 A node standardises its own codes with the same table (section 9). Every sender table in a bundle is derived this
-way. On the host, a receiver's table may then fold in an affine shim (`gain' = round(a × gain)`, `offset' =
-round(a × offset + 1024 × b)`), which is why bundles store tables and not calibrations for the senders a receiver
-listens to.
-
-**A shim as a calibration.** After a node adapts, its affine shim z' = a × z + b (per unit, fitted on its canaries)
-is folded into the calibration it publishes, on the host: in code steps, `mean' = mean − b × s / a`,
-`s' = s / a`, published again with the export rule of section 8. A unit with `a ≤ 1/16` keeps its mean and gets
-e = 255 (it is muted: a calibration cannot reverse a unit). Receivers then pick the shim up from the node's
-calibration update (`protocol.md`, section 6) with no rule of their own, and the node's own checks (section 9) see
-its messages in the old convention too.
+way; bundles store the tables, not the calibrations, for the senders a receiver listens to.
 
 ## 8. Export rules (host side)
 
@@ -348,10 +339,9 @@ the check at start by running `check` before its first tick, outside the tick's 
 the device's choice, from its measured tick time (ESP32-S3, portable kernels: a tick 14 ms median, a canary 12 ms),
 not a bundle setting: the same bundle runs on boards of different speeds.
 
-**Rollback** switches the node to its shadow front. The real value of a node's units is fixed for its life: an
-adapted front is exported with the unit scales of the front it replaces (for conv, its activation scales), so port
-units, calibration and heads keep their meaning and rollback restores the node exactly (as long as its heads were
-frozen).
+**Rollback** switches the node to its shadow front. The real value of a node's units is fixed for its life: a front
+installed in place of another is exported with the unit scales of the front it replaces (for conv, its activation
+scales), so port units, calibration and heads keep their meaning and rollback restores the node exactly.
 
 ## 15. Liveness *(experimental)*
 
@@ -555,8 +545,7 @@ across a reboot (in flash), and refusing a burst of presses.
 
 ## 17. Not yet specified
 
-Several heads per node, the shared + wide shim on a device, the compact projected
-message. Calibration updates at listening nodes and resolvers. A liveness rule for devices (all of a device's senders
+Several heads per node, the compact projected message. Calibration updates at listening nodes and resolvers. A liveness rule for devices (all of a device's senders
 silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the trace id), so
 a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared time base
 when one is available, waits until the hardware milestone has measured real clock skew and radio delay.

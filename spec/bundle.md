@@ -264,5 +264,5 @@ A bundle with a step of 0 or above 256, or a shift above 16, is refused.
 
 ## 16. Not yet in the format
 
-Several heads, the calibration to publish, the shared + wide shim, liveness and link configuration (a receiver
+Several heads, the calibration to publish, liveness and link configuration (a receiver
 passes them in code for now), a device's configuration (its id and what it hosts: passed in code), provenance records.

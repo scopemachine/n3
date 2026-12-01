@@ -20,10 +20,7 @@ float models with v0 messages; it is used as is and still has to be re-measured 
 | Cross-modal projection | CCA, 10 dimensions, regularisation 1e-3 | E3 | int8: fitted on integer-pipeline messages at export |
 | Alarm rule | window 20, 3 sd, hold 50, calibrate on 500 values (novelty: one value per ports message) | E3 (fixed in advance; E3's values were events) | parameters **float**; the usual level and threshold are int8 (calibrated on the device, or preset from integer-pipeline scores) |
 | Canary drift threshold | 26 / 255 (0.103) | E1c tuning | **float** |
-| Shim after adaptation | affine, 5 anchors, ridge grid 0.01–100 | E2c | **float** (fitting is host side); on the integer pipeline it brings a receiver to 98–100% of a refit (`out/adapt_check.md`); it travels folded into the node's calibration update |
-| Protected adaptation | self-distillation strength 1, temperature 2; lr 3e-4, 1,000 steps of 128, AdamW (weight decay 1e-4); all layers or conv2 | E1b, E1c | **float** (host side); reproduced on fold 0: old-head loss 0.8 points (E1c 1.6), 59.3 without protection (E1c 56.3) |
-| Adapted front's unit scales | the old front's, for life | design (arithmetic.md, section 14) | int8: old heads lose the same on the integer pipeline as in float (0.8 / 0.9 points) |
-| Newcomer shim | shared + wide, 20 anchors | E2c addendum | **float** (host side; not on devices yet) |
+| Installed front's unit scales | the replaced front's, for life | design (arithmetic.md, section 14) | int8 |
 | Stuck input | identical for `heartbeat_ticks` ticks; no rest range. A deployment sets its own stuck time and rest range per input | design, 18 Nov 2026; parameters 21 Nov 2026 (decision 21) | – |
 | Canary checks | at the first tick, at the tick after a peer-deviation or cross-modal alarm fired, on request; a failed check rolls back | design, 19 Nov 2026 (E1c, E3 step 5) | – |
 | Release from quarantine (probation) | own peer-deviation level at or below its threshold for `hold` values in a row; decided above the node | design, 19 Nov 2026 | **float**, provisional |
@@ -63,7 +60,6 @@ another domain or on other hardware, it should be known what it depends on. Four
 | Alarm rule (window, k sd, hold, calibrate) | derived | the event rate (values per second); how fast faults develop; the cost of a false alarm | window and hold from the reaction time and the measured event rate (below); the usual level and threshold stay self-scaling (calibrated on site); k sd from a false-alarm budget (not yet specified) |
 | Canary drift threshold (26/255) | per front | the front, its canary set, the size of a harmful adaptation | at export: between the drift of benign adaptations and that of harmful ones, as E1c did, for each front |
 | Canary checks (when) | derived | the canary check's cost against the tick budget (61 ms on the ESP32-S3) | not inside a tick where it does not fit: a check spread over ticks (`arithmetic.md`, 14) |
-| Shim, protected adaptation | per front | the front and the shift | host side, per front |
 | Stuck input (identical for stuck ticks, outside the rest range) | derived | the sensor's noise and resolution; where it rests (a photoresistor in the dark) | from the deployment: `inputs.stuck_after_s` and `inputs.rest` (`deployment.md`, `derive.stuck_for_input`); unset, identical for heartbeat_ticks with no rest range, a safe test only where the sensor has noise at every level |
 | Release from quarantine, quarantine | exact (rule) | the alarm rule's parameters | follows the alarm rule |
 | Resolver succession | exact | – | – |

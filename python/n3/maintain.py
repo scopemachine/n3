@@ -1,5 +1,5 @@
 """Maintenance on the device (spec/arithmetic.md, section 14): canaries tell a node its front has drifted; the
-remedy is rollback to the shadow front (n3.runtime). Protected adaptation itself is host side and not ported yet."""
+remedy is rollback to the shadow front (n3.runtime)."""
 from dataclasses import dataclass
 
 import numpy as np

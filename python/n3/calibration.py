@@ -18,6 +18,12 @@ class Published:
     spread: np.ndarray      # uint8 per unit: s = 2^((e − 128) / 16) code steps
 
 
+def _publish_code_units(mean_codes, spread_codes):
+    mean = np.clip(np.floor(MEAN_STEPS * mean_codes + 0.5), 0, 255)
+    spread = np.clip(np.floor(128 + SPREAD_STEPS * np.log2(np.maximum(spread_codes, 2.0 ** -9)) + 0.5), 0, 255)
+    return mean.astype(np.uint8), spread.astype(np.uint8)
+
+
 def publish(calibrations):
     """The bytes a node publishes for its ports (Calibration per port, in message order)."""
     parts = [_publish_code_units(cal.mean * CODE_MAX / cal.scale, cal.spread * CODE_MAX / cal.scale) for cal in calibrations]
@@ -70,32 +76,3 @@ def apply_fragment(table, version, first, mean, spread):
     gain, offset = table.gain.copy(), table.offset.copy()
     gain[first:first + len(mean)], offset[first:first + len(mean)] = table_of(Published(mean, spread))
     return type(table)(table.sender_id, table.group, gain, offset)
-
-
-# --- an affine shim as a calibration ---------------------------------------------------------------------------------
-
-_SCALE_FLOOR = 1.0 / 16      # below this a unit's shim is treated as muting it (it cannot reverse a unit)
-
-
-def _publish_code_units(mean_codes, spread_codes):
-    mean = np.clip(np.floor(MEAN_STEPS * mean_codes + 0.5), 0, 255)
-    spread = np.clip(np.floor(128 + SPREAD_STEPS * np.log2(np.maximum(spread_codes, 2.0 ** -9)) + 0.5), 0, 255)
-    return mean.astype(np.uint8), spread.astype(np.uint8)
-
-
-def fold_shim(published, shim):
-    """The calibration under which a node's codes standardise as the affine shim would turn them (z' = a z + b):
-    mean' = mean − b × spread / a, spread' = spread / a. After a node adapts, it publishes this instead of its old
-    calibration, so receivers pick the shim up from a calibration update. Units with a ≤ 1/16 get the largest spread
-    (they are muted: a calibration cannot reverse a unit)."""
-    if shim.kind != "affine":
-        raise ValueError("only an affine shim is a calibration")
-    a = np.concatenate([shim.columnar[0], shim.wide[0]])
-    b = np.concatenate([shim.columnar[1], shim.wide[1]])
-    mean = published.mean.astype(np.float64) / MEAN_STEPS
-    spread = 2.0 ** ((published.spread.astype(np.float64) - 128) / SPREAD_STEPS)
-    usable = a > _SCALE_FLOOR
-    safe_a = np.where(usable, a, 1.0)
-    new_mean, new_spread = _publish_code_units(mean - b * spread / safe_a, spread / safe_a)
-    return Published(np.where(usable, new_mean, published.mean).astype(np.uint8),
-                     np.where(usable, new_spread, 255).astype(np.uint8))

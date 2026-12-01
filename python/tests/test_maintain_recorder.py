@@ -1,14 +1,11 @@
-"""Canaries (arithmetic.md section 14), shims (E2c) and the host-side recorder (E7)."""
+"""Canaries (arithmetic.md section 14) and the host-side recorder (E7)."""
 import numpy as np
 import pytest
 
 from n3.front import make_front, port_units, run_front
 from n3.head import head_logits, read_head
 from n3.maintain import Canaries, canary_distance, canary_drift, drift_byte, record_canaries
-from n3.message import fit_calibration
-from n3.receiver import sender_table, standardise
 from n3.recorder import Capture, contributions, node_alarms, peer_deviation, pinpoint, render_report
-from n3.shim import fit_shim, shim_table
 from n3.plugins.leaky_bank import LEAKY_BANK, LeakyBankParams
 from tests.helpers import CANARY_STEPS, bank_demo, demo
 
@@ -51,55 +48,6 @@ def test_canaries_hold_their_steps_for_every_canary():
     parts, _, _, experience = demo()
     with pytest.raises(ValueError, match="state"):                                           # bundle.md, 12
         record_canaries(parts.shadow, parts.head, experience[:4], steps=2)
-
-def anchors(n, seed):
-    rng = np.random.default_rng(seed)
-    return rng.normal(size=(n, 216)), rng.normal(size=(n, 36))
-
-
-def test_an_affine_shim_recovers_a_per_unit_change_from_few_anchors():
-    rng = np.random.default_rng(0)
-    a, b = rng.uniform(0.7, 1.3, 216), rng.normal(0, 0.2, 216)
-    old = anchors(20, 1)
-    new = ((old[0] - b) / a, old[1] * 2.0 + 1.0)                 # the node's new code for the same anchors
-    shim = fit_shim("affine", new, old)
-    fresh = anchors(100, 2)
-    col, wide = shim((fresh[0] - b) / a, fresh[1] * 2.0 + 1.0)
-    assert np.abs(col - fresh[0]).mean() < 0.1 and np.abs(wide - fresh[1]).mean() < 0.1
-
-
-def test_a_shim_from_one_anchor_stays_near_the_identity():
-    old = anchors(1, 1)
-    col, wide = fit_shim("affine", (old[0] + 0.5, old[1]), old)(*anchors(50, 2))
-    assert np.abs(col - anchors(50, 2)[0]).mean() < 0.6
-
-
-def test_the_shared_shim_learns_one_channel_map_for_all_positions():
-    rng = np.random.default_rng(0)
-    mix = np.eye(24) + 0.2 * rng.normal(size=(24, 24))
-    old = anchors(20, 1)
-    new = ((old[0].reshape(-1, 24) @ np.linalg.inv(mix)).reshape(20, 216), old[1])
-    fresh = anchors(50, 2)
-    col, _ = fit_shim("shared+wide", new, old)((fresh[0].reshape(-1, 24) @ np.linalg.inv(mix)).reshape(50, 216), fresh[1])
-    assert np.abs(col - fresh[0]).mean() < 0.1
-    with pytest.raises(ValueError):
-        fit_shim("lowrank8", new, old)
-
-
-def test_an_affine_shim_folds_into_the_sender_table():
-    rng = np.random.default_rng(0)
-    values = np.abs(rng.normal(1.0, 0.5, size=(3000, 252)))
-    cals = [fit_calibration(values[:, :216]), fit_calibration(values[:, 216:])]
-    table = sender_table(5, 0, cals)
-    codes = rng.integers(0, 16, (40, 252)).astype(np.uint8)
-    z = standardise(table, codes) / 64
-    shim = fit_shim("affine", (z[:, :216], z[:, 216:]), (1.2 * z[:, :216] - 0.3, 0.9 * z[:, 216:] + 0.1))
-    direct = np.hstack(shim(z[:, :216], z[:, 216:]))
-    folded = standardise(shim_table(table, shim), codes) / 64
-    assert np.abs(folded - direct).max() < 0.05
-    with pytest.raises(ValueError):
-        shim_table(table, fit_shim("shared+wide", (z[:, :216], z[:, 216:]), (z[:, :216], z[:, 216:])))
-
 
 def test_contributions_split_the_decision_margin_exactly_between_senders():
     rng = np.random.default_rng(0)

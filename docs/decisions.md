@@ -74,14 +74,14 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     `k-winners-taking-all`, and the first scalar sensor was about to be bent into it; the light probe of 21 Nov
     covered the light with a leaky bank of 40 bytes and no training. In serial-experiments, cheap untrained nodes
     beat trained ones of the same bytes (`scaling`), and node learning has not paid under a reader a device could
-    have (`audit`, `meaning`). `docs/architecture.md`, 2-3.
+    have (`audit`, `meaning`). `docs/architecture.md`, 2 and 5.
 25. **Degeneracy, not redundancy: nodes differ by default** (21 Nov). Nodes declare their view (placement and
     transformation), and the receiver averages codes unit by unit only within a declared group of clones. Different
     senders are concatenated, projected into a shared space, or combined at their decisions. Why: averaging codes
     needs one code space, so the receiver, peer deviation and the shim forced clones. Checked since: 32 different
     cheap nodes read 0.665 against 0.521 for 32 siblings (`scaling`), and averaging features across different nodes
     cost in every growing colony that tried it (`adapt`). Peer deviation stays for clone groups.
-    `docs/architecture.md`, 5.
+    `docs/architecture.md`, 5.1 and 8.2.
 26. **The colony adapts through its reader and its membership** (27 Nov). Per event, the reader standardises each
     sender's units by their recent statistics (rebasing) and learns its readout from corrections on its mistakes;
     predictors and relations learn by integer LMS. Per night, the colony adds and removes whole nodes by structured
@@ -93,17 +93,17 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     conditions that came back, lost where the whole world shifted, about zero overall, and drifted out of every
     reader when anchored to last night's self (`audit`, `meaning`). Structured novelty grew colonies 4.8 points over a
     fixed population and 7.4 over random structure, and removed nodes on blind and worn sensors with no labels
-    (`assembly`, `sweep`, `adapt`). `docs/architecture.md`, 3.5, 4 and 5.
+    (`assembly`, `sweep`, `adapt`). `docs/architecture.md`, 4, 6 and 7.2.
 27. **Every change can be undone; the canaries bound change** (21 Nov, rewritten 27 Nov). A structural step makes a
     new version, keeps the old one as its shadow, stays within the canaries' drift and publishes a calibration
     update, or it is rolled back. The canaries bound how far a change moves the outputs; telling a harmful change from
     a useful one is a separate question, between nodes. Why: the maintenance machinery is what makes changing
     structure safe on a device nobody watches; the canary guard measured change, not harm (`life`, `adapt`).
-    `docs/architecture.md`, 2 and 4.
+    `docs/architecture.md`, 7.3.
 28. **Links are random and kept** (27 Nov). Each node relates to k neighbours drawn at random (k = 2 to start), kept,
     and redrawn when one leaves. Why: learned wiring read at or below random in every test, while hearing some
     sources mattered (two random sources 3.4 points over none) (`assembly`, `sweep`, `adapt`, `audit`).
-    `docs/architecture.md`, 4.
+    `docs/architecture.md`, 8.2.
 29. **Work is chosen by what leads somewhere new, and measured as a device would read it** (21 Nov, rewritten
     27 Nov). Every step and every series answers four questions before it starts: does it make a node more flexible
     alone or the network more of a whole; does it run on a device or end on real data; is it something nobody else
@@ -123,7 +123,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     Refines 24: n³ checks a front's behaviour, not its rule. Why: with kinds in n³'s source, every new kind of node
     meant changing n³, and its first implementation kept shaping the whole; nothing n³ does after the encoder reads
     anything but units, and every mechanism the experiments kept (the reader, the structure rule, relations, health)
-    works on codes alone. `docs/architecture.md`, 2 and 4.
+    works on codes alone. `docs/architecture.md`, 2 and 5.2.
 31. **A project states its boundary; n³ builds the inside** (27 Nov). A project's deployment file states its inputs
     (kind, range, rate, placement), the outputs it wants (decisions, classes or values, when, where), the feedback that
     exists (which corrections, for which output), its timing, its budget per device, its devices, and the plug-ins it
@@ -171,12 +171,12 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     lost in calm; the report named a dead camera the night it failed and never raised a false report (`health`,
     local, 10 seeds). Replacing failing or weaker members cost a changing colony 4 to 16 points in calm, half for
     newcomers the reader did not know and half for the churn, and stand-ins cost what newcomers cost (`diagnosis`,
-    `newcomers`, `succession`, `health`). `docs/architecture.md`, 6.3 and 6.5.
+    `newcomers`, `succession`, `health`). `docs/architecture.md`, 7.1 and 7.2.
 35. **A reader takes a newcomer up on its first night** (29 Nov). Its code is regressed on what the colony sent before
     it (no labels needed), and its class meaning is taken from the reader's own decisions on that night's moments;
     corrections refine it afterwards. A node back from a mute is no newcomer. Why: read through the slot of the node
     it replaced, or learnt from corrections alone, a newcomer cost a changing colony 3 points more; the reader's own
-    decisions come within 1.3 of being told the truth (`newcomers`, local, 10 seeds). `docs/architecture.md`, 6.2.
+    decisions come within 1.3 of being told the truth (`newcomers`, local, 10 seeds). `docs/architecture.md`, 6.
 36. **Natural is the reader by default; corrections are a setting for a device that cannot keep its statistics** (29
     Nov). Each night the reader refits its readout from running statistics of the codes and of the corrections it
     has had, each class weighing what it weighed in youth and a class it never saw an even share; no moments are
@@ -186,7 +186,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     classes, +2.3 to +2.6 on their tasks whole, against corrections, 6 of 6 seeds), and where nothing is new it costs
     at most 0.3 (+0.8 while an eye is blind), in a drawn world and in rendered pictures alike (`overnight`, 10 seeds;
     `transfer`, 6 seeds, paired). At 5 corrections a day it names a new class in about 8 days. `docs/architecture.md`,
-    6.2.
+    6.
 37. **Wear is reported, not muted; replacing a sensor is its maintainer's; a relapse is trusted again as quickly**
     (29 Nov). The report grades each sensor's wear by its severity and warns when severity stays at a level two nights
     running; the device mutes only a dead sensor (34), never on a warning. No node stands in for a muted sensor: the
@@ -196,7 +196,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the warning cost 2.2 points in calm under natural, and muting at a severe level gained 0.6 on the worst days and
     lost 0.5 in calm, by muting healthy sensors whose neighbour had been muted; stand-ins for a ten-day outage cost 1.1
     to 1.7 under every reader a device can have; waiting longer after each relapse cost 0.2 to 0.9 on its days, since
-    each relapse was named the night it began (`wear`, local, 10 seeds). `docs/architecture.md`, 6.3.
+    each relapse was named the night it began (`wear`, local, 10 seeds). `docs/architecture.md`, 7.1.
 38. **A reader takes a mute up, as it takes a newcomer up** (30 Nov). When its device mutes a sensor (34), a reader
     refits its readout from its running statistics without the muted nodes, the same night, and with them again when
     they are heard again; a muted node is not read as silence. Refines 34 and 35. Why: a robot's controller that read
@@ -209,7 +209,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     seed or all but one, with intervals that did not clear. Beside corrections taken at once (39) it made no difference:
     a reader that learns at once takes a mute up by itself (`reroute`). For a reader of classes it is untested: the
     readers in `health` gained from a mute without it. A reader configured for corrections alone keeps no statistics
-    to refit from. `docs/architecture.md`, 6.2 and 6.3.
+    to refit from. `docs/architecture.md`, 6 and 7.1.
 39. **An output that acts learns from its feedback at once, and its device's own consequences are feedback** (30
     Nov). An output that acts (its action changes what its own nodes sense next, as a robot's steering does) takes a
     correction the tick it comes, not at night. A project may also state a source that says only which way the output
@@ -225,7 +225,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     well cost a little and needed more corrections. **Open**: learning at once can drift where calm days do not test
     it: in 6 of 34 lives a controller that learnt at once turned at its limit on a returning dim, never the first;
     none of 7 that also refitted at night did, and theirs were the only known changes that got clearly cheaper the
-    second time (`reroute`). `docs/architecture.md`, 6.2.
+    second time (`reroute`). `docs/architecture.md`, 6.
 40. **An output that acts is rebased only while the world has moved** (1 Dec). Rebasing (26) stands for
     outputs that decide on what is sensed. An output that acts is rebased only while a gate is open, and the gate
     opens only while every sensor's codes over a recent window have moved together from youth's (a dimmed world moves
@@ -236,7 +236,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     normal for days (`route`, server, 6 seeds). Behind the gate, dim's cost fell 82 % in every seed with nothing lost in
     calm or on camera faults, and the gate opened on no tick of any other day, only for a lap after each dim while its
     window still held dim (`reroute`, local, 6 seeds; the gate's threshold set by a full-size probe, dim 0.97 to 1.41
-    youth deviations, every other day at most 0.37). `docs/architecture.md`, 6.2.
+    youth deviations, every other day at most 0.37). `docs/architecture.md`, 6.
 41. **A dead sensor is muted within the day** (1 Dec). Besides its nightly score, the device scores its nodes over
     each window of scored moments during the day and mutes a sensor at the first window in which two of its nodes
     score zero; it listens again by the nightly rule (34). The window is n³'s parameter, 250 scored moments, the
@@ -247,4 +247,26 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     mute and nothing lost in calm; muting from the fault's first moment (an oracle) took all of it, so a fault's
     whole cost is listening to the dead sensor (`reroute`, local, 6 seeds; the blind camera's interval did not clear).
     Over shorter windows (50 or 100 moments) healthy nodes scored zero too; over 250 every dead camera was found and
-    no healthy one in two probe seeds (`reroute`'s probe). `docs/architecture.md`, 6.3.
+    no healthy one in two probe seeds (`reroute`'s probe). `docs/architecture.md`, 7.1.
+42. **A node is a fixed view; learning lives in the readers** (1 Dec). A node's front and its code do not change on
+    the device: no front learns there (`learn` stays reserved), and its relations to other nodes are of fixed kinds
+    (identity within a clone group, a published projection, its own code as last sent). What learns is each output's
+    reader, at once on a correction and at night from its statistics; whom a reader hears (the take-ups of 35 and
+    38); and, open, which nodes a device has (growth for coverage, 34). The self predictor fitted on the device and
+    relations learnt by integer LMS (26) are parked with learned relations. Refines 24 and 26. Why: changing a
+    published front never paid under a reader a device could have, in four closed worlds (`audit`, `meaning`,
+    `gate`, `memory`) or in rendered pictures (-0.1, `transfer`); learned wiring read at or below random (`assembly`,
+    `sweep`, `adapt`, `audit`), and learned edges added -0.5 to +1.1 under a device's reader (`adapt`). Readers
+    learnt fast instead: 20 corrections a task a day beat a daily refit on 14 times fewer labels (`meaning`), and a
+    robot drove best from 25 corrections taken at once (`route`), -85 % against none on new seeds (`reroute`). The one
+    place a code may yet need to learn is what its first day never showed: a box new to a robot's route was passed by
+    no controller reading codes fitted before any box (`reroute`'s probe). `docs/architecture.md`, 4 and 5.
+43. **The device is the unit of hardware** (1 Dec). A device is one processor with integer arithmetic, as small or
+    as large as its project's budget, with its sensors, its outputs and its feedback inputs; it hosts many nodes, a
+    reader per output it serves, its health, its clock and its heartbeat. A node needs no chip of its own. Several
+    devices are for sensors that sit apart, and a radio joins only then; between devices travel codes, heartbeats,
+    reports and decisions, never gradients, a front's insides or raw sensor data. Refines 9 and 34. Why: every
+    mechanism the runs kept works within one device: health's evidence and remedy are the device's (34; `health`,
+    `diagnosis`), a reader can read its own device or every code (`diagnosis`), and the nodes that pay are many
+    different views of one sensor (`scaling`); no run has needed a radio. One ESP32-S3 ran n³ for 1.65 million ticks
+    over 23 hours with no missed tick (the soak, 19-20 Nov). `docs/architecture.md`, 8.

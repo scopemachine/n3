@@ -52,7 +52,7 @@ The declarations follow from the parameters alone: the same blob always declares
   - **bounded:** it writes only to the scratch, the state after and the units it is handed, allocates nothing, and
     keeps nothing between steps but the state it declares.
 - **propose(seed) → blob** (optional): parameters for a new candidate front of this plug-in, from a 32-bit seed, for
-  membership to try (`docs/architecture.md`, 6.5). Not specified further until membership is.
+  membership to try (`docs/architecture.md`, 7.2). Not specified further until membership is.
 - **learn(target, ...)** (optional): reserved; not specified until a run shows that changing a published front pays
   on a device.
 - **vectors:** blobs, inputs and the units they must give, in the layout of section 5.

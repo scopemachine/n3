@@ -43,7 +43,7 @@ in its bundles.
 | `feedback.output` | text, required: a stated output | the output it corrects | |
 | `feedback.from` | text, required | the name n³ receives the corrections from the project under (a button) | |
 | `feedback.per_day` | number > 0 | about how many corrections a day are expected; never a promise | how the reader learns (not derived yet) |
-| `health.report` | text | the name n³ hands the health report to the project under | the report (`docs/architecture.md`, 6.3; not built yet) |
+| `health.report` | text | the name n³ hands the health report to the project under | the report (`docs/architecture.md`, 7.1; not built yet) |
 | `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | each node's healthy baseline, against which the report measures severity (not derived yet) |
 | `[[devices]]` | table per device | which board senses and decides what, within what budget | where nodes and readers run |
 | `devices.name` | text, required, unique | the device's name | finding it |

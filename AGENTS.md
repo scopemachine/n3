@@ -6,7 +6,7 @@ spec and the code, and how to run things. The README says what n³ is.
 ## Read first
 
 1. **`README.md`**: what n³ is, its three kinds of part.
-2. **`docs/architecture.md`**: the direction (n³ starts at the units).
+2. **`docs/architecture.md`**: the direction: three layers (perceive, adapt, keep itself), from the units on.
 3. **`docs/decisions.md`**: what was decided and why. Before changing a rule, read the decision the spec names for it.
 4. **`docs/ROADMAP.md`**: what is being done, what is parked and what it waits for, and what needs the owner's
    approval.

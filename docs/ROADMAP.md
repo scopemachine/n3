@@ -5,7 +5,7 @@ they are: `docs/decisions.md`; the rules themselves: `spec/`.
 
 ## v0 is ready when the architecture works on a board
 
-The direction is `docs/architecture.md` (decisions 24 to 41). v0 is ready when n³ builds a colony on a board from a
+The direction is `docs/architecture.md` (decisions 24 to 43). v0 is ready when n³ builds a device on a board from a
 project's deployment file alone: nodes whose fronts are plug-ins of more than one kind behind one contract, a reader per
 declared output that rebases what it hears, refits each night from its corrections and takes up newcomers and mutes,
 nodes that relate instead of being averaged as clones, health on each device (the report; a dead sensor muted and
@@ -19,25 +19,25 @@ read it.
 
 ## Now
 
-1. **The project boundary** (3, 8.2): read and checked, and a node built from it (below, Done); still to come, the
+1. **The project boundary** (3, 12.2): read and checked, and a node built from it (below, Done); still to come, the
    input kinds a plug-in can serve (`front.md`, 7), and n³'s tools building the readers and the device from it.
-2. **The standard plug-ins that need no training** (4, 8.3): the leaky bank (built, below; the light probe of 21 Nov
+2. **The standard plug-ins that need no training** (5.2, 12.3): the leaky bank (built, below; the light probe of 21 Nov
    2026 covers both of the light's time scales), then random features, both with `propose`; the standard samplers.
-3. **The reader** (6.2, 8.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,
+3. **The reader** (6, 12.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,
    Done); still to come, the reader's state kept across restarts (n³ says how it is saved and restored, the port or
    project stores it), natural refitted each night from its corrections (decision 36), and newcomers taken up on
    their first night (decision 35) and mutes the night they come (decision 38). After light-habit, outputs that act
    (decisions 39 and 40): a value every tick, corrections taken at once, a source that gives only a side, no rebasing
    by its own codes except behind a gate that opens only while every sensor's codes have moved together.
-4. **Relations, re-expressed** (5.2-5.3, 8.5): one primitive for every relation; peer deviation (identity) and
+4. **Relations, re-expressed** (5.3, 8.2, 12.5): one primitive for every relation; peer deviation (identity) and
    cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector
    set unchanged bit for bit. Learned relations are parked (below) until a run shows they pay.
-5. **Health and membership** (6.3, 6.5, 8.6): the nightly scores over a node's device-mates and two relations, the
+5. **Health and membership** (7.1, 7.2, 12.6): the nightly scores over a node's device-mates and two relations, the
    device's report and its mute and reinstatement (decisions 34 and 37), the mute within the day where the budget
    covers it (decision 41), and the report's place on the wire (the node card is full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
    machinery, no swaps. New nodes for new things wait for something new to the nodes, not only to the names.
-6. **The network** (6.1, 8.7): links drawn at random and kept; where the reader sits waits for serial-experiments
+6. **The network** (8.2, 12.7): links drawn at random and kept; where the reader sits waits for serial-experiments
    `long-life` (a factor).
 
 On the board, in parallel, as each step lands: light-habit built by n³ from its deployment file (its leaky-bank
@@ -49,7 +49,7 @@ queue when a second board needs it); the stuck rule with a stuck time and a rest
 
 ## Done since the scope was set
 
-**The reader, learning from corrections on its mistakes** (30 Nov 2026, Architecture 6.2; `arithmetic.md`, 16e;
+**The reader, learning from corrections on its mistakes** (30 Nov 2026, Architecture 6; `arithmetic.md`, 16e;
 `bundle.md`, 15): a resolver whose bundle has LEARNING reads its features through running statistics (the rebase
 shift, 0 for none) and corrects its readout on a mistake only, by a normalised step of the error toward the right
 class, in integers, Python and C bit for bit (`reader_v1`). A press says "wrong" to an output of two classes.
@@ -65,7 +65,7 @@ the reaction time (or one the builder chooses knowingly). A node's head is optio
 sends on change alone and keeps no canaries, and the readers of its codes decide. On the board: light-habit's light
 node, built so from its file and recordings, runs on n³'s runtime every 100 ms.
 
-**Fronts that keep a state, and the leaky bank** (29 Nov 2026, Architecture 4, 8.3; `front.md`, 6;
+**Fronts that keep a state, and the leaky bank** (29 Nov 2026, Architecture 5.2, 12.3; `front.md`, 6;
 `plugins/leaky-bank.md`): n³ holds a front's state with the node's, starts it fresh when the front becomes active
 (node start, install, rollback), keeps the state after a step only when its units pass, and runs a canary of such a
 front as L inputs from a fresh state of its own. The leaky bank in Python and in C against `n3.h` alone, with its own
@@ -84,7 +84,7 @@ budgets (bytes, a share of the tick, bytes kept across nights) and the plug-ins 
 wrongly or when its names do not resolve; `derive` says how each output's reader learns (decision 36) and refuses
 a plug-in the runtime does not offer. Nothing is built from them yet.
 
-**The front contract and its registry** (27 Nov 2026, Architecture 4, 8.1; decisions 30 and 32): `spec/front.md`; the
+**The front contract and its registry** (27 Nov 2026, Architecture 5.2, 12.1; decisions 30 and 32): `spec/front.md`; the
 FRONT section, a header n³ reads and a blob only the plug-in reads (`bundle.md`, 2); no front rule left in
 `arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`spec/plugins/conv.md`), in C against the public
 header alone; the conformance harness and conv's own vectors (`conv_v1`). Every output of every vector set is

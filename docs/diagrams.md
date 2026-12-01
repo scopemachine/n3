@@ -1,9 +1,9 @@
 # n³ in diagrams
 
 Seven views of the spec as it is, from the library down to the bits. The spec in `spec/` is the authority; these
-diagrams follow it as of 29 Nov 2026. The idea and the direction (n³ starts at the units; the reader, health and
-membership as they are to be) are in `docs/architecture.md`; a part of the direction gets its view here once it
-becomes spec.
+diagrams follow it as of 29 Nov 2026. The idea and the direction (three layers, perceive, adapt and keep itself;
+the reader, health and growth as they are to be) are in `docs/architecture.md`; a part of the direction gets its
+view here once it becomes spec.
 
 1. [The library and its projects](#1-the-library-and-its-projects): one spec, one bundle, several implementations,
    projects on top; where conv is still assumed

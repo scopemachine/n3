@@ -10,7 +10,7 @@ import numpy as np
 from n3.bundle import read_bundle, write_bundle
 from n3.message import (KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, PORT_IDS, RADIO_FRAME_BYTES,
                         SENDER_RESOLVER, Header, parse_message)
-from n3.reader import Readout
+from n3.reader import NATURAL, Readout
 from n3.receiver import decide, pool
 from n3.rhythm import (DECISION_BYTES, Counters, ResolverCard, build_decision, parse_decision, parse_heartbeat,
                        senders_alive)
@@ -70,6 +70,13 @@ class Resolver:
         self._input = None                                      # the input of the last decision (section 16e)
 
     # --- maintenance -------------------------------------------------------------------------------------------
+
+    def hears(self, sender_id):
+        return sender_id in self._tables
+
+    @property
+    def learns_naturally(self):
+        return self.readout is not None and self.readout.learning.kind == NATURAL
 
     def mute(self, sender_id):
         """Quarantine: leave a sender out of the decision (arithmetic.md, section 13)."""

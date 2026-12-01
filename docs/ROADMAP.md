@@ -35,9 +35,11 @@ read it.
    cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector
    set unchanged bit for bit. Learned relations are parked (below) until a run shows they pay.
-5. **Health and membership** (7.1, 7.2, 12.6): the nightly scores over a node's device-mates and two relations, the
-   device's report and its mute and reinstatement (decisions 34 and 37), the mute within the day where the budget
-   covers it (decision 41), and the report's place on the wire (the node card is full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
+5. **Health and membership** (7.1, 7.2, 12.6): the nightly score, the report, the mute and the reinstatement are done
+   (below, Done); still to come, the mute within the day where the budget covers it (decision 41: its window's rule on
+   published codes waits on a serial-experiments job; until then a device mutes at night), the device's day and commissioning nights derived from the deployment, wear's
+   warning (decision 37), the classes redundant and unrelated, and the report's place on the wire (the node card is
+   full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
    machinery, no swaps. New nodes for new things wait for something new to the nodes, not only to the names.
 6. **The network** (8.2, 12.7): links drawn at random and kept; where the reader sits waits for serial-experiments
    `long-life` (a factor).
@@ -60,6 +62,18 @@ Rust crate would sit. Already in place: `python/tests/test_constants.py` checks 
 write down agrees.
 
 ## Done since the scope was set
+
+**Health on the device, the nightly path** (1 Dec 2026, Architecture 7.1; `arithmetic.md`, 16g; decision 34): each
+night a device scores every node it hosts on the codes it published that day, from running sums over the day's two
+halves: how well its code follows on from itself (inward) times how much of it its mates and two relations cannot say
+(between), each a held-out ridge R² in integers. A node is flagged at worth 0, or below 0.05 two nights running, and
+damaged when its inward score is low too; a sensor with two damaged nodes is named and its nodes muted in every
+resolver the device hosts, unless nobody would be heard; a muted node is heard again after two good nights (half its
+commissioning baseline). The night then refits the device's natural readers, which take the mute up. Python
+(`health.py`, `Device.night`) and C (`n3_health_*`, the caller's state and scratch, about 10 KB a node at the default
+limits) bit for bit on `health_v1`: two light sensors, two nodes each, one sensor dead and back, both dead (named, not
+muted), a half day unscored. A stuck sensor scores 0 the day it sticks when it sticks from the day's start; one that
+sticks mid-history can keep a little worth on its first day while its slower means settle, and is named the next.
 
 **Natural: the reader refitted from the statistics it keeps** (1 Dec 2026, Architecture 6; `arithmetic.md`, 16f;
 `bundle.md`, 15; decisions 36 and 44): LEARNING names its kind, corrections (a step, 16e) or natural. A natural reader

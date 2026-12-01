@@ -5,15 +5,18 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from n3.calibration import table_of
 from n3.device import Device
+from n3.health import HealthSettings
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
 from n3.policy import ResolverPolicy
-from n3.receiver import decide, pool
-from n3.resolver import Resolver
+from n3.reader import Learning
+from n3.receiver import Receiver, SenderTable, decide, pool
+from n3.resolver import NO_DECISION, Resolver, ResolverParts
 from n3.rhythm import NodeCard, parse_heartbeat
 from n3.runtime import SENT_NOTHING, SENT_PORTS, VALID_PEER, NodeRuntime
 from n3.sim import same_kind
-from tests.helpers import PEERS, SENDER, steady
+from tests.helpers import PEERS, SENDER, bank_demo, light, steady
 from tests.test_plugin_conv import smooth_images
 from tests.test_resolver import codes_of, resolver_parts
 
@@ -98,3 +101,65 @@ def test_a_device_refuses_two_senders_with_one_id_and_inputs_for_nobody():
     with pytest.raises(ValueError):
         device.step({})                                                      # node 1 has no input
     assert device.rhythm.ticks == 0
+
+
+# --- the night: health and the readers (16g) ------------------------------------------------------------------------
+
+LEFT, RIGHT, READER = (4, 5), (6, 7), 21
+
+
+def light_pair(senders):
+    """Two leaky-bank light nodes on one sensor: the quicker bank and the slower (bank_demo's shadow)."""
+    quick = replace(bank_demo()[0], head=None, canaries=None, shadow=None)
+    slow = replace(quick, front=bank_demo()[0].shadow)
+    return [replace(p, policy=replace(p.policy, sender_id=s)) for p, s in zip((quick, slow), senders)]
+
+
+def light_device(day_ticks, commissioning_nights=1):
+    """The demo's device: two light sensors, each read by two nodes, and a natural reader hearing all four."""
+    nodes = [NodeRuntime(p) for p in light_pair(LEFT) + light_pair(RIGHT)]
+    tables = tuple(SenderTable(n.parts.policy.sender_id, g, *table_of(n.parts.calibration)) for g, n in enumerate(nodes))
+    units = sum(len(t.gain) for t in tables)
+    reader = Resolver(ResolverParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+                                    ResolverPolicy(READER, 1, 20, 20), Learning.natural()))
+    inputs = {**dict.fromkeys(LEFT, "left"), **dict.fromkeys(RIGHT, "right")}
+    return Device(DEVICE, nodes, [reader], HealthSettings(inputs, day_ticks, commissioning_nights)), reader
+
+
+def live_day(device, reader, day, ticks, dead=()):
+    """One day of both sensors (the right one 20 ticks behind); the LED on when the left is dim, a press on every
+    seventh tick the reader is wrong. A dead sensor reads one value."""
+    left, right = light(ticks, seed=day), light(ticks + 20, seed=100 + day)[20:]
+    for t in range(ticks):
+        frames = {"left": left[t], "right": np.full((1, 1), 120, np.uint8) if "right" in dead else right[t]}
+        device.step({s: frames["left" if s in LEFT else "right"] for s in LEFT + RIGHT})
+        if reader.decision not in (NO_DECISION, int(left[t, 0, 0] < 120)) and t % 7 == 0:
+            reader.wrong()
+
+
+def test_at_night_a_device_names_a_dead_sensor_mutes_its_nodes_in_its_readers_and_refits_them():
+    device, reader = light_device(600)
+    reports = []
+    for day in range(3):
+        live_day(device, reader, day, 600, dead=("right",) if day == 2 else ())
+        reports.append(device.night())
+    assert [r.named for r in reports] == [[], [], ["right"]] and reports[2].muted == list(RIGHT)
+    assert reader.muted == set(RIGHT)
+    right = slice(reader.parts.receiver.weights.shape[0] // 2, None)
+    assert not reader.readout.weights[right].any() and reader.readout.weights[:right.start].any()
+
+
+def test_without_health_the_night_refits_the_natural_readers_alone():
+    device, reader = light_device(600)
+    device.health = None
+    live_day(device, reader, 0, 300)
+    before = reader.readout.weights.copy()
+    assert device.night() is None and np.array_equal(reader.readout.weights, before)
+
+
+def test_health_settings_name_an_input_for_each_node_and_nothing_else():
+    nodes = [NodeRuntime(p) for p in light_pair(LEFT)]
+    with pytest.raises(ValueError, match="input"):
+        Device(DEVICE, nodes, health=HealthSettings({LEFT[0]: "left"}, 600, 1))
+    with pytest.raises(ValueError, match="input"):
+        Device(DEVICE, nodes, health=HealthSettings({**dict.fromkeys(LEFT, "left"), 9: "left"}, 600, 1))

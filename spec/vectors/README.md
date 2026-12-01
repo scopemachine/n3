@@ -182,3 +182,22 @@ outputs and the readout).
 | `out.bin` | uint8 | 600 × 140 | As in reader_v1 |
 | `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |
 | `readout.bin` | int32 | 600 × 34 | After the tick: the weights (features × classes, row by row), then the biases |
+
+## health_v1
+
+Health on the device (`arithmetic.md`, 16g): the demo's device, two light sensors (inputs 0 and 1), each read by a
+quicker and a slower leaky-bank node without a head (senders 4 and 6: node_state_v1's bank; 5 and 7: its shadow's).
+Days of 600 ticks, two nights of commissioning. The second sensor sticks (reads 128) on day 2 and is named and muted
+that night; the first sticks on days 3 and 4 as well: its quicker node's slower means still settle on the first of
+them, so one node is damaged and reported alone; the second night both are, and the first sensor is named but not
+muted, since nobody would be heard. Two good days hear the second sensor again (night 6), and day 7 is half a day,
+so nobody is scored. The set checks the score's arithmetic alone: the codes are given, not the nodes.
+
+Given: `ops.bin`, `codes.bin`. Settings: `nodes` = [[sender, input, units], ...] in sender-id order (8 units each),
+`day_ticks` = 600, `commissioning_nights` = 2. Kind: `health`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `ops.bin` | uint8 | 4508 | 0: a tick, whose codes the event's row holds; 7: a night (its row is zeros) |
+| `codes.bin` | int16 | 4508 × 4 × 8 | Per node, its z codes of the tick (`arithmetic.md`, section 7) |
+| `report.bin` | int32 | 8 × 4 × 6 | Per night and node: worth, r2(p → y), r2(o → y) (Q16), baseline, severity, flags; -1 for none. Flags: 1 flagged, 2 damaged, 4 muted (after the night), 8 its input named tonight, 16 muted tonight, 32 heard again tonight |

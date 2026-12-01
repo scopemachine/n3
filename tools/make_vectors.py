@@ -34,7 +34,7 @@ from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
 from n3.calibration import publish, table_of
 from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, OP_WRONG,
-                            heard_messages, liveness_events,
+                            DAMAGED, FLAGGED, MUTED, NAMED, heard_messages, liveness_events, run_health,
                             run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
 from n3.plugins import leaky_bank
@@ -482,6 +482,62 @@ def natural_set():
     assert 0 < presses and taken_up and back and right[-third:].mean() >= 0.8
 
 
+# --- health on the device (arithmetic.md, 16g) ----------------------------------------------------------------------
+
+HEALTH_DAY, HEALTH_COMMISSIONING = 600, 2
+HEALTH_NODES = [(4, 0, "quick"), (5, 0, "slow"), (6, 1, "quick"), (7, 1, "slow")]   # sender, input (sensor), bank
+HEALTH_DEAD = {2: (1,), 3: (0, 1), 4: (0, 1)}                                          # day -> the inputs stuck
+HEALTH_DAYS, HEALTH_SHORT = 8, 7                                                     # the last day: half as long
+
+
+def health_set():
+    """The demo's device: two light sensors, each read by a quicker and a slower leaky-bank node. Two nights of
+    commissioning; the second sensor sticks on day 2 (named and muted) and the first on days 3 and 4 too (its slower
+    means still settle on its first day; named the second night, not muted: nobody would be heard); then two good days
+    hear the second again, and a half day scores nothing."""
+    rng = np.random.default_rng(12)
+    experience = light(EXPERIENCE, rng)
+    banks = {"quick": STATE_SHIFTS, "slow": STATE_SHADOW}
+    built = {name: build_node(bank, leaky_bank.port_segments(bank), experience) for name, bank in
+             ((name, make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*shifts))) for name, shifts in banks.items())}
+    nodes = [NodeRuntime(assemble_node(built[bank], experience, None, sender, SENDER_NODE, alarm=NODE_ALARM))
+             for sender, _, bank in HEALTH_NODES]
+    units = max(n.units for n in nodes)
+    ops, codes = [], []
+    for day in range(HEALTH_DAYS):
+        ticks = HEALTH_DAY // 2 if day == HEALTH_SHORT else HEALTH_DAY
+        sensors = [light(ticks, rng) for _ in range(2)]
+        for t in range(ticks):
+            row = np.zeros((len(nodes), units), np.int64)
+            for k, (node, (_, source, _)) in enumerate(zip(nodes, HEALTH_NODES)):
+                frame = np.full((1, 1), 128, np.uint8) if source in HEALTH_DEAD.get(day, ()) else sensors[source][t]
+                node.sense(frame)
+                row[k, :node.units] = node.code
+                node.listen()
+                node.finish()
+            ops.append(0)
+            codes.append(row)
+        ops.append(OP_NIGHT)
+        codes.append(np.zeros((len(nodes), units), np.int64))
+    given = {"ops": np.array(ops, np.uint8), "codes": np.array(codes)}
+    settings = {"nodes": [[s, source, n.units] for (s, source, _), n in zip(HEALTH_NODES, nodes)],
+                "day_ticks": HEALTH_DAY, "commissioning_nights": HEALTH_COMMISSIONING}
+    write_vectors(OUT / "health_v1", "health", given, settings, provenance=provenance(
+        data="procedural (tools/make_vectors.py, light)",
+        health=f"arithmetic.md 16g on a day of {HEALTH_DAY} ticks, {HEALTH_COMMISSIONING} nights of commissioning",
+        node=f"four leaky-bank light nodes without a head (senders 4-7; 4 and 6 node_state_v1's bank, 5 and 7 its "
+             f"shadow's), two to a sensor (inputs 0 and 1); a stuck sensor reads 128: {HEALTH_DEAD}; day "
+             f"{HEALTH_SHORT} is {HEALTH_DAY // 2} ticks"))
+    report = run_health({}, given, settings)["report"]
+    flags = report[..., 5]
+    named = [sorted({source for (_, source, _), f in zip(HEALTH_NODES, night) if f & NAMED}) for night in flags]
+    muted = [[s for (s, _, _), f in zip(HEALTH_NODES, night) if f & MUTED] for night in flags]
+    redundant = int((((flags & FLAGGED) > 0) & ((flags & DAMAGED) == 0)).sum())
+    print(f"health_v1: {len(ops)} events; named {named}; muted {muted}; flagged without damage {redundant}", flush=True)
+    assert named == [[], [], [1], [], [0], [], [], []] and muted[4] == [6, 7]
+    assert muted[5] == [6, 7] and muted[6] == [] and (report[HEALTH_SHORT, :, 0] == -1).all()
+
+
 if __name__ == "__main__":
     images, sounds = data.images(), data.sound()
     slice_set(images)
@@ -492,3 +548,4 @@ if __name__ == "__main__":
     node_state_set()
     reader_set()
     natural_set()
+    health_set()

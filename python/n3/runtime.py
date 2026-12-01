@@ -340,6 +340,15 @@ class NodeRuntime:
         self._tick = _Tick(z, Report(cls, confidence, sent, 0, fired, score, 0, 0, b"", out))
         return out
 
+    @property
+    def code(self):
+        """This tick's z codes (section 7), between `sense` and `finish`."""
+        return self._tick.z
+
+    @property
+    def units(self):
+        return len(self.table.gain)
+
     def listen(self, heard=()):
         """Step 5: the messages heard this tick update the kept peer messages; peer deviation (on ticks with a ports
         message, over the kept messages) and cross-modal distance (when the partner is heard), each against the closer

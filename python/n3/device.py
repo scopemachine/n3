@@ -3,9 +3,11 @@ nodes and resolvers, each with its own sender id, on one tick of its Rhythm Mach
 (a resolver hears its device's nodes the same tick, everything else the next); and sends one heartbeat for all.
 
 A tick runs in two phases, `sense` and `finish` (`step` runs both): the nodes' ports messages are known after
-`sense`, so a simulation can deliver them to other devices in the same tick, as NodeRuntime's phases allow."""
+`sense`, so a simulation can deliver them to other devices in the same tick, as NodeRuntime's phases allow. Its
+`night` scores its nodes, mutes a dead sensor's in its resolvers and refits its natural readers (section 16g)."""
 from dataclasses import dataclass
 
+from n3.health import Health
 from n3.message import SENDER_RESOLVER
 from n3.rhythm import RhythmMachine
 
@@ -20,8 +22,8 @@ class DeviceTick:
 
 
 class Device:
-    def __init__(self, device_id, nodes=(), resolvers=()):
-        """nodes: NodeRuntime instances; resolvers: Resolver instances."""
+    def __init__(self, device_id, nodes=(), resolvers=(), health=None):
+        """nodes: NodeRuntime instances; resolvers: Resolver instances; health: HealthSettings, or None for none."""
         ids = [c.parts.policy.sender_id for c in (*nodes, *resolvers)]
         if len(set(ids)) != len(ids) or device_id in ids:
             raise ValueError("every sender on a device, and the device, has its own sender id")
@@ -35,6 +37,13 @@ class Device:
         heartbeat_ticks, _, period = rhythms[0]                 # the quickest rhythm it hosts
         self.rhythm = RhythmMachine(device_id, heartbeat_ticks, period, hosted)
         self._local, self._ports = [], None                     # (sender, bytes) sent the tick before; this tick's ports
+        self.health = None if health is None else self._health(health)
+
+    def _health(self, settings):
+        if set(settings.inputs) != set(self.nodes):
+            raise ValueError(f"health names an input for each node: {sorted(self.nodes)}")
+        return Health([(s, settings.inputs[s], n.units) for s, n in self.nodes.items()], settings.day_ticks,
+                      settings.commissioning_nights)
 
     @property
     def device_id(self):
@@ -48,6 +57,8 @@ class Device:
             node.check_frame(inputs[s])                         # refused before anything changes
         self.rhythm.tick()
         self._ports = {s: node.sense(inputs[s]) for s, node in self.nodes.items()}
+        if self.health is not None:
+            self.health.observe({s: node.code for s, node in self.nodes.items()})
         return [p for p in self._ports.values() if p]
 
     def finish(self, heard=()):
@@ -79,6 +90,20 @@ class Device:
     def step(self, inputs, heard=()):
         self.sense(inputs)
         return self.finish(heard)
+
+    def night(self):
+        """Health's night, its mutes and unmutes in every resolver that hears those senders, then each natural reader's
+        refit (section 16g). Returns health's report, or None without health."""
+        report = None if self.health is None else self.health.night()
+        for resolver in self.resolvers.values():
+            if report is not None:
+                for s in (s for s in report.muted if resolver.hears(s)):
+                    resolver.mute(s)
+                for s in (s for s in report.unmuted if resolver.hears(s)):
+                    resolver.unmute(s)
+            if resolver.learns_naturally:
+                resolver.night()
+        return report
 
     def publish_calibration(self, node_id):
         """A node's calibration update (protocol.md, section 7): its fragments, which count as the node speaking."""

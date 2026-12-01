@@ -1,0 +1,440 @@
+/* Health on the device: the nightly score, the report and the mute (spec/arithmetic.md, section 16g;
+ * python/n3/health.py). Symmetric matrices are kept by their upper triangle; L, below the diagonal, by the same index. */
+#include <string.h>
+
+#include "n3_internal.h"
+
+#define HEALTH_MARK 0x6E33EA17u
+#define PRUNE 3277 /* 0.05 in Q16 */
+#define GROW 6554  /* 0.1 in Q16 */
+#define N_MIN 250
+#define N_LIMIT (1u << 24)
+#define RIDGE 10486 /* R: 0.01 x 64^2 x 2^8 */
+#define L_LIMIT (1LL << 28)
+#define Z_LIMIT 511
+#define RELATIONS 2
+#define ONE 65536
+#define ONE_Q (1LL << 20)
+
+/* The sums one r2 reads: x (own: the previous code; others: theirs) against y, of one half. */
+typedef struct {
+    uint32_t n;
+    const int64_t *sy, *sx, *sxx, *sxy;
+    int64_t syy;
+} sums_t;
+
+static sums_t own_sums(const n3_health_half_t *h)
+{
+    sums_t s = {h->n, h->sy, h->sp, h->spp, h->spy, h->syy};
+    return s;
+}
+
+static sums_t others_sums(const n3_health_half_t *h)
+{
+    sums_t s = {h->n, h->sy, h->so, h->soo, h->soy, h->syy};
+    return s;
+}
+
+static int64_t mean(int64_t total, uint32_t n)
+{
+    return n3_rdiv(total * 256, n);
+}
+
+static int64_t product(int64_t a, int64_t b) /* of two means, back in 2^-8 */
+{
+    return n3_rdiv(a * b, 256);
+}
+
+static int64_t entry(const int64_t *upper, uint16_t k, uint16_t l, uint16_t d)
+{
+    return upper[k <= l ? n3_pair(k, l, d) : n3_pair(l, k, d)];
+}
+
+int n3_health_start(n3_health_t *health, uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs,
+                    const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights)
+{
+    uint8_t k, j;
+    if (health == NULL || senders == NULL || inputs == NULL || units == NULL || n_nodes == 0 || day_ticks < 2) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (n_nodes > N3_MAX_HEALTH_NODES || commissioning_nights > N3_MAX_COMMISSIONING) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    for (k = 0; k < n_nodes; k++) {
+        if (units[k] == 0 || (k > 0 && senders[k] <= senders[k - 1u])) {
+            return N3_ERR_ARGUMENT;
+        }
+    }
+    memset(health, 0, sizeof *health);
+    for (k = 0; k < n_nodes; k++) {
+        n3_health_node_t *node = &health->nodes[k];
+        uint8_t relations = 0, others_units = 0;
+        if (units[k] > N3_MAX_HEALTH_UNITS) {
+            return N3_ERR_UNSUPPORTED;
+        }
+        node->sender = senders[k];
+        node->input = inputs[k];
+        node->units = units[k];
+        for (j = 0; j < n_nodes; j++) { /* mates, and the lowest ids of other inputs: in id order, as the nodes are */
+            const int mate = j != k && inputs[j] == inputs[k];
+            const int relation = inputs[j] != inputs[k] && relations < RELATIONS;
+            relations = (uint8_t)(relations + relation);
+            if (mate || relation) {
+                if (others_units + units[j] > N3_MAX_HEALTH_OTHERS) {
+                    return N3_ERR_UNSUPPORTED;
+                }
+                node->others[node->n_others++] = j;
+                others_units = (uint8_t)(others_units + units[j]);
+            }
+        }
+        node->others_units = others_units;
+    }
+    health->n_nodes = n_nodes;
+    health->day_ticks = day_ticks;
+    health->commissioning = commissioning_nights;
+    health->mark = HEALTH_MARK;
+    return N3_OK;
+}
+
+static int usable(const n3_health_t *health)
+{
+    if (health == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    return health->mark == HEALTH_MARK && health->n_nodes > 0 && health->n_nodes <= N3_MAX_HEALTH_NODES ? N3_OK
+                                                                                                    : N3_ERR_STATE;
+}
+
+static void add(const n3_health_t *health, n3_health_node_t *node, n3_health_half_t *half,
+                const int16_t *const *codes, uint8_t k)
+{
+    const int16_t *y = codes[k];
+    int16_t x[N3_MAX_HEALTH_OTHERS];
+    uint16_t i, l, u, at = 0;
+    uint8_t o;
+    if (half->n >= N_LIMIT) {
+        return;
+    }
+    half->n++;
+    for (u = 0; u < node->units; u++) {
+        half->sy[u] += y[u];
+        half->syy += (int64_t)y[u] * y[u];
+    }
+    for (i = 0; i < node->units; i++) {
+        half->sp[i] += node->prev[i];
+        for (l = i; l < node->units; l++) {
+            half->spp[n3_pair(i, l, node->units)] += (int64_t)node->prev[i] * node->prev[l];
+        }
+        for (u = 0; u < node->units; u++) {
+            half->spy[(size_t)i * node->units + u] += (int64_t)node->prev[i] * y[u];
+        }
+    }
+    for (o = 0; o < node->n_others; o++) {
+        const n3_health_node_t *other = &health->nodes[node->others[o]];
+        memcpy(x + at, codes[node->others[o]], other->units * sizeof(int16_t));
+        at = (uint16_t)(at + other->units);
+    }
+    for (i = 0; i < node->others_units; i++) {
+        half->so[i] += x[i];
+        for (l = i; l < node->others_units; l++) {
+            half->soo[n3_pair(i, l, node->others_units)] += (int64_t)x[i] * x[l];
+        }
+        for (u = 0; u < node->units; u++) {
+            half->soy[(size_t)i * node->units + u] += (int64_t)x[i] * y[u];
+        }
+    }
+}
+
+int n3_health_observe(n3_health_t *health, const int16_t *const *codes)
+{
+    const int status = usable(health);
+    uint8_t k;
+    uint16_t u;
+    if (status != N3_OK || codes == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    for (k = 0; k < health->n_nodes; k++) { /* refused before anything changes */
+        if (codes[k] == NULL) {
+            return N3_ERR_ARGUMENT;
+        }
+        for (u = 0; u < health->nodes[k].units; u++) {
+            if (codes[k][u] > Z_LIMIT || codes[k][u] < -Z_LIMIT) {
+                return N3_ERR_ARGUMENT;
+            }
+        }
+    }
+    for (k = 0; k < health->n_nodes && health->has_prev; k++) {
+        n3_health_node_t *node = &health->nodes[k];
+        add(health, node, &node->half[2u * health->tick < health->day_ticks ? 0 : 1], codes, k);
+    }
+    for (k = 0; k < health->n_nodes; k++) {
+        memcpy(health->nodes[k].prev, codes[k], health->nodes[k].units * sizeof(int16_t));
+    }
+    health->has_prev = 1;
+    health->tick += health->tick < UINT32_MAX;
+    return N3_OK;
+}
+
+/* A = L D L^T over d unknowns; 0 when a pivot falls below R / 2 or a factor reaches its limit. */
+static int factor(uint16_t d, n3_health_work_t *work)
+{
+    uint16_t i, j, k;
+    for (j = 0; j < d; j++) {
+        int64_t acc = work->a[n3_pair(j, j, d)];
+        for (k = 0; k < j; k++) {
+            work->v[k] = n3_rdiv((int64_t)work->l[n3_pair(k, j, d)] * work->pivot[k], ONE_Q);
+            acc -= n3_rdiv((int64_t)work->l[n3_pair(k, j, d)] * work->v[k], ONE_Q);
+        }
+        work->pivot[j] = acc;
+        if (acc < RIDGE / 2) {
+            return 0;
+        }
+        for (i = (uint16_t)(j + 1u); i < d; i++) {
+            int64_t e = work->a[n3_pair(j, i, d)];
+            for (k = 0; k < j; k++) {
+                e -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->v[k], ONE_Q);
+            }
+            e = n3_rdiv(e * ONE_Q, work->pivot[j]);
+            if (e >= L_LIMIT || e <= -L_LIMIT) {
+                return 0;
+            }
+            work->l[n3_pair(j, i, d)] = (int32_t)e;
+        }
+    }
+    return 1;
+}
+
+/* The fit half's ridge: W (Q16, d x units) into work->w; 0 when the factorisation is refused. */
+static int fit(const sums_t *f, uint16_t d, uint16_t units, n3_health_work_t *work)
+{
+    uint16_t i, k, l, u;
+    for (k = 0; k < d; k++) {
+        work->mx[k] = mean(f->sx[k], f->n);
+    }
+    for (k = 0; k < d; k++) {
+        for (l = k; l < d; l++) {
+            work->a[n3_pair(k, l, d)] = mean(f->sxx[n3_pair(k, l, d)], f->n) - product(work->mx[k], work->mx[l]);
+        }
+        work->a[n3_pair(k, k, d)] += RIDGE;
+    }
+    if (!factor(d, work)) {
+        return 0;
+    }
+    for (u = 0; u < units; u++) {
+        for (i = 0; i < d; i++) {
+            int64_t z = (mean(f->sxy[(size_t)i * units + u], f->n) - product(work->mx[i], work->my[u])) * 64;
+            for (k = 0; k < i; k++) {
+                z -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->w[(size_t)k * units + u], ONE_Q);
+            }
+            work->w[(size_t)i * units + u] = z;
+        }
+        for (i = 0; i < d; i++) {
+            work->w[(size_t)i * units + u] = n3_rdiv(work->w[(size_t)i * units + u] * 1024, work->pivot[i]);
+        }
+        for (i = d; i-- > 0;) {
+            for (k = (uint16_t)(i + 1u); k < d; k++) {
+                work->w[(size_t)i * units + u] -=
+                    n3_rdiv((int64_t)work->l[n3_pair(i, k, d)] * work->w[(size_t)k * units + u], ONE_Q);
+            }
+        }
+    }
+    return 1;
+}
+
+/* R² of y from x (Q16), fitted on one half's sums and scored on the other's; both halves hold N_MIN ticks. */
+static int32_t r2(const sums_t *f, const sums_t *s, uint16_t d, uint16_t units, n3_health_work_t *work)
+{
+    const int64_t eyy = mean(s->syy, s->n);
+    int64_t total = eyy, y_about_fit = eyy, residual, ratio;
+    uint16_t k, l, u;
+    for (u = 0; u < units; u++) {
+        work->ey[u] = mean(s->sy[u], s->n);
+        work->my[u] = mean(f->sy[u], f->n);
+        total -= product(work->ey[u], work->ey[u]);
+        y_about_fit += -2 * product(work->my[u], work->ey[u]) + product(work->my[u], work->my[u]);
+    }
+    if (total <= 0 || d == 0 || !fit(f, d, units, work)) {
+        return 0;
+    }
+    for (k = 0; k < d; k++) {
+        work->ex[k] = mean(s->sx[k], s->n);
+    }
+    residual = y_about_fit;
+    for (k = 0; k < d; k++) {
+        int64_t v[N3_MAX_HEALTH_UNITS] = {0};
+        for (l = 0; l < d; l++) {
+            const int64_t h = mean(entry(s->sxx, k, l, d), s->n) - product(work->mx[k], work->ex[l]) -
+                              product(work->mx[l], work->ex[k]) + product(work->mx[k], work->mx[l]);
+            for (u = 0; u < units; u++) {
+                v[u] += n3_rdiv(h * work->w[(size_t)l * units + u], ONE);
+            }
+        }
+        for (u = 0; u < units; u++) {
+            const int64_t w = work->w[(size_t)k * units + u];
+            const int64_t j = mean(s->sxy[(size_t)k * units + u], s->n) - product(work->mx[k], work->ey[u]) -
+                              product(work->my[u], work->ex[k]) + product(work->mx[k], work->my[u]);
+            residual += -2 * n3_rdiv(w * j, ONE) + n3_rdiv(w * v[u], ONE);
+        }
+    }
+    ratio = ONE - n3_rdiv(residual * ONE, total);
+    return (int32_t)(ratio < 0 ? 0 : ratio > ONE ? ONE : ratio);
+}
+
+static void score(const n3_health_node_t *node, n3_health_work_t *work, n3_health_line_t *line)
+{
+    const n3_health_half_t *f = &node->half[0], *s = &node->half[1];
+    sums_t fit_own, score_own, fit_others, score_others;
+    line->worth = line->inward = line->between = N3_HEALTH_NONE;
+    if (f->n < N_MIN || s->n < N_MIN) {
+        return;
+    }
+    fit_own = own_sums(f);
+    score_own = own_sums(s);
+    fit_others = others_sums(f);
+    score_others = others_sums(s);
+    line->inward = r2(&fit_own, &score_own, node->units, node->units, work);
+    line->between = node->others_units ? r2(&fit_others, &score_others, node->others_units, node->units, work) : 0;
+    line->worth = (int32_t)n3_rdiv((int64_t)line->inward * (ONE - line->between), ONE);
+}
+
+static int first_of_input(const n3_health_t *health, uint8_t k)
+{
+    uint8_t j;
+    for (j = 0; j < k; j++) {
+        if (health->nodes[j].input == health->nodes[k].input) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Each input with two or more damaged nodes is named; its nodes are muted unless nobody would be heard. */
+static void mute(n3_health_t *health, const n3_health_work_t *work, n3_health_report_t *report)
+{
+    uint8_t k, j;
+    for (k = 0; k < health->n_nodes; k++) {
+        const uint8_t input = health->nodes[k].input;
+        uint8_t damaged = 0, heard_after = 0;
+        if (!first_of_input(health, k)) {
+            continue;
+        }
+        for (j = 0; j < health->n_nodes; j++) {
+            damaged = (uint8_t)(damaged + (health->nodes[j].input == input && work->damaged[j]));
+            heard_after |= health->nodes[j].input != input && !health->nodes[j].muted;
+        }
+        if (damaged < 2) {
+            continue;
+        }
+        for (j = 0; j < health->n_nodes; j++) {
+            if (health->nodes[j].input != input) {
+                continue;
+            }
+            report->nodes[j].flags |= N3_HEALTH_NAMED;
+            if (heard_after && !health->nodes[j].muted) {
+                health->nodes[j].muted = 1;
+                report->nodes[j].flags |= N3_HEALTH_MUTED_TONIGHT;
+            }
+        }
+    }
+}
+
+static void reinstate(n3_health_t *health, n3_health_report_t *report)
+{
+    uint8_t k;
+    for (k = 0; k < health->n_nodes; k++) {
+        n3_health_node_t *node = &health->nodes[k];
+        const n3_health_line_t *line = &report->nodes[k];
+        int good;
+        if (!node->muted || (line->flags & N3_HEALTH_MUTED_TONIGHT)) {
+            continue;
+        }
+        good = line->worth > 0 && line->inward >= PRUNE &&
+               (node->has_baseline ? 2 * (int64_t)line->worth >= node->baseline : line->worth >= GROW);
+        node->good_nights = good ? (uint8_t)(node->good_nights + 1u) : 0;
+        if (node->good_nights >= 2) {
+            node->good_nights = 0;
+            node->muted = 0;
+            report->nodes[k].flags |= N3_HEALTH_UNMUTED_TONIGHT;
+        }
+    }
+}
+
+static int32_t lower_median(const int32_t *values, uint8_t n)
+{
+    int32_t sorted[N3_MAX_COMMISSIONING];
+    uint8_t i, j;
+    for (i = 0; i < n; i++) {
+        const int32_t v = values[i];
+        for (j = i; j > 0 && sorted[j - 1u] > v; j--) {
+            sorted[j] = sorted[j - 1u];
+        }
+        sorted[j] = v;
+    }
+    return sorted[(n - 1u) / 2u];
+}
+
+/* What the night keeps: each scored worth, the commissioning's record and, on its last night, the baseline. */
+static void remember(n3_health_t *health, const n3_health_report_t *report)
+{
+    const int commissioning = health->nights < health->commissioning;
+    uint8_t k;
+    for (k = 0; k < health->n_nodes; k++) {
+        n3_health_node_t *node = &health->nodes[k];
+        const int32_t worth = report->nodes[k].worth;
+        if (worth != N3_HEALTH_NONE) {
+            node->last_worth = worth;
+            node->has_last = 1;
+            if (commissioning) {
+                node->commissioned[node->n_commissioned++] = worth;
+            }
+        }
+        if (commissioning && health->nights + 1u == health->commissioning && node->n_commissioned > 0) {
+            node->baseline = lower_median(node->commissioned, node->n_commissioned);
+            node->has_baseline = 1;
+        }
+    }
+}
+
+int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_report_t *report)
+{
+    const int status = usable(health);
+    uint8_t k;
+    if (status != N3_OK || work == NULL || report == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    memset(report, 0, sizeof *report);
+    report->n_nodes = health->n_nodes;
+    for (k = 0; k < health->n_nodes; k++) {
+        const n3_health_node_t *node = &health->nodes[k];
+        n3_health_line_t *line = &report->nodes[k];
+        int scored, low_twice, flagged;
+        score(node, work, line);
+        scored = line->worth != N3_HEALTH_NONE;
+        low_twice = scored && line->worth < PRUNE && node->has_last && node->last_worth < PRUNE;
+        flagged = !node->muted && scored && (line->worth == 0 || low_twice);
+        line->sender = node->sender;
+        line->input = node->input;
+        work->damaged[k] = (uint8_t)(flagged && line->inward < PRUNE);
+        line->flags = (uint8_t)((flagged ? N3_HEALTH_FLAGGED : 0) | (work->damaged[k] ? N3_HEALTH_DAMAGED : 0));
+    }
+    mute(health, work, report);
+    reinstate(health, report);
+    remember(health, report);
+    for (k = 0; k < health->n_nodes; k++) {
+        n3_health_node_t *node = &health->nodes[k];
+        n3_health_line_t *line = &report->nodes[k];
+        line->flags |= node->muted ? N3_HEALTH_MUTED : 0;
+        line->baseline = node->has_baseline ? node->baseline : N3_HEALTH_NONE;
+        line->severity = N3_HEALTH_NONE;
+        if (node->has_baseline && line->worth != N3_HEALTH_NONE) {
+            const int64_t fall = node->baseline == 0 ? 0 : n3_rdiv((int64_t)(node->baseline - line->worth) * 256,
+                                                                    node->baseline);
+            line->severity = (int32_t)(fall < 0 ? 0 : fall > 255 ? 255 : fall);
+        }
+        memset(node->half, 0, sizeof node->half);
+    }
+    health->nights += health->nights < UINT32_MAX;
+    health->tick = 0;
+    health->has_prev = 0;
+    return N3_OK;
+}

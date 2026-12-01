@@ -6,6 +6,7 @@ runtime that reproduces the files has matched it at every step.
   node      a node's ticks on a device of its own: what it sends, what its checks say, its node card
   resolver  a resolver's ticks on a device of its own: its decisions, its role, its card
   liveness  arrivals -> who is suspected, and whether it looks like the link
+  health    a device's nodes' codes and its nights -> the night's report on each node
 """
 import hashlib
 import json
@@ -21,6 +22,7 @@ from n3.liveness import Liveness
 from n3.message import KIND_CALIBRATION, KIND_PORTS, SENDER_NODE, Header, build_message, encode_codes, parse_message
 from n3.receiver import SenderTable, decide, pool
 from n3.device import Device
+from n3.health import Health
 from n3.resolver import REPORT_BYTES as RESOLVER_REPORT_BYTES, Resolver, from_bundle as resolver_from_bundle
 from n3.runtime import REPORT_BYTES, NodeRuntime, from_bundle
 import n3.plugins  # noqa: F401  (the standard front plug-ins the vectors use)
@@ -169,6 +171,36 @@ def run_liveness(bundles, given, settings):
     return {"state": np.array(state)}
 
 
+HEALTH_FIELDS = 6                              # health: worth, inward, between, baseline, severity, flags; -1 = none
+FLAGGED, DAMAGED, MUTED, NAMED, MUTED_TONIGHT, UNMUTED_TONIGHT = 1, 2, 4, 8, 16, 32
+
+
+def run_health(bundles, given, settings):
+    """codes: (events, nodes, units) int16, a node's first `units` entries its z; ops: (events,) OP_STEP observes the
+    event's codes, OP_NIGHT is a night. Settings: nodes [[sender, input, units]], day_ticks, commissioning_nights."""
+    nodes = [tuple(n) for n in settings["nodes"]]
+    health, report = Health(nodes, settings["day_ticks"], settings["commissioning_nights"]), []
+    for op, codes in zip(given["ops"], given["codes"]):
+        if op == OP_NIGHT:
+            report.append(_health_lines(health.night()))
+        else:
+            health.observe({s: codes[k, :u] for k, (s, _, u) in enumerate(nodes)})
+    return {"report": np.array(report, np.int64).reshape(len(report), len(nodes), HEALTH_FIELDS)}
+
+
+def _none(value):
+    return -1 if value is None else value
+
+
+def _health_lines(night):
+    lines = []
+    for n in night.nodes:
+        flags = (FLAGGED * n.flagged | DAMAGED * n.damaged | MUTED * n.muted | NAMED * (n.input in night.named)
+                 | MUTED_TONIGHT * (n.sender in night.muted) | UNMUTED_TONIGHT * (n.sender in night.unmuted))
+        lines.append([_none(n.worth), _none(n.inward), _none(n.between), _none(n.baseline), _none(n.severity), flags])
+    return lines
+
+
 # --- writing and checking ----------------------------------------------------------------------------------------
 
 # kind -> (run, dtypes of the given arrays, dtypes of the outputs)
@@ -178,7 +210,8 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
          "node": (run_node, {"inputs": "u1", "ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
          "resolver": (run_resolver, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
          "natural": (run_resolver, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1", "readout": "<i4"}),
-         "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"})}
+         "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"}),
+         "health": (run_health, {"ops": "u1", "codes": "<i2"}, {"report": "<i4"})}
 assert REPORT_BYTES % 4 == 0 and RESOLVER_REPORT_BYTES % 4 == 0
 
 

@@ -634,6 +634,74 @@ decides as the float ridge on 99.7-100 % of moments, logits within 0.5 % (the in
 05). Its price: d^3 / 6 multiply-adds a refit (about 46,000 for 64 features), and for the kept statistics
 classes × (d (d + 1) / 2 + d) int64 and a count (17.7 KB a class for 64 features).
 
+## 16g. Health on the device: the nightly score, the report and the mute *(experimental)*
+
+A device scores every node it hosts each night on the codes the node publishes (decision 34), names a dead sensor and
+mutes its nodes, and reinstates them when they score again; its readers take the mute up (16f).
+
+**What is scored.** Each tick, each hosted node's z codes (section 7 through its own table: |z| ≤ 511, 1/64 of a
+standard deviation; a code beyond it is refused with nothing changed). A node's **mates** are the device's other nodes of the same input (a sensor); its **relations**
+are the two nodes of other inputs with the lowest sender ids on the device (fewer when there are fewer). Its
+**others** are its mates and relations, their codes concatenated in sender-id order: K units, at most 64.
+
+**The day and its halves.** The day runs from one night to the next; it is D ticks long, a deployment's day (86,400 s)
+over its tick unless set otherwise. A tick of the day is in the **fit** half while fewer than D / 2 ticks of the day
+have passed, and in the **score** half after. The day's first tick has no previous code and is not counted.
+
+**Running sums**, per node and half (int64; n at most 2^24 a half): the count n; for its own code y (U units) the sums
+Σ y and Σ ‖y‖²; for the previous tick's own code p: Σ p, Σ p p^T and Σ p y^T; for the others' codes o: Σ o, Σ o o^T
+and Σ o y^T. Every product is below 2^18, every sum below 2^42; a half at 2^24 ticks counts no more.
+
+**R² of y from x** (x = p, or x = o) from the two halves' sums, in 2^-8 of z² (means of products) and 2^-8 of z
+(means), each `rdiv(sum × 2^8, n)`; a half with fewer than N_MIN = 250 ticks gives no score that night:
+
+```
+fit:    mx, my        the fit half's means of x and y
+        A[k][l] = E_f[x_k x_l] − rdiv(mx_k × mx_l, 2^8) + R × [k = l]          R = 10486 (0.01 × 64^2 × 2^8)
+        G[k][u] = E_f[x_k y_u] − rdiv(mx_k × my_u, 2^8)
+        A = L D L^T (16f's factorisation, without a bias: refused at a pivot below R / 2 or at |L| ≥ 2^28: r2 = 0)
+        per u: z[i] = G[i][u] × 2^6 − Σ k < i rdiv(L[i][k] × z[k], 2^20);  w[i] = rdiv(z[i] × 2^10, D[i]);
+               W[i][u] = w[i] − Σ k > i rdiv(L[k][i] × W[k][u], 2^20)                     (W in Q16)
+score:  ex, ey        the score half's means of x and y
+        H[k][l] = E_s[x_k x_l] − rdiv(mx_k × ex_l, 2^8) − rdiv(mx_l × ex_k, 2^8) + rdiv(mx_k × mx_l, 2^8)
+        J[k][u] = E_s[x_k y_u] − rdiv(mx_k × ey_u, 2^8) − rdiv(my_u × ex_k, 2^8) + rdiv(mx_k × my_u, 2^8)
+        Y = E_s[‖y‖²] − 2 Σ u rdiv(my_u × ey_u, 2^8) + Σ u rdiv(my_u^2, 2^8)                   (about the fit means)
+        V[k][u] = Σ l rdiv(H[k][l] × W[l][u], 2^16)
+        residual = Y − 2 Σ k,u rdiv(W[k][u] × J[k][u], 2^16) + Σ k,u rdiv(W[k][u] × V[k][u], 2^16)
+        total = E_s[‖y‖²] − Σ u rdiv(ey_u^2, 2^8)                                              (about its own means)
+r2 = 0 if total ≤ 0 (a node that says nothing is worth nothing), else clamp(2^16 − rdiv(residual × 2^16, total), 0, 2^16)
+```
+
+The forward solve runs at 2^6 and the pivots take the other 2^10, so that |L × z| stays below 2^62; the regression's
+own bound (w^T A w ≤ the variance of y) keeps every W below 2^24 and every term of the residual below 2^62 for up to
+64 units of x.
+
+**The worth** (Q16): `worth = rdiv(r2(p → y) × (2^16 − r2(o → y)), 2^16)`; a node with no others has r2(o → y) = 0:
+it follows on from itself (inward), and says what the others cannot (between).
+
+**The night**, in this order; nodes in sender-id order, inputs in the order of their lowest sender id. A node with
+no score tonight is neither flagged nor reinstated, and its last scored night stays "the night before".
+
+- **flagged**: a node not muted is flagged when its worth is 0, or below PRUNE = 3277 (0.05) this night and the night
+  before; it is **damaged** when its inward R², r2(p → y), is below PRUNE too;
+- **muted**: an input with two or more damaged flagged nodes is named in the report and all its nodes are muted, unless
+  that would leave the device with none heard; a node flagged alone is reported, not muted;
+- **reinstated**: a node muted before tonight scores on; a night it is not damaged and its worth is above 0 and at
+  least half its baseline (2 × worth ≥ baseline; worth ≥ GROW = 6554, 0.1, while it has none) is a good night, and
+  after two good nights running it is heard again;
+- **commissioning**: the nights within the first `health.commissioning_s` record each node's worth; on the last of
+  them its **baseline** becomes their lower median (the report of that night carries it);
+- every resolver the device hosts mutes and unmutes those of the senders it hears (16b), and then each natural reader
+  refits (16f), taking the night's mutes up.
+
+**The report**, each night, per node: sender id, worth, r2(p → y), r2(o → y) (Q16), flagged, damaged, muted, and
+**severity** = clamp(rdiv((baseline − worth) × 256, baseline), 0, 255) once a baseline is known (0 when the baseline
+is 0); per input, whether it was named. Where it goes is the project's (`health.report`): its place on the wire is not yet specified.
+
+Not yet: the mute within the day (decision 41: its window's rule on published codes waits on a job, since a still
+view's codes can stay constant for half a lap, as a stuck camera's do), relations to nodes on other devices,
+wear's warning (decision 37), relevance and the classes redundant and unrelated.
+
 ## 17. Not yet specified
 
 Several heads per node, the compact projected message. Calibration updates at listening nodes and resolvers. A liveness rule for devices (all of a device's senders

@@ -1,7 +1,7 @@
 # The host tests (c/tests), unchanged: each one's main() is renamed test_<name>_main. Their vector buffers (about
 # 400 KB for test_node) do not fit in internal RAM, so linker.lf places this component's static buffers in PSRAM.
 include(${CMAKE_CURRENT_LIST_DIR}/../../../../n3_flags.cmake)
-set(n3_tests front liveness node plugins resolver robust slice port)
+set(n3_tests front liveness node plugins resolver robust slice port health)
 set(test_sources "")
 foreach(name ${n3_tests})
     list(APPEND test_sources ${N3_C}/tests/test_${name}.c)

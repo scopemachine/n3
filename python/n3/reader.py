@@ -118,17 +118,23 @@ def _system(stats, present):
 
 
 def _factor(A):
-    """A = L D L^T, the bias first, L in Q20; None when a pivot or a factor leaves its bound."""
+    """Natural's factors: the bias first (any positive pivot), the rest at least half the ridge."""
+    return ldl(A, P // 2, L_LIMIT, first=1)
+
+
+def ldl(A, floor, limit, first=None):
+    """A = L D L^T, L in Q20 (16f; health's, 16g); None when a pivot falls below `floor` (the first below `first`,
+    when given) or a factor reaches `limit`."""
     d = len(A)
     L, D = np.zeros((d, d), np.int64), np.zeros(d, np.int64)
     for j in range(d):
         v = _rdiv(L[j, :j] * D[:j], 1 << Q)
         D[j] = A[j, j] - _rdiv(L[j, :j] * v, 1 << Q).sum()
-        if D[j] < (1 if j == 0 else P // 2):
+        if D[j] < (first if j == 0 and first is not None else floor):
             return None
         acc = A[j + 1:, j] - _rdiv(L[j + 1:, :j] * v[None, :], 1 << Q).sum(1)
         L[j + 1:, j] = _rdiv(acc << Q, D[j])
-        if j + 1 < d and np.abs(L[j + 1:, j]).max() >= L_LIMIT:
+        if j + 1 < d and np.abs(L[j + 1:, j]).max() >= limit:
             return None
     return L, D
 

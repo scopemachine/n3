@@ -625,6 +625,84 @@ int n3_reader_night(const n3_resolver_t *resolver, n3_resolver_state_t *state, c
                     n3_natural_work_t *work);
 void n3_resolver_card(const n3_resolver_t *resolver, const n3_resolver_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
+/* --- health on the device: the nightly score, the report and the mute (arithmetic.md, 16g) ---------------------- */
+
+#ifndef N3_MAX_HEALTH_NODES
+#define N3_MAX_HEALTH_NODES 4 /* nodes a device's health scores */
+#endif
+#ifndef N3_MAX_HEALTH_UNITS
+#define N3_MAX_HEALTH_UNITS 8 /* units of one of them */
+#endif
+#ifndef N3_MAX_HEALTH_OTHERS
+#define N3_MAX_HEALTH_OTHERS 24 /* units of its others: its mates and relations (16g allows 64) */
+#endif
+#ifndef N3_MAX_COMMISSIONING
+#define N3_MAX_COMMISSIONING 32 /* nights of commissioning */
+#endif
+#define N3_HEALTH_OWN_PAIRS (N3_MAX_HEALTH_UNITS * (N3_MAX_HEALTH_UNITS + 1) / 2)
+#define N3_HEALTH_OTHERS_PAIRS (N3_MAX_HEALTH_OTHERS * (N3_MAX_HEALTH_OTHERS + 1) / 2)
+#define N3_HEALTH_NONE (-1)       /* a report's value that is not known: no score, no baseline */
+#define N3_HEALTH_FLAGGED 1       /* a report line's flags */
+#define N3_HEALTH_DAMAGED 2
+#define N3_HEALTH_MUTED 4         /* after the night */
+#define N3_HEALTH_NAMED 8         /* its input was named tonight */
+#define N3_HEALTH_MUTED_TONIGHT 16
+#define N3_HEALTH_UNMUTED_TONIGHT 32
+
+/* One half of a node's day: y its code, p its code the tick before, o its others' codes; symmetric sums by their upper
+ * triangle. */
+typedef struct {
+    uint32_t n;
+    int64_t sy[N3_MAX_HEALTH_UNITS], syy;
+    int64_t sp[N3_MAX_HEALTH_UNITS], spp[N3_HEALTH_OWN_PAIRS], spy[N3_MAX_HEALTH_UNITS * N3_MAX_HEALTH_UNITS];
+    int64_t so[N3_MAX_HEALTH_OTHERS], soo[N3_HEALTH_OTHERS_PAIRS], soy[N3_MAX_HEALTH_OTHERS * N3_MAX_HEALTH_UNITS];
+} n3_health_half_t;
+
+typedef struct {
+    uint8_t sender, input, units, n_others, others[N3_MAX_HEALTH_NODES]; /* others: node indices, in id order */
+    uint8_t others_units, muted, good_nights, has_last, has_baseline, n_commissioned;
+    int32_t last_worth, baseline, commissioned[N3_MAX_COMMISSIONING];
+    int16_t prev[N3_MAX_HEALTH_UNITS];
+    n3_health_half_t half[2]; /* fit, score */
+} n3_health_node_t;
+
+/* A device's health between ticks and across nights (about 10 KB a node at the default limits). */
+typedef struct {
+    uint32_t mark, day_ticks, tick, nights, commissioning;
+    uint8_t n_nodes, has_prev;
+    n3_health_node_t nodes[N3_MAX_HEALTH_NODES];
+} n3_health_t;
+
+/* A night's scratch, kept by no one between nights. */
+typedef struct {
+    int64_t a[N3_HEALTH_OTHERS_PAIRS], pivot[N3_MAX_HEALTH_OTHERS], v[N3_MAX_HEALTH_OTHERS];
+    int32_t l[N3_HEALTH_OTHERS_PAIRS]; /* L below the diagonal, in Q20 */
+    int64_t mx[N3_MAX_HEALTH_OTHERS], ex[N3_MAX_HEALTH_OTHERS], my[N3_MAX_HEALTH_UNITS], ey[N3_MAX_HEALTH_UNITS];
+    int64_t w[N3_MAX_HEALTH_OTHERS * N3_MAX_HEALTH_UNITS]; /* the forward solve, then W in Q16 */
+    uint8_t damaged[N3_MAX_HEALTH_NODES];
+} n3_health_work_t;
+
+typedef struct {
+    uint8_t sender, input, flags;                     /* flags: N3_HEALTH_FLAGGED ... */
+    int32_t worth, inward, between, baseline, severity; /* Q16 (severity 0-255); N3_HEALTH_NONE when not known */
+} n3_health_line_t;
+
+typedef struct {
+    uint8_t n_nodes;
+    n3_health_line_t nodes[N3_MAX_HEALTH_NODES]; /* in sender-id order */
+} n3_health_report_t;
+
+/* Health for the nodes a device hosts: their sender ids (ascending), the input (sensor) each reads and its units; the
+ * day's ticks (at least 2) and the nights of commissioning. N3_ERR_ARGUMENT for NULL, no node, ids not ascending, a
+ * node of no units or a day under 2 ticks; N3_ERR_UNSUPPORTED beyond the limits above. */
+int n3_health_start(n3_health_t *health, uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs,
+                    const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights);
+/* One tick: codes[k], node k's z (its units); N3_ERR_ARGUMENT, with nothing changed, for a code beyond ±511. */
+int n3_health_observe(n3_health_t *health, const int16_t *const *codes);
+/* The night: scores, flags, mutes and reinstates; the next day starts. The device then mutes and unmutes the senders
+ * flagged N3_HEALTH_MUTED_TONIGHT and N3_HEALTH_UNMUTED_TONIGHT in its resolvers, and refits its natural readers. */
+int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_report_t *report);
+
 #ifdef __cplusplus
 }
 #endif

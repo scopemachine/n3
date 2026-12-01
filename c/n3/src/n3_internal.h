@@ -1,4 +1,5 @@
-/* Shared by the n3 sources: little-endian field readers and a bounds-checked cursor over a payload. */
+/* Shared by the n3 sources: little-endian field readers, a bounds-checked cursor over a payload, rounding division
+ * and the index into a matrix kept by its upper triangle. */
 #ifndef N3_INTERNAL_H
 #define N3_INTERNAL_H
 
@@ -6,6 +7,18 @@
 
 /* The runtime relies on arithmetic right shifts of negative values (arithmetic.md, conventions). */
 typedef char n3_requires_arithmetic_shift[((-1) >> 1) == -1 ? 1 : -1];
+
+/* Divided and rounded half away from zero (arithmetic.md's rdiv); d > 0. */
+static inline int64_t n3_rdiv(int64_t n, int64_t d)
+{
+    return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
+}
+
+/* Entry (i, l), i <= l, of a d x d symmetric matrix kept by its upper triangle. */
+static inline size_t n3_pair(uint16_t i, uint16_t l, uint16_t d)
+{
+    return (size_t)i * d - (size_t)i * (i - 1u) / 2u + (size_t)(l - i);
+}
 
 static inline uint16_t n3_rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 

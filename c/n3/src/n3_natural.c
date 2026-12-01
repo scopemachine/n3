@@ -14,15 +14,6 @@
 #define L_LIMIT (1LL << 25)
 #define N_MAX 2147483647u
 
-static int64_t rdiv(int64_t n, int64_t d) /* half away from zero; d > 0 */
-{
-    return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
-}
-
-static size_t pair(uint16_t i, uint16_t l, uint16_t d) /* entry (i, l), i <= l, of a d x d upper triangle */
-{
-    return (size_t)i * d - (size_t)i * (i - 1u) / 2u + (size_t)(l - i);
-}
 
 static size_t pairs(uint16_t d)
 {
@@ -78,7 +69,7 @@ static void fold(const n3_resolver_state_t *state, n3_natural_t *natural, uint8_
         const int64_t ui = row_entry(state, i);
         natural->sum[k][i] += ui;
         for (l = i; l < d; l++) {
-            natural->gram[k][pair(i, l, d)] += ui * row_entry(state, l);
+            natural->gram[k][n3_pair(i, l, d)] += ui * row_entry(state, l);
         }
     }
 }
@@ -117,25 +108,25 @@ static int system(const n3_natural_t *natural, n3_natural_work_t *work)
         return 0;
     }
     for (c = 0; c < natural->n_classes; c++) {
-        work->share[c] = rdiv(work->share[c] * 65536, total);
+        work->share[c] = n3_rdiv(work->share[c] * 65536, total);
     }
     for (k = 0; k < pairs(d); k++) {
         int64_t acc = 0;
         for (c = 0; c < natural->n_classes; c++) {
             if (natural->count[c] != 0) {
-                acc += work->share[c] * rdiv(natural->gram[c][k] * 256, natural->count[c]);
+                acc += work->share[c] * n3_rdiv(natural->gram[c][k] * 256, natural->count[c]);
             }
         }
-        work->a[k] = rdiv(acc, 65536);
+        work->a[k] = n3_rdiv(acc, 65536);
     }
     for (i = 1; i < d; i++) {
         uint16_t l;
-        work->a[pair(i, i, d)] += RIDGE;
+        work->a[n3_pair(i, i, d)] += RIDGE;
         if (!work->heard[i]) {
             for (l = 0; l < d; l++) {
-                work->a[l < i ? pair(l, i, d) : pair(i, l, d)] = 0;
+                work->a[l < i ? n3_pair(l, i, d) : n3_pair(i, l, d)] = 0;
             }
-            work->a[pair(i, i, d)] = RIDGE;
+            work->a[n3_pair(i, i, d)] = RIDGE;
         }
     }
     return 1;
@@ -146,25 +137,25 @@ static int factor(uint16_t d, n3_natural_work_t *work)
 {
     uint16_t i, j, k;
     for (j = 0; j < d; j++) {
-        int64_t acc = work->a[pair(j, j, d)];
+        int64_t acc = work->a[n3_pair(j, j, d)];
         for (k = 0; k < j; k++) {
-            work->v[k] = rdiv((int64_t)work->l[pair(k, j, d)] * work->pivot[k], ONE_Q);
-            acc -= rdiv((int64_t)work->l[pair(k, j, d)] * work->v[k], ONE_Q);
+            work->v[k] = n3_rdiv((int64_t)work->l[n3_pair(k, j, d)] * work->pivot[k], ONE_Q);
+            acc -= n3_rdiv((int64_t)work->l[n3_pair(k, j, d)] * work->v[k], ONE_Q);
         }
         work->pivot[j] = acc;
         if (acc < (j == 0 ? 1 : RIDGE / 2)) {
             return 0;
         }
         for (i = (uint16_t)(j + 1u); i < d; i++) {
-            int64_t entry = work->a[pair(j, i, d)];
+            int64_t entry = work->a[n3_pair(j, i, d)];
             for (k = 0; k < j; k++) {
-                entry -= rdiv((int64_t)work->l[pair(k, i, d)] * work->v[k], ONE_Q);
+                entry -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->v[k], ONE_Q);
             }
-            entry = rdiv(entry * ONE_Q, work->pivot[j]);
+            entry = n3_rdiv(entry * ONE_Q, work->pivot[j]);
             if (entry >= L_LIMIT || entry <= -L_LIMIT) {
                 return 0;
             }
-            work->l[pair(j, i, d)] = (int32_t)entry;
+            work->l[n3_pair(j, i, d)] = (int32_t)entry;
         }
     }
     return 1;
@@ -178,16 +169,16 @@ static void solve(const n3_natural_t *natural, n3_natural_work_t *work, uint8_t 
     uint16_t i, k;
     for (i = 0; i < d; i++) {
         int64_t z = n == 0 || !work->heard[i] ? 0
-                                               : rdiv(work->share[c] * rdiv(natural->sum[c][i] * 256, n), 65536) * 4096;
+                                               : n3_rdiv(work->share[c] * n3_rdiv(natural->sum[c][i] * 256, n), 65536) * 4096;
         for (k = 0; k < i; k++) {
-            z -= rdiv((int64_t)work->l[pair(k, i, d)] * work->z[k], ONE_Q);
+            z -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->z[k], ONE_Q);
         }
         work->z[i] = z;
-        work->w[i] = rdiv(z * 1024, work->pivot[i]);
+        work->w[i] = n3_rdiv(z * 1024, work->pivot[i]);
     }
     for (i = d; i-- > 0;) {
         for (k = (uint16_t)(i + 1u); k < d; k++) {
-            work->w[i] -= rdiv((int64_t)work->l[pair(i, k, d)] * work->w[k], ONE_Q);
+            work->w[i] -= n3_rdiv((int64_t)work->l[n3_pair(i, k, d)] * work->w[k], ONE_Q);
         }
     }
 }

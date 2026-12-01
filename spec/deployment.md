@@ -43,8 +43,8 @@ in its bundles.
 | `feedback.output` | text, required: a stated output | the output it corrects | |
 | `feedback.from` | text, required | the name n³ receives the corrections from the project under (a button) | |
 | `feedback.per_day` | number > 0 | about how many corrections a day are expected; never a promise | how the reader learns (not derived yet) |
-| `health.report` | text | the name n³ hands the health report to the project under | the report (`docs/architecture.md`, 7.1; not built yet) |
-| `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | each node's healthy baseline, against which the report measures severity (not derived yet) |
+| `health.report` | text | the name n³ hands the health report to the project under | the report (`arithmetic.md`, 16g; its place on the wire not yet specified) |
+| `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | the nights of commissioning that set each node's baseline, against which the report measures severity (`arithmetic.md`, 16g; not derived yet) |
 | `[[devices]]` | table per device | which board senses and decides what, within what budget | where nodes and readers run |
 | `devices.name` | text, required, unique | the device's name | finding it |
 | `devices.inputs`, `devices.outputs` | lists of stated inputs and outputs | what this device senses and decides | where nodes and readers run |
@@ -83,9 +83,11 @@ the part of n³ that uses it:
 - feedback sources of a third kind, a reset: "forget what I taught you about this output" (decision 45), and what
   `feedback.per_day` sets for it, the weight a class's past keeps after a reset;
 - refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
-- what `feedback.per_day` and `health.commissioning_s` set, once the reader and the report are built;
+- what `feedback.per_day` sets, and a device's day and nights of commissioning from its tick and
+  `health.commissioning_s` (`arithmetic.md`, 16g), once a device is built from the file;
 - `health.mute`, `day` or `night` (decision 41): when a dead sensor is muted; unstated, n³ derives it from the
-  device's budget of operations.
+  device's budget of operations. Until a job settles the within-day window's rule on published codes, a device mutes
+  at night (`arithmetic.md`, 16g), whatever is stated.
 
 The boundary as a whole, for one board (the keys above; the project's own keys left out):
 

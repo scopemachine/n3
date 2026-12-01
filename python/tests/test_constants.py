@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from n3 import reader
+from n3 import conformance, health, reader
 
 C = Path(__file__).resolve().parents[2] / "c"
 
@@ -28,6 +28,20 @@ PAIRS = [
     ("n3/src/n3_natural.c", "Q", reader.Q),
     ("n3/src/n3_natural.c", "L_LIMIT", reader.L_LIMIT),
     ("n3/src/n3_natural.c", "N_MAX", reader.N_MAX),
+    ("n3/src/n3_health.c", "PRUNE", health.PRUNE),
+    ("n3/src/n3_health.c", "GROW", health.GROW),
+    ("n3/src/n3_health.c", "N_MIN", health.N_MIN),
+    ("n3/src/n3_health.c", "N_LIMIT", health.N_LIMIT),
+    ("n3/src/n3_health.c", "RIDGE", health.R),
+    ("n3/src/n3_health.c", "L_LIMIT", health.L_LIMIT),
+    ("n3/src/n3_health.c", "Z_LIMIT", health.Z_LIMIT),
+    ("n3/src/n3_health.c", "RELATIONS", health.RELATIONS),
+    ("n3/include/n3.h", "N3_HEALTH_FLAGGED", conformance.FLAGGED),
+    ("n3/include/n3.h", "N3_HEALTH_DAMAGED", conformance.DAMAGED),
+    ("n3/include/n3.h", "N3_HEALTH_MUTED", conformance.MUTED),
+    ("n3/include/n3.h", "N3_HEALTH_NAMED", conformance.NAMED),
+    ("n3/include/n3.h", "N3_HEALTH_MUTED_TONIGHT", conformance.MUTED_TONIGHT),
+    ("n3/include/n3.h", "N3_HEALTH_UNMUTED_TONIGHT", conformance.UNMUTED_TONIGHT),
     ("n3/include/n3.h", "N3_LEARN_CORRECTIONS", reader.CORRECTIONS),
     ("n3/include/n3.h", "N3_LEARN_NATURAL", reader.NATURAL),
 ]

@@ -279,3 +279,17 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     a full step at once lost 9 points all day on what the reader knew, and a tenth of one barely moved (`awake`,
     local, 10 seeds). Its price is a solve per correction, the solve the night needs anyway. `docs/architecture.md`,
     6.
+45. **A reset lets a familiar behaviour be taught again** (1 Dec). A reset is a third kind of feedback, beside
+    corrections and sides: a person says "forget what I taught you about this output", from a source the project
+    states (light-habit's long press). The output's reader then keeps each class's statistics scaled to weigh one
+    day of presses (the output's `feedback.per_day` moments, its gram, sum and count alike), and from then on every
+    moment of that output weighs one: the presses that follow are its new youth. It touches only the output it names.
+    For outputs that decide (natural, 36 and 44); outputs that act learn at once and need none yet. Refines 36. Why:
+    natural weighs each class as in youth, so a day's presses cannot outweigh youth's hundreds of moments: in a toy,
+    no reader without a reset taught a changed habit again and kept it (`reteach`'s probe). Two familiar classes given a new answer
+    read 29.1 ± 5.5 points better after the night with the reset [10/10], at +0.6 on the rest of their tasks; a reset
+    given by mistake cost the rest of the reset task 4.1 ± 1.7 for the rest of the life. Keeping the past as one
+    moment, or nothing, taught the change a little faster but cost the rest 4.4 and 5.8, and a slip 9.7 and 11.2; the
+    board's full step at once reteaches 5 points less and costs 9 to 10 elsewhere (`reteach`, local, 10 seeds, at 20
+    and at 5 presses a day). An undo the same day (a second reset restoring what the first dropped) is open.
+    `docs/architecture.md`, 6.

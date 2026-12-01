@@ -2,7 +2,7 @@
 
 The direction, written from what the serial-experiments runs and the first board have shown. `spec/` stays the
 authority for what runs, and each part becomes spec through its experiment, spec first and tests before code.
-Decisions 24 to 44 (`docs/decisions.md`) record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every
+Decisions 24 to 45 (`docs/decisions.md`) record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every
 part is marked by how it stands: **settled** (runs agree, read as a device would read them), **open** (with the job
 that decides it) or **parked** (with what would bring it back).
 
@@ -270,12 +270,13 @@ differently:
 | closes a loop? | no: deciding does not change what is sensed | yes: acting changes what its own nodes sense next |
 | rebasing | yes, by the day's moments: a dim day costs a reader 19 points without it in rendered pictures (`transfer`) | only behind a gate, open while every camera's codes have moved together from youth's, mapped back to youth's scale: dim's cost -82 %, nothing lost elsewhere (`reroute`). Always on, it takes its own errors for the world's: +6 to +11 worse events a lap in calm (`route`; decision 40) |
 | a correction | on its mistakes, kept as statistics, the readout refitted from them at once and each night (natural, decisions 36 and 44) | a step at once (decision 39) |
+| a reset | the class's past kept as a day of presses, every moment weighing one after it: a changed habit +29.1, the rest +0.6 (`reteach`; decision 45) | none yet: it learns at once |
 | feedback without a person | not yet shown | the side it erred on, from its own sensors (-57 % and -74 % worse events, `route`, `reroute`); beside a person's corrections it adds nothing; "worse" alone teaches nothing |
 
 **Figure 3. The reader's two speeds.** Codes reach the reading through rebasing: always for an output that decides,
 only through the gate for one that acts. On a correction a reader of decisions refits at once from the statistics
-kept, and one that acts takes a bounded step; each night the reader refits from the statistics. Health and newcomers
-enter only through the take-up.
+kept, and one that acts takes a bounded step; each night the reader refits from the statistics. A reset scales the
+output's statistics down to a day of presses. Health and newcomers enter only through the take-up.
 
 ```mermaid
 flowchart LR
@@ -287,6 +288,7 @@ flowchart LR
     read --> out["the output"]
     fb["feedback<br/>a correction or a side"] --> step["at once<br/>decides: a refit<br/>acts: a bounded step"]
     fb --> kept["kept<br/>as statistics"]
+    rs["a reset"] --> kept
     step --> read
     night(["each night"]) --> refit["refit from the statistics<br/>natural: each class weighs as in youth"]
     kept --> refit --> read
@@ -310,6 +312,13 @@ flowchart LR
   loses 9 points all day at a full step and barely moves at a tenth (`awake`). Its size, per output: classes ×
   (units + 1)² numbers (16,641 a class for 8 nodes of 16 units; 2,401 for one device's 3 nodes). A device that
   cannot keep them across nights reads by corrections alone.
+- **The reset** (decision 45): a third kind of feedback, from a source the project states (light-habit's long press).
+  Natural weighs each class as in youth, so a day's presses cannot outweigh youth's moments, and in a toy no reader
+  without one taught a changed habit again and kept it. On a reset the output keeps each class's statistics scaled to
+  weigh a day of presses (`feedback.per_day`), and every moment weighs one afterwards. Two familiar classes given a
+  new answer read 29.1 points better after the night, the rest of their tasks +0.6; a reset given by mistake costs the
+  rest 4.1 for the rest of the life. Kept as one moment or dropped, the past taught a little faster but cost the rest
+  4.4 and 5.8 and a slip 9.7 and 11.2; the board's full step at once costs 9 to 10 everywhere else (`reteach`).
 - **Take-ups** (decisions 35 and 38): a newcomer is regressed onto what the colony sent before it, its class meaning
   taken from the reader's own decisions that night, on its first night (being told the truth adds 1.3 at most,
   `newcomers`); a muted sensor's nodes are refitted out the night they are muted, and back in when heard again. A muted
@@ -341,6 +350,9 @@ flowchart LR
 - **Rebasing's window** in a world that changes within a day; every world so far changes once a day.
 - **Natural on a small budget**: at 5 corrections a day a new class takes about 8 days to read at half a daily
   refit's level (`transfer`).
+- **A reset undone**: a reset given by mistake costs 4.1 points on what the output knew, for good (`reteach`). A
+  second reset the same day could restore what the first dropped; it needs the dropped statistics kept until the
+  night, and a test.
 - **A take-up undone**: a reader that took up a stand-in lost 2.4 to 3.3 points for days after it left (`wear`); with
   no stand-ins newcomers come only with growth, but the take-up should still be reversible.
 
@@ -556,7 +568,7 @@ flowchart LR
 
 | Clock | What changes | Stands |
 | --- | --- | --- |
-| tick | nothing lasting, except a reader's refit or step on a correction | the protocol as it is; decisions 39 and 44 |
+| tick | nothing lasting, except a reader's refit or step on a correction, or a reset | the protocol as it is; decisions 39, 44 and 45 |
 | day | the readers' rebasing; corrections kept; a dead sensor muted within the day | settled (`meaning`, `transfer`, `reroute`) |
 | night | readers refitted and take-ups; health, the report, mutes and reinstatements; growth for coverage | settled except growth (open) |
 | install | a front, a plug-in or a calibration, through the guard | settled machinery (7.3) |

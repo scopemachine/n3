@@ -80,6 +80,8 @@ the part of n³ that uses it:
 - outputs that are values or come on a period, not only classes decided on change, and outputs that act (their
   action changes what their own nodes sense next): that they act, their range, and feedback sources of a second kind,
   which say only which way the output erred (decisions 39 and 40);
+- feedback sources of a third kind, a reset: "forget what I taught you about this output" (decision 45), and what
+  `feedback.per_day` sets for it, the weight a class's past keeps after a reset;
 - refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
 - what `feedback.per_day` and `health.commissioning_s` set, once the reader and the report are built;
 - `health.mute`, `day` or `night` (decision 41): when a dead sensor is muted; unstated, n³ derives it from the

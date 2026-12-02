@@ -157,6 +157,7 @@ tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/v
 tools/run.sh simulate python tools/simulate.py                 # a small network for one minute (seed 5; --seed N for another)
 tools/run.sh simulate python tools/simulate.py --skew          # the same, each node ticking at its own phase
 tools/run.sh simulate python tools/simulate.py --seeds 10      # seeds 1-10 in parallel: mean and spread per phase, checks passed (about 5 min)
+tools/run.sh demo python tools/demo.py                         # the demo board, seeds 1-4, both faults (about 6 min); then tools/viewer/demo.html
 ```
 
 The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out/sim/trace.js`. Open

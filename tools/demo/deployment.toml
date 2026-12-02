@@ -1,0 +1,57 @@
+# The demo's board (tools/demo.py): what a project states, for n³ to build the inside from (spec/deployment.md).
+# One device, two light sensors in one room, two LEDs, each with a button that says "this decision was wrong".
+
+project = "n3-demo"
+format = 0
+plugins = ["leaky-bank"]
+
+[board]
+target = "esp32s3"
+tick_ms = 100
+
+[needs]
+reaction_s = 30                       # a lasting change of light, or a recovery, confirmed within half a minute
+
+[[inputs]]
+name = "light-window"                 # by the window: mostly daylight
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]                         # a constant 0 is the sensor resting in the dark, not stuck
+stuck_after_s = 300
+
+[[inputs]]
+name = "light-lamp"                   # by the lamp: daylight, less of it, and the lamp
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[outputs]]
+name = "night-light"                  # on when the room is dark
+classes = ["off", "on"]
+rebase_s = 0                          # the light's level itself is what it answers
+
+[[outputs]]
+name = "reading-light"                # on when the room is too dim to read
+classes = ["off", "on"]
+rebase_s = 0
+
+[[feedback]]
+output = "night-light"
+from = "button-1"
+per_day = 3
+
+[[feedback]]
+output = "reading-light"
+from = "button-2"
+per_day = 3
+
+[health]
+report = "usb-log"
+commissioning_s = 172800              # the first two days after installation
+
+[[devices]]
+name = "board"
+inputs = ["light-window", "light-lamp"]
+outputs = ["night-light", "reading-light"]
+kept_bytes = 65536                    # the readers keep their statistics across nights: natural (decision 36)

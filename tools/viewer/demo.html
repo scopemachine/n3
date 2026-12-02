@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>n³ · demo: uma placa, dois sensores, dois LEDs</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #d9dee5; --dim: #8b95a3;
+    --window: #4ea1ff; --lamp: #f0b429; --ok: #3fb67a; --wrong: #ff5c5c; --press: #e879f9;
+    --dead: #ff5c5c; --muted: #b18cff; --room: #59636f;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, sans-serif;
+         display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line);
+           flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; font-weight: 600; }
+  button, select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+                   padding: 4px 10px; font: inherit; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--dim); }
+  button.on { border-color: var(--text); }
+  #days { display: flex; gap: 3px; flex-wrap: wrap; }
+  #days button { padding: 3px 7px; font-variant-numeric: tabular-nums; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(560px, 1fr) 380px; gap: 10px;
+         padding: 10px; overflow: auto; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 8px;
+              font-weight: 600; }
+  #chartPanel { display: flex; flex-direction: column; min-height: 560px; }
+  #chart { flex: 1; width: 100%; min-height: 0; display: block; cursor: crosshair; }
+  aside { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--dim); font-size: 11px; margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; }
+  th { text-align: left; color: var(--dim); font-weight: 500; padding: 2px 4px; border-bottom: 1px solid var(--line); }
+  td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+  td.num, th.num { text-align: right; }
+  .tag { display: inline-block; border-radius: 9px; padding: 0 7px; font-size: 11px; margin-right: 3px; }
+  .tag.flag { background: #3a2a10; color: var(--lamp); }
+  .tag.dmg { background: #3a1616; color: var(--wrong); }
+  .tag.mute { background: #2a2140; color: var(--muted); }
+  .tag.named { background: var(--wrong); color: #fff; }
+  .muted { color: var(--dim); }
+  #story p { margin: 0 0 6px; }
+  #tip { position: fixed; z-index: 5; display: none; pointer-events: none; max-width: 320px; padding: 6px 9px;
+         background: var(--bg); border: 1px solid var(--dim); border-radius: 6px; font-size: 12px;
+         font-variant-numeric: tabular-nums; }
+  #empty { position: fixed; inset: 0; display: none; place-items: center; background: rgba(15,18,22,.96); text-align: center; }
+  #empty code { background: var(--panel); padding: 2px 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>n³ · demo: uma placa, dois sensores de luz, dois LEDs</h1>
+  <label class="muted">avaria <select id="fault">
+    <option value="dark">fio aberto: o sensor lê 0</option>
+    <option value="bright">em curto: o sensor lê 4095</option></select></label>
+  <label class="muted">vida <select id="life">
+    <option value="0">com saúde</option><option value="1">sem saúde</option></select></label>
+  <div id="days"></div>
+</header>
+
+<main>
+  <div class="panel" id="chartPanel">
+    <canvas id="chart"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--room)"></i>luz da sala</span>
+      <span><i style="background:var(--lamp);opacity:.35"></i>candeeiro aceso</span>
+      <span><i style="background:var(--window)"></i>sensor da janela</span>
+      <span><i style="background:var(--lamp)"></i>sensor do candeeiro</span>
+      <span><i style="background:var(--dead);opacity:.4"></i>sensor avariado</span>
+      <span><i style="background:var(--ok)"></i>LED certo</span>
+      <span><i style="background:var(--wrong)"></i>LED errado</span>
+      <span><i style="background:var(--press)"></i>botão: «está errado»</span>
+      <span><i style="background:var(--muted);opacity:.5"></i>nó silenciado</span>
+      <span>saúde: valor do nó em cada noite (0 a 1); aponte para ler, clique num dia para o ampliar</span>
+    </div>
+  </div>
+  <aside>
+    <div class="panel" id="story"></div>
+    <div class="panel"><h2 id="nightTitle">Noite</h2><div id="night"></div></div>
+    <div class="panel"><h2>Erros por dia (% do dia), com saúde e sem</h2><canvas id="perDay" height="150"></canvas>
+      <div class="legend"><span><i style="background:var(--text)"></i>com saúde</span>
+        <span><i style="background:var(--dim);opacity:.5"></i>sem saúde</span></div></div>
+  </aside>
+</main>
+
+<div id="empty"><div>
+  <p>Ainda não há demo gerada.</p>
+  <p>Gere-a com <code>tools/run.sh demo python tools/demo.py</code> e recarregue a página.</p>
+</div></div>
+<div id="tip"></div>
+
+<script src="../../out/demo/trace.js"></script>
+<script>
+"use strict";
+const ALL = window.N3_DEMO;
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const C = Object.fromEntries(["bg", "panel", "line", "text", "dim", "window", "lamp", "ok", "wrong", "press", "dead",
+                              "muted", "room"].map(n => [n, css("--" + n)]));
+const OUTPUT_NAMES = {"night-light": "luz de presença", "reading-light": "luz de leitura"};
+const SENSOR_NAMES = {"light-window": "janela", "light-lamp": "candeeiro"};
+const BANK_NAMES = {quick: "rápido", slow: "lento"};
+const state = {fault: "dark", life: 0, day: null, night: null, hover: null};
+
+if (!ALL) document.getElementById("empty").style.display = "grid";
+
+const T = () => ALL[state.fault];
+const life = () => T().lives[state.life];
+const samples = () => T().level.length;
+const tickOf = i => i * T().every;
+const hourOf = t => { const h = (t % T().day) / T().day * 24; return `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor(h % 1 * 60)).padStart(2, "0")}`; };
+const dayOf = t => Math.floor(t / T().day);
+
+// --- the chart's lanes, top to bottom ------------------------------------------------------------------------------
+const GUTTER = 108, PAD = 8;
+function lanes(height) {
+  const spec = [["room", 2], ["sensors", 2.4], ["out0", 1], ["out1", 1], ["health", 2.2]];
+  const gap = 14, total = spec.reduce((a, [, w]) => a + w, 0), free = height - PAD * 2 - gap * (spec.length - 1);
+  let y = PAD;
+  return Object.fromEntries(spec.map(([name, w]) => { const h = free * w / total, lane = {y, h}; y += h + gap; return [name, lane]; }));
+}
+
+function view() {
+  const n = samples(), perDay = T().day / T().every;
+  return state.day === null ? [0, n] : [state.day * perDay, (state.day + 1) * perDay];
+}
+
+function draw() {
+  const canvas = document.getElementById("chart"), dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const g = canvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const t = T(), L = life(), [a, b] = view(), span = b - a, plotW = w - GUTTER - PAD;
+  const x = i => GUTTER + (i - a) / span * plotW;
+  const lane = lanes(h);
+  const step = Math.max(1, Math.floor(span / plotW / 2));
+  g.font = "11px system-ui, sans-serif"; g.textBaseline = "middle";
+
+  // days and nights
+  const perDay = t.day / t.every;
+  for (let d = Math.floor(a / perDay); d * perDay <= b; d++) {
+    const xd = x(d * perDay);
+    if (xd >= GUTTER && xd <= w - PAD) {
+      g.strokeStyle = C.line; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(xd, PAD); g.lineTo(xd, h - PAD); g.stroke(); g.setLineDash([]);
+    }
+    const mid = x((d + 0.5) * perDay);
+    if (mid > GUTTER && mid < w - PAD && d < t.days && (state.day !== null || plotW / t.days > 26)) {
+      g.fillStyle = C.dim; g.textAlign = "center"; g.fillText(state.day === null ? `dia ${d}` : `dia ${d}`, mid, h - 2);
+    }
+  }
+  // the broken sensor's span, behind every lane
+  const dead0 = t.death / t.every, dead1 = t.repair / t.every;
+  if (dead1 > a && dead0 < b) {
+    g.fillStyle = C.dead; g.globalAlpha = 0.07;
+    g.fillRect(Math.max(GUTTER, x(dead0)), PAD, Math.min(x(dead1), w - PAD) - Math.max(GUTTER, x(dead0)), h - 2 * PAD - 10);
+    g.globalAlpha = 1;
+  }
+
+  laneLabel(g, lane.room, "sala", "luz e candeeiro");
+  // lamp shading, then the room's level
+  g.fillStyle = C.lamp; g.globalAlpha = 0.16;
+  for (let i = a; i < b; i++) {
+    if (!t.lamp[i] || (i > a && t.lamp[i - 1])) continue;
+    let j = i; while (j < b && t.lamp[j]) j++;
+    g.fillRect(x(i), lane.room.y, x(j) - x(i), lane.room.h);
+  }
+  g.globalAlpha = 1;
+  area(g, i => t.level[i], lane.room, a, b, step, x, C.room);
+  threshold(g, lane.room, 0.12, "escuro"); threshold(g, lane.room, 0.3, "penumbra");
+
+  laneLabel(g, lane.sensors, "sensores", "leitura 0-4095");
+  line(g, i => t.readings[0][i] / 4095, lane.sensors, a, b, step, x, C.window);
+  line(g, i => t.readings[1][i] / 4095, lane.sensors, a, b, step, x, C.lamp);
+
+  t.outputs.forEach((name, k) => {
+    const ln = lane["out" + k];
+    laneLabel(g, ln, OUTPUT_NAMES[name] || name, "deve · faz");
+    const half = ln.h / 2;
+    for (let i = a; i < b; i++) {
+      const xi = x(i), wi = Math.max(1, plotW / span + 0.5);
+      g.fillStyle = t.wish[k][i] ? "#8d96a3" : C.line;
+      g.fillRect(xi, ln.y, wi, half - 2);
+      g.fillStyle = L.decided[k][i] === t.wish[k][i] ? (L.decided[k][i] ? C.ok : "#1d3a2b") : C.wrong;
+      g.fillRect(xi, ln.y + half, wi, half);
+    }
+    g.fillStyle = C.press;
+    for (const [tick, out] of L.pressed) {
+      if (out !== k) continue;
+      const i = tick / t.every;
+      if (i < a || i > b) continue;
+      const xi = x(i);
+      g.beginPath(); g.moveTo(xi - 4, ln.y - 6); g.lineTo(xi + 4, ln.y - 6); g.lineTo(xi, ln.y); g.closePath(); g.fill();
+    }
+  });
+
+  // health: a row per node, each day's cell coloured by that night's worth; muted from the night it was muted
+  const hl = lane.health, rows = t.nodes.length, rh = hl.h / rows;
+  laneLabel(g, {y: hl.y - 4, h: 0}, "saúde", "valor por noite");
+  t.nodes.forEach((node, r) => {
+    const y = hl.y + r * rh;
+    g.fillStyle = C.dim; g.textAlign = "right";
+    g.fillText(`${node.sender} ${SENSOR_NAMES[node.input] || node.input} ${BANK_NAMES[node.bank] || node.bank}`, GUTTER - 8, y + rh / 2);
+    L.nights.forEach(night => {
+      const line_ = night.nodes.find(n => n.sender === node.sender);
+      const x0 = x(night.day * perDay), x1 = x((night.day + 1) * perDay);
+      if (x1 < GUTTER || x0 > w - PAD || !line_) return;
+      const left = Math.max(GUTTER, x0), right = Math.min(w - PAD, x1);
+      if (line_.worth === null) { g.fillStyle = C.line; }
+      else { g.fillStyle = worthColour(line_.worth / 65536); }
+      g.fillRect(left + 1, y + 2, right - left - 2, rh - 4);
+      if (line_.muted) { hatch(g, left + 1, y + 2, right - left - 2, rh - 4, C.muted); }
+      if (line_.flagged) { g.strokeStyle = line_.damaged ? C.wrong : C.lamp; g.lineWidth = 1.5;
+                           g.strokeRect(left + 1.5, y + 2.5, right - left - 3, rh - 5); g.lineWidth = 1; }
+      if (right - left > 34 && line_.worth !== null) {
+        g.fillStyle = line_.worth / 65536 > 0.55 ? "#0b0d10" : C.text; g.textAlign = "center";
+        g.fillText((line_.worth / 65536).toFixed(2), (left + right) / 2, y + rh / 2);
+      }
+    });
+  });
+  // events
+  marker(g, x(dead0), "avaria", C.dead, a, b, dead0, w);
+  marker(g, x(dead1), "reparado", C.ok, a, b, dead1, w);
+
+  if (state.hover !== null && state.hover >= a && state.hover < b) {
+    g.strokeStyle = C.dim; g.beginPath(); g.moveTo(x(state.hover), PAD); g.lineTo(x(state.hover), h - PAD - 10); g.stroke();
+  }
+}
+
+function laneLabel(g, ln, title, sub) {
+  g.textAlign = "right"; g.fillStyle = C.text; g.fillText(title, GUTTER - 8, ln.y + 7);
+  if (sub && ln.h > 24) { g.fillStyle = C.dim; g.fillText(sub, GUTTER - 8, ln.y + 21); }
+}
+function threshold(g, ln, v, label) {
+  const y = ln.y + ln.h * (1 - v);
+  g.strokeStyle = C.dim; g.globalAlpha = 0.5; g.setLineDash([2, 3]);
+  g.beginPath(); g.moveTo(GUTTER, y); g.lineTo(g.canvas.clientWidth - PAD, y); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  g.fillStyle = C.dim; g.textAlign = "left"; g.fillText(label, GUTTER + 4, y - 7);
+}
+function area(g, f, ln, a, b, step, x, colour) {
+  g.beginPath(); g.moveTo(x(a), ln.y + ln.h);
+  for (let i = a; i < b; i += step) g.lineTo(x(i), ln.y + ln.h * (1 - f(i)));
+  g.lineTo(x(b - 1), ln.y + ln.h); g.closePath();
+  g.fillStyle = colour; g.globalAlpha = 0.45; g.fill(); g.globalAlpha = 1;
+}
+function line(g, f, ln, a, b, step, x, colour) {
+  g.beginPath();
+  for (let i = a; i < b; i += step) { const y = ln.y + ln.h * (1 - f(i)); i === a ? g.moveTo(x(i), y) : g.lineTo(x(i), y); }
+  g.strokeStyle = colour; g.lineWidth = 1.25; g.stroke(); g.lineWidth = 1;
+}
+function hatch(g, x0, y0, w, h, colour) {
+  g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip();
+  g.strokeStyle = colour; g.globalAlpha = 0.7;
+  for (let k = -h; k < w; k += 6) { g.beginPath(); g.moveTo(x0 + k, y0 + h); g.lineTo(x0 + k + h, y0); g.stroke(); }
+  g.restore();
+}
+function marker(g, xm, label, colour, a, b, i, w) {
+  if (i < a || i > b) return;
+  g.strokeStyle = colour; g.beginPath(); g.moveTo(xm, PAD); g.lineTo(xm, g.canvas.clientHeight - PAD - 10); g.stroke();
+  g.fillStyle = colour; g.textAlign = xm > w - 80 ? "right" : "left"; g.fillText(label, xm + (xm > w - 80 ? -4 : 4), PAD + 4);
+}
+function worthColour(v) {           // dark red at 0, through the panel's grey, to green at 1
+  const stops = [[0, [122, 32, 32]], [0.05, [150, 70, 40]], [0.4, [70, 80, 92]], [1, [63, 182, 122]]];
+  let k = 0; while (k < stops.length - 2 && v > stops[k + 1][0]) k++;
+  const [v0, c0] = stops[k], [v1, c1] = stops[k + 1], f = Math.min(1, Math.max(0, (v - v0) / (v1 - v0)));
+  return `rgb(${c0.map((c, j) => Math.round(c + (c1[j] - c) * f)).join(",")})`;
+}
+
+// --- the side panels -------------------------------------------------------------------------------------------------
+function story() {
+  const t = T(), deadDay = dayOf(t.death), named = life().nights.find(n => n.named.length);
+  const back = life().nights.find(n => n.unmuted.length);
+  const fault = state.fault === "dark" ? "o fio abre-se e o sensor passa a ler 0, o que a regra de «preso» do nó toma por uma sala às escuras"
+                                       : "entra em curto e passa a ler 4095";
+  document.getElementById("story").innerHTML = `<h2>O que se passa</h2>
+    <p>Uma placa numa sala: dois sensores de luz (janela, candeeiro), cada um lido por dois nós de banco «leaky» (um rápido, um lento),
+    e dois LEDs, cada um decidido por um leitor natural dos quatro nós e corrigido por um botão. n³ constrói tudo a partir do
+    ficheiro do projeto (<code>tools/demo/deployment.toml</code>). Um dia comprimido: ${t.day} ticks de 100 ms.</p>
+    <p>Dia ${deadDay}, ${hourOf(t.death)}: o sensor do candeeiro avaria: ${fault}.
+    ${state.life === 1 ? "Nesta vida não há saúde: os leitores só se reajustam pelos botões e pelas noites." :
+      named ? `Na noite ${named.day} a saúde nomeia-o e o dispositivo silencia os seus nós ${named.muted.join(" e ")} nos dois leitores, que se reajustam sem eles.` : ""}
+    ${state.life === 0 && back ? `Reparado ao amanhecer do dia ${dayOf(t.repair)}, volta a ser ouvido na noite ${back.day}, depois de duas noites boas.` : ""}</p>
+    <p class="muted">Os resultados sobre várias sementes estão em <code>out/demo/summary.md</code>: o silêncio não fez os LEDs
+    acertarem mais do que sem saúde, e custou um pouco depois da reparação.</p>`;
+}
+
+function nightPanel() {
+  const nights = life().nights, d = state.night ?? (state.day ?? dayOf(T().death) + 1);
+  const night = nights[Math.min(d, nights.length - 1)];
+  document.getElementById("nightTitle").textContent = `Noite ${night.day}`;
+  if (!night.nodes.length) { document.getElementById("night").innerHTML = `<p class="muted">Sem saúde nesta vida: nenhum relatório.</p>`; return; }
+  const f = v => v === null ? "–" : (v / 65536).toFixed(2);
+  const rows = night.nodes.map(n => {
+    const node = T().nodes.find(x => x.sender === n.sender);
+    const tags = (n.flagged ? `<span class="tag flag">assinalado</span>` : "") + (n.damaged ? `<span class="tag dmg">danificado</span>` : "")
+               + (n.muted ? `<span class="tag mute">silenciado</span>` : "");
+    return `<tr><td>${n.sender} ${SENSOR_NAMES[n.input] || n.input} ${BANK_NAMES[node.bank] || node.bank}</td>
+      <td class="num">${f(n.worth)}</td><td class="num">${f(n.inward)}</td><td class="num">${f(n.between)}</td>
+      <td class="num">${n.severity === null ? "–" : n.severity}</td><td>${tags}</td></tr>`;
+  }).join("");
+  const said = [...night.named.map(s => `<span class="tag named">nomeado: sensor ${SENSOR_NAMES[s] || s}</span>`),
+                night.muted.length ? `silenciados ${night.muted.join(", ")}` : "",
+                night.unmuted.length ? `de novo ouvidos ${night.unmuted.join(", ")}` : ""].filter(Boolean).join(" · ");
+  document.getElementById("night").innerHTML = `<table><tr><th>nó</th><th class="num" title="interior × (1 − entre)">valor</th>
+    <th class="num" title="R² do próprio código a partir do tick anterior">interior</th>
+    <th class="num" title="R² do código a partir dos colegas e das duas relações">entre</th>
+    <th class="num" title="quanto caiu abaixo da sua base, 0-255">gravidade</th><th></th></tr>${rows}</table>
+    <p style="margin:8px 0 0">${said || '<span class="muted">nada a assinalar</span>'}</p>`;
+}
+
+function perDayChart() {
+  const canvas = document.getElementById("perDay"), dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const g = canvas.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const t = T(), perDay = t.day / t.every;
+  const errors = t.lives.map(L => Array.from({length: t.days}, (_, d) => {
+    let wrong = 0;
+    for (let i = d * perDay; i < (d + 1) * perDay; i++) for (let k = 0; k < t.outputs.length; k++) wrong += L.decided[k][i] !== t.wish[k][i];
+    return wrong / (perDay * t.outputs.length) * 100;
+  }));
+  const top = Math.max(5, ...errors.flat()), left = 26, bw = (w - left) / t.days;
+  g.font = "10px system-ui, sans-serif"; g.fillStyle = C.dim; g.textAlign = "right"; g.textBaseline = "middle";
+  for (const v of [0, Math.round(top / 2), Math.round(top)]) {
+    const y = h - 14 - (h - 22) * v / top; g.fillText(v, left - 4, y);
+    g.strokeStyle = C.line; g.beginPath(); g.moveTo(left, y); g.lineTo(w, y); g.stroke();
+  }
+  const deadDay = dayOf(t.death), repairDay = dayOf(t.repair);
+  g.fillStyle = C.dead; g.globalAlpha = 0.08; g.fillRect(left + deadDay * bw, 4, (repairDay - deadDay) * bw, h - 18); g.globalAlpha = 1;
+  errors.forEach((series, arm) => series.forEach((v, d) => {
+    const bh = (h - 22) * v / top, x0 = left + d * bw + (arm ? bw * 0.5 : bw * 0.12);
+    g.fillStyle = arm ? C.dim : C.text; g.globalAlpha = arm ? 0.45 : 0.9;
+    g.fillRect(x0, h - 14 - bh, bw * 0.36, bh); g.globalAlpha = 1;
+  }));
+  g.fillStyle = C.dim; g.textAlign = "center";
+  for (let d = 0; d < t.days; d++) g.fillText(d, left + (d + 0.5) * bw, h - 5);
+}
+
+// --- interaction ------------------------------------------------------------------------------------------------------
+function dayButtons() {
+  const box = document.getElementById("days");
+  box.innerHTML = "";
+  const make = (label, value) => {
+    const b = document.createElement("button"); b.textContent = label;
+    b.className = state.day === value ? "on" : "";
+    b.onclick = () => { state.day = value; state.night = value; render(); };
+    box.appendChild(b);
+  };
+  make("todos os dias", null);
+  for (let d = 0; d < T().days; d++) make(d, d);
+}
+
+function render() { dayButtons(); draw(); story(); nightPanel(); perDayChart(); }
+
+const chart = document.getElementById("chart"), tip = document.getElementById("tip");
+chart.addEventListener("mousemove", e => {
+  const r = chart.getBoundingClientRect(), [a, b] = view(), plotW = r.width - GUTTER - PAD;
+  const i = Math.round(a + (e.clientX - r.left - GUTTER) / plotW * (b - a));
+  if (i < a || i >= b) { tip.style.display = "none"; state.hover = null; draw(); return; }
+  state.hover = i; draw();
+  const t = T(), L = life(), tick = tickOf(i);
+  const leds = t.outputs.map((o, k) => `${OUTPUT_NAMES[o] || o}: ${L.decided[k][i] ? "acesa" : "apagada"}`
+    + (L.decided[k][i] === t.wish[k][i] ? "" : ` <b style="color:${C.wrong}">(devia estar ${t.wish[k][i] ? "acesa" : "apagada"})</b>`)).join("<br>");
+  tip.innerHTML = `<span class="muted">dia ${dayOf(tick)}, ${hourOf(tick)} · tick ${tick}</span><br>
+    sala ${(t.level[i] * 100).toFixed(0)} %${t.lamp[i] ? ", candeeiro aceso" : ""}<br>
+    janela ${t.readings[0][i]} · candeeiro ${t.readings[1][i]}<br>${leds}`;
+  tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX + 14, window.innerWidth - 330) + "px"; tip.style.top = (e.clientY + 14) + "px";
+});
+chart.addEventListener("mouseleave", () => { tip.style.display = "none"; state.hover = null; draw(); });
+chart.addEventListener("click", e => {
+  const r = chart.getBoundingClientRect(), [a, b] = view(), plotW = r.width - GUTTER - PAD;
+  const i = a + (e.clientX - r.left - GUTTER) / plotW * (b - a);
+  if (i < a || i >= b) return;
+  const d = dayOf(tickOf(i));
+  if (state.day === null) state.day = d;
+  state.night = d; render();
+});
+document.getElementById("fault").onchange = e => { state.fault = e.target.value; render(); };
+document.getElementById("life").onchange = e => { state.life = +e.target.value; render(); };
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape") { state.day = null; render(); }
+  if (state.day !== null && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    state.day = Math.min(T().days - 1, Math.max(0, state.day + (e.key === "ArrowRight" ? 1 : -1)));
+    state.night = state.day; render();
+  }
+});
+window.addEventListener("resize", () => { draw(); perDayChart(); });
+const asked = new URLSearchParams(location.hash.slice(1));
+if (asked.has("day")) { state.day = +asked.get("day"); state.night = state.day; }
+if (asked.has("fault")) { state.fault = asked.get("fault"); document.getElementById("fault").value = state.fault; }
+if (ALL) render();
+</script>
+</body>
+</html>

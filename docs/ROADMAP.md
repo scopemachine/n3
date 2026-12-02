@@ -37,9 +37,9 @@ read it.
    set unchanged bit for bit. Learned relations are parked (below) until a run shows they pay.
 5. **Health and membership** (7.1, 7.2, 12.6): the nightly score, the report, the mute and the reinstatement are done
    (below, Done); still to come, the mute within the day where the budget covers it (decision 41: its window's rule on
-   published codes waits on a serial-experiments job; until then a device mutes at night), the device's day and commissioning nights derived from the deployment, wear's
-   warning (decision 37), the classes redundant and unrelated, and the report's place on the wire (the node card is
-   full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
+   published codes waits on a serial-experiments job; until then a device mutes at night), the score's halves on a
+   daily rhythm and what the mute buys a natural reader (the demo, below), wear's warning (decision 37), the classes
+   redundant and unrelated, and the report's place on the wire (the node card is full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
    machinery, no swaps. New nodes for new things wait for something new to the nodes, not only to the names.
 6. **The network** (8.2, 12.7): links drawn at random and kept; where the reader sits waits for serial-experiments
    `long-life` (a factor).
@@ -62,6 +62,21 @@ Rust crate would sit. Already in place: `python/tests/test_constants.py` checks 
 write down agrees.
 
 ## Done since the scope was set
+
+**The demo: the adopted architecture on one device** (1 Dec 2026; `tools/demo.py`, `tools/demo/deployment.toml`,
+`tools/viewer/demo.html`): one board built by n³ from a project's file (`build.node_parts`, `build.reader_parts`, and
+now `build.health_settings`, the day and the nights of commissioning derived): two light sensors, each read by a quicker
+and a slower leaky-bank node, and two LEDs, each a natural reader of all four nodes corrected by its button, over twelve
+compressed days; the lamp sensor fails open (reads 0) or shorted (4095) on day 4 and is repaired on day 8, and every
+day is lived with health and without. Over four seeds, both faults: health names the sensor the night after it fails
+(a sensor failing after midday is not named that night: its slower node's code still settles through the scored half),
+mutes its nodes in both readers, hears them again two nights after the repair, and names nothing falsely. What it does
+not show is a gain: while muted the LEDs are wrong about as often as without health (8.6 against 8.4 % of the day open,
+9.2 against 10.0 shorted), and after the repair more often (7.2 against 5.6 open), since a reader that refits each
+night absorbs a sensor gone constant much as a bias, while the mute keeps a repaired sensor out for two nights and
+leaves the rows folded while muted with zeros in its place. And the score's halves meet a daily rhythm: the fit half
+(midnight to noon) never sees the evening lamp, so R² from the others comes out 0 for every node and only the inward
+R² judges. Both are open questions for the experiments (serial-experiments handoff).
 
 **Health on the device, the nightly path** (1 Dec 2026, Architecture 7.1; `arithmetic.md`, 16g; decision 34): each
 night a device scores every node it hosts on the codes it published that day, from running sums over the day's two

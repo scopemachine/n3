@@ -147,3 +147,13 @@ def test_every_vector_path_fits_the_boards_file_system():
                     if line.startswith("CONFIG_SPIFFS_OBJ_NAME_LEN=")), "32")      # ESP-IDF's default
     longest = max((f"/{p.relative_to(COMMITTED)}" for p in COMMITTED.rglob("*") if p.is_file()), key=len)
     assert len(longest) < int(setting), f"{longest} is {len(longest)} characters; SPIFFS holds {int(setting) - 1}"
+
+
+def test_the_vectors_fit_the_boards_partition():
+    """The conformance firmware flashes every set into the `vectors` partition (SPIFFS). Its pages carry headers and
+    index pages, and the file system keeps blocks free, so the sets may fill at most three quarters of it."""
+    table = (COMMITTED.parents[1] / "c" / "apps" / "esp-idf" / "partitions.csv").read_text()
+    row = next(line.split(",") for line in table.splitlines() if line.startswith("vectors"))
+    size = int(row[4], 16)
+    held = sum(-(-p.stat().st_size // 256) * 256 for p in COMMITTED.rglob("*") if p.is_file())
+    assert held <= size * 3 // 4, f"the sets hold {held:,} B; the partition {size:,} B takes {size * 3 // 4:,}"

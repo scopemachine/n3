@@ -63,7 +63,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     unsupported layer, a node too large for the board, a relation the protocol cannot carry). Architectures and the
     device are data in the project, so they can be checked; training is code. First use: light-habit's light node
     (roadmap, Now, 1), from serial-experiments `lift-your-skinny-fingers`, stage 2.
-24. **The framework starts at the units, prediction error is its currency, and a node's encoder is fixed once
+24. **The engine starts at the units, prediction error is its currency, and a node's encoder is fixed once
     published** (21 Nov, rewritten 27 Nov). A node is a sampler, an encoder of any kind whose integer rule n³ can
     check (conv is one kind, beside a leaky bank, random features and prototypes), its declared port, and predictors:
     of its own next state, and of its neighbours' states with a delay (relations). The errors decide sending, feed

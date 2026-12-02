@@ -1,10 +1,10 @@
 # n³
 
-n³ builds local adaptive systems sized to their budget. A project states what it senses, what it must decide or do,
-what feedback it can give and its budget per device; n³ builds the rest: many cheap, fixed views of each sensor, a
-reader per output that learns fast from a little feedback, and a device that names its broken sensors and stops
-listening to them. One spec, one bundle format, three implementations (Python reference, C99 runtime, Rust
-`no_std` crate). N³ reads as "n cubed"; in code the name is `n3`.
+n³ is an engine for local adaptive systems: it builds them sized to their budget. A project states what it senses,
+what it must decide or do, what feedback it can give and its budget per device; n³ builds the rest: many cheap, fixed
+views of each sensor, a reader per output that learns fast from a little feedback, and a device that names its broken
+sensors and stops listening to them. One spec, one bundle format, three implementations (Python reference, C99
+runtime, Rust `no_std` crate). N³ reads as "n cubed"; in code the name is `n3`.
 
 Three kinds of part: a **node** perceives (one sensor stream in, one small message out, its own checks); a
 **resolver** decides for the network from the messages it hears; a **device** is the hardware that hosts them, with

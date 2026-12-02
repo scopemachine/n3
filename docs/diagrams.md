@@ -261,7 +261,7 @@ measurements of clock skew and radio delay.
 
 No float on the device. Every step is integer and specified to the bit. The front's part is its plug-in's rule;
 shown here is conv's (`plugins/conv.md`), which follows the TensorFlow Lite int8 conventions so ESP-NN and CMSIS-NN
-kernels can replace the portable ones. Everything from the port units on is the framework's.
+kernels can replace the portable ones. Everything from the port units on is the engine's.
 
 ```mermaid
 flowchart TB

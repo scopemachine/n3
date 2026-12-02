@@ -4,7 +4,8 @@ import pytest
 from n3.alarm import AlarmParams
 from n3.deployment import NotStated, parse
 from n3.derive import (HOLD_MIN, STUCK_TICKS_MAX, WINDOW_MIN, Stuck, alarm_for_deployment, alarm_for_reaction,
-                       check_plugins, reader_learning, rebase_shift, stuck_for_input, stuck_ticks, tick_s)
+                       check_plugins, commissioning_nights, day_ticks, reader_learning, rebase_shift, stuck_for_input,
+                       stuck_ticks, tick_s)
 
 FITTED = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)
 
@@ -166,3 +167,21 @@ def test_the_plugins_a_project_offers_must_be_in_the_runtime():
         check_plugins(parse(BOUNDARY.replace('plugins = ["conv"]', 'plugins = ["conv", "random-features"]')))
     with pytest.raises(NotStated, match="plugins"):
         check_plugins(parse(BOUNDARY.replace('plugins = ["conv"]\n', "")))
+
+
+# --- health (arithmetic.md, 16g) ------------------------------------------------------------------------------------
+
+def test_a_devices_day_is_a_day_of_its_ticks():
+    assert day_ticks(parse(DEPLOYMENT)) == 864_000
+    assert day_ticks(parse(DEPLOYMENT.replace("tick_ms = 100", "tick_ms = 7"))) == 12_342_857
+
+
+def test_commissioning_covers_the_nights_within_the_stated_time_and_at_least_one():
+    assert commissioning_nights(parse(DEPLOYMENT + "[health]\ncommissioning_s = 604800\n")) == 7
+    assert commissioning_nights(parse(DEPLOYMENT + "[health]\ncommissioning_s = 90000\n")) == 2
+    assert commissioning_nights(parse(DEPLOYMENT + "[health]\ncommissioning_s = 3600\n")) == 1
+
+
+def test_commissioning_needs_its_stated_time():
+    with pytest.raises(NotStated, match=r"health\.commissioning_s.*baseline"):
+        commissioning_nights(parse(DEPLOYMENT))

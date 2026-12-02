@@ -19,6 +19,7 @@ from n3.reader import SHIFT_MAX
 
 WINDOW_MIN, HOLD_MIN = 4, 2
 STUCK_TICKS_MAX = 65535         # the bundle's field (bundle.md, section 6)
+DAY_S = 86_400                  # a day, from one night to the next (arithmetic.md, 16g)
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,18 @@ def rebase_shift(deployment, output):
         raise ValueError(f"outputs.{output}.rebase_s of {seconds} s is {seconds / tick:g} ticks; the reader's "
                          f"rebasing takes about 2 to 2^{SHIFT_MAX} ticks ({2 * tick:g} to {2 ** SHIFT_MAX * tick:g} s)")
     return shift
+
+
+def day_ticks(deployment):
+    """A device's day in its ticks (arithmetic.md, 16g): from one night to the next, 86,400 s."""
+    return round(DAY_S / tick_s(deployment))
+
+
+def commissioning_nights(deployment):
+    """The nights of commissioning (16g): the nights within the stated health.commissioning_s, at least one. A
+    simulation that shortens its days keeps their number."""
+    seconds = deployment.health.require("commissioning_s", "each node's healthy baseline")
+    return max(1, math.ceil(seconds / DAY_S - 1e-9))
 
 
 def check_plugins(deployment):

@@ -67,13 +67,14 @@ none. A plug-in the runtime does not offer is refused by `derive.check_plugins`,
 | How an output's reader learns | the `kept_bytes` of the device that decides it | natural when it is more than 0 (`arithmetic.md`, 16f: per class a count and the sum and gram of its rows, `build.natural_bytes`), corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
 | An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`) |
 | A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears and the step a correction takes | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
+| A device's health | `health.commissioning_s`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); no head, the readers decide (`bundle.md`, 5; `build.node_parts`) |
 
 ## Planned: the rest of the project's boundary
 
 Decision 31: a project states its boundary and n³ builds the inside: the nodes (fronts from the plug-ins offered), a
 reader per output, the links, health and the membership; a project does not design, wire or train nodes. Read today
-and not yet used to build anything: `feedback.per_day`, health, the devices' budgets other than `kept_bytes`, and the plug-ins (above). Still to come, each with
+and not yet used to build anything: `feedback.per_day`, `health.report`, the devices' budgets other than `kept_bytes`, and the plug-ins (above). Still to come, each with
 the part of n³ that uses it:
 
 - the input kinds a plug-in can serve, and refusing an input that no offered plug-in takes (`front.md`, 7);
@@ -83,8 +84,7 @@ the part of n³ that uses it:
 - feedback sources of a third kind, a reset: "forget what I taught you about this output" (decision 45), and what
   `feedback.per_day` sets for it, the weight a class's past keeps after a reset;
 - refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
-- what `feedback.per_day` sets, and a device's day and nights of commissioning from its tick and
-  `health.commissioning_s` (`arithmetic.md`, 16g), once a device is built from the file;
+- what `feedback.per_day` sets;
 - `health.mute`, `day` or `night` (decision 41): when a dead sensor is muted; unstated, n³ derives it from the
   device's budget of operations. Until a job settles the within-day window's rule on published codes, a device mutes
   at night (`arithmetic.md`, 16g), whatever is stated.

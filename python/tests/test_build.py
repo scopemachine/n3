@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from n3.alarm import AlarmParams
-from n3.build import natural_bytes, node_parts, reader_parts
+from n3.build import health_settings, natural_bytes, node_parts, reader_parts
 from n3.calibration import table_of
 from n3.deployment import NotStated, parse
 from n3.device import Device
@@ -176,3 +176,36 @@ def test_a_reader_built_so_learns_on_when_dim_from_presses_on_its_nodes_device()
         decisions.append(reader.decision)
     late = np.array(decisions[800:]) == wish[800:]
     assert presses <= 20 and late.mean() > 0.95, (presses, late.mean())
+
+
+# --- health (arithmetic.md, 16g) ------------------------------------------------------------------------------------
+
+HEALTH = READERS.replace('inputs = ["light"]\n', 'inputs = ["light", "window"]\n') + """
+[[inputs]]
+name = "window"
+kind = "photoresistor"
+range = [0, 4095]
+[health]
+commissioning_s = 172800
+"""
+
+
+def test_a_devices_health_names_each_nodes_input_and_takes_its_day_and_commissioning_from_the_file():
+    settings = health_settings(parse(HEALTH), [(4, "light"), (5, "light"), (6, "window")])
+    assert settings.inputs == {4: "light", 5: "light", 6: "window"}
+    assert (settings.day_ticks, settings.commissioning_nights) == (864_000, 2)
+    short = health_settings(parse(HEALTH), [(4, "light")], day_ticks=2400)       # a simulation's day
+    assert (short.day_ticks, short.commissioning_nights) == (2400, 2)
+
+
+def test_a_devices_nodes_read_inputs_of_one_device():
+    with pytest.raises(KeyError, match="nothing"):
+        health_settings(parse(HEALTH), [(4, "nothing")])
+    elsewhere = HEALTH + '[[inputs]]\nname = "door"\nkind = "switch"\nrange = [0, 1]\n[[devices]]\nname = "other"\ninputs = ["door"]\n'
+    with pytest.raises(ValueError, match="one device"):
+        health_settings(parse(elsewhere), [(4, "light"), (5, "door")])
+
+
+def test_health_needs_the_commissioning_time():
+    with pytest.raises(NotStated, match="commissioning_s"):
+        health_settings(parse(HEALTH.replace("commissioning_s = 172800\n", "")), [(4, "light")])

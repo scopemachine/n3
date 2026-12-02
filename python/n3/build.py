@@ -7,6 +7,7 @@ their experience, its encoding of a reading and the step its readers take; n³ d
   reader_parts   a reader's parts for one stated output: an empty readout over the nodes it hears, learning from
                  corrections on its mistakes (natural where its device keeps bytes for it), rebased as the file says
   natural_bytes  what a natural reader keeps (arithmetic.md, 16f)
+  health_settings  a device's health: the input each of its nodes reads, its day and its nights of commissioning (16g)
 """
 from dataclasses import replace
 
@@ -16,6 +17,7 @@ from n3 import derive
 from n3.alarm import AlarmParams
 from n3.calibration import table_of
 from n3.deployment import NotStated
+from n3.health import HealthSettings
 from n3.message import SENDER_NODE
 from n3.node import assemble_node
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, ResolverPolicy
@@ -66,6 +68,17 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step):
     task = deployment.outputs.index(output) + 1
     policy = ResolverPolicy(sender_id, task, DEFAULT_HEARTBEAT_TICKS, _period_tenths(derive.tick_s(deployment)))
     return ResolverParts(receiver, policy, learning)
+
+
+def health_settings(deployment, nodes, *, day_ticks=None):
+    """`nodes`: (sender id, stated input) for each node a device hosts. The day is a day of the device's ticks unless
+    `day_ticks` sets a shorter one (a simulation's); commissioning covers the nights within health.commissioning_s."""
+    for _, name in nodes:
+        deployment.input(name)
+    if len({id(deployment.device_of(name)) for _, name in nodes}) > 1:
+        raise ValueError(f"a device's health scores the nodes of one device: {sorted({n for _, n in nodes})}")
+    day = derive.day_ticks(deployment) if day_ticks is None else day_ticks
+    return HealthSettings({sender: name for sender, name in nodes}, day, derive.commissioning_nights(deployment))
 
 
 def natural_bytes(features, classes):

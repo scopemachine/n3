@@ -84,6 +84,11 @@ not read its input's kind and range, a sample outside 0 to 255.
 | The nodes a reader hears | its device's nodes, its reader type | the nodes its type's `hears` names, one group each in that order; by default every node on its device, in ascending sender id (`project.build_project`) |
 | A node's input bytes | the node type's `sample`, `inputs.range` | the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`) |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); no head, the readers decide (`bundle.md`, 5; `build.node_parts`) |
+| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` and `tick_share` | open (decision 53): derived from the reaction window within the budget; today stated in `nodes.args` (`defaults.md`, Deriving settings) |
+| Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the node type `sample()` |
+| Corrections step | told learning kind (`kept_bytes`), `feedback.per_day` | open (decision 53): natural default; step derived only for the corrections fallback; today stated in `outputs.step` |
+| Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
+| Heard set | device `bytes`, node units, relevance on the experience | open (decision 53): all nodes by default today (`project.build_project`); pruning by scored relevance awaits the 03 stage 2 job |
 
 ## Node types
 
@@ -128,6 +133,7 @@ the rest of each node, gives the parts their ids and wires them. Read today
 and not yet used to build anything: `health.report` and the devices' budgets other than `kept_bytes`. Still to come,
 each with the part of n³ that uses it:
 
+- the derivation of the representation and learning settings from stated needs (decision 53): front time constants and jitter, the encoding sampler, the corrections step, the rebase time and the heard set; each formula waits on the serial-experiments 03 stage 2 job, and until then the project still states them explicitly;
 - the input kinds a plug-in can serve, and refusing an input that no node type reads (`front.md`, 7);
 - outputs that are values or come on a period, not only classes decided on change, and outputs that act (their
   action changes what their own nodes sense next): that they act, their range, and feedback sources of a second kind,

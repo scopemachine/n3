@@ -20,7 +20,10 @@ read it.
 ## Now
 
 1. **The project boundary** (3, 12.2): read and checked, and a node built from it (below, Done); still to come, the
-   input kinds a plug-in can serve (`front.md`, 7), and n³'s tools building the readers and the device from it.
+   input kinds a plug-in can serve (`front.md`, 7), n³'s tools building the readers and the device from it, and the
+   derivation of the representation and learning settings from stated needs (decision 53: front time constants and
+   jitter, the encoding sampler, the corrections step, the rebase time and the heard set), whose formulas stay open
+   until the serial-experiments 03 stage 2 job compares hand, derived and oracle views on held out real light.
 2. **The standard plug-ins that need no training** (5.2, 12.3): the leaky bank (built, below; the light probe of 21 Nov
    2026 covers both of the light's time scales), then random features, both with `propose`; the standard samplers.
 3. **The reader** (6, 12.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,

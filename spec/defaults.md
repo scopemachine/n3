@@ -92,3 +92,17 @@ deviation take a value per ports message of the node; cross-modal distance per m
 The floors (W ≥ 4, H ≥ 2) are judgement, not measurement: below them a level is no evidence. A shorter window and
 hold also raise the false alarms; a false-alarm budget per day (k sd chosen by replaying the calibration values) is
 the next rule to specify.
+
+**Deriving representation and learning settings (open).** Per decision 53, what follows is derived from stated needs
+plus measured quantities, not stated per behaviour. The formulas below are not yet implemented: today a project still
+states the node args, the sampler function and `outputs.step` explicitly, and the builder substitutes no default
+(`deployment.md`, Rules). The table states the intended derivation; the job that settles it is serial-experiments 03
+stage 2 (hand vs derived vs oracle on held out real light, read by presses, time wrong and flips in steady light).
+
+| Setting | From | Proposed rule | Status |
+| --- | --- | --- | --- |
+| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` and `tick_share` | cover the reaction window within budget without drifting past it; cap the slowest constant by the reaction window and the tick budget | open |
+| Encoding sampler | `inputs.range`, the recorded experience | score candidate encodings (for example log vs linear) on the experience by held out separation; keep what fits the budget | open |
+| Corrections step | told learning kind (`kept_bytes`), `feedback.per_day` | natural is the default where `kept_bytes` allows; where corrections alone must be used, derive step from the expected corrections per day | open |
+| Rebase time | whether the output decides or acts, the world rate measured on the experience | 0 where the level itself is what the output answers, the shift from `rebase_s` where the usual must be taken away, behind the gate where the output acts | open |
+| Heard set | device `bytes`, node units, relevance on the experience | all nodes by default; prune by scored relevance within the budget only where the job shows it holds | open |

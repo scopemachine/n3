@@ -12,8 +12,8 @@ from n3.conformance import (KINDS, NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRA
 from n3.plugins.conv import export_node
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
 from n3.node import node_codes
-from n3.resolver import to_bundle as resolver_bundle
-from n3.runtime import to_bundle
+from n3.parts import resolver_to_bundle as resolver_bundle
+from n3.parts import node_to_bundle as to_bundle
 from tests.helpers import PEERS, demo, heard_for
 from tests.test_resolver import CAMERAS, announcement, resolver_parts
 from tests.test_plugin_conv import random_trunk, smooth_images
@@ -131,18 +131,13 @@ def test_the_standard_sets_are_all_there():
 def test_every_committed_set_still_holds(name):
     """A set of n³'s (its manifest names a kind) or a plug-in's own (it names the plug-in: front.md, 5), each run by
     the harness every set goes through: a new set is checked without a change here."""
-    from n3.front import check_vectors as check_plugin_vectors
-    directory = COMMITTED / name
-    if "plugin" in json.loads((directory / "manifest.json").read_text()):
-        check_plugin_vectors(directory)
-    else:
-        assert check_vectors(directory) == []
+    assert check_vectors(COMMITTED / name) == []
 
 
 def test_every_vector_path_fits_the_boards_file_system():
     """The conformance firmware reads the vectors from SPIFFS, whose names (with their folder) hold at most the
     configured length less the terminator; a longer name is unreadable on the board, not refused by the build."""
-    defaults = (COMMITTED.parents[1] / "c" / "apps" / "esp-idf" / "sdkconfig.defaults").read_text()
+    defaults = (COMMITTED.parents[1] / "runtime" / "apps" / "esp-idf" / "sdkconfig.defaults").read_text()
     setting = next((line.split("=")[1] for line in defaults.splitlines()
                     if line.startswith("CONFIG_SPIFFS_OBJ_NAME_LEN=")), "32")      # ESP-IDF's default
     longest = max((f"/{p.relative_to(COMMITTED)}" for p in COMMITTED.rglob("*") if p.is_file()), key=len)
@@ -152,7 +147,7 @@ def test_every_vector_path_fits_the_boards_file_system():
 def test_the_vectors_fit_the_boards_partition():
     """The conformance firmware flashes every set into the `vectors` partition (SPIFFS). Its pages carry headers and
     index pages, and the file system keeps blocks free, so the sets may fill at most three quarters of it."""
-    table = (COMMITTED.parents[1] / "c" / "apps" / "esp-idf" / "partitions.csv").read_text()
+    table = (COMMITTED.parents[1] / "runtime" / "apps" / "esp-idf" / "partitions.csv").read_text()
     row = next(line.split(",") for line in table.splitlines() if line.startswith("vectors"))
     size = int(row[4], 16)
     held = sum(-(-p.stat().st_size // 256) * 256 for p in COMMITTED.rglob("*") if p.is_file())

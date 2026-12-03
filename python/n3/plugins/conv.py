@@ -1,8 +1,8 @@
-"""The front plug-in `conv`, version 1 (spec/plugins/conv.md): conv layers with fused ReLU, each optionally followed
+"""Conv as a graph of n³'s operations (plugins/n3_conv/conv.md, decision 51): conv layers with fused ReLU, each optionally followed
 by 2 × 2 max pooling; ports columnar and wide-field.
 
-  CONV             the plug-in (n3.plugins registers it)
-  quantise         float trunk + calibration inputs -> (its Front, the activation scale per layer)
+  ConvGraph        the front as n³'s operations (spec/ops.md), on the `graph` plug-in
+  quantise         float trunk + calibration inputs -> (its ConvParams, the activation scale per layer)
   float_ports      the float front the experiments ran (the reference for accuracy)
   port_segments    per port, its segments: units, the real value of one unit, the largest unit value
   real_ports       port units as real values
@@ -17,16 +17,14 @@ from pathlib import Path
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from n3.front import Declarations, FrontPort, make_front
-from n3.layout import Cursor, array_bytes
 from n3.node import build_node
-from n3.quant import INT32_MAX, mbqm, quantize_multiplier, round_half_away
+from n3.quant import quantize_multiplier, round_half_away
+from n3.v1 import FrontV1, ops
 
-PORT_COLUMNAR, PORT_WIDE = 1, 2                 # conv's port ids (spec/plugins/conv.md)
+PORT_COLUMNAR, PORT_WIDE = 1, 2                 # conv's port ids (plugins/n3_conv/conv.md)
 
-ZERO_POINT, ACT_LEVELS, INPUT_SCALE, MAX_LAYERS = -128, 255, 1.0 / 255.0, 4
-_TOP = 127 - ZERO_POINT                        # the largest value of an activation minus its zero point
-_HEADER, _LAYER = struct.Struct("<BBBBb3s"), struct.Struct("<BBBBBb2s")
+ACT_LEVELS, INPUT_SCALE = 255, 1.0 / 255.0
+_TOP = 255                                     # the largest value of an activation minus its zero point (-128)
 _LAYER_NAMES = ("conv1", "conv2")
 _BATCH = 2000
 
@@ -74,104 +72,23 @@ def _map_sizes(params):
     return sizes, h * w
 
 
-# --- the plug-in -----------------------------------------------------------------------------------------------------
+# --- the front, as a graph (decision 51) --------------------------------------------------------------------------------
 
-def _check(params):
-    """Section 6: what `open` refuses beyond the layout."""
-    if not 1 <= len(params.layers) <= MAX_LAYERS:
-        raise ValueError(f"{len(params.layers)} layers, not 1 to {MAX_LAYERS}")
-    h, w, channels = params.input_shape
-    for layer in params.layers:
-        co, kh, kw, ci = layer.weights.shape
-        if kh % 2 == 0 or kw % 2 == 0:
-            raise ValueError(f"a {kh} x {kw} kernel: kernels are odd")
-        if ci != channels or co == 0:
-            raise ValueError(f"a layer of {ci} -> {co} channels after {channels}")
-        if (layer.multiplier < 0).any() or (layer.shift < -31).any() or (layer.shift > 30).any():
-            raise ValueError("a multiplier below 0 or a shift outside -31..30")
-        if np.abs(layer.bias.astype(np.int64)).max() + kh * kw * ci * _TOP * 128 > INT32_MAX:
-            raise ValueError("a bias lets an accumulator leave int32")
-        channels = co
-        h, w = (h // 2, w // 2) if layer.pool else (h, w)
-        if h == 0 or w == 0:
-            raise ValueError("a layer pools its map away")
+class ConvGraph(FrontV1):
+    """Conv's front as a graph: per layer conv2d, its wide-field sums, then a 2 x 2 max pool where it has one. The
+    input bytes are already values minus their zero point (section 1). `scales`: each layer's activation scale, the
+    real value of one unit (section 7)."""
 
+    def __init__(self, params, scales):
+        self.params, self.scales, self.shape = params, tuple(scales), tuple(params.input_shape)
 
-def _scratch_bytes(params):
-    """Section 5: layers write in turn at the bottom and the top of the scratch, each beside its input."""
-    sizes, _ = _map_sizes(params)
-    out = [size * len(layer.bias) for size, layer in zip(sizes, params.layers)]
-    need = out[0]
-    for i in range(1, len(out)):
-        beside = sizes[i] * params.layers[i].weights.shape[3] if i % 2 else out[i - 1]
-        need = max(need, out[i] + beside)
-    return need
-
-
-def _conv(u, layer):
-    """u: (n, h, w, ci) inputs minus their zero point. Returns the layer's output minus its zero point (0-255)."""
-    co, kh, kw, ci = layer.weights.shape
-    weights = layer.weights.transpose(1, 2, 3, 0).astype(np.float64)
-    # Every product and partial sum is an integer far below 2^53, so the float64 matrix product is exact; the bias
-    # bound checked at open keeps the sum within int32.
-    acc = np.tensordot(_windows(u, kh, kw).astype(np.float64), weights, axes=3).astype(np.int64) + layer.bias
-    return np.clip(mbqm(acc, layer.multiplier, layer.shift), 0, _TOP)
-
-
-def _run_batch(params, x_u8):
-    u, wide = x_u8.astype(np.int64), []           # q - zero point = (p - 128) + 128
-    for layer in params.layers:
-        u = _conv(u, layer)
-        wide.append(u.sum((1, 2)))
-        u = _max_pool(u) if layer.pool else u
-    return u.reshape(len(u), -1), np.concatenate(wide, 1)
-
-
-class Conv:
-    name, version = "conv", 1
-
-    def read(self, blob):
-        r = Cursor(blob)
-        n_layers, h, w, c, zero_point, reserved = r.take(_HEADER)
-        if zero_point != ZERO_POINT or any(reserved):
-            raise ValueError("an input zero point other than -128, or reserved bytes set")
-        layers = []
-        for _ in range(n_layers):
-            kh, kw, ci, co, pool, out_zero_point, reserved = r.take(_LAYER)
-            if pool > 1 or out_zero_point != ZERO_POINT or any(reserved):
-                raise ValueError("a layer with pool above 1, an output zero point other than -128, or reserved set")
-            multiplier, bias, shift = r.array("i4", co), r.array("i4", co), r.array("i1", co)
-            layers.append(ConvLayer(r.array("i1", co * kh * kw * ci, (co, kh, kw, ci)), bias, multiplier, shift,
-                                    bool(pool)))
-        if r.at != len(blob):
-            raise ValueError("bytes after the last layer")
-        params = ConvParams((h, w, c), tuple(layers))
-        _check(params)
-        return params
-
-    def write(self, params):
-        out = _HEADER.pack(len(params.layers), *params.input_shape, ZERO_POINT, bytes(3))
-        for layer in params.layers:
-            co, kh, kw, ci = layer.weights.shape
-            out += _LAYER.pack(kh, kw, ci, co, int(layer.pool), ZERO_POINT, bytes(2))
-            out += (array_bytes(layer.multiplier, "i4") + array_bytes(layer.bias, "i4") + array_bytes(layer.shift, "i1")
-                    + array_bytes(layer.weights, "i1"))
-        return out
-
-    def declare(self, params):
-        sizes, last = _map_sizes(params)
-        layers = params.layers
-        ports = (FrontPort(PORT_COLUMNAR, last * len(layers[-1].bias), _TOP),
-                 FrontPort(PORT_WIDE, sum(len(layer.bias) for layer in layers), max(sizes) * _TOP))
-        cost = sum(size * layer.weights.size for size, layer in zip(sizes, layers))
-        return Declarations(tuple(params.input_shape), ports, _scratch_bytes(params), cost)
-
-    def step(self, params, x_u8):
-        parts = [_run_batch(params, batch) for batch in _batches(x_u8)] or [_run_batch(params, x_u8)]
-        return tuple(np.concatenate(p) for p in zip(*parts))
-
-
-CONV = Conv()
+    def build(self, x):
+        wide = []
+        for layer, scale in zip(self.params.layers, self.scales):
+            x = ops.conv2d(x, layer.weights, layer.bias, layer.multiplier, layer.shift, unit=scale)
+            wide.append(ops.sum_space(x))
+            x = ops.maxpool2(x) if layer.pool else x
+        return {"columnar": x, "wide": wide[0] if len(wide) == 1 else ops.concat(wide)}
 
 
 # --- the float front ------------------------------------------------------------------------------------------------
@@ -228,10 +145,10 @@ def _quantise_layer(layer, scale_in, scale_out, pool):
 
 
 def quantise(trunk, x_u8, pools=(True, True), act_percentile=100.0, act_scales=None):
-    """The integer front for a float trunk. x_u8: calibration inputs (n, h, w) of unsigned bytes; each layer's
+    """The integer parameters for a float trunk. x_u8: calibration inputs (n, h, w) of unsigned bytes; each layer's
     activation scale is its `act_percentile`-th percentile output over them, divided by 255. An adapted front takes
     the `act_scales` of the front it replaces instead (arithmetic.md, section 14).
-    Returns (Front, activation scale per layer); the scales stay on the host (ports and provenance)."""
+    Returns (ConvParams, activation scale per layer); the scales stay on the host (ports and provenance)."""
     x_u8 = np.asarray(x_u8)
     if x_u8.dtype != np.uint8 or x_u8.ndim != 3:
         raise ValueError(f"calibration inputs are unsigned bytes (n, h, w), not {x_u8.dtype} {x_u8.shape}")
@@ -243,31 +160,32 @@ def quantise(trunk, x_u8, pools=(True, True), act_percentile=100.0, act_scales=N
     scales = tuple(act_scales)
     layers = tuple(_quantise_layer(layer, s_in, s_out, pool)
                    for layer, s_in, s_out, pool in zip(trunk, (INPUT_SCALE,) + scales, scales, pools))
-    return make_front(CONV, ConvParams(x_u8.shape[1:] + (1,), layers)), scales
+    return ConvParams(x_u8.shape[1:] + (1,), layers), scales
 
 
 # --- what the ports mean ----------------------------------------------------------------------------------------------
 
-def port_segments(front, scales):
-    """port name -> [(units, real value of one unit, largest unit value)], in port order (section 4)."""
-    sizes, last = _map_sizes(front.params)
-    layers = front.params.layers
+def port_segments(params, scales):
+    """port name -> [(units, real value of one unit, largest unit value)], in port order (plugins/n3_conv/conv.md, 4)."""
+    sizes, last = _map_sizes(params)
+    layers = params.layers
     return {"columnar": [(last * len(layers[-1].bias), scales[-1], _TOP)],
             "wide": [(len(layer.bias), scale, size * _TOP) for layer, scale, size in zip(layers, scales, sizes)]}
 
 
-def real_ports(front, scales, columnar, wide):
+def real_ports(params, scales, columnar, wide):
     """Port units as real values (what the float front would give)."""
-    per_unit = np.concatenate([np.full(n, s) for n, s, _ in port_segments(front, scales)["wide"]])
+    per_unit = np.concatenate([np.full(n, s) for n, s, _ in port_segments(params, scales)["wide"]])
     return columnar * scales[-1], wide * per_unit
 
 
 # --- a node on a conv front (host side) ---------------------------------------------------------------------------
 
 def export_node(trunk, experience_u8, pools=(True, True), act_percentile=100.0, clip_percentile=99.9):
-    """Quantise a float trunk and calibrate its ports on `experience_u8` (n, h, w) unsigned bytes; the activation
-    scales stay with the node as its plug-in data (the real value of its units, arithmetic.md, section 14)."""
-    front, scales = quantise(trunk, experience_u8, pools, act_percentile)
-    segments = port_segments(front, scales)
-    node = build_node(front, (segments["columnar"], segments["wide"]), experience_u8, clip_percentile)
+    """Quantise a float trunk and calibrate its ports on `experience_u8` (n, h, w) unsigned bytes; the front is a
+    graph (ConvGraph), and the activation scales stay with the node as its plug-in data (the real value of its
+    units, arithmetic.md, section 14)."""
+    params, scales = quantise(trunk, experience_u8, pools, act_percentile)
+    front, segments = ConvGraph(params, scales).make()
+    node = build_node(front, segments, experience_u8, clip_percentile)
     return replace(node, plugin_data=scales)

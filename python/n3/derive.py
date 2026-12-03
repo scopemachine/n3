@@ -89,13 +89,17 @@ def rebase_shift(deployment, output):
     """The rebase shift of `output`'s reader (arithmetic.md, 16e): its running statistics' time constant, 2^r ticks,
     about the stated outputs.rebase_s; 0 (not rebased) when that is 0."""
     seconds = deployment.output(output).require("rebase_s", f"the rebasing of {output}'s reader")
+    return rebase_shift_for(seconds, tick_s(deployment), f"outputs.{output}.rebase_s")
+
+
+def rebase_shift_for(seconds, tick, where="rebase_s"):
+    """r = round(log2(seconds / tick)), 1 to SHIFT_MAX; 0 (not rebased) for 0 s."""
     if seconds == 0:
         return 0
-    tick = tick_s(deployment)
     shift = round(math.log2(seconds / tick))
     if not 1 <= shift <= SHIFT_MAX:
-        raise ValueError(f"outputs.{output}.rebase_s of {seconds} s is {seconds / tick:g} ticks; the reader's "
-                         f"rebasing takes about 2 to 2^{SHIFT_MAX} ticks ({2 * tick:g} to {2 ** SHIFT_MAX * tick:g} s)")
+        raise ValueError(f"{where} of {seconds} s is {seconds / tick:g} ticks; the reader's rebasing takes about 2 to "
+                         f"2^{SHIFT_MAX} ticks ({2 * tick:g} to {2 ** SHIFT_MAX * tick:g} s)")
     return shift
 
 

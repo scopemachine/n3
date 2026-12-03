@@ -7,16 +7,16 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-11-29",
+  "date": "2026-12-03",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "front": "leaky-bank 1, shifts (1, 3, 5, 7), jitter (4,); shadow: shifts (2, 4, 6, 8), jitter (5,); head on the change port: steady, brighter, darker",
+  "front": "a graph of the leaky bank (leaky-bank.md), shifts (1, 3, 5, 7), jitter (4,); shadow: shifts (2, 4, 6, 8), jitter (5,); head on the change port: steady, brighter, darker",
   "canaries": "4 of 16 steps: a lamp on, off, steady light, a dusk",
   "alarm_rule": "window 20, hold 10, 3 sd, calibrate 100 (novelty 40)"
  },
  "bundles": {
-  "node.n3b": "7911d72e90ea0d34776ceeab7645bd443dca92af7b296ffa25d48c7671107636"
+  "node.n3b": "f9e9f5143ad4b9d1b504f993db574dfd1629d3ecfaabdd10493da09e66dafb4b"
  },
  "files": {
   "inputs": {

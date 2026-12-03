@@ -86,7 +86,6 @@
         <span><i style="background:var(--warn)"></i>acima do habitual</span>
         <span><i style="background:var(--alarm)"></i>alarme ativo</span>
         <span><i style="background:var(--quarantine)"></i>em quarentena</span>
-        <span><i style="background:var(--shadow)"></i>no shadow core (rollback)</span>
       </div></details>
     </div>
     <div class="panel">
@@ -98,7 +97,7 @@
         <span><i style="background:var(--ports)"></i>novidade</span>
         <span><i style="background:var(--quarantine)"></i>desvio dos pares</span>
         <span><i style="background:var(--shadow)"></i>cross-modal</span>
-        <span title="quarentena e libertação, canary, rollback, parceiro fora">▲ ações</span>
+        <span title="quarentena e libertação, parceiro fora">▲ ações</span>
         <span>números: eventos do cenário · aponte para ler, clique ou arraste para navegar</span>
       </div>
     </div>
@@ -369,7 +368,6 @@ function drawNode(n, t, size) {
   const quarantined = t.quarantined.includes(n.id), box = [x - size / 2, y - size / 2];
   // status ring
   let ring = C.line;
-  if (rec && rec.shadow) ring = C.shadow;
   if (rec && (rec.card.flags.canary || rec.card.flags.stuck)) ring = C.warn;
   if (rec && rec.card.flags.front) ring = C.alarm;
   if (quarantined) ring = C.quarantine;
@@ -403,7 +401,6 @@ function drawNode(n, t, size) {
     mctx.fillStyle = C.bg; mctx.font = "700 9px system-ui"; mctx.fillText("NPC"[k], lx, ly + 3);
   });
   if (quarantined) { mctx.fillStyle = C.quarantine; mctx.font = "600 11px system-ui"; mctx.fillText("quarentena", x, box[1] + size + 54); }
-  else if (rec && rec.shadow) { mctx.fillStyle = C.shadow; mctx.font = "600 11px system-ui"; mctx.fillText("rollback: shadow core", x, box[1] + size + 54); }
 }
 
 function drawReceiver(t, [x, y]) {
@@ -484,7 +481,7 @@ function drawTimeline() {
     tctx.fillStyle = C.text; tctx.fillText(e.number, x(e.tick), TH - 7.5);
   }
   T.ticks.forEach((t, k) => t.actions.forEach(a => {
-    tctx.fillStyle = a.action === "quarantine" ? C.quarantine : a.action === "rollback" ? C.shadow : C.warn;
+    tctx.fillStyle = a.action === "quarantine" ? C.quarantine : C.warn;
     tctx.beginPath(); tctx.moveTo(x(k), 14); tctx.lineTo(x(k) - 5, 22); tctx.lineTo(x(k) + 5, 22); tctx.fill();
   }));
   // cursor
@@ -635,14 +632,14 @@ function explainer() {
     cross-modal; cinza quer dizer que o alarme ainda calibra ou não tem valor (o microfone não escuta ninguém).</p>`;
 }
 
-const ACTION = { "quarantine": "quarentena de", "canary alarm": "alarme de canary em", "rollback": "rollback em",
+const ACTION = { "quarantine": "quarentena de",
   "release": "fim da quarentena de", "partner out": "recetor deixa de fora o parceiro", "partner back": "recetor volta a usar o parceiro" };
 
 function renderLog() {
   const tick = tickNow(), items = [];
   for (const e of idx.events) if (e.tick <= tick) e.texts.forEach(text => items.push([e.tick, `<span class="muted">cenário ${e.number}:</span> ${esc(text)}`]));
   T.ticks.slice(0, tick + 1).forEach((t, k) => {
-    t.actions.forEach(a => items.push([k, `<b style="color:${a.action === "quarantine" ? C.quarantine : a.action === "rollback" ? C.shadow : C.warn}">${ACTION[a.action] || a.action} ${a.sender}</b>${a.drift !== undefined ? ` (deriva ${a.drift}/255)` : ""}`]));
+    t.actions.forEach(a => items.push([k, `<b style="color:${a.action === "quarantine" ? C.quarantine : C.warn}">${ACTION[a.action] || a.action} ${a.sender}</b>`]));
     for (const [id, rec] of Object.entries(t.nodes)) if (rec) rec.fired.forEach(name =>
       items.push([k, `<span style="color:${C.alarm}">alarme de ${ALARMS.find(a => a[0] === name)[1]}</span> em ${esc(nodeMeta(id).name)}`]));
   });

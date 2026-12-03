@@ -48,32 +48,36 @@ flowchart TB
     end
     bundle[["bundle .n3b: front, ports, calibration, head, policy, checks"]]
     vectors[("spec/vectors/: slice, node, node_state, resolver, liveness, conv, leaky_bank")]
-    subgraph Devices["On the device (c/)"]
-        c["c/n3: the runtime, portable C99, no malloc, one library for any chip"]
-        port["c/port: n3_port (deadlines, missed ticks, ownership), n3_freertos (pacemaker, clock, watchdog)"]
-        apps["c/apps/esp-idf: conformance, bench, soak"]
-        cpp["C++ wrapper (planned)"]
-        rust["Rust no_std (planned)"]
+    subgraph Devices["The runtime (runtime/), on any board"]
+        c["runtime/n3: the runtime, portable C99, no malloc, one library for any chip"]
+        port["runtime/ports: n3_port (deadlines, missed ticks, ownership), n3_freertos (pacemaker, clock, watchdog)"]
+        apps["runtime/apps/esp-idf: conformance, bench, soak"]
+        bindings["bindings: Python (n3.runtime over n3._native, cffi); other languages later"]
+        rust["Rust no_std (planned: a binding, or a runtime held to the vectors)"]
     end
     dep --> derive --> export
     designs --> train --> export --> bundle
     Spec -. "defines" .-> ref & c
     ref -- "generates" --> vectors
     ref --> sim
-    bundle --> c & cpp & rust
+    bundle --> c & rust
+    bindings --> c
     vectors -- "bit-exact checks" --> c & rust
     fw --> c & port
     apps --> c & port
 ```
 
-A front is a plug-in (`spec/front.md`), and the spec holds no front rule. n³ ships two: conv, from
-`k-winners-taking-all` (`spec/plugins/conv.md`), and the leaky bank, the first front that keeps a state
-(`spec/plugins/leaky-bank.md`). A node is exported from any front: its plug-in gives the parameters and each port's
-segments, and n³ fits the calibration and codes. Outside its plug-in, conv is still assumed on the host:
+A front is a plug-in (`spec/front.md`), and the spec holds no front rule. n³ ships one: `graph` (decision 51,
+`spec/ops.md`), a list of n³'s operations whose blob is the graph; what a project builds, conv (from
+`k-winners-taking-all`, `plugins/n3_conv/conv.md`) and the leaky bank, the first front that keeps a state
+(`plugins/n3_leaky_bank/leaky-bank.md`), are graphs of those operations, and an operation the set cannot say stays
+possible as an operation plug-in beside `graph` (`front.md`, 8). A node is exported from any front: its Python part
+gives the parameters and each port's segments, and n³ fits the calibration and codes. Outside its package, conv is
+still assumed on the host:
 
-| Where conv is still assumed | Today | What another plug-in would need |
+| Where conv is still assumed | Today | What another front would need |
 | --- | --- | --- |
-| Training (conv's plug-in, on the host) | A conv trunk trained in the experiments, quantised on export | Its own training, or none: fronts are fixed on the device, and `learn` is parked |
+| Training (conv's package, on the host) | A conv trunk trained in the experiments, quantised on export | Its own training, or none: fronts are fixed on the device, and `learn` is parked |
 
 **Independent of the front:** the bundle (a FRONT header n³ reads, then a blob only the plug-in reads), the ports
 (declared, not defined), the head (it reads the port its bundle names), the C node (it runs whatever plug-in it is
@@ -159,9 +163,10 @@ Sender types: node 1 (2 and 3 retired), device 4, resolver 5; a port's id is the
 ## 3. Inside a node: one tick
 
 What `n3_node_step` (C) and `NodeRuntime.step` (Python) do every tick, in this order (`arithmetic.md`, sections 4, 12,
-12b, 14 and 16). A node decides only for itself and sends no heartbeat: those are its device's. Python also runs the
-tick in three phases, `sense` (up to the send decision and the novelty alarm), `listen` (the listening steps) and
-`finish` (the transmission and the card), so a simulation can deliver what a node sends before its peers listen. Mermaid
+12b, 14 and 16). A node decides only for itself and sends no heartbeat: those are its device's. Both runtimes also
+run the tick in three calls, `sense` (up to the send decision, the transmission and the novelty alarm), `listen` (the
+listening steps) and `finish` (the card), so a device or a simulation delivers what a node sends before its peers
+listen (C: `n3_node_sense`, `n3_node_listen`, `n3_node_finish`). Mermaid
 reads a semicolon as the end of a line, so the messages below avoid them.
 
 ```mermaid
@@ -259,9 +264,9 @@ measurements of clock skew and radio delay.
 
 ## 4. The integer data path
 
-No float on the device. Every step is integer and specified to the bit. The front's part is its plug-in's rule;
-shown here is conv's (`plugins/conv.md`), which follows the TensorFlow Lite int8 conventions so ESP-NN and CMSIS-NN
-kernels can replace the portable ones. Everything from the port units on is the engine's.
+No float on the device. Every step is integer and specified to the bit. The front's part is its plug-in's rule; shown
+here is conv's graph (`plugins/n3_conv/conv.md`), which follows the TensorFlow Lite int8 conventions so ESP-NN and
+CMSIS-NN kernels can replace the portable ones. Everything from the port units on is the engine's.
 
 ```mermaid
 flowchart TB
@@ -398,22 +403,24 @@ case, measured with the bench firmware (decision 13).
 
 ## 7. The code
 
-Python (reference and host tools) and C (device runtime and ports). Inside `python/n3` and `c/n3/src`, arrows point
-from a module to those built on it; elsewhere, from a part to what it uses.
+Python (the builder, the runtime's public face and its binding, the command and host tools) and C (the runtime and its
+ports); each front's Python package lives in its folder under `plugins/`, and the one C plug-in is `graph` inside
+`runtime/n3/src`. Inside `python/n3` and `runtime/n3/src`,
+arrows point from a module to those built on it; elsewhere, from a part to what it uses.
 
 ```mermaid
 flowchart BT
     subgraph python["python/n3"]
         message --> front
-        front --> plugins_conv["plugins/conv"]
-        front --> plugins_leaky["plugins/leaky_bank"]
-        layout --> plugins_conv
-        quant --> plugins_conv
+        plugins_conv["n3_conv (plugins/)"] --> front
+        plugins_leaky["n3_leaky_bank (plugins/)"] --> front
+        plugins_conv --> layout
+        plugins_conv --> quant
         quant --> message
         message --> calibration
         calibration --> receiver
         front --> node
-        node --> plugins_conv
+        plugins_conv --> node
         head --> node
         monitor --> node
         alarm --> node
@@ -439,9 +446,19 @@ flowchart BT
         front --> deployment
         deployment --> derive
         front --> derive
+        derive --> cli
+        conformance --> cli
+        bundle --> cli
+        c_runtime["runtime (public) / _native (cffi)"] --> cli
+        v1["v1: NodeV1, FrontV1"] --> project
+        deployment --> project
+        derive --> project
+        node --> project
+        project --> cli
+        v1 --> plugins_leaky
         recorder
     end
-    subgraph c["c/n3/src"]
+    subgraph c["runtime/n3/src"]
         n3_bundle --> n3_front
         n3_sha256 --> n3_front
         n3_quant --> n3_head
@@ -458,19 +475,23 @@ flowchart BT
         n3_rhythm --> n3_node
         n3_receiver --> n3_resolver
         n3_rhythm --> n3_resolver
+        n3_sampler --> n3_device
+        n3_node --> n3_device
+        n3_resolver --> n3_device
+        n3_rhythm --> n3_device
         n3_liveness
+        n3_graph --> n3_quant
+        n3_front --> n3_graph
     end
-    subgraph cplugins["c/plugins: against n3.h alone"]
-        n3_plugins["n3_plugins: the standard set"] --> n3_conv
-        n3_plugins --> n3_leaky_bank
+    subgraph cplugins["plugins/, their C: the standard set alone (decision 51)"]
+        n3_plugins["n3_plugins: offers graph"] --> n3_graph
     end
-    n3_conv --> n3_quant
-    subgraph cport["c/port"]
+    subgraph cport["runtime/ports"]
         n3_port
         n3_freertos --> n3_port
         esp_idf["n3_freertos/esp_idf.c: the hooks"] --> n3_freertos
     end
-    subgraph apps["c/apps/esp-idf"]
+    subgraph apps["runtime/apps/esp-idf"]
         conformance_app["conformance"] --> c
         bench --> c
         soak --> c
@@ -486,7 +507,6 @@ flowchart BT
         simulate --> make_vectors
         serial_log["serial_log: a board's lines, for days"]
         viewer["viewer/index.html"]
-        sweep --> simulate
         simulate --> data
         accuracy_slice --> data
         soak_report["soak_report: a soak log, summarised"]
@@ -502,14 +522,18 @@ flowchart BT
     vectors[("spec/vectors")]
     conformance -- writes --> vectors
     vectors -- checked by --> c
+    c_runtime -. "loads, as libn3.so" .-> c
+    c_runtime -. "loads" .-> cplugins
 ```
 
-`recorder` (influence, blame, reports) is host only. `deployment` reads a project's
-deployment file (plug-in names by `front`'s rule), and `derive` turns what it states into settings (the tick, the
-alarm from a reaction time, the stuck rule, how each reader learns) and checks its plug-ins against the runtime's. `liveness` sits on the receiving side and is independent of the node. `sim` runs real `NodeRuntime`s as a
-network (tick phases per node, delivery, the receiver, and above the nodes quarantine, probation and the partner
-rule); `tools/simulate.py` builds the scenario and the viewer replays it. `sweep` reruns the scenario with each fixed
-setting halved and doubled; `make_fixtures` copies what the tools need from the experiments into `fixtures/`, which
-`data` reads; `soak_report` summarises a soak log written by `serial_log`. `n3_sha256` gives a front its identity
-(decision 32). The C tests (`c/tests`) check the runtime against every vector set, under the sanitisers too, and
-`n3_port` on the host; `test_plugins` runs any plug-in's own vectors, found by the set's folder alone.
+`n3.runtime` is the runtime's public face in Python (the C runtime, through the private `n3._native`
+binding, which declares `n3.h` to cffi), so `conformance` replays a set on it; `cli` is the `n3` command. `recorder` (influence, blame, reports) is host only.
+`deployment` reads a project's deployment file (plug-in names by `front`'s rule), and `derive` turns what it states
+into settings (the tick, the alarm from a reaction time, the stuck rule, how each reader learns) and checks its
+plug-ins against the runtime's. `liveness` sits on the receiving side and is independent of the node. `sim` runs real
+`NodeRuntime`s as a network (tick phases per node, delivery, the receiver, and above the nodes quarantine, probation
+and the partner rule); `tools/simulate.py` builds the scenario and the viewer replays it. `make_fixtures` copies what the tools need from the experiments into
+`fixtures/`, which `data` reads; `soak_report` summarises a soak log written by `serial_log`. `n3_sha256` gives a
+front its identity (decision 32). The C tests (`runtime/tests`) check the runtime against every vector set, under the
+sanitisers too, and `n3_port` on the host; `test_plugins` runs any plug-in's own vectors, found by the set's folder
+alone.

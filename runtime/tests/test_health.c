@@ -1,0 +1,188 @@
+/* Health on the device (arithmetic.md, 16g) against health_v1 (spec/vectors/README.md), and what it refuses.
+ *
+ *   test_health <vectors root>
+ */
+#include "check.h"
+#include "n3.h"
+
+#define SET "health_v1"
+#define EVENTS 4508
+#define NODES 4
+#define UNITS 8
+#define NIGHTS 8
+#define FIELDS 6
+#define OP_NIGHT 7
+
+static n3_health_t health;
+static n3_health_work_t work;
+static uint8_t ops[EVENTS];
+static int16_t codes[EVENTS * NODES * UNITS];
+static int32_t expected[NIGHTS * NODES * FIELDS];
+static char manifest[8192];
+
+/* The set's nodes: [[sender, input, units], ...] after "nodes", as numbers in order. */
+static void read_nodes(uint8_t *senders, uint8_t *inputs, uint8_t *units)
+{
+    const char *at = manifest_value(manifest, "nodes");
+    long values[NODES * 3];
+    char *end;
+    int k = 0;
+    CHECK(at != NULL);
+    while (at != NULL && k < NODES * 3) {
+        at += strcspn(at, "0123456789");
+        values[k++] = strtol(at, &end, 10);
+        at = end;
+    }
+    for (k = 0; k < NODES; k++) {
+        senders[k] = (uint8_t)values[3 * k];
+        inputs[k] = (uint8_t)values[3 * k + 1];
+        units[k] = (uint8_t)values[3 * k + 2];
+    }
+}
+
+static void check_line(const n3_health_line_t *line, const int32_t *want)
+{
+    CHECK(line->worth == want[0] && line->inward == want[1] && line->between == want[2]);
+    CHECK(line->baseline == want[3] && line->severity == want[4] && line->flags == want[5]);
+}
+
+static void test_health_reproduces_the_golden_nights(const char *root)
+{
+    uint8_t senders[NODES], inputs[NODES], units[NODES];
+    const int16_t *row[NODES];
+    n3_health_report_t report;
+    size_t e, night = 0, k;
+
+    load_manifest(root, SET, manifest, sizeof manifest);
+    load_file(root, SET, "ops.bin", ops, sizeof ops);
+    load_file(root, SET, "codes.bin", codes, sizeof codes);
+    load_file(root, SET, "report.bin", expected, sizeof expected);
+    read_nodes(senders, inputs, units);
+    CHECK(n3_health_start(&health, NODES, senders, inputs, units, (uint32_t)manifest_number(manifest, "day_ticks"),
+                          (uint32_t)manifest_number(manifest, "commissioning_nights")) == N3_OK);
+    for (e = 0; e < EVENTS; e++) {
+        if (ops[e] == OP_NIGHT) {
+            CHECK(n3_health_night(&health, &work, &report) == N3_OK && report.n_nodes == NODES);
+            for (k = 0; k < NODES && night < NIGHTS; k++) {
+                CHECK(report.nodes[k].sender == senders[k] && report.nodes[k].input == inputs[k]);
+                check_line(&report.nodes[k], expected + (night * NODES + k) * FIELDS);
+            }
+            night++;
+            continue;
+        }
+        for (k = 0; k < NODES; k++) {
+            row[k] = codes + (e * NODES + k) * UNITS;
+        }
+        CHECK(n3_health_observe(&health, row) == N3_OK);
+    }
+    CHECK(night == NIGHTS);
+}
+
+static void test_health_refuses_misuse(void)
+{
+    static n3_health_t blank;
+    const uint8_t senders[] = {4, 5, 6, 7, 8}, inputs[] = {0, 0, 1, 1, 2}, units[] = {8, 8, 8, 8, 8};
+    const uint8_t many[] = {9, 9, 9};
+    const uint8_t backwards[] = {5, 4, 6}, empty[] = {8, 0, 8};
+    int16_t zeros[UNITS] = {0}, beyond[UNITS] = {0};
+    const int16_t *row[] = {zeros, zeros, zeros}, *bad[] = {zeros, beyond, zeros}, *missing[] = {zeros, NULL, zeros};
+    n3_health_report_t report;
+
+    CHECK(n3_health_start(NULL, 3, senders, inputs, units, 600, 1) == N3_ERR_ARGUMENT);
+    CHECK(n3_health_start(&health, 3, NULL, inputs, units, 600, 1) == N3_ERR_ARGUMENT);
+    CHECK(n3_health_start(&health, 0, senders, inputs, units, 600, 1) == N3_ERR_ARGUMENT);
+    CHECK(n3_health_start(&health, 3, backwards, inputs, units, 600, 1) == N3_ERR_ARGUMENT);
+    CHECK(n3_health_start(&health, 3, senders, inputs, empty, 600, 1) == N3_ERR_ARGUMENT);
+    CHECK(n3_health_start(&health, 3, senders, inputs, units, 1, 1) == N3_ERR_ARGUMENT);
+    CHECK(n3_health_start(&health, 3, senders, inputs, many, 600, 1) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_health_start(&health, N3_MAX_HEALTH_NODES + 1, senders, inputs, units, 600, 1) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_health_start(&health, 3, senders, inputs, units, 600, N3_MAX_COMMISSIONING + 1) == N3_ERR_UNSUPPORTED);
+
+    memset(&blank, 0, sizeof blank);
+    CHECK(n3_health_observe(&blank, row) == N3_ERR_STATE);
+    CHECK(n3_health_night(&blank, &work, &report) == N3_ERR_STATE);
+
+    CHECK(n3_health_start(&health, 3, senders, inputs, units, 600, 1) == N3_OK);
+    CHECK(n3_health_observe(NULL, row) == N3_ERR_ARGUMENT && n3_health_observe(&health, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_health_observe(&health, missing) == N3_ERR_ARGUMENT);
+    beyond[3] = 512;
+    CHECK(n3_health_observe(&health, bad) == N3_ERR_ARGUMENT && health.tick == 0);
+    beyond[3] = -512;
+    CHECK(n3_health_observe(&health, bad) == N3_ERR_ARGUMENT && health.tick == 0);
+    CHECK(n3_health_night(&health, NULL, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_health_night(&health, &work, NULL) == N3_ERR_ARGUMENT);
+
+    CHECK(n3_health_observe(&health, row) == N3_OK);
+    CHECK(n3_health_night(&health, &work, &report) == N3_OK); /* too short a day: nobody scored, nothing changed */
+    CHECK(report.nodes[0].worth == N3_HEALTH_NONE && report.nodes[0].flags == 0 && health.tick == 0);
+}
+
+/* Codes at the clamp, flipping at random, and mates that copy each other: the sums and the solve at their bounds (the
+ * sanitised build catches any overflow). Every value stays in range and the copies leave nothing between them. */
+static void test_health_holds_its_bounds_on_extreme_codes(void)
+{
+    const uint8_t senders[] = {1, 2, 3, 4}, inputs[] = {0, 0, 1, 1}, units[] = {8, 8, 8, 8};
+    static int16_t z[NODES][UNITS];
+    const int16_t *row[] = {z[0], z[1], z[2], z[3]};
+    n3_health_report_t report;
+    uint32_t seed = 12345u, t;
+    int night, k, u;
+    CHECK(n3_health_start(&health, NODES, senders, inputs, units, 600, 1) == N3_OK);
+    for (night = 0; night < 3; night++) {
+        for (t = 0; t < 600; t++) {
+            for (u = 0; u < UNITS; u++) {
+                seed = seed * 1103515245u + 12345u;
+                z[0][u] = z[1][u] = (seed >> 16) & 1 ? 511 : -511;          /* node 2 copies node 1 */
+                z[2][u] = (int16_t)((int32_t)((seed >> 8) % 1023u) - 511);
+                z[3][u] = night == 2 ? 511 : z[2][u];                       /* node 4 copies node 3, then sticks */
+            }
+            CHECK(n3_health_observe(&health, row) == N3_OK);
+        }
+        CHECK(n3_health_night(&health, &work, &report) == N3_OK);
+        for (k = 0; k < NODES; k++) {
+            const n3_health_line_t *line = &report.nodes[k];
+            CHECK(line->worth >= 0 && line->worth <= 65536 && line->inward >= 0 && line->inward <= 65536);
+            CHECK(line->between >= 0 && line->between <= 65536);
+        }
+        CHECK(report.nodes[0].between > 60000 && report.nodes[0].worth < 4000); /* its copy says it all */
+    }
+    CHECK(report.nodes[3].worth == 0 && (report.nodes[3].flags & N3_HEALTH_FLAGGED));
+}
+
+/* The sums stay exact at the codes' extremes; a half at 2^24 rows counts no more (arithmetic.md, 16g). */
+static void test_health_sums_stay_exact_and_stop_at_their_limit(void)
+{
+    const uint8_t sender[] = {1}, input[] = {0}, units[] = {2};
+    int16_t first[] = {511, -511}, second[] = {-511, 511}, one[] = {1, 1};
+    const int16_t *row[1];
+    const n3_health_half_t *half = &health.nodes[0].half[0];
+    const int64_t s = 511 * 511;
+    CHECK(n3_health_start(&health, 1, sender, input, units, 600, 1) == N3_OK);
+    row[0] = first;
+    CHECK(n3_health_observe(&health, row) == N3_OK); /* the first tick has no previous code: nothing summed */
+    row[0] = second;
+    CHECK(n3_health_observe(&health, row) == N3_OK);
+    CHECK(half->n == 1 && half->sy[0] == -511 && half->sy[1] == 511 && half->syy == 2 * s);
+    CHECK(half->sp[0] == 511 && half->sp[1] == -511);
+    CHECK(half->spp[0] == s && half->spp[1] == -s && half->spp[2] == s);
+    CHECK(half->spy[0] == -s && half->spy[1] == s && half->spy[2] == s && half->spy[3] == -s);
+
+    health.nodes[0].half[0].n = 1u << 24;
+    row[0] = one;
+    CHECK(n3_health_observe(&health, row) == N3_OK);
+    CHECK(half->n == 1u << 24 && half->sy[0] == -511 && half->sp[0] == 511 && half->syy == 2 * s);
+    CHECK(health.nodes[0].prev[0] == 1); /* the code is still remembered for the next tick */
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) {
+        fprintf(stderr, "usage: %s <vectors root>\n", argv[0]);
+        return 2;
+    }
+    test_health_reproduces_the_golden_nights(argv[1]);
+    test_health_refuses_misuse();
+    test_health_holds_its_bounds_on_extreme_codes();
+    test_health_sums_stay_exact_and_stop_at_their_limit();
+    return report("test_health");
+}

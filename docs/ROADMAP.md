@@ -51,19 +51,92 @@ light node, a reader per LED learning from presses), end to end, logged over USB
 queue when a second board needs it); the stuck rule with a stuck time and a rest range (done); the recordings
 (light-habit `docs/data.md`); live view and recording over USB.
 
-**Planned (the owner's, a weekend): the C runtime reached from Python.** Two implementations stay for what the spec
-defines and a device computes, since their agreement on the vectors is the check (a binding alone would make the
-vectors check themselves); what is duplicated without being a check is the C replay harnesses per kind of set, and a
-simulation that can only run the Python runtime. A spike: a cffi binding generated from `n3.h` (caller-owned structs,
-no allocation, so nothing to annotate), checked against the header; `check_vectors` run on both runtimes, so C keeps
-only what needs C (sanitisers, misuse, the board); `tools/simulate.py` able to run on either. Then a decision on what
-is implemented twice, Python alone (host tooling: build, deployment, bundles) and C alone (the port), and where the
-Rust crate would sit. Already in place: `python/tests/test_constants.py` checks that each constant both runtimes
-write down agrees.
+**The engine: a project's files, the build, the device** (decision 47; architecture 14), in order: node types and
+instances (done, below); the device bundle and the device loop with the scalar sampler (done, below); light-habit's
+firmware reduced to its wiring, last; reader types (done, below); a sampler for frames.
+
+**The engine's parts and one runtime** (decision 46). Done: the parts (below, Done), the `n3` command and the C
+runtime reached from Python, which reproduces every vector set through the reference's harness, the plug-ins' own
+included, and runs the demo and the simulation (below, Done). The Python runtime is retired (below, Done; decision 49): C is the only runtime, reached in Python through `n3.runtime` over the private `n3._native` binding, with the bundle parts in `n3.parts`. Still open: where the Rust crate sits (a binding over C, or a
+runtime of its own held to the vectors), and the fitting helpers that stay builder-side (decision 49). The package `n3-engine`, with the `n3` command installed, when a project
+outside this repository needs it; a plug-in's own vectors in its folder, once the board's conformance firmware
+gathers sets from more than `spec/vectors`. The package ships no C plug-in sources (decision 51): conv and the leaky
+bank ship as Python graph builders, and the runtime offers `graph` alone.
 
 ## Done since the scope was set
 
-**The demo: the adopted architecture on one device** (1 Dec 2026; `tools/demo.py`, `tools/demo/deployment.toml`,
+**C plug-ins become operations** (3 Dec 2026; decision 51). Conv and the leaky bank are graphs only: every builder
+goes through `FrontV1.make()`, and their C sources, components and the standard set's members are deleted; the
+runtime offers `graph` alone, kept in `runtime/n3/src`. An operation the set cannot say stays possible as an
+operation plug-in, outside C against `n3.h` offered through `n3.runtime.offer` (`front.md`, 8). Only `conv_v1` and
+`leaky_bank_v1` blobs changed, into graph blobs with identical units; every other set identical except manifest
+dates and draft labels. `make analyze` silent, `n3 check` 12 of 12, the demo and simulation byte-identical.
+
+**One runtime, and Python's three modules** (2 Dec 2026; decision 49). The Python tick code is gone: C is the only
+runtime. `n3.runtime` is its public face in Python (bundle bytes in, `from_parts` for builder parts), `n3._native`
+the private cffi binding, `n3.parts` the bundle parts; `tools/sweep.py` is removed (a sensitivity sweep over the
+simulation's scenario is a measurement, and measurements live in serial-experiments). The demo and the simulation
+rerun on C unchanged (the demo's summary and the simulation's trace byte for byte). The fitting helpers the C API
+already exposes run on C; the rest stay builder-side (decision 49).
+
+**A node's tick in three calls, and the demo and the simulation on the C runtime** (2 Dec 2026; decision 46). `n3_node_sense`,
+`n3_node_listen` and `n3_node_finish` are the tick of `n3_node_step` in the order a device of several nodes needs
+(each node senses, then all listen, within the tick), refused out of order; every node set replays the same through
+either. Through the binding the C device has the reference's interface (sense, finish, health, its night), and
+`tools/demo.py --runtime c` gives the reference's summary byte for byte, about six times faster. The simulation
+runs on either runtime too (`tools/simulate.py --runtime c`, the same trace byte for byte): its network builds each
+device from its bundles on the runtime it is given and reads listeners from the members' parts. Since the simulation
+shows n³ as it is, its bad front update went, with the timed canary checks and the rollback that caught it: nothing
+changes a published front on a device (decision 42). Its checks all pass at seed 5.
+
+**Every vector set on the C runtime, through one harness** (2 Dec 2026; decision 46). The slice and the plug-ins'
+own sets (`conv_v1`, `leaky_bank_v1`) now go through `check_vectors(folder, runtime)` like the rest: a runtime offers
+a plug-in's front opened from its blob, and the slice's steps (front, message, one round of the receiver, the
+calibration update's fragments and table). `n3 check --runtime c` passes all eleven sets; the reference's outputs are
+unchanged bit for bit.
+
+**Reader types** (2 Dec 2026; decision 48; `deployment.md`, "Reader types"). An output may name a class inheriting
+`n3.v1.ReaderV1` (`reader = "module:Class"`, `reader_args`), run only while the project is built: which of its
+device's nodes the reader hears, how it learns (`Natural` or `Corrections`, each with its own rebasing) and its readout
+before any feedback. A type that overrides nothing is n³'s standard reader, which every output without a type gets:
+every vector set, device_v1 included, is unchanged bit for bit. A way of reading is tried here first; once it pays,
+its rule enters the spec and the runtimes.
+
+**One bundle per device, and n³'s device loop** (2 Dec 2026; decision 47; `bundle.md` 16 and 17, `arithmetic.md` 16h).
+A node built from its type carries its **SAMPLER** (its sample of every reading in its input's range), so a bundle
+describes the node from the reading on and a firmware no longer encodes readings. `n3 build` writes one **device
+bundle** per device: a DEVICE section (the device id, the tick, the day, the commissioning nights, the parts, and the
+inputs, outputs and feedback sources by name) and each part's bundle in its own PART section. The **device loop**
+takes the presses, runs the night when the day is over (health, mutes, natural refits), samples the readings, runs
+the parts and acts on the outputs that changed: in Python (`n3.device.DeviceLoop`, the reference), in C
+(`n3_device_open`, `_input`, `_output`, `_feedback`, `_wrong`, `_tick`, `_missed`; natural readers' statistics in a
+caller-placed `n3_device_kept_t`), through the binding (`n3.runtime.DeviceLoop`), and on FreeRTOS
+(`n3_device_run`). `device_v1` (the demo, three days of 600 ticks, the lamp's sensor dead for a day and named the
+third night) holds on both runtimes; 3,000 damaged device bundles a run are refused or tick safely; the conformance
+and soak firmware build for the ESP32-S3 with it. Every other vector set unchanged bit for bit.
+
+**Node types and instances: a project built from its files** (2 Dec 2026; decision 47; `spec/deployment.md`, "Node
+types"). `n3.v1` holds the contract: `NodeV1` (what a node reads, its `sample` of a reading, its `front`, optionally
+its `experience`), `FrontV1`, `Reading`, `Build`; the leaky bank's front is `n3_leaky_bank.LeakyBank`. The deployment
+file lists node instances (`[[nodes]]`: a `module:Class` type, an input, arguments), names an input's recording and an
+output's correction step; `n3.project.build_project` loads each type from the project's folder, checks it against its
+input, tabulates its sample, fits it, builds a reader per output over its device's nodes and the device's health,
+with ids from the file's order; `n3 build n3.toml` writes a folder per device. The demo is a project now
+(`tools/demo/n3.toml`, `tools/demo/nodes/light.py`): its bundles equal those it built by hand, byte for byte with the
+same ids, and its twelve days come out as before (open: 8.63 against 8.36 % wrong while muted; shorted: 9.18 against
+10.01). Until the sampler is in the bundle, a node's build hands its sample table to whoever feeds it.
+
+**n³ as an engine: its parts kept apart, one runtime reached from Python, the `n3` command** (2 Dec 2026; decision
+46). The repository is laid out by part: `spec/` (the rules and the vectors), `runtime/` (the C core, ports, tests and
+firmware), `plugins/` (conv and the leaky bank, each a folder with its rule, its Python package and its C component,
+`n3_conv` and `n3_leaky_bank`; `n3_plugins` the set n³ ships), `python/n3` (the builder, the reference runtime, the
+binding, the command). `n3._native` declares `n3.h` to cffi from the header the compiler reads (`make -C runtime
+lib`), every struct's size and offsets checked against gcc's, and offers Node, Resolver, Device, Health and Liveness;
+`n3.conformance` replays a set on either runtime through one harness, and the C runtime reproduces `node_v1`,
+`node_state_v1`, `resolver_v1`, `reader_v1`, `natural_v1`, `liveness_v1` and `health_v1`. `n3 derive`, `inspect`,
+`check` (`--runtime c`) and `build`. Every output unchanged bit for bit (the vectors regenerated equal).
+
+**The demo: the adopted architecture on one device** (1 Dec 2026; `tools/demo.py`, `tools/demo/`,
 `tools/viewer/demo.html`): one board built by n³ from a project's file (`build.node_parts`, `build.reader_parts`, and
 now `build.health_settings`, the day and the nights of commissioning derived): two light sensors, each read by a quicker
 and a slower leaky-bank node, and two LEDs, each a natural reader of all four nodes corrected by its button, over twelve
@@ -120,7 +193,7 @@ sends on change alone and keeps no canaries, and the readers of its codes decide
 node, built so from its file and recordings, runs on n³'s runtime every 100 ms.
 
 **Fronts that keep a state, and the leaky bank** (29 Nov 2026, Architecture 5.2, 12.3; `front.md`, 6;
-`plugins/leaky-bank.md`): n³ holds a front's state with the node's, starts it fresh when the front becomes active
+`plugins/n3_leaky_bank/leaky-bank.md`): n³ holds a front's state with the node's, starts it fresh when the front becomes active
 (node start, install, rollback), keeps the state after a step only when its units pass, and runs a canary of such a
 front as L inputs from a fresh state of its own. The leaky bank in Python and in C against `n3.h` alone, with its own
 vectors (`leaky_bank_v1`) and a light node whose front keeps a state (`node_state_v1`: canary checks that leave the
@@ -140,7 +213,7 @@ a plug-in the runtime does not offer. Nothing is built from them yet.
 
 **The front contract and its registry** (27 Nov 2026, Architecture 5.2, 12.1; decisions 30 and 32): `spec/front.md`; the
 FRONT section, a header n³ reads and a blob only the plug-in reads (`bundle.md`, 2); no front rule left in
-`arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`spec/plugins/conv.md`), in C against the public
+`arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`plugins/n3_conv/conv.md`), in C against the public
 header alone; the conformance harness and conv's own vectors (`conv_v1`). Every output of every vector set is
 unchanged bit for bit; only the bundles' bytes changed (decision 19). Still open: input kinds (with the project
 boundary), `propose` and `learn`.
@@ -197,8 +270,6 @@ they are critical.
 | Fuzzing guided by coverage (libFuzzer or AFL) | Finds deeper paths than random mutation | Needs a toolchain approval |
 
 ## Approvals needed
-
-cffi in the n3 image, for the C runtime reached from Python (planned, above).
 
 Downloading data for `like-antennas-from-heaven`'s real-video stage, downloading ESP-IDF components (ESP-NN), a camera or
 second board, any work in the experiments folder.

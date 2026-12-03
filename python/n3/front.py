@@ -1,24 +1,26 @@
-"""A node's front (spec/front.md): a plug-in turns input bytes into port units, and n³ checks the boundary.
+"""A node's front (spec/front.md): a plug-in turns input bytes into port units, and n³ checks the boundary. The rule
+runs in the C runtime alone (n3.runtime): this module opens and runs fronts through it.
 
-  register         make a plug-in available to this runtime
+  register         make a plug-in's Python part available to the builder
   open_front       a registered plug-in's name, version and blob -> a Front, its declarations checked
   make_front       a registered plug-in's parameters -> its Front (host side)
   run_front        inputs -> the units of every port, in declared order, each checked against its range, from a
                    fresh state
   start_front      a fresh state (front.md, 6); step_front: inputs from a given state -> units and the state after
   port_units       one port's units, by id
-  write_vectors    a plug-in's vectors (front.md, 5); check_vectors runs them in this runtime
+  write_vectors    a plug-in's vectors (front.md, 5); n3.conformance.check_vectors runs them on any runtime
+  vector_file      a file of a vectors directory, by a name within it
 
-A plug-in has a `name` and a `version`, and read(blob) -> parameters (ValueError when malformed), write(parameters)
--> blob, declare(parameters) -> Declarations, and step(parameters, inputs) -> one integer array (n, units) per port,
-for inputs (n, height, width, channels) of unsigned bytes. A plug-in that declares state bytes also has
-start(parameters) -> a fresh state, and its step takes the state and runs the inputs in order:
-step(parameters, inputs, state) -> (units, the state after). The standard plug-ins are in n3.plugins.
+A plug-in is its C (n3.h's n3_front_plugin_t: open, start, step), which the runtime offers (n³'s in n3.plugins, one
+from outside through n3.runtime.offer), and its Python part, registered here: a `name`, a `version`,
+read(blob) -> parameters (ValueError when malformed) and write(parameters) -> blob, the parameters being the host's
+(an export reads them). The standard plug-ins are in n3.plugins.
 """
 import hashlib
 import json
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -117,14 +119,31 @@ def _check_declarations(where, d):
             raise ValueError(f"{where} declares {problem}")
 
 
+@lru_cache(maxsize=64)
+def _runtime_front(name, version, blob):
+    """The front as the C runtime opens it (n3.runtime.Front): the one implementation of every plug-in's rule."""
+    from n3 import runtime
+    try:
+        return runtime.Front(name, version, blob)
+    except runtime.N3Error as refused:
+        if refused.code == runtime.N3_ERR_UNSUPPORTED:
+            raise Unsupported(f"plug-in {name} {version} is not offered by the runtime ({refused})") from refused
+        raise ValueError(f"{name} {version} refuses its blob ({refused})") from refused
+
+
 def open_front(name, version, blob):
-    """front.md, 4: the plug-in must be registered, open the blob, and declare within the contract."""
+    """front.md, 4: the plug-in must be registered and offered by the runtime, open the blob, and declare within the
+    contract. Its parameters are its Python part's reading of the blob; its declarations, the runtime's."""
     plugin, blob = _registered(name, version), bytes(blob)
     try:
         params = plugin.read(blob)
+    except Unsupported:
+        raise
     except ValueError as refused:
         raise ValueError(f"{name} {version} refuses its blob: {refused}") from refused
-    declared = plugin.declare(params)
+    opened = _runtime_front(name, version, blob)
+    declared = Declarations(opened.input_shape, tuple(FrontPort(p.port_id, p.units, p.largest) for p in opened.ports),
+                            opened.scratch_bytes, opened.cost, opened.state_bytes)
     _check_declarations(f"{name} {version}", declared)
     return Front(plugin, blob, params, declared)
 
@@ -154,42 +173,22 @@ def run_front(front, x_u8):
 
 def start_front(front):
     """A fresh state (front.md, 6): the plug-in's start, or b"" for a front that keeps none."""
-    if not front.declared.state_bytes:
-        return b""
-    return _checked_state(front, front.plugin.start(front.params), FrontError)
+    return _runtime_front(front.plugin.name, front.plugin.version, front.blob).start()
 
 
 def step_front(front, x_u8, state):
-    """Inputs run in order from `state`: the units of every declared port, each checked, and the state after. The
-    caller keeps the state after only when no FrontError was raised (front.md, 6)."""
+    """Inputs run in order from `state` by the runtime: the units of every declared port, each within its range, and
+    the state after. A step that breaks the front's ranges raises FrontError (front.md, 4); the caller keeps the state
+    after only when none was raised (front.md, 6)."""
+    from n3 import runtime
     x_u8 = _checked_input(front, x_u8)
-    _checked_state(front, state, ValueError)
-    if not front.declared.state_bytes:
-        return _checked_units(front, x_u8, front.plugin.step(front.params, x_u8)), b""
-    units, after = front.plugin.step(front.params, x_u8, bytes(state))
-    return _checked_units(front, x_u8, units), _checked_state(front, after, FrontError)
-
-
-def _checked_state(front, state, error):
     if not isinstance(state, (bytes, bytearray)) or len(state) != front.declared.state_bytes:
-        raise error(f"{front.plugin.name} {front.plugin.version}: a state of {front.declared.state_bytes} bytes "
-                    f"expected, not {len(state) if isinstance(state, (bytes, bytearray)) else state!r}")
-    return bytes(state)
-
-
-def _checked_units(front, x_u8, units):
-    where = f"{front.plugin.name} {front.plugin.version}"
-    if len(units) != len(front.declared.ports):
-        raise FrontError(f"{where} gave {len(units)} ports, not the {len(front.declared.ports)} it declares")
-    out = []
-    for u, port in zip(units, front.declared.ports):
-        u = np.asarray(u)
-        if u.shape != (len(x_u8), port.units):
-            raise FrontError(f"{where} gave units of shape {u.shape} on port {port.port_id}, not {port.units} per input")
-        if u.size and (u.min() < 0 or u.max() > port.largest):
-            raise FrontError(f"{where} gave a unit outside 0..{port.largest} on port {port.port_id}")
-        out.append(u.astype(np.int32))
-    return tuple(out)
+        raise ValueError(f"{front.plugin.name} {front.plugin.version}: a state of {front.declared.state_bytes} bytes "
+                         f"expected")
+    try:
+        return _runtime_front(front.plugin.name, front.plugin.version, front.blob).step(x_u8, bytes(state))
+    except runtime.N3Error as refused:
+        raise FrontError(f"{front.plugin.name} {front.plugin.version}: {refused}") from refused
 
 
 def port_units(front, units, port_id):
@@ -225,21 +224,7 @@ def write_vectors(directory, cases):
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-def _vector_file(directory, name):
+def vector_file(directory, name):
     if Path(name).name != name:
         raise ValueError(f"a vectors file is named within its directory, not {name!r}")
     return (directory / name).read_bytes()
-
-
-def check_vectors(directory):
-    """Every case's blob, run on its inputs in this runtime, gives its units bit for bit; ValueError otherwise."""
-    directory = Path(directory)
-    manifest = json.loads((directory / "manifest.json").read_text())
-    name, version = manifest["plugin"]["name"], manifest["plugin"]["version"]
-    for case in manifest["cases"]:
-        front = open_front(name, version, _vector_file(directory, case["blob"]))
-        inputs = np.frombuffer(_vector_file(directory, case["inputs"]), np.uint8)
-        expected = np.frombuffer(_vector_file(directory, case["units"]), "<i4")
-        got = np.hstack(run_front(front, inputs.reshape((case["count"],) + front.declared.input_shape)))
-        if got.size != expected.size or not np.array_equal(got.ravel(), expected):
-            raise ValueError(f"{name} {version}, case {case['name']}: the units differ from the vectors")

@@ -4,8 +4,9 @@ import pytest
 
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
 from n3.policy import change_threshold, squared_change
-from n3.rhythm import (DECISION_BYTES, Counters, Entry, NodeCard, ResolverCard, RhythmMachine, build_decision,
-                       build_heartbeat, heartbeat_bytes, parse_decision, parse_heartbeat)
+from n3.runtime import Rhythm as RhythmMachine
+from n3.rhythm import (DECISION_BYTES, Entry, NodeCard, ResolverCard, build_decision, build_heartbeat,
+                       heartbeat_bytes, parse_decision, parse_heartbeat)
 
 CARD = NodeCard(front_version=0x0102, shadow_version=3, uptime=0x0A0B0C0D, messages_sent=5, canary_drift=6, flags=7,
                 heartbeat_period=20, novelty=32, peer_deviation=33, cross_modal=34)
@@ -56,13 +57,6 @@ def test_a_decision_message_is_a_header_and_a_resolver_card_in_24_bytes():
         parse_decision(data[:-1])
     with pytest.raises(ValueError):
         parse_decision(build_decision(Header(21, SENDER_RESOLVER, 4, 0, KIND_HEARTBEAT, 9), RESOLVER_CARD))
-
-
-def test_a_senders_counters_give_wrapping_trace_ids_and_count_its_transmissions():
-    counters = Counters(ticks=65535, sequence=65535)
-    assert [counters.tick(), counters.tick()] == [65535, 0] and counters.ticks == 65537
-    assert [counters.transmitted(True), counters.transmitted(False), counters.transmitted(True)] == [65535, 0, 1]
-    assert counters.sent == 2 and counters.sequence == 2
 
 
 # --- the device's Rhythm Machine (arithmetic.md, section 16c) ------------------------------------------------------

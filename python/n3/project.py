@@ -1,0 +1,213 @@
+"""A project built from its files (spec/deployment.md, "Node types" and "Derived settings"; decision 47): the node
+instances its deployment file lists, each built from its node type, a reader per output over its device's nodes, and
+the device's health; ids and wiring derived by n³.
+
+    assign_ids      every device, node and reader's id, from the file's order
+    sample_table    a node type's sample over its input's range, as bytes
+    build_project   the deployment file -> one DeviceBuild per device
+"""
+import importlib
+import sys
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import numpy as np
+
+from n3 import build, derive
+from n3.bundle import DeviceBundle, DevicePart, Sampler, write_device_bundle
+from n3.deployment import NotStated, load
+from n3.node import build_node
+from n3.parts import resolver_to_bundle as reader_bundle
+from n3.parts import node_to_bundle as node_bundle
+from n3.reader import Learning
+from n3.v1 import Build, Corrections, FrontV1, Natural, NodeV1, Reading, ReaderBuild, ReaderV1
+
+ID_MAX = 254
+STEP_ONE = 256                      # a reader's step, in 1/256 of the error a correction removes (arithmetic.md, 16e)
+SAMPLES_MAX = 1 << 16               # the readings a scalar input's table covers
+
+
+@dataclass(frozen=True)
+class Part:
+    name: str
+    sender_id: int
+    parts: object                   # NodeParts or ResolverParts
+    input: str = None               # a node's: the input it reads
+
+
+@dataclass(frozen=True)
+class DeviceBuild:
+    name: str
+    device_id: int
+    nodes: tuple                    # Part, in ascending sender id
+    readers: tuple                  # Part, one per output, in the order of `outputs`
+    health: object                  # HealthSettings, or None when health.commissioning_s is not stated
+    tick_us: int
+    day_ticks: int
+    inputs: tuple                   # the device's inputs, outputs and feedback sources (name, output index)
+    outputs: tuple
+    feedback: tuple
+
+    def bundles(self):
+        """Each part's bundle, by its name: the nodes', then the readers'."""
+        return {**{p.name: node_bundle(p.parts) for p in self.nodes},
+                **{p.name: reader_bundle(p.parts) for p in self.readers}}
+
+    def device_bundle(self):
+        """Everything the device runs, as one bundle (bundle.md, 17)."""
+        bundles = self.bundles()
+        parts = [DevicePart("node", p.sender_id, self.inputs.index(p.input), bundles[p.name]) for p in self.nodes]
+        parts += [DevicePart("reader", p.sender_id, self.outputs.index(p.name), bundles[p.name]) for p in self.readers]
+        return write_device_bundle(DeviceBundle(
+            self.device_id, self.tick_us, self.day_ticks, 0 if self.health is None else self.health.commissioning_nights,
+            tuple(sorted(parts, key=lambda p: p.sender_id)), self.inputs, self.outputs, self.feedback))
+
+
+def assign_ids(deployment):
+    """From 1, for each device: the device, its nodes in the order of [[nodes]], a reader per output it decides in the
+    order of [[outputs]]."""
+    if deployment.devices is None:
+        raise NotStated("devices", "the parts' ids")
+    order = [name for device in deployment.devices
+             for name in (device.name, *(n.name for n in deployment.nodes if n.input in device.inputs),
+                          *(o.name for o in deployment.outputs if o.name in device.outputs))]
+    if len(order) > ID_MAX:
+        raise ValueError(f"{len(order)} devices, nodes and readers; ids go up to {ID_MAX}")
+    return {name: k for k, name in enumerate(order, 1)}
+
+
+def sample_table(node, reading_range):
+    """node.sample of every reading in `reading_range`, each a whole number 0 to 255."""
+    low, high = reading_range
+    if high - low + 1 > SAMPLES_MAX:
+        raise ValueError(f"a scalar input's range holds at most {SAMPLES_MAX:,} readings, not {high - low + 1:,}")
+    table = np.zeros(high - low + 1, np.uint8)
+    for k, reading in enumerate(range(low, high + 1)):
+        value = node.sample(reading)
+        if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or not 0 <= value <= 255:
+            raise ValueError(f"{type(node).__name__}.sample({reading}) gave {value!r}; a sample is a whole number 0 to "
+                             f"255")
+        table[k] = value
+    return table
+
+
+def _load_type(folder, reference, base, where):
+    """`reference`, module:Class, imported with the project's folder first on the path; refused unless it inherits
+    `base`."""
+    module_name, class_name = reference.split(":")
+    sys.path.insert(0, str(folder))
+    try:
+        module = importlib.import_module(module_name)
+    finally:
+        sys.path.remove(str(folder))
+    found = getattr(module, class_name, None)
+    if not (isinstance(found, type) and issubclass(found, base)):
+        raise ValueError(f"{where} {reference!r} is not a class inheriting n3.v1.{base.__name__}")
+    return found
+
+
+def _instance(folder, reference, args, base, where):
+    found = base if reference is None else _load_type(folder, reference, base, where)
+    try:
+        return found(**args)
+    except TypeError as refused:
+        raise ValueError(f"{where}: {refused}") from refused
+
+
+def _readings(values, found, where):
+    readings = np.asarray(list(values), np.int64)
+    low, high = found.range
+    if readings.ndim != 1 or not len(readings) or readings.min() < low or readings.max() > high:
+        raise ValueError(f"{where}: readings are whole numbers within {list(found.range)}, at least one")
+    return readings
+
+
+def _recording(folder, found, recordings):
+    if recordings is not None and found.name in recordings:
+        return _readings(recordings[found.name], found, f"the recording handed for {found.name}")
+    path = folder / found.require("recording", f"fitting the nodes that read {found.name}")
+    lines = (line.strip() for line in path.read_text().splitlines())
+    return _readings((int(line) for line in lines if line and not line.startswith("#")), found, str(path))
+
+
+def _build_node(deployment, folder, node, sender_id, recordings):
+    found = deployment.input(node.input)
+    instance = _instance(folder, node.type, node.args, NodeV1, f"nodes.{node.name}.type")
+    if instance.reads != Reading(found.kind, found.range):
+        raise ValueError(f"node {node.name}: its type reads {instance.reads.kind} {list(instance.reads.range)}, but "
+                         f"input {found.name} is {found.kind} {list(found.range)}")
+    table, low = sample_table(instance, found.range), found.range[0]
+    context = Build(derive.tick_s(deployment), found.name, lambda: _recording(folder, found, recordings))
+    readings = _readings(instance.experience(context), found, f"node {node.name}'s experience")
+    experience = table[readings - low].reshape(-1, 1, 1)
+    front = instance.front(context)
+    if not isinstance(front, FrontV1):
+        raise ValueError(f"node {node.name}: its type's front is a {type(front).__name__}, not a FrontV1")
+    built = build_node(*front.make(), experience)
+    parts = build.node_parts(deployment, found.name, built, experience, lambda r: int(table[int(r) - low]), sender_id)
+    return Part(node.name, sender_id, replace(parts, sampler=Sampler(low, table)), found.name)
+
+
+def _standard_learning(deployment, output):
+    if derive.reader_learning(deployment, output.name) == "natural":
+        return Natural(output.require("rebase_s", f"the rebasing of {output.name}'s reader"))
+    return Corrections(output.require("step", f"the reader of {output.name}, which learns from corrections"),
+                       output.require("rebase_s", f"the rebasing of {output.name}'s reader"))
+
+
+def _learning(chosen, tick_s, where):
+    if not isinstance(chosen, (Natural, Corrections)):
+        raise ValueError(f"{where}.learning gave a {type(chosen).__name__}, not Natural or Corrections")
+    shift = derive.rebase_shift_for(chosen.rebase_s, tick_s, f"{where}'s rebase_s")
+    if isinstance(chosen, Natural):
+        return Learning.natural(shift)
+    return Learning(shift, max(1, round(chosen.step * STEP_ONE)))
+
+
+def _heard(names, nodes, where):
+    names, offered = list(names), {p.name: p for p in nodes}
+    if not names:
+        raise ValueError(f"{where} hears no node; a reader hears at least one")
+    if len(set(names)) != len(names):
+        raise ValueError(f"{where} hears {names}; a reader hears each node once")
+    unknown = [n for n in names if n not in offered]
+    if unknown:
+        raise ValueError(f"{where} hears {unknown}, not nodes of its device ({sorted(offered)})")
+    return [offered[n] for n in names]
+
+
+def _reader(deployment, folder, output, nodes, sender_id):
+    where = f"outputs.{output.name}.reader"
+    reader = _instance(folder, output.reader, output.reader_args or {}, ReaderV1, where)
+    tick = derive.tick_s(deployment)
+    context = ReaderBuild(tick, output.name, output.classes,
+                          {p.name: int(p.parts.calibration.mean.size) for p in nodes},
+                          lambda: _standard_learning(deployment, output))
+    heard = _heard(reader.hears(context), nodes, where)
+    if not any(fb.output == output.name for fb in deployment.feedback):
+        raise NotStated(f"feedback for {output.name}", "its reader's learning")
+    return build.reader_parts(deployment, output.name, [p.parts for p in heard], sender_id, step=0,
+                              learning=_learning(reader.learning(context), tick, where),
+                              readout=reader.readout(context))
+
+
+def build_project(path, recordings=None, day_ticks=None):
+    """The deployment file at `path` -> a DeviceBuild per device, in the file's order. `recordings` (input name ->
+    readings) stands in for inputs.recording, and `day_ticks` shortens the day, both for a simulation."""
+    deployment, folder = load(path), Path(path).resolve().parent
+    derive.check_plugins(deployment)
+    ids, devices = assign_ids(deployment), []
+    for device in deployment.devices:
+        nodes = tuple(_build_node(deployment, folder, n, ids[n.name], recordings)
+                      for n in deployment.nodes if n.input in device.inputs)
+        readers = tuple(Part(o.name, ids[o.name], _reader(deployment, folder, o, nodes, ids[o.name]))
+                        for o in deployment.outputs if o.name in device.outputs)
+        day, health = day_ticks or derive.day_ticks(deployment), None
+        if deployment.health.commissioning_s is not None and nodes:
+            health = build.health_settings(deployment, [(p.sender_id, p.input) for p in nodes], day_ticks=day)
+        outputs = tuple(p.name for p in readers)
+        feedback = tuple((fb.source, outputs.index(fb.output)) for fb in deployment.feedback if fb.output in outputs)
+        devices.append(DeviceBuild(device.name, ids[device.name], nodes, readers, health,
+                                   round(derive.tick_s(deployment) * 1_000_000), day, tuple(device.inputs), outputs,
+                                   feedback))
+    return tuple(devices)

@@ -11,7 +11,6 @@ link 0; cameras 3-4 and the microphone share link 1. Every node is the integer p
     tick 150  camera 2 is covered                   -> peer deviation, quarantine
     tick 330  camera 2 is uncovered                 -> probation, released
     tick 260  camera 4 dies                         -> the receiver's liveness suspects it
-    tick 360  camera 1 receives a bad front update   -> the node checks it before using it and rolls back
     405-445   the scene stays still (sensor noise)  -> the nodes fall silent and send heartbeats
     405-460   camera 3's driver freezes             -> its input repeats exactly: the stuck flag
     tick 460  the microphone hears something else   -> cross-modal distance at the cameras
@@ -41,29 +40,28 @@ from pathlib import Path
 import numpy as np
 
 import data
-from make_vectors import EXPERIENCE, NODE_ALARM, PAIRS, adapted_front, second_view, to_u8
+from make_vectors import EXPERIENCE, NODE_ALARM, PAIRS, second_view, to_u8
 from n3.alarm import fit_level
 from n3.alarm import AlarmParams
 from n3.front import run_front
-from n3.plugins.conv import export_node, real_ports
-from n3.liveness import FACTOR_Q8, QUIET_PERIODS
-from n3.maintain import DRIFT_THRESHOLD
+from n3.plugins.conv import export_node
 from n3.message import KIND_HEARTBEAT, SENDER_NODE
-from n3.node import assemble_node, node_codes
+from n3.node import assemble_node, node_codes, real_values
 from n3.monitor import novelty, project, squared_distance
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, DEFAULT_THETA, ResolverPolicy
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table, standardise
-from n3.resolver import NO_DECISION, ROLE_ACTIVE, ResolverParts
+from n3.parts import ResolverParts
+from n3.runtime import NO_DECISION, ROLE_ACTIVE
 from n3.sim import TICK_MS, Member, Network, Trace, same_kind, summarise_runs
 
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "sim"
-TICKS, TRAIN, PRESET, CANARY_EVERY = 720, 5000, 1000, 50
+TICKS, TRAIN, PRESET = 720, 5000, 1000
 SCENE_TICKS = (3, 12)                                       # shortest and longest scene
 CAMERAS, MICROPHONE = (1, 2, 3, 4), 9
 LINK = {1: 0, 2: 0, 3: 1, 4: 1, MICROPHONE: 1}
 POSITION = {1: (0.16, 0.22), 2: (0.84, 0.22), 3: (0.16, 0.62), 4: (0.84, 0.62), MICROPHONE: (0.5, 0.13)}
 RECEIVER_POSITION, VIEW_NOISE = (0.5, 0.88), 0.05
-COVERED, DEAD_CAMERA, BAD_UPDATE, STILL, WRONG_SOUND, OUTAGE = (150, 2), (260, 4), (360, 1), (405, 445), 460, (630, 710)
+COVERED, DEAD_CAMERA, STILL, WRONG_SOUND, OUTAGE = (150, 2), (260, 4), (405, 445), 460, (630, 710)
 UNCOVERED = 330
 FROZEN = (3, 405, 460)                                      # camera, first and last tick of its frozen driver
 RESOLVERS = (1, 3)                                          # cameras whose device hosts a resolver; the lower id acts
@@ -74,13 +72,11 @@ SKEW_JITTER = 0.02                                          # mean radio delay w
 
 @dataclass(frozen=True)
 class Tuning:
-    """The settings that were fixed numbers in the scenario (spec/defaults.md), so tools/sweep.py can vary them."""
+    """The settings that were fixed numbers in the scenario (spec/defaults.md); a sensitivity sweep over them
+    lives in serial-experiments, not in n3."""
     theta: float = DEFAULT_THETA
     heartbeat_ticks: int = DEFAULT_HEARTBEAT_TICKS
     alarm: AlarmParams = field(default_factory=lambda: NODE_ALARM)
-    canary_threshold: int = DRIFT_THRESHOLD
-    phi_q8: int = FACTOR_Q8
-    quiet_periods: float = QUIET_PERIODS
 
     @property
     def period_tenths(self):
@@ -95,7 +91,7 @@ def views(scenes_u8, rng):
 
 def sound_head(sound_node, clips, digits):
     """A digits head for the microphone, fitted on its own real columnar values (host side, like any head)."""
-    columnar = real_ports(sound_node.front, sound_node.plugin_data, *run_front(sound_node.front, clips))[0]
+    columnar = real_values(sound_node, run_front(sound_node.front, clips))[0]
     return fit_readout(columnar * 64, digits, 10)
 
 
@@ -119,7 +115,7 @@ def preset_in_place(parts, node, partner, own_inputs, partner_inputs):
 
 
 def build(img, snd, rng, tuning):
-    """(members, receiver, the bad front for BAD_UPDATE, digits and clips to draw scenes from)."""
+    """(members, receiver, digits and clips to draw scenes from)."""
     held_out = snd["speakers"] == sorted(set(snd["speakers"]))[0]
     clips, clip_digit = snd["X"], snd["y"]
 
@@ -135,7 +131,7 @@ def build(img, snd, rng, tuning):
     first = assemble_node(camera, experience, head, CAMERAS[0], SENDER_NODE, **policy,
                           peers=[(c, camera) for c in CAMERAS[1:]], peer_views=views(experience, rng)[:, 1:],
                           partner=(MICROPHONE, microphone, pairs, clips_for(pair_digits, ~held_out)), alarm=tuning.alarm,
-                          preset_peer_levels=True, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
+                          preset_peer_levels=True)
     unseen = slice(EXPERIENCE + TRAIN, EXPERIENCE + TRAIN + PRESET)
     unseen_clips = clips_for(img["digits_y"][unseen], held_out)
     first = preset_in_place(first, camera, microphone, views(img["digits_X"][unseen], rng)[:, 0], unseen_clips)
@@ -143,12 +139,10 @@ def build(img, snd, rng, tuning):
                           MICROPHONE, SENDER_NODE, alarm=tuning.alarm, **policy)
     sound = preset_in_place(sound, microphone, None, unseen_clips, None)
     receiver = fit_receiver(img, camera, microphone, clips_for, held_out, rng)
-    bad_front = adapted_front(trunk, camera, first.head, first.canaries, experience, rng)[0]   # chosen under the default threshold
-    first = replace(first, canaries=replace(first.canaries, threshold=tuning.canary_threshold))
     members = [Member(f"câmera {c}", first if c == CAMERAS[0] else same_kind(first, c), LINK[c], POSITION[c],
                       resolver=resolver_for(c, receiver, tuning)) for c in CAMERAS]
     members.append(Member("microfone", sound, LINK[MICROPHONE], POSITION[MICROPHONE]))
-    return members, receiver, bad_front, clips_for, held_out
+    return members, receiver, clips_for, held_out
 
 
 def resolver_for(camera, receiver, tuning):
@@ -199,18 +193,15 @@ def inputs_at(tick, shown, clip, rng):
     return {**seen, MICROPHONE: flicker(clip, rng)}
 
 
-def run(net, trace, img, digits, index, clips, bad_front, rng, quiet=False):
+def run(net, trace, img, digits, index, clips, rng, quiet=False):
     for tick in range(TICKS):
-        if tick == BAD_UPDATE[0]:
-            net.corrupt(BAD_UPDATE[1], bad_front)
         down = {DEAD_CAMERA[1]} if tick >= DEAD_CAMERA[0] else set()
         links_down = {LINK[1]} if OUTAGE[0] <= tick < OUTAGE[1] else set()
         frozen = x[FROZEN[0]] if FROZEN[1] < tick <= FROZEN[2] else None
         x = inputs_at(tick, img["digits_test_X"][index[tick]], clips[tick], rng)
         if frozen is not None:                                 # camera 3's driver hands over the same frame again
             x[FROZEN[0]] = frozen
-        record = net.step({s: v for s, v in x.items() if s not in down}, down=down, links_down=links_down,
-                          check_canaries=tick > 0 and tick % CANARY_EVERY == 0)
+        record = net.step({s: v for s, v in x.items() if s not in down}, down=down, links_down=links_down)
         trace.add(record, {s: v for s, v in x.items() if s not in down}, truth=digits[tick])
         if tick % 100 == 0 and not quiet:
             print(f"  tick {tick}", flush=True)
@@ -225,8 +216,7 @@ def resolver_decision(tick):
     return None
 
 
-PHASES = ((0, COVERED[0]), (COVERED[0], UNCOVERED), (UNCOVERED, BAD_UPDATE[0]), (BAD_UPDATE[0], WRONG_SOUND),
-          (WRONG_SOUND, TICKS))
+PHASES = ((0, COVERED[0]), (COVERED[0], UNCOVERED), (UNCOVERED, WRONG_SOUND), (WRONG_SOUND, TICKS))
 
 
 def first_action(actions, action, sender):
@@ -252,7 +242,6 @@ def measure(trace, tuning=Tuning()):
     numbers.update({
         "camera 2 quarantined at": first_action(actions, "quarantine", COVERED[1]),
         "camera 2 released at": first_action(actions, "release", COVERED[1]),
-        "camera 1 rolled back at": first_action(actions, "rollback", BAD_UPDATE[1]),
         "camera 4 suspected at": next((t["tick"] for t in ticks if DEAD_CAMERA[1] in t["receiver"]["suspected"]), None),
         "first link alarm at": link,
         "camera 3 takes over at": takeover,
@@ -264,7 +253,6 @@ def measure(trace, tuning=Tuning()):
         "no quarantine of a healthy camera": all(a["sender"] in (COVERED[1], FROZEN[0]) for a in actions if a["action"] == "quarantine"),
         "stuck input reported by camera 3 only": stuck == {FROZEN[0]},
         "camera 2 released after it is uncovered": (numbers["camera 2 released at"] or 0) > UNCOVERED,
-        "camera 1 rolls back at once after the bad update": (numbers["camera 1 rolled back at"] or TICKS) <= BAD_UPDATE[0] + 1,
         "camera 4 suspected": numbers["camera 4 suspected at"] is not None,
         "link alarm for link 0 during its outage": any(set(t["receiver"]["link_alarm"]) & {c for c in CAMERAS if LINK[c] == 0}
                                                        for t in ticks[OUTAGE[0]:OUTAGE[1]]),
@@ -312,11 +300,10 @@ def simulate(seed, skew=False, quiet=False, tuning=Tuning(), scene_ticks=SCENE_T
     """One run of the scenario: (trace, scene index per tick)."""
     rng = np.random.default_rng(seed)
     img, snd = data.images(), data.sound()
-    members, receiver, bad_front, clips_for, held_out = build(img, snd, rng, tuning)
+    members, receiver, clips_for, held_out = build(img, snd, rng, tuning)
     phases = {m.id: float(r) for m, r in zip(members, np.random.default_rng(seed + 2).random(len(members)))} if skew else None
     net = Network(members, receiver, phases=phases, jitter=SKEW_JITTER if skew else 0.0, rng=np.random.default_rng(seed + 1),
-                  liveness={"factor_q8": tuning.phi_q8, "quiet_periods": tuning.quiet_periods,
-                            "expected_period_ms": tuning.heartbeat_ticks * TICK_MS})
+                  liveness={"expected_period_ms": tuning.heartbeat_ticks * TICK_MS})
     trace = Trace(net, classes=[str(d) for d in range(10)], receiver_position=RECEIVER_POSITION)
     digits, index = scenario(img, rng, scene_ticks)
     clips = clips_for(heard_digits(digits, index, rng), held_out)
@@ -324,14 +311,13 @@ def simulate(seed, skew=False, quiet=False, tuning=Tuning(), scene_ticks=SCENE_T
         if index[k] == index[k - 1]:
             clips[k] = clips[k - 1]
     for tick, text in ((COVERED[0], "câmera 2 tapada"), (UNCOVERED, "câmera 2 destapada"), (DEAD_CAMERA[0], "câmera 4 morre"),
-                       (BAD_UPDATE[0], "câmera 1 recebe uma atualização de front defeituosa"),
                        (STILL[0], "a cena fica parada"), (STILL[1], "a cena volta a mudar"),
                        (FROZEN[1], "o driver da câmera 3 congela (a mesma imagem)"), (FROZEN[2], "câmera 3 volta a ver"),
                        (WRONG_SOUND, "microfone passa a ouvir outra coisa (TV na sala)"),
                        (OUTAGE[0], "link 0 cai"), (OUTAGE[1], "link 0 volta")):
         trace.event(tick, text)
     trace.event(0, "início: alarmes pré-calibrados no local (um valor por cena)")
-    run(net, trace, img, digits, index, clips, bad_front, rng, quiet)
+    run(net, trace, img, digits, index, clips, rng, quiet)
     return trace, index
 
 

@@ -50,6 +50,7 @@ class Input(Stated):
     range: tuple
     rest: tuple = None
     stuck_after_s: float = None
+    recording: str = None           # a path, from the deployment file's folder
 
     @property
     def _prefix(self):
@@ -61,6 +62,9 @@ class Output(Stated):
     name: str
     classes: tuple
     rebase_s: float = None
+    step: float = None
+    reader: str = None              # a reader type, module:Class; None: n³'s standard reader
+    reader_args: dict = None
 
     @property
     def _prefix(self):
@@ -76,6 +80,15 @@ class Feedback(Stated):
     @property
     def _prefix(self):
         return f"feedback.{self.source}."
+
+
+@dataclass(frozen=True)
+class Node:
+    """A node instance: a node type (module:Class), the input it reads, its type's arguments."""
+    name: str
+    type: str
+    input: str
+    args: dict
 
 
 @dataclass(frozen=True)
@@ -110,6 +123,7 @@ class Deployment:
     health: Health = Health()
     devices: tuple = None
     plugins: tuple = None
+    nodes: tuple = ()
 
     def input(self, name):
         return self._find(self.inputs, name, "input")
@@ -153,7 +167,8 @@ def _deployment(doc):
         feedback=tuple(_feedback(table) for table in doc.get("feedback", [])),
         health=_health(doc.get("health", {})),
         devices=None if "devices" not in doc else tuple(_device(table) for table in doc["devices"]),
-        plugins=_plugins(doc))
+        plugins=_plugins(doc),
+        nodes=tuple(_node(table) for table in doc.get("nodes", [])))
     tick, worst = deployment.board.tick_ms, deployment.board.worst_tick_ms
     if tick is not None and worst is not None and worst > tick:
         raise ValueError(f"board.worst_tick_ms ({worst}) does not fit board.tick_ms ({tick})")
@@ -165,6 +180,11 @@ def _check_boundary(d):
     """The refusals of spec/deployment.md, "Keys", that span tables: names resolve, each thing in one place."""
     for what, items in (("input", d.inputs), ("output", d.outputs), ("device", d.devices or ())):
         _unique([i.name for i in items], what)
+    _unique([n.name for n in (*d.nodes, *d.outputs, *(d.devices or ()))], "node, output or device")
+    inputs = {i.name for i in d.inputs}
+    for node in d.nodes:
+        if node.input not in inputs:
+            raise ValueError(f"node {node.name!r} reads input {node.input!r}, which is not stated")
     if d.outputs and not d.inputs:
         raise ValueError(f"output {d.outputs[0].name!r} has no input that could serve it")
     outputs = {o.name for o in d.outputs}
@@ -199,15 +219,45 @@ def _input(table):
     rest = _range(table, "rest", where)
     if rest is not None and not low_high[0] <= rest[0] <= rest[1] <= low_high[1]:
         raise ValueError(f"{where}rest {list(rest)} must be a [low, high] within range {list(low_high)}")
+    recording = table.get("recording")
+    if recording is not None:
+        recording = _text(table, "recording", where)
     return Input(name=name, kind=_text(table, "kind", where), range=low_high, rest=rest,
-                 stuck_after_s=_positive(table, "stuck_after_s", where))
+                 stuck_after_s=_positive(table, "stuck_after_s", where), recording=recording)
 
 
 def _output(table):
     name = _text(table, "name", "outputs.")
     where = f"outputs.{name}."
+    step = _positive(table, "step", where)
+    if step is not None and step > 1:
+        raise ValueError(f"{where}step must be at most 1 (the whole error), not {step!r}")
+    reader = None if table.get("reader") is None else _type_reference(table, "reader", where)
     return Output(name=name, classes=_texts(table, "classes", where, at_least=2, at_most=255, required=True),
-                  rebase_s=_number(table, "rebase_s", where, zero=True))
+                  rebase_s=_number(table, "rebase_s", where, zero=True), step=step, reader=reader,
+                  reader_args=_arguments(table, "reader_args", where))
+
+
+def _node(table):
+    name = _text(table, "name", "nodes.")
+    where = f"nodes.{name}."
+    return Node(name=name, type=_type_reference(table, "type", where), input=_text(table, "input", where),
+                args=_arguments(table, "args", where))
+
+
+def _type_reference(table, key, where):
+    reference = _text(table, key, where)
+    module, _, cls = reference.partition(":")
+    if not (module and cls.isidentifier() and all(part.isidentifier() for part in module.split("."))):
+        raise ValueError(f"{where}{key} must be module:Class, not {reference!r}")
+    return reference
+
+
+def _arguments(table, key, where):
+    args = table.get(key, {})
+    if not isinstance(args, dict):
+        raise ValueError(f"{where}{key} must be a table of the type's arguments, not {args!r}")
+    return dict(args)
 
 
 def _feedback(table):

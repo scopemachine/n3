@@ -6,17 +6,19 @@ import numpy as np
 import pytest
 
 from n3.calibration import table_of
-from n3.device import Device
+from n3.runtime import Device
 from n3.health import HealthSettings
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
 from n3.policy import ResolverPolicy
 from n3.reader import Learning
 from n3.receiver import Receiver, SenderTable, decide, pool
-from n3.resolver import NO_DECISION, Resolver, ResolverParts
+from n3.parts import ResolverParts
+from n3.runtime import NO_DECISION
 from n3.rhythm import NodeCard, parse_heartbeat
-from n3.runtime import SENT_NOTHING, SENT_PORTS, VALID_PEER, NodeRuntime
+from n3.parts import VALID_PEER
+from n3.runtime import SENT_NOTHING, SENT_PORTS
 from n3.sim import same_kind
-from tests.helpers import PEERS, SENDER, bank_demo, light, steady
+from tests.helpers import PEERS, SENDER, bank_demo, light, steady, on_runtime
 from tests.test_plugin_conv import smooth_images
 from tests.test_resolver import codes_of, resolver_parts
 
@@ -28,7 +30,7 @@ def kinds(frames):
 
 
 def test_a_device_with_one_node_sends_its_ports_and_a_heartbeat_after_twenty_silent_ticks():
-    device, scene = Device(DEVICE, nodes=[NodeRuntime(steady())]), smooth_images(1, seed=80)[0]
+    device, scene = Device(DEVICE, nodes=[on_runtime(steady())]), smooth_images(1, seed=80)[0]
     ticks = [device.step({SENDER: scene}) for _ in range(22)]
     assert [kinds(t.frames) for t in ticks] == [[KIND_PORTS]] + [[]] * 19 + [[KIND_HEARTBEAT], []]
     header, entries = parse_heartbeat(ticks[20].frames[0])
@@ -42,7 +44,7 @@ def test_a_device_with_one_node_sends_its_ports_and_a_heartbeat_after_twenty_sil
 
 def test_two_nodes_on_one_device_tick_together_and_share_one_heartbeat():
     still, moving = steady(), same_kind(steady(), PEERS[1])
-    device = Device(DEVICE, nodes=[NodeRuntime(moving), NodeRuntime(still)])
+    device = Device(DEVICE, nodes=[on_runtime(moving), on_runtime(still)])
     scenes, scene = smooth_images(22, seed=81), smooth_images(1, seed=82)[0]
     ticks = [device.step({SENDER: scene, PEERS[1]: s}) for s in scenes]
     assert all(t.nodes[PEERS[1]].sent == SENT_PORTS for t in ticks)       # node 3 speaks every tick, node 1 once
@@ -52,7 +54,7 @@ def test_two_nodes_on_one_device_tick_together_and_share_one_heartbeat():
 
 
 def test_a_node_hears_its_siblings_one_tick_later():
-    device = Device(DEVICE, nodes=[NodeRuntime(steady()), NodeRuntime(same_kind(steady(), PEERS[1]))])
+    device = Device(DEVICE, nodes=[on_runtime(steady()), on_runtime(same_kind(steady(), PEERS[1]))])
     scenes = smooth_images(2, seed=83)
     first = device.step({SENDER: scenes[0], PEERS[1]: scenes[0]})
     second = device.step({SENDER: scenes[1], PEERS[1]: scenes[1]})
@@ -62,7 +64,7 @@ def test_a_node_hears_its_siblings_one_tick_later():
 
 def test_a_resolver_hears_its_own_devices_node_in_the_same_tick():
     parts = resolver_parts()
-    device = Device(DEVICE, nodes=[NodeRuntime(steady())], resolvers=[Resolver(parts)])
+    device = Device(DEVICE, nodes=[on_runtime(steady())], resolvers=[on_runtime(parts)])
     tick = device.step({SENDER: smooth_images(1, seed=84)[0]})
     expected = int(decide(parts.receiver, pool(parts.receiver, codes_of(tick.frames[:1])))[0][0])
     assert kinds(tick.frames) == [KIND_PORTS, KIND_DECISION]
@@ -71,7 +73,7 @@ def test_a_resolver_hears_its_own_devices_node_in_the_same_tick():
 
 def test_the_device_beats_at_the_quickest_rhythm_it_hosts():
     quick = replace(resolver_parts(), policy=ResolverPolicy(21, 1, 10, 7))
-    device = Device(DEVICE, nodes=[NodeRuntime(steady())], resolvers=[Resolver(quick)])
+    device = Device(DEVICE, nodes=[on_runtime(steady())], resolvers=[on_runtime(quick)])
     scene = smooth_images(1, seed=85)[0]
     ticks = [device.step({SENDER: scene}) for _ in range(12)]
     beats = [k for k, t in enumerate(ticks) if KIND_HEARTBEAT in kinds(t.frames)]
@@ -81,7 +83,7 @@ def test_the_device_beats_at_the_quickest_rhythm_it_hosts():
 
 
 def test_a_calibration_update_counts_as_its_node_speaking():
-    device, scene = Device(DEVICE, nodes=[NodeRuntime(steady())]), smooth_images(1, seed=86)[0]
+    device, scene = Device(DEVICE, nodes=[on_runtime(steady())]), smooth_images(1, seed=86)[0]
     beats = []
     for k in range(32):
         if k == 10:
@@ -92,15 +94,15 @@ def test_a_calibration_update_counts_as_its_node_speaking():
 
 def test_a_device_refuses_two_senders_with_one_id_and_inputs_for_nobody():
     with pytest.raises(ValueError):
-        Device(DEVICE, nodes=[NodeRuntime(steady()), NodeRuntime(steady())])
+        Device(DEVICE, nodes=[on_runtime(steady()), on_runtime(steady())])
     with pytest.raises(ValueError):
-        Device(SENDER, nodes=[NodeRuntime(steady())])                         # the device's id is taken
+        Device(SENDER, nodes=[on_runtime(steady())])                         # the device's id is taken
     with pytest.raises(ValueError):
         Device(DEVICE)
-    device = Device(DEVICE, nodes=[NodeRuntime(steady())])
+    device = Device(DEVICE, nodes=[on_runtime(steady())])
     with pytest.raises(ValueError):
         device.step({})                                                      # node 1 has no input
-    assert device.rhythm.ticks == 0
+    assert device.ticks == 0
 
 
 # --- the night: health and the readers (16g) ------------------------------------------------------------------------
@@ -117,10 +119,11 @@ def light_pair(senders):
 
 def light_device(day_ticks, commissioning_nights=1):
     """The demo's device: two light sensors, each read by two nodes, and a natural reader hearing all four."""
-    nodes = [NodeRuntime(p) for p in light_pair(LEFT) + light_pair(RIGHT)]
-    tables = tuple(SenderTable(n.parts.policy.sender_id, g, *table_of(n.parts.calibration)) for g, n in enumerate(nodes))
+    parts = light_pair(LEFT) + light_pair(RIGHT)
+    nodes = [on_runtime(p) for p in parts]
+    tables = tuple(SenderTable(p.policy.sender_id, g, *table_of(p.calibration)) for g, p in enumerate(parts))
     units = sum(len(t.gain) for t in tables)
-    reader = Resolver(ResolverParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+    reader = on_runtime(ResolverParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
                                     ResolverPolicy(READER, 1, 20, 20), Learning.natural()))
     inputs = {**dict.fromkeys(LEFT, "left"), **dict.fromkeys(RIGHT, "right")}
     return Device(DEVICE, nodes, [reader], HealthSettings(inputs, day_ticks, commissioning_nights)), reader
@@ -145,7 +148,7 @@ def test_at_night_a_device_names_a_dead_sensor_mutes_its_nodes_in_its_readers_an
         reports.append(device.night())
     assert [r.named for r in reports] == [[], [], ["right"]] and reports[2].muted == list(RIGHT)
     assert reader.muted == set(RIGHT)
-    right = slice(reader.parts.receiver.weights.shape[0] // 2, None)
+    right = slice(reader.readout.weights.shape[0] // 2, None)
     assert not reader.readout.weights[right].any() and reader.readout.weights[:right.start].any()
 
 
@@ -158,7 +161,7 @@ def test_without_health_the_night_refits_the_natural_readers_alone():
 
 
 def test_health_settings_name_an_input_for_each_node_and_nothing_else():
-    nodes = [NodeRuntime(p) for p in light_pair(LEFT)]
+    nodes = [on_runtime(p) for p in light_pair(LEFT)]
     with pytest.raises(ValueError, match="input"):
         Device(DEVICE, nodes, health=HealthSettings({LEFT[0]: "left"}, 600, 1))
     with pytest.raises(ValueError, match="input"):

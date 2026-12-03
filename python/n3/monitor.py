@@ -5,11 +5,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from n3.quant import mbqm, quantize_multiplier, round_half_away
+from n3.quant import quantize_multiplier, round_half_away
 from n3.receiver import Z_ONE
 
 NOVELTY_DIMS, CCA_DIMS, CCA_REG = 10, 10, 1e-3
-_BASIS_ONE, _RESIDUAL_LIMIT, _PROJECTED_LIMIT, _PROJECTED_ONE = 127, 2047, 8191, 256
+_BASIS_ONE, _PROJECTED_ONE = 127, 256          # the C rules clip residuals and projections (n3_monitor.c)
 
 
 # --- novelty -----------------------------------------------------------------------------------------------
@@ -28,12 +28,14 @@ def fit_novelty(z, k=NOVELTY_DIMS):
 
 
 def novelty(fitted, z):
-    """Energy of z (units,) outside the usual directions."""
-    basis = fitted.basis.astype(np.int64)
-    c = np.asarray(z, np.int64) - fitted.mean
-    p = (basis @ c + 64) >> 7
-    r = (p @ basis + 64) >> 7
-    return int((np.clip(c - r, -_RESIDUAL_LIMIT, _RESIDUAL_LIMIT) ** 2).sum())
+    """Energy of z (units,) outside the usual directions, by the C runtime's n3_novelty (section 12)."""
+    from n3 import _native
+    ffi, lib = _native.ffi, _native.lib
+    mean = ffi.from_buffer("int16_t[]", np.ascontiguousarray(fitted.mean, np.int16))
+    basis = ffi.from_buffer("int8_t[]", np.ascontiguousarray(fitted.basis, np.int8))
+    view = ffi.new("n3_novelty_t *", {"dims": fitted.basis.shape[0], "units": fitted.basis.shape[1],
+                                      "mean": mean, "basis": basis})
+    return int(lib.n3_novelty(view, ffi.from_buffer("int16_t[]", np.ascontiguousarray(z, np.int16))))
 
 
 # --- cross-modal projection ----------------------------------------------------------------------------------------
@@ -79,8 +81,17 @@ def fit_projections(z_own, z_partner, k=CCA_DIMS, reg=CCA_REG):
 
 
 def project(projection, z):
-    acc = (np.asarray(z, np.int64) - projection.mean) @ projection.matrix.astype(np.int64)
-    return np.clip(mbqm(acc, projection.mult, projection.shift), -_PROJECTED_LIMIT, _PROJECTED_LIMIT)
+    """z projected, by the C runtime's n3_project (section 12): int32 per dimension, clipped as it clips."""
+    from n3 import _native
+    ffi, lib = _native.ffi, _native.lib
+    mean = ffi.from_buffer("int16_t[]", np.ascontiguousarray(projection.mean, np.int16))
+    matrix = ffi.from_buffer("int8_t[]", np.ascontiguousarray(projection.matrix, np.int8))
+    view = ffi.new("n3_projection_t *", {"dims": projection.matrix.shape[1], "shift": projection.shift,
+                                         "units": projection.matrix.shape[0], "mult": projection.mult,
+                                         "mean": mean, "matrix": matrix})
+    out = ffi.new("int32_t[]", projection.matrix.shape[1])
+    lib.n3_project(view, ffi.from_buffer("int16_t[]", np.ascontiguousarray(z, np.int16)), out)
+    return np.frombuffer(ffi.buffer(out, 4 * projection.matrix.shape[1]), np.int32).copy()
 
 
 # --- input check (section 12b) -------------------------------------------------------------------------------------

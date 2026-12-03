@@ -1,395 +1,804 @@
-"""A node's tick, as a device runs it (spec/arithmetic.md, section 16): front, codes, head, the node's own checks,
-listening to peers, and the send policy. NodeRuntime is the reference the C runtime's n3_node_step must match.
+"""The public face of n3's one runtime (the C runtime, reached through n3._native).
 
-A node decides only for itself and sends no heartbeat: deciding for the network is a resolver's job (n3.resolver),
-keeping time the device's (n3.device, n3.rhythm).
+    Node, Resolver, Device, DeviceLoop, Health, Liveness, Rhythm, Front, Slice
+    offer            offer an outside front plug-in beside n3's
+    N3Error          a call the runtime refused; .code is its N3_ERR_*
+    NodeReport, ResolverReport, Readout, AlarmState, HealthLine, HealthNight, DeviceTick, Night, LoopTick
+    C                the header's N3_* constants as a namespace; each is also a module-level name
+    RUNTIME          the runtime as n3.conformance takes it
 
-A tick runs in three phases, `sense`, `listen` and `finish` (`step` runs all three). What a node sends to its peers
-is known after `sense`, so a simulation can deliver it in the same tick without a dry run."""
+A runtime object is opened from bundle bytes alone. Builder parts (n3.parts) reach it only through a
+`from_parts` classmethod, so passing parts where bytes are meant is a TypeError, never a silent dispatch.
+"""
 import struct
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass
+from types import SimpleNamespace
 
 import numpy as np
 
-from n3.alarm import Alarm
-from n3.bundle import read_bundle, write_bundle
-from n3.calibration import Published, fragments, table_of
-from n3.front import Front, FrontError, port_units, start_front, step_front
-from n3.head import Head, head_logits, read_head
-from n3.maintain import Canaries, canary_distance, drift_from_distance
-from n3.message import (KIND_CALIBRATION, KIND_PORTS, PORT_IDS, RADIO_FRAME_BYTES, Header, build_message,
-                        encode_codes, parse_message)
-from n3.monitor import Novelty, input_hash, novelty, project, squared_distance
-from n3.policy import Policy, squared_change
-from n3.receiver import Receiver, SenderTable, pool, standardise
-from n3.rhythm import (FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_FRONT, FLAG_NOVELTY, FLAG_PEER, FLAG_SHADOW,
-                       FLAG_STUCK, Counters, NodeCard, senders_alive)
+from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bytes, _check, _ids, ffi,
+                        include_flags, layout_expression, layout_probes, layout_value, lib, offer,
+                        offered)
+from n3.bundle import read_device_bundle
 
-SENT_NOTHING, SENT_PORTS = 0, KIND_PORTS
-NO_CLASS = 255                      # the class of a node without a head: its readers decide (arithmetic.md, 10)
-VALID_PEER, VALID_CROSS = 1, 2
-PEER_GROUP, PARTNER_GROUP = 0, 1
-ALARM_NOVELTY, ALARM_PEER, ALARM_CROSS = 0, 1, 2
-_REPORT = struct.Struct("<BBBBB3xIII16s")
-REPORT_BYTES = _REPORT.size
+globals().update(DEFINES)
+_NODE_REPORT, _RESOLVER_REPORT = struct.Struct("<BBBBB3xIII16s"), struct.Struct("<BBBB16s")
+SENT_NOTHING, SENT_PORTS = 0, N3_KIND_PORTS
+SENT_DECISION = N3_KIND_DECISION
+NO_DECISION, ROLE_ACTIVE = 255, 1
 
+
+def _bundle_bytes(bundle, what):
+    if not isinstance(bundle, (bytes, bytearray, memoryview)):
+        raise TypeError(f"a {what} is opened from bundle bytes, not {type(bundle).__name__}; "
+                        f"builder parts go through {what}.from_parts")
+    return bytes(bundle)
+
+# --- a node -------------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class NodeParts:
-    """Everything a node's bundle holds."""
-    front: Front
-    ports: tuple
-    calibration: Published          # what the node publishes; its own table derives from it
-    head: Head                      # None: a node whose readers decide (bundle.md, 5)
-    policy: Policy
-    novelty: Novelty
-    alarms: tuple                   # AlarmParams: novelty, peer deviation, cross-modal distance
-    peers: Receiver = None          # whom it listens to: group 0 peers of its kind, group 1 its partner
-    projections: tuple = None       # (own side, partner side)
-    canaries: Canaries = None
-    shadow: Front = None
-
-
-def to_bundle(parts):
-    return write_bundle(**{f.name: getattr(parts, f.name) for f in fields(parts)})
-
-
-def from_bundle(data):
-    bundle = read_bundle(data)
-    return NodeParts(**{f.name: getattr(bundle, f.name) for f in fields(NodeParts)})
-
-
-@dataclass(frozen=True)
-class Report:
-    """What one tick did."""
+class NodeReport:
     cls: int
     confidence: int
-    sent: int                       # SENT_NOTHING or SENT_PORTS
-    valid: int                      # VALID_PEER | VALID_CROSS: which listening scores have a value this tick
-    fired: int                      # bit per alarm that fired this tick
+    sent: int
+    valid: int
+    fired: int
     novelty: int
     peer_deviation: int
     cross_distance: int
-    card: bytes                     # the node card after the tick
-    out: bytes                      # the ports message, if one was sent
+    card: bytes
+    out: bytes
 
     def pack(self):
-        return _REPORT.pack(self.cls, self.confidence, self.sent, self.valid, self.fired, self.novelty,
-                            self.peer_deviation, self.cross_distance, self.card)
+        return _NODE_REPORT.pack(self.cls, self.confidence, self.sent, self.valid, self.fired, self.novelty,
+                                 self.peer_deviation, self.cross_distance, self.card)
 
 
-@dataclass
-class _Tick:
-    """What `sense` leaves for `listen` and `finish`."""
-    z: np.ndarray
-    report: Report
-
-
-class NodeRuntime:
-    def __init__(self, parts):
-        if len(parts.alarms) != 3:
-            raise ValueError("a node has three alarms: novelty, peer deviation, cross-modal distance")
-        if parts.head is None and parts.canaries is not None:
-            raise ValueError("canaries are read through a head, and this node has none (bundle.md, 5)")
-        self.parts = parts
-        self.table = SenderTable(parts.policy.sender_id, PEER_GROUP, *table_of(parts.calibration))
-        if parts.peers is not None and parts.peers.weights.shape[1] > 0:
-            raise ValueError("a node's listening rule has no readout: deciding for the network is a resolver's job")
-        self.counters = Counters()
-        self.alarms = [Alarm(p) for p in parts.alarms]
-        self.z_sent = self.class_sent = self.z_prev = None
-        self.input_hash, self.repeats, self._tick = None, 0, None
-        self._check_due = True                          # section 14: the first tick checks the canaries
-        self.canary_budget = 0                          # canaries per tick, the device's choice; 0 = all at once
-        self._check = None                              # a spread check under way: (next canary, D so far, shadow?)
-        self._kept, self._heard_at = {}, {}             # sender -> its last ports message's codes; sender -> tick last heard
-        self.muted, self.on_shadow, self.canary_drift, self.canary_alarm = set(), False, 0, False
-        self.front_fault = False                        # the front in use failed a step (protocol.md, flag bit 7)
-        self.front_state = start_front(parts.front)     # the active front's own state (front.md, 6)
-        self._tables = {s.sender_id: s for s in parts.peers.senders} if parts.peers else {}
-        self._peer_ids = [s.sender_id for s in self._tables.values() if s.group == PEER_GROUP]
-        sizes = parts.peers.group_sizes if parts.peers else []
-        self._peer_units = sizes[PEER_GROUP] if sizes else 0
-        if self._peer_ids and self._peer_units != len(self.table.gain):
-            raise ValueError("peers of a node's own kind have its number of units")
-
-    # --- maintenance ---------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class AlarmState:
+    """An alarm as the reference's n3.alarm.Alarm reads (arithmetic.md, 11): its running level against its levels."""
+    calibrated: bool
+    armed: bool
+    run: int
+    usual: int
+    threshold: int
 
     @property
-    def front(self):
-        return self.parts.shadow if self.on_shadow else self.parts.front
+    def active(self):
+        return self.calibrated and not self.armed
 
-    def rollback(self):
-        if self.parts.shadow is None:
-            raise ValueError("no shadow front to roll back to")
-        self._use_shadow()
 
-    def _use_shadow(self):
-        if not self.on_shadow:
-            fresh = start_front(self.parts.shadow)                      # the shadow did not run beside the front
-            self.on_shadow, self.front_fault, self.front_state = True, False, fresh   # the flag described the front left
+class Node:
+    def __init__(self, bundle, plugins=None):
+        self._bundle = _Bundle(_bundle_bytes(bundle, "Node"))
+        self._node = ffi.new("n3_node_t *")
+        _check(lib.n3_node_open(self._node, self._bundle.data, self._bundle.length, plugins or offered()), "n3_node_open")
+        self._state = ffi.new("n3_node_state_t *")
+        lib.n3_node_start(self._node, self._state)
+        self._scratch = ffi.new("uint8_t[]", max(1, self._node.scratch_bytes))
+        self._out = ffi.new("uint8_t[]", C.N3_RADIO_FRAME_BYTES)
+        declared = self._node.front.declared
+        self.frame_bytes = declared.in_h * declared.in_w * declared.in_c
+        peers = self._node.peers
+        self.listening = [peers.senders[k].id for k in range(peers.n_senders)] if self._node.has_peers else []
+        self._tick = None                                   # this tick's report and message, from sense to finish
 
-    def _run(self, run, *args):
-        """A run of the front in use (front.md, 4): one that breaks the contract flags it until the node changes front;
-        nothing else changes."""
-        try:
-            return run(*args)
-        except FrontError:
-            self.front_fault = True
-            raise
+    @classmethod
+    def from_parts(cls, parts, plugins=None):
+        from n3.parts import node_to_bundle
+        return cls(node_to_bundle(parts), plugins)
 
-    def install(self, front):
-        """A new front arrives (on a device, in a new bundle): the front running until now becomes its shadow, and
-        the canaries are checked at the start of the next tick, before the new front is used (section 14)."""
-        fresh = start_front(front)
-        self.parts = replace(self.parts, front=front, shadow=self.front)
-        self.on_shadow, self._check_due, self._check, self.front_fault = False, True, None, False
-        self.front_state = fresh
-
-    def check_canaries(self):
-        """Section 14: the whole check at once (whatever the budget): the drift of the canaries; a failed check rolls
-        back to the shadow front at once. It answers a due check too."""
-        if self.parts.canaries is None:
-            raise ValueError("this node keeps no canaries")
-        n = len(self.parts.canaries.recorded)
-        drift = self.decide_canaries(self._run(canary_distance, self.front, self.parts.head, self.parts.canaries, 0, n),
-                                     self.on_shadow)
-        self._check_due, self._check = False, None
-        return drift
-
-    def decide_canaries(self, distance, shadow):
-        """Section 14, the decision: D over every canary, measured through the shadow front or not. Returns the drift,
-        or None when that is no longer the active front (the result is ignored and nothing changes)."""
-        canaries = self.parts.canaries
-        if canaries is None:
-            raise ValueError("this node keeps no canaries")
-        if shadow != self.on_shadow:
-            return None
-        self.canary_drift = drift_from_distance(distance, len(canaries.recorded))
-        self.canary_alarm = self.canary_drift > canaries.threshold
-        if self.canary_alarm and self.parts.shadow is not None:
-            self._use_shadow()
-        return self.canary_drift
-
-    def _step_canaries(self):
-        """Step 0 of a tick with a check due: the whole check, or the budget's share of it. True once it decided."""
-        canaries = self.parts.canaries
-        if canaries is None:
-            return True
-        if not self.canary_budget:
-            self.check_canaries()
-            return True
-        if self._check is None or self._check[2] != self.on_shadow:          # new, or the front changed: start over
-            self._check = (0, 0, self.on_shadow)
-        first, distance, shadow = self._check
-        count = min(self.canary_budget, len(canaries.recorded) - first)
-        distance += self._run(canary_distance, self.front, self.parts.head, canaries, first, count)
-        if first + count < len(canaries.recorded):
-            self._check = (first + count, distance, shadow)
-            return False
-        self._check = None
-        self.decide_canaries(distance, shadow)
-        return True
-
-    def recalibrate(self):
-        """Calibration in place (section 13): every alarm calibrates again on its next values, ignoring presets."""
-        for alarm in self.alarms:
-            alarm.rebase(None)
-
-    def mute(self, sender_id):
-        """Quarantine: leave a blamed sender out (section 13)."""
-        self._listened(sender_id)
-        if sender_id not in self.muted:
-            self.muted.add(sender_id)
-            self._rebase_peer_alarm(sender_id)
-
-    def unmute(self, sender_id):
-        """The end of probation: listen to the sender again (section 13)."""
-        self._listened(sender_id)
-        if sender_id in self.muted:
-            self.muted.discard(sender_id)
-            self._rebase_peer_alarm(sender_id)
-
-    def _listened(self, sender_id):
-        if sender_id not in self._tables:
-            raise ValueError(f"sender {sender_id} is not one this node listens to")
-
-    def _rebase_peer_alarm(self, changed):
-        """The peer-deviation alarm moves to the level for the peers now muted: level 0 with everyone in, level i with
-        only the i-th peer out, calibration again otherwise or when no such level is known."""
-        if changed not in self._peer_ids:
-            return
-        out = [i for i in self._peer_ids if i in self.muted]
-        levels = self.parts.alarms[ALARM_PEER].levels
-        index = 0 if not out else self._peer_ids.index(out[0]) + 1 if len(out) == 1 else None
-        self.alarms[ALARM_PEER].rebase(levels[index] if index is not None and index < len(levels) else None)
-
-    def publish_calibration(self):
-        """The calibration update (protocol.md, section 6): one transmission per fragment."""
-        policy = self.parts.policy
-        version = policy.shadow_version if self.on_shadow else policy.front_version
-        header = Header(policy.sender_id, policy.node_type, 0, 0, KIND_CALIBRATION, self.counters.ticks & 0xFFFF)
-        count = len(fragments(header, version, self.parts.calibration))
-        first = self.counters.sequence
-        for _ in range(count):
-            self.counters.transmitted(False)
-        return fragments(header, version, self.parts.calibration, first_sequence=first)
-
-    # --- one tick --------------------------------------------------------------------------------------------
-
-    def _hear(self, heard):
-        """The codes of the messages heard this tick that the listening rule accepts (first per sender, muted ones
-        left out); keeps each peer's latest and notes when every sender was last heard: a device heartbeat for every
-        sender it lists, a decision for its resolver (section 12)."""
-        rows, now = {}, self.counters.ticks
-        for data in heard:
-            for sender in senders_alive(data):
-                if sender in self._tables:
-                    self._heard_at[sender] = now
-            try:
-                header, ports = parse_message(data, known_ports=PORT_IDS)
-            except ValueError:
-                continue
-            table = self._tables.get(header.sender_id)
-            if header.kind != KIND_PORTS or table is None or header.sender_id in rows or header.sender_id in self.muted:
-                continue
-            row = np.concatenate(list(ports.values())) if ports else np.empty(0, np.uint8)
-            if len(row) == len(table.gain):
-                rows[header.sender_id] = row[None, :]
-                self._heard_at[header.sender_id] = now
-                if len(data) <= RADIO_FRAME_BYTES:
-                    self._kept[header.sender_id] = row[None, :]
-        return rows
-
-    def _fresh(self, sender_id):
-        """Heard (any message) within 2 x heartbeat_ticks ticks (section 12)."""
-        heard = self._heard_at.get(sender_id)
-        return heard is not None and (self.counters.ticks - heard) & 0xFFFFFFFF <= 2 * self.parts.policy.heartbeat_ticks
-
-    def _fresh_kept(self, group=None):
-        """The kept messages of senders that are neither muted nor expired, of one group or all."""
-        return {s: row for s, row in self._kept.items() if s not in self.muted and self._fresh(s)
-                and (group is None or self._tables[s].group == group)}
-
-    def card(self):
-        policy, a = self.parts.policy, self.alarms
-        flags = (a[ALARM_NOVELTY].active * FLAG_NOVELTY | a[ALARM_PEER].active * FLAG_PEER | a[ALARM_CROSS].active * FLAG_CROSS
-                 | self.canary_alarm * FLAG_CANARY | self.on_shadow * FLAG_SHADOW | self.calibrating * FLAG_CALIBRATING
-                 | self.stuck * FLAG_STUCK | self.front_fault * FLAG_FRONT)
-        return NodeCard(policy.shadow_version if self.on_shadow else policy.front_version, policy.shadow_version,
-                        self.counters.ticks, self.counters.sent, self.canary_drift, flags, policy.period_tenths,
-                        a[ALARM_NOVELTY].health, a[ALARM_PEER].health, a[ALARM_CROSS].health)
-
-    @property
-    def calibrating(self):
-        """An alarm that has a source is still calibrating (protocol.md, flag bit 5)."""
-        a = self.alarms
-        return (not a[ALARM_NOVELTY].calibrated or (bool(self._peer_ids) and not a[ALARM_PEER].calibrated)
-                or (self.parts.projections is not None and not a[ALARM_CROSS].calibrated))
-
-    @property
-    def stuck(self):
-        """The input has stayed identical, and not resting, for the policy's stuck ticks or more (section 12b)."""
-        return self.repeats >= self.parts.policy.stuck_after
-
-    def check_frame(self, x_u8):
-        """The sensor frame the front expects: unsigned bytes, (h, w) or (h, w, c) with the front's input shape."""
-        h, w, c = self.parts.front.declared.input_shape
-        expected = (h, w) if c == 1 else (h, w, c)
-        if not isinstance(x_u8, np.ndarray) or x_u8.dtype != np.uint8 or x_u8.shape not in {expected, (h, w, c)}:
-            raise ValueError(f"a frame is a uint8 array of shape {expected}, got "
-                             f"{getattr(x_u8, 'dtype', type(x_u8).__name__)} {getattr(x_u8, 'shape', '')}")
-
-    def _check_input(self, x_u8):
-        h, p = input_hash(x_u8), self.parts.policy
-        resting = p.rests and bool(((x_u8 >= p.rest_low) & (x_u8 <= p.rest_high)).all())
-        self.repeats = min(self.repeats + 1, 65535) if h == self.input_hash and not resting else 0
-        self.input_hash = h
-
-    def _wants_ports(self, z, cls):
-        return self.z_sent is None or squared_change(z, self.z_sent) > self.parts.policy.change_threshold or cls != self.class_sent
-
-    def _decide(self, units):
-        """The node's own class and confidence (section 10); none without a head."""
-        head = self.parts.head
-        if head is None:
-            return NO_CLASS, 0
-        return (int(v[0]) for v in read_head(head, head_logits(head, port_units(self.front, units, head.port)))[:2])
-
-    def sense(self, x_u8):
-        """Steps 1-4 of the tick and the send decision. Returns the ports message the node sends this tick (b"" if
-        none): the only transmission its peers listen to."""
-        self.check_frame(x_u8)                                                 # refused before anything changes
-        if self._check_due and self._step_canaries():                           # step 0 (section 14)
-            self._check_due = False
-        parts, policy = self.parts, self.parts.policy
-        units, self.front_state = self._run(step_front, self.front, np.asarray(x_u8)[None], self.front_state)
-        trace = self.counters.tick()
-        self._check_input(x_u8)
-        codes = np.hstack([encode_codes(port, u) for port, u in zip(parts.ports, units)])
-        z = standardise(self.table, codes)[0]
-        cls, confidence = self._decide(units)
-        score = novelty(parts.novelty, z)
-        out, sent, fired = b"", SENT_NOTHING, 0
-        if self._wants_ports(z, cls):
-            header = Header(policy.sender_id, policy.node_type, self.counters.transmitted(True), confidence, KIND_PORTS, trace)
-            bounds = np.cumsum([0] + [p.count for p in parts.ports])
-            out = build_message(header, [(p.port_id, codes[0, a:b]) for p, a, b in zip(parts.ports, bounds[:-1], bounds[1:])])
-            sent, self.z_sent, self.class_sent = SENT_PORTS, z, cls
-            fired = int(self.alarms[ALARM_NOVELTY].update(score)) << ALARM_NOVELTY      # novelty: on transmissions only
-        self._tick = _Tick(z, Report(cls, confidence, sent, 0, fired, score, 0, 0, b"", out))
-        return out
+    sender_id = property(lambda self: self._node.sender_id)
+    node_type = property(lambda self: self._node.node_type)
+    heartbeat_ticks = property(lambda self: self._node.heartbeat_ticks)
+    period_tenths = property(lambda self: self._node.period_tenths)
+    units = property(lambda self: self._node.units)
+    muted = property(lambda self: _ids(self.listening, self._state.muted))
+    on_shadow = property(lambda self: bool(self._state.on_shadow))
+    canary_drift = property(lambda self: self._state.canary_drift)
+    canary_alarm = property(lambda self: bool(self._state.canary_alarm))
 
     @property
     def code(self):
-        """This tick's z codes (section 7), between `sense` and `finish`."""
-        return self._tick.z
+        return np.frombuffer(ffi.buffer(self._state.z, 2 * self.units), np.int16).copy()
 
     @property
-    def units(self):
-        return len(self.table.gain)
+    def alarms(self):
+        """Novelty, peer deviation and cross-modal distance, in the order of N3_ALARM_*."""
+        return tuple(AlarmState(bool(a.calibrated), bool(a.armed), a.run, a.usual, a.threshold)
+                     for a in (self._state.alarms[k] for k in range(3)))
+
+    def frame(self, x):
+        """The sensor frame as the tick takes it, refused before anything changes when its size is not the front's."""
+        if not isinstance(x, np.ndarray) or x.dtype != np.uint8 or x.size != self.frame_bytes:
+            raise ValueError(f"node {self.sender_id} reads frames of {self.frame_bytes} uint8 bytes, not {x!r:.40}")
+        return np.ascontiguousarray(x).tobytes()
+
+    def step(self, x, heard=()):
+        frame, messages = self.frame(x), _Messages(heard)
+        written, report = ffi.new("size_t *"), ffi.new("n3_report_t *")
+        _check(lib.n3_node_step(self._node, self._state, frame, messages.pointers, messages.lengths, messages.count,
+                                self._scratch, len(self._scratch), self._out, len(self._out), written, report),
+               "n3_node_step")
+        return self._report(report, _bytes(self._out, written[0]))
+
+    def sense(self, x):
+        """Steps 0 to 4: the ports message the node sends this tick (b"" if none)."""
+        frame, written, report = self.frame(x), ffi.new("size_t *"), ffi.new("n3_report_t *")
+        _check(lib.n3_node_sense(self._node, self._state, frame, self._scratch, len(self._scratch), self._out,
+                                 len(self._out), written, report), "n3_node_sense")
+        self._tick = (report, _bytes(self._out, written[0]))
+        return self._tick[1]
 
     def listen(self, heard=()):
-        """Step 5: the messages heard this tick update the kept peer messages; peer deviation (on ticks with a ports
-        message, over the kept messages) and cross-modal distance (when the partner is heard), each against the closer
-        of the node's messages this tick and the tick before (section 12)."""
-        tick, parts = self._current(), self.parts
-        if parts.peers is None:
-            return
-        z, before = tick.z, tick.z if self.z_prev is None else self.z_prev
-        report = tick.report
-        partner = {s: row for s, row in self._hear(heard).items() if self._tables[s].group == PARTNER_GROUP}
-        peers = self._fresh_kept(PEER_GROUP) if report.sent == SENT_PORTS else {}   # peer deviation: own transmissions
-        features = pool(parts.peers, {**peers, **partner})[0]
-        valid, fired, peer, cross = report.valid, report.fired, 0, 0
-        if peers:
-            mean = features[:self._peer_units]
-            peer, valid = min(squared_distance(z, mean), squared_distance(before, mean)), valid | VALID_PEER
-            fired |= int(self.alarms[ALARM_PEER].update(peer)) << ALARM_PEER
-        if parts.projections is not None and partner:
-            own, partner = parts.projections
-            theirs = project(partner, features[self._peer_units:])
-            cross = min(squared_distance(project(own, z), theirs), squared_distance(project(own, before), theirs))
-            valid |= VALID_CROSS
-            fired |= int(self.alarms[ALARM_CROSS].update(cross)) << ALARM_CROSS
-        tick.report = replace(report, valid=valid, fired=fired, peer_deviation=peer, cross_distance=cross)
-        if fired & (1 << ALARM_PEER | 1 << ALARM_CROSS):
-            self._check_due = True                                              # the network noticed: check next tick
+        messages, report = _Messages(heard), self._tick[0] if self._tick else ffi.new("n3_report_t *")
+        _check(lib.n3_node_listen(self._node, self._state, messages.pointers, messages.lengths, messages.count,
+                                  report), "n3_node_listen")
 
     def finish(self):
-        """Step 7, after listening; returns the tick's Report, with the card as it is after the tick."""
-        tick = self._current()
-        self.z_prev, self._tick = tick.z, None
-        return replace(tick.report, card=self.card().pack())
+        report, out = self._tick if self._tick else (ffi.new("n3_report_t *"), b"")
+        _check(lib.n3_node_finish(self._node, self._state, report), "n3_node_finish")
+        self._tick = None
+        return self._report(report, out)
 
-    def _current(self):
-        if self._tick is None:
+    @staticmethod
+    def _report(report, out):
+        return NodeReport(report.cls, report.confidence, report.sent, report.valid, report.fired, report.novelty,
+                          report.peer_deviation, report.cross_distance, _bytes(report.card, C.N3_CARD_BYTES), out)
+
+    def card(self):
+        card = ffi.new("uint8_t[]", C.N3_CARD_BYTES)
+        lib.n3_node_card(self._node, self._state, card)
+        return _bytes(card, len(card))
+
+    def check_canaries(self):
+        return _check(lib.n3_node_check_canaries(self._node, self._state, self._scratch, len(self._scratch)),
+                      "n3_node_check_canaries")
+
+    def rollback(self):
+        _check(lib.n3_node_rollback(self._node, self._state), "n3_node_rollback")
+
+    def mute(self, sender_id):
+        _check(lib.n3_node_mute(self._node, self._state, sender_id), "n3_node_mute")
+
+    def unmute(self, sender_id):
+        _check(lib.n3_node_unmute(self._node, self._state, sender_id), "n3_node_unmute")
+
+    def recalibrate(self):
+        lib.n3_node_recalibrate(self._node, self._state)
+
+    def publish_calibration(self):
+        """The calibration update (protocol.md, section 6): its fragments, one transmission each."""
+        written, parts = ffi.new("size_t *"), []
+        for k in range(lib.n3_calibration_fragments(ffi.addressof(self._node, "calibration"))):
+            _check(lib.n3_node_publish(self._node, self._state, k, self._out, len(self._out), written),
+                   "n3_node_publish")
+            parts.append(_bytes(self._out, written[0]))
+        return parts
+
+    ticks = property(lambda self: self._state.counters.ticks)
+
+    @property
+    def front_state(self):
+        """The active front's own state (front.md, 6)."""
+        front = self._node.shadow if self._state.on_shadow else self._node.front
+        return _bytes(self._state.front_state, front.declared.state_bytes)
+
+    @property
+    def canary_budget(self):
+        return self._state.canary_budget
+
+    @canary_budget.setter
+    def canary_budget(self, budget):
+        _check(lib.n3_node_canary_budget(self._node, self._state, budget), "n3_node_canary_budget")
+
+    def measure_canaries(self, first, count, shadow=False):
+        """D over canaries first to first + count - 1, through the shadow front or the live one (section 14)."""
+        distance = ffi.new("uint32_t *")
+        _check(lib.n3_canary_measure(self._node, int(shadow), first, count, self._scratch, len(self._scratch),
+                                     distance), "n3_canary_measure")
+        return distance[0]
+
+    def decide_canaries(self, distance, shadow):
+        """The decision on D over every canary: the drift, or None when the front measured is no longer active."""
+        drift = lib.n3_node_decide_canaries(self._node, self._state, int(shadow), distance)
+        return None if drift == C.N3_ERR_IGNORED else _check(drift, "n3_node_decide_canaries")
+
+
+# --- a resolver ---------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ResolverReport:
+    decision: int
+    role: int
+    used: int
+    sent: int
+    card: bytes
+    out: bytes
+
+    def pack(self):
+        return _RESOLVER_REPORT.pack(self.decision, self.role, self.used, self.sent, self.card)
+
+
+@dataclass(frozen=True)
+class Readout:
+    weights: np.ndarray             # features x classes
+    bias: np.ndarray
+
+
+class Resolver:
+    def __init__(self, bundle):
+        self._bundle = _Bundle(_bundle_bytes(bundle, "Resolver"))
+        self._resolver = ffi.new("n3_resolver_t *")
+        _check(lib.n3_resolver_open(self._resolver, self._bundle.data, self._bundle.length), "n3_resolver_open")
+        self._state = ffi.new("n3_resolver_state_t *")
+        lib.n3_resolver_start(self._resolver, self._state)
+        receiver = self._resolver.receiver
+        self.senders = [receiver.senders[k].id for k in range(receiver.n_senders)]
+        self.learns_naturally = bool(self._resolver.learns) and self._resolver.kind == C.N3_LEARN_NATURAL
+        self._natural = self._work = None
+        if self.learns_naturally:
+            self._natural, self._work = ffi.new("n3_natural_t *"), ffi.new("n3_natural_work_t *")
+            lib.n3_natural_start(self._resolver, self._natural)
+        self._out = ffi.new("uint8_t[]", C.N3_DECISION_BYTES)
+
+    @classmethod
+    def from_parts(cls, parts):
+        from n3.parts import resolver_to_bundle
+        return cls(resolver_to_bundle(parts))
+
+    sender_id = property(lambda self: self._resolver.sender_id)
+    node_type = property(lambda self: C.N3_SENDER_RESOLVER)
+    heartbeat_ticks = property(lambda self: self._resolver.heartbeat_ticks)
+    period_tenths = property(lambda self: self._resolver.period_tenths)
+    muted = property(lambda self: _ids(self.senders, self._state.muted))
+    decision = property(lambda self: self._state.decision)
+
+    def hears(self, sender_id):
+        return sender_id in self.senders
+
+    @property
+    def readout(self):
+        receiver = self._resolver.receiver
+        n = receiver.n_features * receiver.n_classes
+        weights = np.frombuffer(ffi.buffer(self._state.weights, 4 * n), np.int32).reshape(receiver.n_features, -1)
+        bias = np.frombuffer(ffi.buffer(self._state.bias, 4 * receiver.n_classes), np.int32)
+        return Readout(weights.copy(), bias.copy())
+
+    def step(self, heard=()):
+        messages = _Messages(heard)
+        written, report = ffi.new("size_t *"), ffi.new("n3_resolver_report_t *")
+        _check(lib.n3_resolver_step(self._resolver, self._state, messages.pointers, messages.lengths, messages.count,
+                                    self._out, len(self._out), written, report), "n3_resolver_step")
+        return ResolverReport(report.decision, report.role, report.used, report.sent,
+                              _bytes(report.card, C.N3_CARD_BYTES), _bytes(self._out, written[0]))
+
+    def mute(self, sender_id):
+        _check(lib.n3_resolver_mute(self._resolver, self._state, sender_id), "n3_resolver_mute")
+
+    def unmute(self, sender_id):
+        _check(lib.n3_resolver_unmute(self._resolver, self._state, sender_id), "n3_resolver_unmute")
+
+    def correct(self, right):
+        if self.learns_naturally:
+            return _check(lib.n3_reader_correct(self._resolver, self._state, self._natural, self._work, right),
+                          "n3_reader_correct")
+        return _check(lib.n3_resolver_correct(self._resolver, self._state, right), "n3_resolver_correct")
+
+    def wrong(self):
+        if self.learns_naturally:
+            return _check(lib.n3_reader_wrong(self._resolver, self._state, self._natural, self._work), "n3_reader_wrong")
+        return _check(lib.n3_resolver_wrong(self._resolver, self._state), "n3_resolver_wrong")
+
+    def night(self):
+        return _check(lib.n3_reader_night(self._resolver, self._state, self._natural or ffi.NULL,
+                                          self._work or ffi.NULL), "n3_reader_night")
+
+    @property
+    def input(self):
+        """The input of its last decision, as a reader learns from it (arithmetic.md, 16e)."""
+        n = self._resolver.receiver.n_features
+        return np.frombuffer(ffi.buffer(self._state.input, 2 * n), np.int16).copy()
+
+    @property
+    def statistics(self):
+        """A natural reader's kept statistics (16f): per class its count, and the sum of its rows [X_BIAS, input]."""
+        if not self.learns_naturally:
+            return None
+        k, d = self._natural.n_classes, self._natural.d
+        return SimpleNamespace(count=np.array([self._natural.count[c] for c in range(k)], np.int64),
+                               sum=np.array([[self._natural.sum[c][j] for j in range(d)] for c in range(k)], np.int64))
+
+
+# --- a device -----------------------------------------------------------------------------------------------------
+
+class Rhythm:
+    """A device's pacemaker (n3_rhythm_*, arithmetic.md, 16c): its tick, a silent count per hosted sender, and one
+    heartbeat for all of them. hosted: sender id -> sender type."""
+
+    def __init__(self, device_id, heartbeat_ticks, period_tenths, hosted):
+        if not 1 <= len(hosted) <= C.N3_MAX_HOSTED or not 1 <= heartbeat_ticks <= 255:
+            raise ValueError(f"a device hosts 1 to {C.N3_MAX_HOSTED} senders and beats every 1 to 255 ticks")
+        self.hosted = sorted(hosted)
+        self._rhythm = ffi.new("n3_rhythm_t *")
+        _check(lib.n3_rhythm_start(self._rhythm, device_id, heartbeat_ticks, period_tenths,
+                                   ffi.new("uint8_t[]", self.hosted), ffi.new("uint8_t[]", [hosted[s] for s in self.hosted]),
+                                   len(self.hosted)), "n3_rhythm_start")
+        self._out = ffi.new("uint8_t[]", C.N3_RADIO_FRAME_BYTES)
+
+    device_id = property(lambda self: self._rhythm.device_id)
+    ticks = property(lambda self: self._rhythm.ticks)
+    missed_ticks = property(lambda self: self._rhythm.missed)
+
+    def tick(self):
+        """Starts a device tick; its trace id."""
+        return lib.n3_rhythm_tick(self._rhythm)
+
+    def transmitted(self, sender_id):
+        _check(lib.n3_rhythm_transmitted(self._rhythm, sender_id), f"n3_rhythm_transmitted ({sender_id})")
+
+    def end_tick(self):
+        return lib.n3_rhythm_end_tick(self._rhythm) == 1
+
+    def missed(self, n):
+        return _check(lib.n3_rhythm_missed(self._rhythm, n), "n3_rhythm_missed") == 1
+
+    def heartbeat(self, cards):
+        """cards: sender id -> its card (N3_CARD_BYTES), one for every hosted sender."""
+        if set(cards) != set(self.hosted) or any(len(cards[s]) != C.N3_CARD_BYTES for s in self.hosted):
+            raise ValueError(f"a heartbeat takes a card of {C.N3_CARD_BYTES} bytes for each of {self.hosted}")
+        written = ffi.new("size_t *")
+        _check(lib.n3_rhythm_heartbeat(self._rhythm, b"".join(cards[s] for s in self.hosted), self._out,
+                                       len(self._out), written), "n3_rhythm_heartbeat")
+        return _bytes(self._out, written[0])
+
+
+@dataclass(frozen=True)
+class DeviceTick:
+    """What one tick of a device did."""
+    frames: tuple           # the transmissions, in order: nodes' messages, decisions, the heartbeat
+    nodes: dict             # sender id -> the node's report
+    resolvers: dict         # sender id -> the resolver's report
+    heartbeat: bytes        # b"" when none was due
+
+
+@dataclass(frozen=True)
+class Night:
+    health: object          # health's report, or None on a device without health
+
+
+@dataclass(frozen=True)
+class LoopTick:
+    """What one tick of the device loop did."""
+    presses: tuple          # the feedback sources taken before it
+    night: Night            # None when no night ran before it
+    decisions: tuple        # per output, its reader's decision this tick
+    frames: tuple
+    nodes: dict
+    resolvers: dict
+    heartbeat: bytes
+
+
+class Device:
+    """A device's tick as the application runs it (n3.h, the Rhythm Machine), with the reference's interface
+    (spec/arithmetic.md, section 16c): sense, its nodes in ascending sender id; finish, their listening, then its resolvers on what
+    they heard and what the nodes sent, then the heartbeat when one is due. A resolver hears its device's nodes the
+    same tick, everything else the next. `health`, an n3.health.HealthSettings, or None for none."""
+    def __init__(self, device_id, nodes=(), resolvers=(), health=None):
+        self.nodes = {n.sender_id: n for n in sorted(nodes, key=lambda n: n.sender_id)}
+        self.resolvers = {r.sender_id: r for r in sorted(resolvers, key=lambda r: r.sender_id)}
+        hosted = sorted({**self.nodes, **self.resolvers}.items())
+        if len(hosted) != len(nodes) + len(resolvers):
+            raise ValueError("every sender on a device has its own sender id")
+        if not hosted:
+            raise ValueError("a device hosts at least one node or resolver")
+        heartbeat_ticks, _, period = min((c.heartbeat_ticks, s, c.period_tenths) for s, c in hosted)
+        self.device_id = device_id
+        self.rhythm = Rhythm(device_id, heartbeat_ticks, period, {s: c.node_type for s, c in hosted})
+        self._local, self._ports = [], None             # (sender, bytes) sent the tick before; this tick's ports
+        self.health = None if health is None else self._health(health)
+
+    def _health(self, settings):
+        if set(settings.inputs) != set(self.nodes):
+            raise ValueError(f"health names an input for each node: {sorted(self.nodes)}")
+        return Health([(s, settings.inputs[s], n.units) for s, n in self.nodes.items()], settings.day_ticks,
+                      settings.commissioning_nights)
+
+    def sense(self, inputs):
+        """inputs: node sender id -> its sensor frame. Starts the tick; returns the nodes' ports messages."""
+        if set(inputs) != set(self.nodes):
+            raise ValueError(f"one input per node: {sorted(self.nodes)}")
+        frames = {s: node.frame(inputs[s]) for s, node in self.nodes.items()}     # refused before anything changes
+        self.rhythm.tick()
+        self._ports = {s: node.sense(np.frombuffer(frames[s], np.uint8)) for s, node in self.nodes.items()}
+        if self.health is not None:
+            self.health.observe({s: node.code for s, node in self.nodes.items()})
+        return [p for p in self._ports.values() if p]
+
+    def finish(self, heard=()):
+        """The rest of the tick, on the radio messages (bytes) that arrived: listening, the resolvers, the heartbeat."""
+        if self._ports is None:
             raise RuntimeError("no tick in progress: call sense first")
-        return self._tick
+        heard, before = list(heard), self._local
+        nodes = {}
+        for s, node in self.nodes.items():
+            node.listen(heard + [d for sender, d in before if sender != s])
+            nodes[s] = node.finish()
+        sent_now = [(s, r.out) for s, r in nodes.items() if r.out]
+        resolvers = {}
+        for s, resolver in self.resolvers.items():
+            local = [d for _, d in sent_now] + [d for sender, d in before
+                                                if sender in (*self.resolvers, self.device_id) and sender != s]
+            resolvers[s] = resolver.step(heard + local)
+        sent_now += [(s, r.out) for s, r in resolvers.items() if r.out]
+        for s, _ in sent_now:
+            self.rhythm.transmitted(s)
+        heartbeat = b""
+        if self.rhythm.end_tick():
+            heartbeat = self.rhythm.heartbeat({**{s: r.card for s, r in nodes.items()},
+                                               **{s: r.card for s, r in resolvers.items()}})
+        self._local, self._ports = sent_now + ([(self.device_id, heartbeat)] if heartbeat else []), None
+        return DeviceTick(tuple(d for _, d in sent_now) + ((heartbeat,) if heartbeat else ()), nodes, resolvers,
+                          heartbeat)
 
-    def step(self, x_u8, heard=()):
-        """One tick on the input (h, w) of unsigned bytes, with the messages (bytes) heard since the last one."""
-        self.sense(x_u8)
-        self.listen(heard)
-        return self.finish()
+    def step(self, inputs, heard=()):
+        self.sense(inputs)
+        return self.finish(heard)
 
+    ticks = property(lambda self: self.rhythm.ticks)
+
+    def publish_calibration(self, node_id):
+        """A node's calibration update (protocol.md, section 7): its fragments, which count as the node speaking."""
+        if node_id not in self.nodes:
+            raise ValueError(f"node {node_id} is not on device {self.device_id}")
+        fragments = self.nodes[node_id].publish_calibration()
+        self.rhythm.transmitted(node_id)
+        return fragments
+
+    def night(self):
+        """Health's night, its mutes and unmutes in every resolver that hears those senders, then each natural reader's
+        refit (arithmetic.md, 16g). Returns health's report, or None without health."""
+        report = None if self.health is None else self.health.night()
+        for resolver in self.resolvers.values():
+            if report is not None:
+                for s in (s for s in report.muted if resolver.hears(s)):
+                    resolver.mute(s)
+                for s in (s for s in report.unmuted if resolver.hears(s)):
+                    resolver.unmute(s)
+            if resolver.learns_naturally:
+                resolver.night()
+        return report
+
+
+# --- health -------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class HealthLine:
+    sender: int
+    input: object
+    worth: int                      # None where the runtime says N3_HEALTH_NONE
+    inward: int
+    between: int
+    flagged: bool
+    damaged: bool
+    muted: bool
+    baseline: int
+    severity: int
+
+
+@dataclass(frozen=True)
+class HealthNight:
+    nodes: tuple
+    named: list
+    muted: list
+    unmuted: list
+
+    def node(self, sender):
+        return next(n for n in self.nodes if n.sender == sender)
+
+
+def _known(value):
+    return None if value == C.N3_HEALTH_NONE else value
+
+
+def _health_night(report, inputs):
+    """A night's n3_health_report_t, as the reference reports it; `inputs` names the runtime's input numbers."""
+    lines = [report.nodes[k] for k in range(report.n_nodes)]
+    nodes = tuple(HealthLine(n.sender, inputs[n.input], _known(n.worth), _known(n.inward), _known(n.between),
+                             bool(n.flags & C.N3_HEALTH_FLAGGED), bool(n.flags & C.N3_HEALTH_DAMAGED),
+                             bool(n.flags & C.N3_HEALTH_MUTED), _known(n.baseline), _known(n.severity))
+                  for n in lines)
+    named = list(dict.fromkeys(inputs[n.input] for n in lines if n.flags & C.N3_HEALTH_NAMED))
+    return HealthNight(nodes, named, [n.sender for n in lines if n.flags & C.N3_HEALTH_MUTED_TONIGHT],
+                       [n.sender for n in lines if n.flags & C.N3_HEALTH_UNMUTED_TONIGHT])
+
+
+class Health:
+    def __init__(self, nodes, day_ticks, commissioning_nights):
+        """nodes: (sender id, input, units) each, in ascending sender id; an input is any value, the runtime numbers
+        them in their order."""
+        nodes = [tuple(n) for n in nodes]
+        self._inputs = list(dict.fromkeys(i for _, i, _ in nodes))
+        self._senders = [s for s, _, _ in nodes]
+        self._health, self._work = ffi.new("n3_health_t *"), ffi.new("n3_health_work_t *")
+        _check(lib.n3_health_start(self._health, len(nodes), ffi.new("uint8_t[]", self._senders),
+                                   ffi.new("uint8_t[]", [self._inputs.index(i) for _, i, _ in nodes]),
+                                   ffi.new("uint8_t[]", [u for _, _, u in nodes]), day_ticks, commissioning_nights),
+               "n3_health_start")
+
+    def observe(self, z):
+        """z: sender id -> the node's codes this tick; refused with nothing changed unless one row of its units for
+        every node, each within the clamp of z."""
+        nodes = self._health.nodes
+        if set(z) != set(self._senders) or any(len(z[s]) != nodes[k].units for k, s in enumerate(self._senders)):
+            raise ValueError(f"health observes the codes of {self._senders}, each of its units")
+        rows = [ffi.from_buffer("int16_t[]", np.ascontiguousarray(z[s], np.int16)) for s in self._senders]
+        _check(lib.n3_health_observe(self._health, ffi.new("const int16_t *[]", rows)), "n3_health_observe")
+
+    def night(self):
+        report = ffi.new("n3_health_report_t *")
+        _check(lib.n3_health_night(self._health, self._work, report), "n3_health_night")
+        return _health_night(report, self._inputs)
+
+    tick = property(lambda self: self._health.tick)
+
+    def _node(self, sender):
+        return self._health.nodes[self._senders.index(sender)]
+
+    def others(self, sender):
+        """Its mates and relations (16g), by sender id."""
+        node = self._node(sender)
+        return [self._senders[node.others[k]] for k in range(node.n_others)]
+
+    @property
+    def muted(self):
+        return {s for k, s in enumerate(self._senders) if self._health.nodes[k].muted}
+
+    @property
+    def baseline(self):
+        return {s: self._health.nodes[k].baseline for k, s in enumerate(self._senders)
+                if self._health.nodes[k].has_baseline}
+
+
+# --- liveness -----------------------------------------------------------------------------------------------------
+
+class Liveness:
+    """The listening side of the Rhythm Machine (arithmetic.md, 15). links: each sender's link id, by sender index;
+    expected_period_ms: the period assumed for a sender until its first card (0 = none)."""
+
+    def __init__(self, links, expected_period_ms=0):
+        self._count = len(links)
+        self._senders = ffi.new("n3_liveness_t[]", max(1, self._count))
+        lib.n3_liveness_init(self._senders, self._count, ffi.new("uint8_t[]", list(links) or [0]))
+        if expected_period_ms:
+            lib.n3_liveness_expect(self._senders, self._count, expected_period_ms)
+
+    @property
+    def senders(self):
+        """Each sender's learnt rhythm: its mean gap (in 1/16 ms) and the gaps counted."""
+        return [SimpleNamespace(mean=self._senders[k].mean, gaps=self._senders[k].gaps) for k in range(self._count)]
+
+    def heard(self, index, now, period_tenths=None):
+        lib.n3_liveness_heard(self._senders + index, now & 0xFFFFFFFF, period_tenths or 0)     # time wraps (15)
+
+    def suspected(self, index, now):
+        return bool(lib.n3_liveness_suspected(self._senders + index, now & 0xFFFFFFFF))
+
+    def link_alarm(self, index, now):
+        return bool(lib.n3_liveness_link_alarm(self._senders, self._count, index, now & 0xFFFFFFFF))
+
+
+# --- the device loop --------------------------------------------------------------------------------------------------
+
+class DeviceLoop:
+    """n3_device_* (section 16h): readings and actions as Python callables."""
+
+    def __init__(self, bundle, plugins=None):
+        bundle = _bundle_bytes(bundle, "DeviceLoop")
+        self.bundle = read_device_bundle(bundle)
+        self._bundle = _Bundle(bundle)
+        self._device, self._kept = ffi.new("n3_device_t *"), ffi.new("n3_device_kept_t *")
+        _check(lib.n3_device_open(self._device, self._bundle.data, self._bundle.length, plugins or offered(),
+                                  self._kept), "n3_device_open")
+        self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
+
+    def _wired(self, status, what, name):
+        if status == C.N3_ERR_MISSING:
+            raise KeyError(f"the device has no {what} {name!r}")
+        return _check(status, f"n3_device_{what}")
+
+    def input(self, name, read):
+        callback = ffi.callback("int32_t(void *)", lambda context: int(read()))
+        self._callbacks.append(callback)
+        self._wired(lib.n3_device_input(self._device, name.encode(), callback, ffi.NULL), "input", name)
+        self._inputs.add(name)
+
+    def output(self, name, act):
+        callback = ffi.callback("void(void *, uint8_t)", lambda context, decision: act(decision))
+        self._callbacks.append(callback)
+        self._wired(lib.n3_device_output(self._device, name.encode(), callback, ffi.NULL), "output", name)
+
+    def feedback(self, name):
+        return self._wired(lib.n3_device_feedback(self._device, name.encode()), "feedback source", name)
+
+    def wrong(self, feedback):
+        _check(lib.n3_device_wrong(self._device, feedback), "n3_device_wrong")
+
+    def missed(self, n):
+        _check(lib.n3_device_missed(self._device, n), "n3_device_missed")
+
+    def tick(self):
+        status, r, d = lib.n3_device_tick(self._device, self._report), self._report, self._device
+        if status == C.N3_ERR_STATE:
+            unwired = [n for n in self.bundle.inputs if n not in self._inputs]
+            raise RuntimeError(f"no reading wired for {', '.join(unwired)}")
+        _check(status, "n3_device_tick")
+        side = d.now ^ 1                                # the buffer this tick sent from
+
+        def sent(slot):
+            return _bytes(d.sent[side][slot], d.sent_len[side][slot])
+
+        nodes = {d.nodes[k].sender_id: NodeReport(n.cls, n.confidence, n.sent, n.valid, n.fired, n.novelty,
+                                                  n.peer_deviation, n.cross_distance, _bytes(n.card, C.N3_CARD_BYTES),
+                                                  sent(k))
+                 for k, n in ((k, r.nodes[k]) for k in range(r.n_nodes))}
+        readers = {d.readers[k].sender_id: ResolverReport(n.decision, n.role, n.used, n.sent,
+                                                          _bytes(n.card, C.N3_CARD_BYTES), sent(r.n_nodes + k))
+                   for k, n in ((k, r.readers[k]) for k in range(r.n_readers))}
+        night = None
+        if r.night:
+            night = Night(_health_night(r.health, self.bundle.inputs) if self.bundle.commissioning_nights else None)
+        return LoopTick(presses=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.presses >> k & 1),
+                        night=night, decisions=tuple(r.decisions[k] for k in range(len(self.bundle.outputs))),
+                        frames=tuple(_bytes(r.frames[k], r.frame_len[k]) for k in range(r.n_frames)),
+                        nodes=nodes, resolvers=readers,
+                        heartbeat=_bytes(r.heartbeat, r.heartbeat_len) if r.heartbeat_len else b"")
+
+
+# --- a plug-in's front, and the vertical slice --------------------------------------------------------------------
+
+def _plugin(plugins, name, version):
+    for k in range(plugins.count):
+        plugin = plugins.list[k]
+        if ffi.string(plugin.name).decode() == name and plugin.version == version:
+            return plugin
+    raise N3Error(C.N3_ERR_UNSUPPORTED, f"plug-in {name} {version}")
+
+
+class _FrontRun:
+    """Runs an opened n3_front_t on inputs in order from a fresh state: one int32 array (n, units) per port."""
+
+    def __init__(self, front):
+        declared = front.declared
+        self._front = front
+        self.ports = [declared.ports[k] for k in range(declared.n_ports)]
+        self.input_shape = (declared.in_h, declared.in_w, declared.in_c)
+        self._scratch = ffi.new("uint8_t[]", max(1, declared.scratch_bytes))
+        self._states = [ffi.new("uint8_t[]", max(1, declared.state_bytes)) for _ in range(2)]
+        self._units = ffi.new("int32_t[]", max(1, front.units))
+
+    state_bytes = property(lambda self: self._front.declared.state_bytes)
+    scratch_bytes = property(lambda self: self._front.declared.scratch_bytes)
+    cost = property(lambda self: self._front.declared.cost)
+
+    def start(self):
+        """A fresh state (front.md, 6): b"" for a front that keeps none."""
+        _check(lib.n3_front_start(self._front, self._states[0], len(self._states[0])), "n3_front_start")
+        return _bytes(self._states[0], self.state_bytes)
+
+    def run(self, x):
+        return self.step(x, self.start())[0]
+
+    def step(self, x, state):
+        """Inputs run in order from `state`: per port, int32 units (n, units); and the state after."""
+        frames = np.ascontiguousarray(x, np.uint8).reshape(len(x), -1)
+        if len(state) != self.state_bytes:
+            raise ValueError(f"a state of {self.state_bytes} bytes, not {len(state)}")
+        before, after = self._states
+        ffi.memmove(before, state, len(state))
+        rows = np.empty((len(frames), self._front.units), np.int32)
+        for n, frame in enumerate(frames):
+            _check(lib.n3_front_run(self._front, ffi.from_buffer("uint8_t[]", frame), self._scratch,
+                                    len(self._scratch), before, after, self._units), "n3_front_run")
+            rows[n] = np.frombuffer(ffi.buffer(self._units, 4 * self._front.units), np.int32)
+            before, after = after, before
+        units = tuple(np.split(rows, np.cumsum([p.units for p in self.ports])[:-1], axis=1))
+        return units, _bytes(before, self.state_bytes)
+
+
+class Front(_FrontRun):
+    """A plug-in's front opened from its blob alone (front.md, 5): its declarations as the plug-in gives them, run on
+    inputs in order from a fresh state, or stepped from a given one."""
+
+    def __init__(self, name, version, blob, plugins=None):
+        plugin = _plugin(plugins or offered(), name, version)
+        self._blob = _Bundle(blob)
+        front = ffi.new("n3_front_t *")
+        _check(plugin.open(front.params, ffi.sizeof(front.params), self._blob.data, self._blob.length,
+                           ffi.addressof(front, "declared")), f"{name} {version} open")
+        front.plugin = plugin
+        front.units = sum(front.declared.ports[k].units for k in range(front.declared.n_ports))
+        if front.declared.state_bytes and plugin.start == ffi.NULL:
+            raise N3Error(C.N3_ERR_UNSUPPORTED, f"{name} {version}: a state and no start")
+        super().__init__(front)
+
+
+class Slice:
+    """The vertical slice's steps on a node bundle and a receiver bundle, as the C runtime takes them."""
+
+    def __init__(self, node_bundle, receiver_bundle, plugins=None):
+        self._node, self._receiver_bundle = _Bundle(node_bundle), _Bundle(receiver_bundle)
+        front = ffi.new("n3_front_t *")
+        _check(lib.n3_front_open(front, plugins or offered(), self._node.data, self._node.length, C.N3_TAG_FRONT),
+               "n3_front_open")
+        self._run = _FrontRun(front)
+        self._ports, self._receiver = ffi.new("n3_ports_t *"), ffi.new("n3_receiver_t *")
+        self._calibration = ffi.new("n3_calibration_t *")
+        _check(lib.n3_ports_open(self._ports, self._node.data, self._node.length), "n3_ports_open")
+        _check(lib.n3_receiver_open(self._receiver, self._receiver_bundle.data, self._receiver_bundle.length),
+               "n3_receiver_open")
+        _check(lib.n3_calibration_open(self._calibration, self._node.data, self._node.length), "n3_calibration_open")
+        self._codes = ffi.new("uint8_t[]", max(1, self._ports.units))
+        self._out = ffi.new("uint8_t[]", C.N3_RADIO_FRAME_BYTES)
+
+    def front(self, x):
+        return self._run.run(x)
+
+    @staticmethod
+    def _header(h):
+        return ffi.new("n3_header_t *", {"sender_id": h.sender_id, "node_type": h.node_type, "sequence": h.sequence,
+                                         "confidence": h.confidence, "kind": h.kind, "trace_id": h.trace_id})
+
+    def message(self, header, units):
+        units = np.ascontiguousarray(units, np.int32)
+        written = ffi.new("size_t *")
+        _check(lib.n3_ports_encode(self._ports, ffi.from_buffer("int32_t[]", units), len(units), self._codes,
+                                   len(self._codes)), "n3_ports_encode")
+        _check(lib.n3_message_build(self._ports, self._header(header), self._codes, self._out, len(self._out),
+                                    written), "n3_message_build")
+        return _bytes(self._out, written[0])
+
+    def decide(self, heard):
+        r = self._receiver
+        round_, features = ffi.new("n3_round_t *"), ffi.new("int32_t[]", r.n_features)
+        logits = ffi.new("int32_t[]", r.n_classes)
+        lib.n3_receiver_begin(r, round_, features)
+        for message in heard:
+            _check(lib.n3_receiver_hear(r, round_, features, message, len(message)), "n3_receiver_hear")
+        decision = _check(lib.n3_receiver_decide(r, round_, features, logits), "n3_receiver_decide")
+        return (np.frombuffer(ffi.buffer(features, 4 * r.n_features), np.int32).copy(),
+                np.frombuffer(ffi.buffer(logits, 4 * r.n_classes), np.int32).copy(), decision)
+
+    def fragments(self, header, version, first_sequence):
+        written, parts = ffi.new("size_t *"), []
+        for k in range(lib.n3_calibration_fragments(self._calibration)):
+            h = self._header(header)
+            h.sequence = (first_sequence + k) % 65536
+            _check(lib.n3_calibration_build(self._calibration, h, version, k, self._out, len(self._out), written),
+                   "n3_calibration_build")
+            parts.append(_bytes(self._out, written[0]))
+        return parts
+
+    def table(self, parts):
+        units = self._calibration.units
+        gain, offset = ffi.new("uint16_t[]", units), ffi.new("int16_t[]", units)
+        got, version, first = ffi.new("n3_header_t *"), ffi.new("uint16_t *"), ffi.new("uint16_t *")
+        count, mean, spread = ffi.new("uint8_t *"), ffi.new("const uint8_t **"), ffi.new("const uint8_t **")
+        for data in parts:
+            _check(lib.n3_calibration_read(data, len(data), got, version, first, count, mean, spread),
+                   "n3_calibration_read")
+            if first[0] + count[0] > units:
+                raise N3Error(C.N3_ERR_MESSAGE, "a fragment beyond the sender's units")
+            lib.n3_calibration_table(mean[0], spread[0], count[0], gain + first[0], offset + first[0])
+        return (np.frombuffer(ffi.buffer(gain, 2 * units), np.uint16).copy(),
+                np.frombuffer(ffi.buffer(offset, 2 * units), np.int16).copy())
+
+
+class _Runtime:
+    """The C runtime as n3.conformance replays a set on it."""
+    node, resolver, device_loop = staticmethod(Node), staticmethod(Resolver), staticmethod(DeviceLoop)
+    front, slice = staticmethod(Front), staticmethod(Slice)
+    Device, Health, Liveness = Device, Health, Liveness
+
+
+RUNTIME = _Runtime()

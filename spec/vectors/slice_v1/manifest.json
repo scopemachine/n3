@@ -10,16 +10,16 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-11-29",
+  "date": "2026-12-03",
   "data": "fixtures/",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "front": "conv, fixtures/cores.npz imagery (developed, seed 0)",
+  "front": "a graph of conv (conv.md), fixtures/cores.npz imagery (developed, seed 0)",
   "inputs": "digits_test_X[:56] + 8 edge inputs",
   "activation_scale": "maximum over 2,000 training digits"
  },
  "bundles": {
-  "node.n3b": "04558684796854b0cc8cbcef1a6aed0156c911dab7d13fd411217bb085da7d7f",
+  "node.n3b": "87f194086993d21cc4359334673c864b582efd3f4eaa650be81c66a9f0458153",
   "receiver.n3b": "0b50ac95097eaa1156f91d8368784114cb6864829f63ae16a27d3999c3260d1f"
  },
  "files": {

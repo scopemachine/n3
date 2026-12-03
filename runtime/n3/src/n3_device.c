@@ -1,0 +1,529 @@
+/* The device loop (arithmetic.md, 16h) on a device bundle (bundle.md, 17): the parts opened in place, the wiring by
+ * name, and a tick that takes the presses, runs the night when due, samples the readings, runs the parts as 16c says
+ * and acts on the outputs that changed. */
+#include <string.h>
+
+#include "n3_internal.h"
+
+#define DEVICE_MARK 0x76643364u /* "d3dv" */
+#define HEAD_BYTES 16u
+#define ROW_BYTES 4u
+#define FEEDBACK_BYTES (N3_DEVICE_NAME_BYTES + 4u)
+#define KIND_NODE 1
+#define KIND_READER 2
+#define NOT_KEPT 255
+#define SLOT_NONE 255
+
+/* A name of the DEVICE section: 1 to 31 bytes, then zeros to 32. */
+static int name_valid(const uint8_t *name)
+{
+    size_t length = 0, k;
+    while (length < N3_DEVICE_NAME_BYTES && name[length] != 0) {
+        length++;
+    }
+    if (length == 0 || length == N3_DEVICE_NAME_BYTES) {
+        return 0;
+    }
+    for (k = length; k < N3_DEVICE_NAME_BYTES; k++) {
+        if (name[k] != 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* The k-th of `count` names laid out every `stride` bytes whose text is `name`, or -1. */
+static int find_name(const uint8_t *names, uint8_t count, size_t stride, const char *name)
+{
+    uint8_t k;
+    if (name == NULL) {
+        return -1;
+    }
+    for (k = 0; k < count; k++) {
+        const uint8_t *candidate = names + (size_t)k * stride;
+        size_t i = 0;
+        while (i < N3_DEVICE_NAME_BYTES && candidate[i] == (uint8_t)name[i] && name[i] != '\0') {
+            i++;
+        }
+        if (i < N3_DEVICE_NAME_BYTES && candidate[i] == 0 && name[i] == '\0') {
+            return k;
+        }
+    }
+    return -1;
+}
+
+static int names_distinct(const uint8_t *names, uint8_t count, size_t stride)
+{
+    uint8_t a, b;
+    for (a = 0; a < count; a++) {
+        if (!name_valid(names + (size_t)a * stride)) {
+            return 0;
+        }
+        for (b = 0; b < a; b++) {
+            if (memcmp(names + (size_t)a * stride, names + (size_t)b * stride, N3_DEVICE_NAME_BYTES) == 0) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+static const uint8_t *output_names(const n3_device_t *d)
+{
+    return d->names + (size_t)d->n_inputs * N3_DEVICE_NAME_BYTES;
+}
+
+static const uint8_t *feedback_entries(const n3_device_t *d)
+{
+    return d->names + ((size_t)d->n_inputs + d->n_outputs) * N3_DEVICE_NAME_BYTES;
+}
+
+static int open_node(n3_device_t *d, const uint8_t *row, const uint8_t *part, size_t part_len,
+                     const n3_plugins_t *plugins)
+{
+    const uint8_t k = d->n_nodes;
+    int status;
+    if (k == N3_DEVICE_MAX_NODES) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    if (row[2] >= d->n_inputs) {
+        return N3_ERR_BUNDLE;
+    }
+    status = n3_node_open(&d->nodes[k], part, part_len, plugins);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (d->nodes[k].sender_id != row[1]) {
+        return N3_ERR_BUNDLE;
+    }
+    status = n3_sampler_open(&d->samplers[k], part, part_len);
+    if (status != N3_OK) {
+        return status == N3_ERR_MISSING ? N3_ERR_BUNDLE : status;
+    }
+    if (d->nodes[k].scratch_bytes > N3_DEVICE_SCRATCH) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    n3_node_start(&d->nodes[k], &d->node_states[k]);
+    d->node_input[k] = row[2];
+    d->n_nodes++;
+    return N3_OK;
+}
+
+static int open_reader(n3_device_t *d, const uint8_t *row, const uint8_t *part, size_t part_len, uint8_t *natural)
+{
+    const uint8_t k = d->n_readers;
+    int status;
+    if (k == N3_DEVICE_MAX_READERS) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    if (row[2] >= d->n_outputs || d->output_reader[row[2]] != SLOT_NONE) {
+        return N3_ERR_BUNDLE;
+    }
+    status = n3_resolver_open(&d->readers[k], part, part_len);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (d->readers[k].sender_id != row[1]) {
+        return N3_ERR_BUNDLE;
+    }
+    n3_resolver_start(&d->readers[k], &d->reader_states[k]);
+    d->reader_kept[k] = NOT_KEPT;
+    if (d->readers[k].learns && d->readers[k].kind == N3_LEARN_NATURAL) {
+        if (*natural == N3_DEVICE_MAX_NATURAL) {
+            return N3_ERR_UNSUPPORTED;
+        }
+        d->reader_kept[k] = (*natural)++;
+    }
+    d->output_reader[row[2]] = k;
+    d->n_readers++;
+    return N3_OK;
+}
+
+/* The parts in the order of their rows, each from its PART section. */
+static int open_parts(n3_device_t *d, const uint8_t *bundle, size_t len, const uint8_t *rows, uint8_t n_parts,
+                      const n3_plugins_t *plugins, uint8_t *natural)
+{
+    uint8_t k;
+    for (k = 0; k < n_parts; k++) {
+        const uint8_t *row = rows + (size_t)k * ROW_BYTES, *part;
+        size_t part_len;
+        int status;
+        if (row[3] != 0 || row[1] == d->device_id || (k > 0 && row[1] <= rows[(size_t)(k - 1) * ROW_BYTES + 1])) {
+            return N3_ERR_BUNDLE;
+        }
+        status = n3_bundle_section(bundle, len, (uint16_t)(N3_TAG_PART + k), &part, &part_len);
+        if (status != N3_OK) {
+            return status == N3_ERR_MISSING ? N3_ERR_BUNDLE : status;
+        }
+        if (row[0] == KIND_NODE) {
+            d->node_part[d->n_nodes] = k;
+            status = open_node(d, row, part, part_len, plugins);
+        } else if (row[0] == KIND_READER) {
+            d->reader_part[d->n_readers] = k;
+            status = open_reader(d, row, part, part_len, natural);
+        } else {
+            status = N3_ERR_BUNDLE;
+        }
+        if (status != N3_OK) {
+            return status;
+        }
+    }
+    return N3_OK;
+}
+
+/* The Rhythm Machine of every part, at the quickest rhythm the device hosts (arithmetic.md, 16c). */
+static int start_rhythm(n3_device_t *d, const uint8_t *rows, uint8_t n_parts)
+{
+    uint8_t ids[N3_MAX_HOSTED], types[N3_MAX_HOSTED], ticks[N3_MAX_HOSTED], tenths[N3_MAX_HOSTED], quickest = 0, k;
+    for (k = 0; k < d->n_nodes; k++) {
+        const uint8_t p = d->node_part[k];
+        types[p] = d->nodes[k].node_type;
+        ticks[p] = d->nodes[k].heartbeat_ticks;
+        tenths[p] = d->nodes[k].period_tenths;
+    }
+    for (k = 0; k < d->n_readers; k++) {
+        const uint8_t p = d->reader_part[k];
+        types[p] = N3_SENDER_RESOLVER;
+        ticks[p] = d->readers[k].heartbeat_ticks;
+        tenths[p] = d->readers[k].period_tenths;
+    }
+    for (k = 0; k < n_parts; k++) {
+        ids[k] = rows[(size_t)k * ROW_BYTES + 1];
+        if (ticks[k] < ticks[quickest]) {
+            quickest = k;
+        }
+    }
+    return n3_rhythm_start(&d->rhythm, d->device_id, ticks[quickest], tenths[quickest], ids, types, n_parts);
+}
+
+static int start_health(n3_device_t *d)
+{
+    uint8_t senders[N3_DEVICE_MAX_NODES], inputs[N3_DEVICE_MAX_NODES], units[N3_DEVICE_MAX_NODES], k;
+    for (k = 0; k < d->n_nodes; k++) {
+        if (d->nodes[k].units > UINT8_MAX) {
+            return N3_ERR_UNSUPPORTED;
+        }
+        senders[k] = d->nodes[k].sender_id;
+        inputs[k] = d->node_input[k];
+        units[k] = (uint8_t)d->nodes[k].units;
+    }
+    return n3_health_start(&d->health, d->n_nodes, senders, inputs, units, d->day_ticks, d->commissioning);
+}
+
+/* The DEVICE section's counts, rows and names, checked as bundle.md, 17 says. */
+static int read_device_section(n3_device_t *d, const uint8_t *bundle, size_t len, const uint8_t **rows,
+                               uint8_t *n_parts)
+{
+    n3_cursor_t c;
+    const uint8_t *head;
+    uint8_t k;
+    int status = n3_open_section(&c, bundle, len, N3_TAG_DEVICE);
+    if (status != N3_OK) {
+        return status == N3_ERR_MISSING ? N3_ERR_BUNDLE : status;
+    }
+    head = n3_take(&c, HEAD_BYTES, 4);
+    if (head == NULL) {
+        return N3_ERR_BUNDLE;
+    }
+    d->device_id = head[0];
+    *n_parts = head[1];
+    d->n_inputs = head[2];
+    d->n_outputs = head[3];
+    d->n_feedback = head[4];
+    d->commissioning = head[5];
+    d->tick_us = n3_rd32(head + 8);
+    d->day_ticks = n3_rd32(head + 12);
+    if (*n_parts < 1 || *n_parts > N3_MAX_HOSTED || d->n_inputs < 1 || d->n_inputs > N3_DEVICE_MAX_NAMES ||
+        d->n_outputs > N3_DEVICE_MAX_NAMES || d->n_feedback > N3_DEVICE_MAX_NAMES || head[6] != 0 || head[7] != 0 ||
+        d->tick_us < 1 || d->day_ticks < 2) {
+        return N3_ERR_BUNDLE;
+    }
+    *rows = n3_take(&c, (size_t)*n_parts * ROW_BYTES, 4);
+    d->names = n3_take(&c, ((size_t)d->n_inputs + d->n_outputs) * N3_DEVICE_NAME_BYTES +
+                               (size_t)d->n_feedback * FEEDBACK_BYTES, 4);
+    if (*rows == NULL || d->names == NULL || c.at != c.len ||
+        !names_distinct(d->names, d->n_inputs, N3_DEVICE_NAME_BYTES) ||
+        !names_distinct(output_names(d), d->n_outputs, N3_DEVICE_NAME_BYTES) ||
+        !names_distinct(feedback_entries(d), d->n_feedback, FEEDBACK_BYTES)) {
+        return N3_ERR_BUNDLE;
+    }
+    for (k = 0; k < d->n_feedback; k++) {
+        const uint8_t *entry = feedback_entries(d) + (size_t)k * FEEDBACK_BYTES + N3_DEVICE_NAME_BYTES;
+        if (entry[0] >= d->n_outputs || entry[1] != 0 || entry[2] != 0 || entry[3] != 0) {
+            return N3_ERR_BUNDLE;
+        }
+        d->feedback_output[k] = entry[0];
+    }
+    return N3_OK;
+}
+
+int n3_device_open(n3_device_t *device, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
+                   n3_device_kept_t *kept)
+{
+    const uint8_t *rows = NULL;
+    uint8_t n_parts = 0, natural = 0, k;
+    int status;
+
+    if (device == NULL || bundle == NULL || plugins == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    memset(device, 0, sizeof *device);
+    memset(device->output_reader, SLOT_NONE, sizeof device->output_reader);
+    status = read_device_section(device, bundle, len, &rows, &n_parts);
+    if (status == N3_OK) {
+        status = open_parts(device, bundle, len, rows, n_parts, plugins, &natural);
+    }
+    for (k = 0; status == N3_OK && k < device->n_outputs; k++) {
+        if (device->output_reader[k] == SLOT_NONE) {
+            status = N3_ERR_BUNDLE; /* an output decided by no reader */
+        }
+    }
+    if (status == N3_OK && natural > 0 && kept == NULL) {
+        status = N3_ERR_ARGUMENT;
+    }
+    if (status == N3_OK) {
+        status = start_rhythm(device, rows, n_parts);
+    }
+    if (status == N3_OK && device->commissioning > 0) {
+        status = start_health(device);
+    }
+    if (status != N3_OK) {
+        device->mark = 0;
+        return status;
+    }
+    for (k = 0; k < device->n_readers; k++) {
+        if (device->reader_kept[k] != NOT_KEPT) {
+            n3_natural_start(&device->readers[k], &kept->natural[device->reader_kept[k]]);
+        }
+    }
+    device->kept = kept;
+    memset(device->shown, N3_NO_DECISION, sizeof device->shown);
+    device->mark = DEVICE_MARK;
+    return N3_OK;
+}
+
+static int usable(const n3_device_t *device)
+{
+    if (device == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    return device->mark == DEVICE_MARK ? N3_OK : N3_ERR_STATE;
+}
+
+int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context)
+{
+    int status = usable(device), k;
+    if (status != N3_OK || read == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    k = find_name(device->names, device->n_inputs, N3_DEVICE_NAME_BYTES, name);
+    if (k < 0) {
+        return N3_ERR_MISSING;
+    }
+    device->read[k] = read;
+    device->read_context[k] = context;
+    return N3_OK;
+}
+
+int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context)
+{
+    int status = usable(device), k;
+    if (status != N3_OK || act == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    k = find_name(output_names(device), device->n_outputs, N3_DEVICE_NAME_BYTES, name);
+    if (k < 0) {
+        return N3_ERR_MISSING;
+    }
+    device->act[k] = act;
+    device->act_context[k] = context;
+    return N3_OK;
+}
+
+int n3_device_feedback(n3_device_t *device, const char *name)
+{
+    int status = usable(device), k;
+    if (status != N3_OK) {
+        return status;
+    }
+    k = find_name(feedback_entries(device), device->n_feedback, FEEDBACK_BYTES, name);
+    return k < 0 ? N3_ERR_MISSING : k;
+}
+
+int n3_device_wrong(n3_device_t *device, int feedback)
+{
+    int status = usable(device);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (feedback < 0 || feedback >= device->n_feedback) {
+        return N3_ERR_ARGUMENT;
+    }
+    device->pressed[feedback] = 1;
+    return N3_OK;
+}
+
+static void take_presses(n3_device_t *d, n3_device_report_t *report)
+{
+    uint8_t f;
+    for (f = 0; f < d->n_feedback; f++) {
+        if (d->pressed[f] != 0) {
+            const uint8_t k = d->output_reader[d->feedback_output[f]];
+            d->pressed[f] = 0;
+            if (d->reader_kept[k] != NOT_KEPT) {
+                (void)n3_reader_wrong(&d->readers[k], &d->reader_states[k], &d->kept->natural[d->reader_kept[k]],
+                                      &d->kept->work);
+            } else {
+                (void)n3_resolver_wrong(&d->readers[k], &d->reader_states[k]);
+            }
+            report->presses = (uint16_t)(report->presses | (1u << f));
+        }
+    }
+}
+
+/* Health's night, its mutes and unmutes in every reader that hears those senders, then the natural refits (16g). */
+static void run_night(n3_device_t *d, n3_device_report_t *report)
+{
+    uint8_t k, line;
+    const int has_health = d->commissioning > 0 && n3_health_night(&d->health, &d->health_work, &report->health) == N3_OK;
+    for (k = 0; k < d->n_readers; k++) {
+        for (line = 0; has_health && line < report->health.n_nodes; line++) {
+            if (report->health.nodes[line].flags & N3_HEALTH_MUTED_TONIGHT) {
+                (void)n3_resolver_mute(&d->readers[k], &d->reader_states[k], report->health.nodes[line].sender);
+            }
+        }
+        for (line = 0; has_health && line < report->health.n_nodes; line++) {
+            if (report->health.nodes[line].flags & N3_HEALTH_UNMUTED_TONIGHT) {
+                (void)n3_resolver_unmute(&d->readers[k], &d->reader_states[k], report->health.nodes[line].sender);
+            }
+        }
+        if (d->reader_kept[k] != NOT_KEPT) {
+            (void)n3_reader_night(&d->readers[k], &d->reader_states[k], &d->kept->natural[d->reader_kept[k]],
+                                  &d->kept->work);
+        }
+    }
+    d->nights++;
+    report->night = 1;
+}
+
+/* The messages of `from` slots first to last (in the buffer `side`) other than `self`, appended to heard. */
+static size_t gather(const n3_device_t *d, uint8_t side, uint8_t first, uint8_t last, uint8_t self,
+                     const uint8_t **heard, size_t *lengths, size_t n)
+{
+    uint8_t k;
+    for (k = first; k <= last; k++) {
+        if (k != self && d->sent_len[side][k] != 0) {
+            heard[n] = d->sent[side][k];
+            lengths[n++] = d->sent_len[side][k];
+        }
+    }
+    return n;
+}
+
+static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t *readings)
+{
+    const uint8_t now = d->now, before = (uint8_t)(now ^ 1u), beat = (uint8_t)(d->n_nodes + d->n_readers);
+    const uint8_t *heard[N3_DEVICE_SLOTS];
+    const int16_t *codes[N3_DEVICE_MAX_NODES];
+    size_t lengths[N3_DEVICE_SLOTS], n;
+    uint8_t cards[N3_MAX_HOSTED * N3_CARD_BYTES], k;
+
+    (void)n3_rhythm_tick(&d->rhythm);
+    for (k = 0; k < d->n_nodes; k++) {
+        const uint8_t input = n3_sample(&d->samplers[k], readings[d->node_input[k]]);
+        n = gather(d, before, 0, beat, k, heard, lengths, 0);
+        report->node_status[k] = n3_node_step(&d->nodes[k], &d->node_states[k], &input, heard, lengths, n, d->scratch,
+                                              sizeof d->scratch, d->sent[now][k], N3_RADIO_FRAME_BYTES,
+                                              &d->sent_len[now][k], &report->nodes[k]);
+        if (report->node_status[k] != N3_OK) {
+            d->sent_len[now][k] = 0;
+            n3_node_card(&d->nodes[k], &d->node_states[k], report->nodes[k].card);
+        }
+        memcpy(cards + (size_t)d->node_part[k] * N3_CARD_BYTES, report->nodes[k].card, N3_CARD_BYTES);
+        codes[k] = d->node_states[k].z;
+    }
+    if (d->commissioning > 0) {
+        (void)n3_health_observe(&d->health, codes);
+    }
+    for (k = 0; k < d->n_readers; k++) {
+        const uint8_t slot = (uint8_t)(d->n_nodes + k);
+        n = d->n_nodes == 0 ? 0 : gather(d, now, 0, (uint8_t)(d->n_nodes - 1), SLOT_NONE, heard, lengths, 0);
+        n = gather(d, before, d->n_nodes, beat, slot, heard, lengths, n);
+        report->reader_status[k] = n3_resolver_step(&d->readers[k], &d->reader_states[k], heard, lengths, n,
+                                                    d->sent[now][slot], N3_RADIO_FRAME_BYTES, &d->sent_len[now][slot],
+                                                    &report->readers[k]);
+        if (report->reader_status[k] != N3_OK) {
+            d->sent_len[now][slot] = 0;
+            report->readers[k].decision = N3_NO_DECISION;
+            n3_resolver_card(&d->readers[k], &d->reader_states[k], report->readers[k].card);
+        }
+        memcpy(cards + (size_t)d->reader_part[k] * N3_CARD_BYTES, report->readers[k].card, N3_CARD_BYTES);
+    }
+    for (k = 0; k < beat; k++) {
+        if (d->sent_len[now][k] != 0) {
+            (void)n3_rhythm_transmitted(&d->rhythm, k < d->n_nodes ? d->nodes[k].sender_id
+                                                                   : d->readers[k - d->n_nodes].sender_id);
+            report->frames[report->n_frames] = d->sent[now][k];
+            report->frame_len[report->n_frames++] = d->sent_len[now][k];
+        }
+    }
+    d->sent_len[now][beat] = 0;
+    if (n3_rhythm_end_tick(&d->rhythm) == 1 &&
+        n3_rhythm_heartbeat(&d->rhythm, cards, d->sent[now][beat], N3_RADIO_FRAME_BYTES, &d->sent_len[now][beat]) ==
+            N3_OK) {
+        report->heartbeat = d->sent[now][beat];
+        report->heartbeat_len = d->sent_len[now][beat];
+        report->frames[report->n_frames] = report->heartbeat;
+        report->frame_len[report->n_frames++] = report->heartbeat_len;
+    }
+}
+
+int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
+{
+    int32_t readings[N3_DEVICE_MAX_NAMES];
+    int status = usable(device);
+    uint8_t k;
+
+    if (status != N3_OK || report == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    for (k = 0; k < device->n_inputs; k++) {
+        if (device->read[k] == NULL) {
+            return N3_ERR_STATE;
+        }
+    }
+    memset(report, 0, sizeof *report);
+    report->n_nodes = device->n_nodes;
+    report->n_readers = device->n_readers;
+    take_presses(device, report);
+    if ((uint64_t)device->ticks >= ((uint64_t)device->nights + 1u) * device->day_ticks) {
+        run_night(device, report);
+    }
+    for (k = 0; k < device->n_inputs; k++) {
+        readings[k] = device->read[k](device->read_context[k]);
+    }
+    step_parts(device, report, readings);
+    for (k = 0; k < device->n_outputs; k++) {
+        const uint8_t decision = report->readers[device->output_reader[k]].decision;
+        report->decisions[k] = decision;
+        if (decision != N3_NO_DECISION && decision != device->shown[k]) {
+            device->shown[k] = decision;
+            if (device->act[k] != NULL) {
+                device->act[k](device->act_context[k], decision);
+            }
+        }
+    }
+    device->ticks++;
+    device->now ^= 1u;
+    return N3_OK;
+}
+
+int n3_device_missed(n3_device_t *device, uint32_t n)
+{
+    int status = usable(device);
+    if (status != N3_OK) {
+        return status;
+    }
+    device->ticks += n;
+    return n3_rhythm_missed(&device->rhythm, n);
+}

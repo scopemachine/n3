@@ -48,11 +48,11 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     behaviour when they are unset; the project's numbers stay in the project. Why: the stuck rule needed values only
     a photoresistor has (serial-experiments `lift-your-skinny-fingers`), and n³ has to carry the next project without
     carrying light-habit's numbers. First project: `light-habit`, in its own repository.
-22. **The C runtime is one portable library; platform code goes per platform, never per chip** (21 Nov). `c/n3/`
+22. **The C runtime is one portable library; platform code goes per platform, never per chip** (21 Nov). `runtime/n3/`
     builds as an ESP-IDF component named n3 on any ESP chip (the chip from `set-target`) and as a static library for
     any other CMake build; Zephyr joins the same file when needed (18). Firmware and port layers are organised by
-    platform (`c/apps/esp-idf/`, `c/port/n3_freertos/`; folders named `n3_*`, since a project's ESP-IDF component
-    named `freertos` would replace FreeRTOS), with chip and board settings in ESP-IDF's
+    platform (`runtime/apps/esp-idf/`, `runtime/ports/n3_freertos/`; folders named `n3_*`, since a project's ESP-IDF
+    component named `freertos` would replace FreeRTOS), with chip and board settings in ESP-IDF's
     `sdkconfig.defaults.<target>`. Why: a folder per chip does not scale, and a project should use n³ the same way
     on any chip it picks. Checked: the runtime builds for the ESP32-S3 (Xtensa) and the ESP32-C3 (RISC-V).
 23. **Projects design their own nodes and device configuration, within n³'s spec** (21 Nov). Beyond its values
@@ -293,3 +293,84 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     board's full step at once reteaches 5 points less and costs 9 to 10 elsewhere (`reteach`, local, 10 seeds, at 20
     and at 5 presses a day). An undo the same day (a second reset restoring what the first dropped) is open.
     `docs/architecture.md`, 6.
+46. **n³ is an engine for local adaptive systems: one runtime, reached from any language, and its parts kept apart**
+    (2 Dec). The owner's idea, in conversation: n³ is an engine as browsers and games have engines, a structure that
+    works, not a library to build on; what matters is using it from different languages and projects, not having
+    kinds of runtime. A project's nodes and readers are built once, by n³'s builder (Python), into bundles; one
+    runtime runs them, the C runtime; other languages reach it through bindings (Python's is `n3.c_runtime`, cffi
+    over `n3.h` as the compiler reads it, its struct layouts checked against gcc's). The golden vectors are the
+    contract for any runtime: a bundle and its inputs give exactly these bytes, whichever runtime reads them. The
+    parts: `spec/` (the rules and the vectors), `runtime/` (the C core `n3/`, its ports, tests and firmware),
+    `plugins/` (one folder per plug-in with its rule, its Python and its C, a package and a component named
+    `n3_<name>`; `n3_plugins` is the set n³ ships), `python/n3` (the builder, the binding, the `n3` command; the
+    package is `n3-engine`). Refines 22 and 30: a plug-in's rule lives in its folder, no longer under `spec/`. The
+    Python runtime stays the reference until the binding carries what the simulation and the experiments use;
+    retiring it is its own decision. This step tested the binding: the C runtime reproduces the node, resolver,
+    reader, natural, liveness and health sets through it; slice and plug-in sets still run on the reference alone,
+    and the C tick has no phases, which the simulation needs to deliver within a tick. Why: written twice, every rule
+    costs twice and an outside plug-in ships its kernel twice, and two runtimes written by the same hands agreeing
+    mostly catches porting slips, not a misreading of the spec.
+47. **A project describes its nodes in Python classes and its wiring in one file; n³ builds one bundle per device and
+    runs its loop** (2 Dec). The owner's idea, in conversation, refining 46: n³ should be used as an engine, flexible,
+    transparent and professional. A node type is a Python class inheriting `NodeV1`, in any module of the project:
+    what it reads, its sampler (any Python function of a reading, tabulated by n³), its front, what it is fitted on;
+    it runs at build time only. Fronts and samplers are classes inheriting `FrontV1` and `SamplerV1` whose `build`
+    composes n³'s integer operations (`OpsV1`); the graph goes into the bundle as data, and the C runtime implements
+    each operation once, so a new front needs no C; an operation outside the set is a C plug-in under the contract of
+    30. Base classes carry their contract's version, as the vector sets do. `n3.toml` (the deployment file) lists node
+    instances: a type (`module:Class`), an input, arguments; n³ finds nothing by folder or file name. `n3 build`
+    writes one bundle per device with a DEVICE section, and the device loop is n³'s (`n3_device_open`, `_input`,
+    `_output`, `_feedback`, `_run`), in C and through bindings. Refines 23 (a project designs node types, as classes
+    against n³'s contract), 30 (a front is a graph of operations; the function table remains for operations) and 31
+    (n³ derives everything after the units, assigns ids and wires the parts). The sampler belongs to the node, since
+    its codes are fitted on sampled readings. Why: a node was assembled by each project in its own code, its encoding
+    written twice outside the bundle, every plug-in written in two languages, and every firmware wrote the device loop
+    itself. `docs/architecture.md`, 14.
+48. **Readers get a class of their own; the operation set is versioned apart; a node without a head carries no
+    canaries** (2 Dec). The owner's answer to the open questions of 47, in conversation: readers will be experimented
+    on, so an output may name a reader type, a class inheriting `ReaderV1` whose members (what it hears, how it
+    learns, its starting readout) are optional, a type overriding none being n³'s standard reader; a reader type
+    configures a reader whose rule the runtimes have (16e, 16f), and a new way of reading enters the spec once an
+    experiment shows it pays. The operations have a set version of their own (`OpsV1` first), apart from the node,
+    front and reader contracts, as ONNX's operator sets are apart from its model format: a set only grows, a graph
+    names the version it needs, a runtime refuses a graph that needs more. A node without a head carries no canaries:
+    they guard a change n³ makes to a node (27), and nothing changes a published front on the device (42, a damaged
+    blob caught at open by its digest), while a broken sensor is health's (34; named and muted in the demo); the guard
+    returns, its canaries recording codes, with growth (7.2). Why: a contract and the operations change at different
+    paces, and a runtime must say plainly which graphs it can run; canaries on headless nodes would guard what cannot
+    happen. `docs/architecture.md`, 14.3b and 14.4.
+49. **The Python runtime is retired: C is the only runtime, and Python is the builder and one binding** (2 Dec). The
+    owner's cut, refined in conversation: front, node, resolver, reader, health, liveness, rhythm and the device loop
+    run only in C. In Python, `n3.runtime` is the public face (`Node`, `Resolver`, `Device`, `DeviceLoop`, `Health`,
+    `Liveness`, `Rhythm`, `Front`, `offer`, `N3Error`, the report types and the `N3_*` constants), `n3._native` is
+    private (finding and building `libn3.so`, the cffi declarations from `n3.h` as the compiler reads it, error
+    checks), and `n3.parts` holds the bundle parts builder-side (`NodeParts`, `ResolverParts`, their bundle read and
+    write). A runtime object is opened from bundle bytes alone; parts reach it only through `from_parts`, so passing
+    parts where bytes are meant is a TypeError, never a silent dispatch. Another language's binding replaces
+    `n3._native`, not `n3.runtime`'s API. The rule tests that compared Python with C now check the C runtime against
+    hand-worked spec formulas, and the coverage the cut dropped (health's sums at 2^24 rows, the natural refit's
+    internal factor bounds, the rhythm counters' wrap) is rewritten as C tests. The builder's fitting helpers split:
+    float host math (percentiles, SVD and CCA, readout fitting) stays in the Python builder, where numpy belongs;
+    the integer helpers the C API already exposes (`n3_calibration_table`, `n3_novelty`, `n3_project`) are called, not
+    reimplemented; array-wide integer helpers with no C entry point (encoding codes, standardising, pooling over an
+    experience) stay builder-side, their fitted bundles verified by opening them on the C runtime. No new host-only
+    C API is added for fitting. Refines 46 (the Python runtime no longer stays even as a reference; the golden
+    vectors are the contract, checked through `n3.conformance` on the C runtime alone).
+50. **A graph travels as the blob of one front plug-in, its layout stated and checked, its storage set by its ranges**
+    (2 Dec). How 47's graphs reach a bundle, the owner having left the operations' form open ("whatever makes more
+    sense"): a graph is the blob of a front plug-in every runtime offers, `graph`, so the FRONT section, the plug-in
+    contract (30) and a front's identity (32) stay as they are, and a C plug-in stays possible beside it (the escape
+    hatch of 14.4). Each value's range follows from its inputs', which sets its storage (u8 to i32, so conv's
+    activations keep one byte each) and refuses at open any graph whose arithmetic could leave int32. The blob states
+    what open derives (each value's shape, range, storage, scratch and state offsets) and a runtime checks it, so a
+    step runs from the blob alone and a runtime keeps no table per graph (a C front holds 256 bytes of parameters);
+    offsets are the builder's (first fit), held only to no two live values sharing a byte. Why: one front plug-in
+    keeps every format and check n³ already has, and ranges known before the first step are what lets n³ derive what
+    plug-ins declare by hand today. `spec/ops.md`.
+51. **C plug-ins become operations** (3 Dec). Conv and the leaky bank exist only as Python graph fronts
+    (`ConvGraph`, `LeakyBank.build`); the C runtime offers `graph`, and the C plug-in sources go away. A front the
+    operations cannot say stays possible as an operation plug-in: outside C code against `n3.h` alone, offered to the
+    runtime through `n3.runtime.offer`, restating architecture 14.4's escape hatch for operations. The vectors'
+    `conv_v1` and `leaky_bank_v1` blobs become graph blobs, their units unchanged bit for bit. Why: every front n³
+    ships is a graph already, giving its plug-in's units bit for bit, so the C kernels carry each rule twice and an
+    outside plug-in would ship its kernel twice; one interpreter runs any front, and a new front needs no C.

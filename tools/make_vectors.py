@@ -1,4 +1,5 @@
-"""Write the golden vector sets from the fixtures (fixtures/README.md).
+"""Write the golden vector sets from the fixtures (fixtures/README.md), every output computed by the C runtime, n³'s
+one runtime (n3.runtime), and checked where the comments say what a set must show.
 
     tools/run.sh make_vectors python tools/make_vectors.py      # writes out/vectors/; copy the sets to spec/vectors/
 
@@ -16,11 +17,16 @@
   liveness_v1  heartbeats of four senders on two links over a jittery link: one sender dies, one link has an outage
   conv_v1      the conv plug-in's own cases: blobs, inputs and units
   leaky_bank_v1  the leaky bank's own cases, each a stream run in order from a fresh state
+  graph_v1     the graph front's cases (spec/ops.md): conv_v1's and leaky_bank_v1's cases as graphs, giving the same
+               units, and a graph of every operation over signed values and every storage
   node_state_v1  360 ticks of one light node (sender 4) whose front keeps a state (a leaky bank): its canaries are
                sequences, a check at 100 leaves the front's state alone, a rollback at 200 starts the shadow fresh,
                and a check at 250 runs through the shadow
   reader_v1    600 ticks of a reader (a resolver that learns, sender 25) of a headless light node: rebased, half
                steps, presses when it is wrong about "on while dim"
+  device_v1    the demo project (tools/demo) built on a day of 600 ticks and run through its device loop for three
+               days and a tick: two light sensors, the lamp's dead (reading 0) from day 1.5 to day 2.5, presses on
+               both buttons
 """
 import datetime
 import os
@@ -34,21 +40,23 @@ from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
 from n3.calibration import publish, table_of
 from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, OP_WRONG,
-                            DAMAGED, FLAGGED, MUTED, NAMED, heard_messages, liveness_events, run_health,
+                            DAMAGED, FLAGGED, MUTED, NAMED, heard_messages, liveness_events, run_device, run_health,
                             run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
+from n3.graph import GRAPH
 from n3.plugins import leaky_bank
-from n3.plugins.conv import CONV, ConvLayer, ConvParams, export_node, quantise
+from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, export_node, quantise
+from n3 import ops
 from n3.maintain import canary_drift
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
 from n3.policy import ResolverPolicy
-from n3.device import Device
 from n3.reader import Learning
-from n3.resolver import Resolver, ResolverParts, to_bundle as resolver_bundle
+from n3.parts import ResolverParts, resolver_to_bundle as resolver_bundle
 from n3.rhythm import Entry, NodeCard, ResolverCard, build_decision, build_heartbeat
 from n3.node import assemble_node, build_node, node_codes, node_messages
 from n3.receiver import Receiver, SenderTable, fit_readout, pool, quantise_readout, sender_table
-from n3.runtime import NodeRuntime, to_bundle
+from n3.parts import node_to_bundle as to_bundle
+from n3.runtime import RUNTIME
 
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors"
 EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS, VERSION = 2000, 5000, 56, 0.1, (1, 2), 1
@@ -102,9 +110,9 @@ def slice_set(img):
                "receiver.n3b": write_bundle(receiver=receiver)}
     settings = {"senders": list(SENDERS), "version": VERSION}
     write_vectors(OUT / "slice_v1", "slice", given, settings, bundles, provenance(
-        front="conv, fixtures/cores.npz imagery (developed, seed 0)", inputs="digits_test_X[:56] + 8 edge inputs",
+        front="a graph of conv (conv.md), fixtures/cores.npz imagery (developed, seed 0)", inputs="digits_test_X[:56] + 8 edge inputs",
         activation_scale="maximum over 2,000 training digits"))
-    out = run_slice(bundles, given, settings)
+    out = run_slice(bundles, given, settings, RUNTIME)
     right = out["decisions"][:DIGITS] == img["digits_test_y"][:DIGITS]
     assert all(np.array_equal(out["gain"][k], t.gain) and np.array_equal(out["offset"][k], t.offset) for k, t in enumerate(tables))
     print(f"slice_v1: {len(first)} events, node bundle {len(bundles['node.n3b']):,} B, receiver bundle "
@@ -119,7 +127,8 @@ def adapted_front(trunk, node, head, canaries, experience, rng):
     for strength in (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.2):
         moved = [{"w": layer["w"] + strength * layer["w"].std() * rng.standard_normal(layer["w"].shape), "b": layer["b"]}
                  for layer in trunk]
-        front = quantise(moved, experience, act_scales=node.plugin_data)[0]
+        params, _ = quantise(moved, experience, act_scales=node.plugin_data)
+        front = ConvGraph(params, node.plugin_data).make()[0]
         drift = canary_drift(front, head, canaries)
         print(f"  disturbance {strength} sd: canary drift {drift}/255", flush=True)
         if drift > canaries.threshold:
@@ -174,10 +183,10 @@ def node_set(img, snd):
     bundles, given = {"node.n3b": to_bundle(parts)}, {"inputs": own, "ops": ops, "heard": heard}
     settings = {"mute": PEERS[0], "device": NODE_DEVICE}
     write_vectors(OUT / "node_v1", "node", given, settings, bundles, provenance(
-        front=f"conv, the developed imagery front, weights disturbed by {strength} sd (canary drift {drift}/255); shadow: the developed front",
+        front=f"a graph of the developed imagery conv (conv.md), weights disturbed by {strength} sd (canary drift {drift}/255); shadow: the developed front",
         partner="conv, fixtures/cores.npz sound front on fixtures/sound.npz", alarm_rule=f"window 20, hold 10, 3 sd, calibrate 100 (novelty {NOVELTY_CALIBRATE})"))
 
-    out = run_node(bundles, given, settings)
+    out = run_node(bundles, given, settings, RUNTIME)
     lengths, report = out["out"][:, 0], out["report"]
     fired, flags = report[:, 4], report[:, 31]
     ticks = {name: np.flatnonzero(fired & bit).tolist() for name, bit in (("novelty", 1), ("peer deviation", 2), ("cross-modal", 4))}
@@ -214,7 +223,7 @@ def resolver_set(node_parts, node_heard, node_ops, rng):
     settings = {"mute": PEERS[0], "device": RESOLVER_DEVICE}
     write_vectors(OUT / "resolver_v1", "resolver", given, settings, bundles, provenance(
         readout="random int8, 10 classes, seed of node_v1's generator", heard="node_v1's heard slots; slot 3: resolver 20"))
-    out = run_resolver(bundles, given, settings)
+    out = run_resolver(bundles, given, settings, RUNTIME)
     lengths, report = out["out"][:, 0], out["report"]
     decision, role, used = report[:, 0], report[:, 1], report[:, 2]
     standby = np.flatnonzero(role == 0)
@@ -243,7 +252,7 @@ def liveness_set():
     write_vectors(OUT / "liveness_v1", "liveness", {"events": events}, settings, provenance=provenance(
         simulation="heartbeats every 2 s, delay 10 ms + 0.2 x period x LogNormal(0, 1), 1% lost; sender 3 dies at 60 s; "
                    "link 0 is down from 100 to 130 s"))
-    state = run_liveness({}, {"events": events}, settings)["state"]
+    state = run_liveness({}, {"events": events}, settings, RUNTIME)["state"]
     print(f"liveness_v1: {len(events)} events; suspected at some time {np.bitwise_or.reduce(state[:, 0]):04b}, "
           f"link alarms {np.bitwise_or.reduce(state[:, 1]):04b}", flush=True)
     assert np.bitwise_or.reduce(state[:, 0]) == 0b1111 and np.bitwise_or.reduce(state[:, 1]) == 0b0111
@@ -253,14 +262,15 @@ def liveness_set():
 
 def three_layer_front(rng):
     """Shapes the trained fronts do not have: three input channels, 3 x 1 and 1 x 1 kernels, and a third layer, which
-    writes on the scratch's other side (plugins/conv.md, 5)."""
+    writes on the scratch's other side (plugins/n3_conv/conv.md, 5). The units do not depend on the scales, which only
+    say the real value of one unit."""
     def layer(ci, co, kernel, pool):
         return ConvLayer(weights=rng.integers(-127, 128, (co,) + kernel + (ci,)).astype(np.int8),
                          bias=rng.integers(-3000, 3000, co).astype(np.int32),
                          multiplier=rng.integers(2 ** 30, 2 ** 31, co).astype(np.int32),
                          shift=rng.integers(-10, -7, co).astype(np.int8), pool=pool)
-    return make_front(CONV, ConvParams((9, 7, 3), (layer(3, 4, (3, 1), True), layer(4, 5, (1, 1), False),
-                                                   layer(5, 2, (3, 3), True))))
+    params = ConvParams((9, 7, 3), (layer(3, 4, (3, 1), True), layer(4, 5, (1, 1), False), layer(5, 2, (3, 3), True)))
+    return ConvGraph(params, (1.0, 1.0, 1.0)).make()[0]
 
 
 def conv_set(img, snd):
@@ -275,6 +285,7 @@ def conv_set(img, snd):
         units = np.hstack(run_front(front, inputs))
         assert units.any() and len(np.unique(units)) > 10, name                   # neither dead nor constant
     print(f"conv_v1: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
+    return cases
 
 
 # --- a front that keeps a state (front.md, 6) ---------------------------------------------------------------------
@@ -304,13 +315,51 @@ def leaky_bank_set():
     cases = {"probe": (leaky_bank.probe_bank(0.1), light(800, rng)),
              "two-means": (leaky_bank.LeakyBankParams((0, 16)), extremes.reshape(-1, 1, 1)),
              "widest": (widest, rng.integers(0, 256, (300, 1, 1)).astype(np.uint8))}
-    cases = {name: (make_front(leaky_bank.LEAKY_BANK, params), x) for name, (params, x) in cases.items()}
+    cases = {name: (leaky_bank.LeakyBank.of(params).make()[0], x) for name, (params, x) in cases.items()}
     write_plugin_vectors(OUT / "leaky_bank_v1", cases)
     for name, (front, inputs) in cases.items():
         units = np.hstack(run_front(front, inputs))
         assert units.any() and len(np.unique(units)) > 10, name
     assert np.hstack(run_front(*cases["two-means"])).max() == leaky_bank.LEVEL_TOP       # the largest value is reached
     print(f"leaky_bank_v1: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
+    return cases
+
+
+# --- the graph front's vectors (spec/ops.md) -----------------------------------------------------------------------
+
+def every_operation(rng):
+    """A graph of every OpsV1 operation, with signed values and every storage: a stream's difference from its own
+    mean (i16), scaled (i32), its distance from a mean of itself starting at zero (u16), pooled and summed signed,
+    and a convolution of the distance."""
+    def build(x):
+        d = ops.sub(x, ops.leaky(x, 2))
+        far = ops.absdiff(d, ops.leaky(d, 3, start="zero"))
+        weights = rng.integers(-127, 128, (3, 3, 3, 2)).astype(np.int8)
+        c = ops.conv2d(far, weights, rng.integers(-4000, 4000, 3), rng.integers(2 ** 30, 2 ** 31, 3),
+                       rng.integers(-12, -9, 3), unit=0.5)
+        summary = ops.concat(ops.positive(ops.sum_space(d)), ops.positive(ops.maxpool2(d)), ops.sum_space(c))
+        return {"summary": summary, "scaled": ops.positive(ops.scale(d, 12)), "conv": c,
+                "signed": ops.positive(ops.sub(ops.maxpool2(far), ops.maxpool2(ops.scale(d, 0))))}
+    traced = ops.trace(build, (3, 4, 2))                                         # an odd height: maxpool2 drops a row
+    assert {v.storage for v in (traced.graph.layout())} >= {"u8", "i16", "u16", "i32"}, "every storage but i8"
+    return make_front(GRAPH, traced.graph)
+
+
+def graph_set(conv_cases, bank_cases):
+    """conv_cases and bank_cases hold graph fronts already; the set keeps them under their graph names."""
+    rng = np.random.default_rng(5)
+    cases = {}
+    for name, (front, x) in conv_cases.items():
+        cases[f"conv-{name}"] = (front, x)
+    for name, (front, x) in bank_cases.items():
+        cases[f"leaky-bank-{name}"] = (front, x)
+    signed = rng.integers(0, 256, (60, 3, 4, 2)).astype(np.uint8)
+    signed[:6], signed[6:12] = 255, 0                                              # the ranges' ends
+    cases["every-operation"] = (every_operation(rng), signed)
+    write_plugin_vectors(OUT / "graph_v1", cases)
+    units = np.hstack(run_front(*cases["every-operation"]))
+    assert units.any() and len(np.unique(units)) > 50
+    print(f"graph_v1: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
 
 
 def state_canaries(rng):
@@ -322,10 +371,10 @@ def state_canaries(rng):
     return np.clip(np.rint(noisy), 0, 255).astype(np.uint8).reshape(-1, 1, 1)
 
 
-def state_head(front):
+def state_head(params):
     """Real-valued (w, b) on the change port: steady (class 0) until the fastest mean is about 100 input steps from
     the slower ones in all, then brighter (1) when it is above them, darker (2) when below."""
-    k = len(front.params.shifts) - 1
+    k = len(params.shifts) - 1
     w = np.zeros((2 * k, 3))
     w[:, 0] = -1.0
     w[:k, 1], w[k:, 1], w[:k, 2], w[k:, 2] = 1.0, -1.0, -1.0, 1.0
@@ -334,11 +383,12 @@ def state_head(front):
 
 def node_state_set():
     rng = np.random.default_rng(5)
-    bank = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*STATE_SHIFTS))
-    shadow = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*STATE_SHADOW))
+    params = leaky_bank.LeakyBankParams(*STATE_SHIFTS)
+    bank, segments = leaky_bank.LeakyBank.of(params).make()
+    shadow = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHADOW)).make()[0]
     experience = light(EXPERIENCE, rng)
-    node = build_node(bank, leaky_bank.port_segments(bank), experience)
-    parts = assemble_node(node, experience, state_head(bank), NODE_ID, SENDER_NODE, alarm=NODE_ALARM,
+    node = build_node(bank, segments, experience)
+    parts = assemble_node(node, experience, state_head(params), NODE_ID, SENDER_NODE, alarm=NODE_ALARM,
                           canary_inputs=state_canaries(rng), canary_steps=STATE_CANARY_STEPS, shadow=shadow,
                           head_port=leaky_bank.PORT_CHANGE, versions=(2, 1))
     parts = replace(parts, alarms=(replace(parts.alarms[0], calibrate=NOVELTY_CALIBRATE),) + parts.alarms[1:])
@@ -351,12 +401,12 @@ def node_state_set():
     settings = {"mute": 77, "device": NODE_DEVICE}
     write_vectors(OUT / "node_state_v1", "node", given, settings, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
-        front=f"leaky-bank 1, shifts {STATE_SHIFTS[0]}, jitter {STATE_SHIFTS[1]}; shadow: shifts {STATE_SHADOW[0]}, "
+        front=f"a graph of the leaky bank (leaky-bank.md), shifts {STATE_SHIFTS[0]}, jitter {STATE_SHIFTS[1]}; shadow: shifts {STATE_SHADOW[0]}, "
               f"jitter {STATE_SHADOW[1]}; head on the change port: steady, brighter, darker",
         canaries=f"4 of {STATE_CANARY_STEPS} steps: a lamp on, off, steady light, a dusk",
         alarm_rule=f"window 20, hold 10, 3 sd, calibrate 100 (novelty {NOVELTY_CALIBRATE})"))
 
-    report = run_node(bundles, given, settings)["report"]
+    report = run_node(bundles, given, settings, RUNTIME)["report"]
     classes, drift, flags = report[:, 0], report[:, 30], report[:, 31]
     print(f"node_state_v1: bundle {len(bundles['node.n3b']):,} B; classes {np.bincount(classes, minlength=3).tolist()}; "
           f"drift at {STATE_CHECK_AT} {drift[STATE_CHECK_AT]}, at {STATE_SHADOW_CHECK_AT} {drift[STATE_SHADOW_CHECK_AT]}",
@@ -373,9 +423,9 @@ READER_ID, READER_SHIFT, READER_STEP, READER_PRESS, READER_DIM, READER_TICKS = 2
 
 def reader_set():
     rng = np.random.default_rng(7)
-    bank = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*STATE_SHIFTS))
+    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
     experience = light(EXPERIENCE, rng)
-    node = build_node(bank, leaky_bank.port_segments(bank), experience)
+    node = build_node(bank, segments, experience)
     node_parts = assemble_node(node, experience, None, NODE_ID, SENDER_NODE, alarm=NODE_ALARM)
     inputs = light(READER_TICKS, rng)
     table = SenderTable(NODE_ID, 0, *table_of(node_parts.calibration))
@@ -385,8 +435,8 @@ def reader_set():
     # The node and its reader on one device, as a project hosts them. The user wants the LED on while the light is dim
     # and presses, with a chance a tick, when it is wrong; the set gives the reader what it heard there (the node's
     # message of the tick, the device's heartbeat of the tick before) and the presses as ops.
-    wish, resolver = (inputs[:, 0, 0] < READER_DIM).astype(int), Resolver(parts)
-    device = Device(NODE_DEVICE, nodes=[NodeRuntime(node_parts)], resolvers=[resolver])
+    wish, resolver = (inputs[:, 0, 0] < READER_DIM).astype(int), RUNTIME.resolver(resolver_bundle(parts))
+    device = RUNTIME.Device(NODE_DEVICE, nodes=[RUNTIME.node(to_bundle(node_parts))], resolvers=[resolver])
     ops, messages, beats, decided = np.zeros(READER_TICKS, np.uint8), [], [b""], []
     for t, x in enumerate(inputs):
         if t and resolver.decision not in (255, wish[t - 1]) and rng.random() < READER_PRESS:
@@ -403,9 +453,9 @@ def reader_set():
         data="procedural (tools/make_vectors.py, light)",
         reader=f"rebase shift {READER_SHIFT}, step {READER_STEP}/256, from an empty readout; presses (op 6) when wrong "
                f"about 'on while dim' (below {READER_DIM}), with a chance of {READER_PRESS} a tick",
-        node="a leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports "
+        node="a graph of the leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports "
              "messages in slot 0, the device's heartbeat of the tick before in slot 1"))
-    decision = run_resolver(bundles, given, settings)["report"][:, 0]
+    decision = run_resolver(bundles, given, settings, RUNTIME)["report"][:, 0]
     assert decision.tolist() == decided                       # the replay hears what the reader heard on its device
     right, first, third = decision == wish, int(np.argmax(ops == OP_WRONG)), READER_TICKS // 3
     print(f"reader_v1: bundle {len(bundles['resolver.n3b']):,} B; {int((ops == OP_WRONG).sum())} presses, the first at "
@@ -425,9 +475,9 @@ def natural_set():
     as in reader_v1; the second sensor's node is muted from NATURAL_MUTE to NATURAL_UNMUTE (decision 38: the reader
     refits without it, then with it), and a night comes at NATURAL_NIGHTS."""
     rng = np.random.default_rng(11)
-    bank = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*STATE_SHIFTS))
+    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
     experience = light(EXPERIENCE, rng)
-    node = build_node(bank, leaky_bank.port_segments(bank), experience)
+    node = build_node(bank, segments, experience)
     nodes = [assemble_node(node, experience, None, sender, SENDER_NODE, alarm=NODE_ALARM)
              for sender in (NODE_ID, SECOND_NODE)]
     first = light(READER_TICKS, rng)
@@ -436,8 +486,8 @@ def natural_set():
     units = sum(len(t.gain) for t in tables)
     parts = ResolverParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
                           ResolverPolicy(READER_ID, TASK, 20, 20), Learning.natural(READER_SHIFT))
-    wish, resolver = (first[:, 0, 0] < READER_DIM).astype(int), Resolver(parts)
-    device = Device(NODE_DEVICE, nodes=[NodeRuntime(n) for n in nodes], resolvers=[resolver])
+    wish, resolver = (first[:, 0, 0] < READER_DIM).astype(int), RUNTIME.resolver(resolver_bundle(parts))
+    device = RUNTIME.Device(NODE_DEVICE, nodes=[RUNTIME.node(to_bundle(n)) for n in nodes], resolvers=[resolver])
     ops, messages, beats, decided = np.zeros(READER_TICKS, np.uint8), [], [b""], []
     for t in range(READER_TICKS):
         if t in NATURAL_NIGHTS:
@@ -465,10 +515,10 @@ def natural_set():
                f"(op 6) when wrong about 'on while the first light is dim' (below {READER_DIM}), with a chance of "
                f"{READER_PRESS} a tick; the second node muted (op 3) at {NATURAL_MUTE} and unmuted (op 5) at "
                f"{NATURAL_UNMUTE}; nights (op 7) at {list(NATURAL_NIGHTS)}",
-        node="two leaky-bank light nodes without a head (node_state_v1's bank; senders 4 and 5, one light each, the "
+        node="two graphs of the leaky-bank light node without a head (node_state_v1's bank; senders 4 and 5, one light each, the "
              "second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, "
              "the device's heartbeat of the tick before in slot 2"))
-    replay = run_resolver(bundles, given, settings)
+    replay = run_resolver(bundles, given, settings, RUNTIME)
     decision, readout = replay["report"][:, 0], replay["readout"]
     assert decision.tolist() == decided
     second_weights = readout[:, units // 2 * 2:units * 2]                       # rows of the second group, both classes
@@ -498,10 +548,10 @@ def health_set():
     rng = np.random.default_rng(12)
     experience = light(EXPERIENCE, rng)
     banks = {"quick": STATE_SHIFTS, "slow": STATE_SHADOW}
-    built = {name: build_node(bank, leaky_bank.port_segments(bank), experience) for name, bank in
-             ((name, make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(*shifts))) for name, shifts in banks.items())}
-    nodes = [NodeRuntime(assemble_node(built[bank], experience, None, sender, SENDER_NODE, alarm=NODE_ALARM))
-             for sender, _, bank in HEALTH_NODES]
+    built = {name: build_node(*leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*shifts)).make(), experience)
+             for name, shifts in banks.items()}
+    nodes = [RUNTIME.node(to_bundle(assemble_node(built[bank], experience, None, sender, SENDER_NODE,
+                                                  alarm=NODE_ALARM))) for sender, _, bank in HEALTH_NODES]
     units = max(n.units for n in nodes)
     ops, codes = [], []
     for day in range(HEALTH_DAYS):
@@ -525,10 +575,10 @@ def health_set():
     write_vectors(OUT / "health_v1", "health", given, settings, provenance=provenance(
         data="procedural (tools/make_vectors.py, light)",
         health=f"arithmetic.md 16g on a day of {HEALTH_DAY} ticks, {HEALTH_COMMISSIONING} nights of commissioning",
-        node=f"four leaky-bank light nodes without a head (senders 4-7; 4 and 6 node_state_v1's bank, 5 and 7 its "
+        node=f"four leaky-bank graph nodes without a head (senders 4-7; 4 and 6 node_state_v1's bank, 5 and 7 its "
              f"shadow's), two to a sensor (inputs 0 and 1); a stuck sensor reads 128: {HEALTH_DEAD}; day "
              f"{HEALTH_SHORT} is {HEALTH_DAY // 2} ticks"))
-    report = run_health({}, given, settings)["report"]
+    report = run_health({}, given, settings, RUNTIME)["report"]
     flags = report[..., 5]
     named = [sorted({source for (_, source, _), f in zip(HEALTH_NODES, night) if f & NAMED}) for night in flags]
     muted = [[s for (s, _, _), f in zip(HEALTH_NODES, night) if f & MUTED] for night in flags]
@@ -538,14 +588,50 @@ def health_set():
     assert muted[5] == [6, 7] and muted[6] == [] and (report[HEALTH_SHORT, :, 0] == -1).all()
 
 
+DEVICE_DAY, DEVICE_DAYS, DEVICE_DEAD = 600, 3, (900, 1500)        # the lamp's sensor reads 0 from tick 900 to 1499
+DEVICE_PRESSES = (97, 131)                                          # each button pressed every that many ticks
+DEMO = Path(__file__).resolve().parent / "demo" / "n3.toml"
+
+
+def readings(n, rng):
+    """Two light sensors' readings (n, 2), 0-4095: the light() scenes, the lamp's sensor seeing them dimmer."""
+    window = light(n, rng).reshape(n).astype(np.int64) * 16
+    return np.stack([window, np.clip(window * 3 // 5 + 300, 0, 4095)], 1)
+
+
+def device_set():
+    from n3.project import build_project
+    rng = np.random.default_rng(21)
+    recording = readings(2 * DEVICE_DAY, rng)
+    (built,) = build_project(DEMO, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
+                             day_ticks=DEVICE_DAY)
+    ticks = DEVICE_DAYS * DEVICE_DAY + 1
+    lived = readings(ticks, rng)
+    lived[DEVICE_DEAD[0]:DEVICE_DEAD[1], 1] = 0
+    presses = np.stack([(np.arange(ticks) % every) == every - 1 for every in DEVICE_PRESSES], 1).astype(np.uint8)
+    bundles = {"device.n3b": built.device_bundle()}
+    given = {"readings": lived.astype(np.int32), "presses": presses}
+    write_vectors(OUT / "device_v1", "device", given, {}, bundles, provenance(
+        data="procedural (tools/make_vectors.py, readings)",
+        device=f"tools/demo built on a day of {DEVICE_DAY} ticks: four leaky-bank graph nodes, two natural readers, health "
+               f"after two nights; the lamp's sensor reads 0 from tick {DEVICE_DEAD[0]} to {DEVICE_DEAD[1] - 1}; "
+               f"button-1 pressed every {DEVICE_PRESSES[0]} ticks, button-2 every {DEVICE_PRESSES[1]}"))
+    out = run_device(bundles, given, {}, RUNTIME)
+    named = [[k for k, line in enumerate(night) if line[5] & NAMED] for night in out["nights"]]   # node positions
+    print(f"device_v1: {ticks} ticks, bundle {len(bundles['device.n3b']):,} B; acted "
+          f"{int((out['acted'] != NO_SENDER).sum())} times; nights {len(out['nights'])}, flags "
+          f"{[[int(n[5]) for n in night] for night in out['nights']]}", flush=True)
+    assert len(out["nights"]) == DEVICE_DAYS and named == [[], [], [2, 3]]
+
+
 if __name__ == "__main__":
     images, sounds = data.images(), data.sound()
     slice_set(images)
     node_set(images, sounds)
     liveness_set()
-    conv_set(images, sounds)
-    leaky_bank_set()
+    graph_set(conv_set(images, sounds), leaky_bank_set())
     node_state_set()
     reader_set()
     natural_set()
     health_set()
+    device_set()

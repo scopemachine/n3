@@ -201,3 +201,25 @@ Given: `ops.bin`, `codes.bin`. Settings: `nodes` = [[sender, input, units], ...]
 | `ops.bin` | uint8 | 4508 | 0: a tick, whose codes the event's row holds; 7: a night (its row is zeros) |
 | `codes.bin` | int16 | 4508 × 4 × 8 | Per node, its z codes of the tick (`arithmetic.md`, section 7) |
 | `report.bin` | int32 | 8 × 4 × 6 | Per night and node: worth, r2(p → y), r2(o → y) (Q16), baseline, severity, flags; -1 for none. Flags: 1 flagged, 2 damaged, 4 muted (after the night), 8 its input named tonight, 16 muted tonight, 32 heard again tonight |
+
+## device_v1
+
+The device loop (`arithmetic.md`, 16h) on a device bundle (`bundle.md`, 17): the demo project (`tools/demo`) built on
+a day of 600 ticks, four leaky-bank nodes with their samplers (senders 2 to 5, two to a light sensor), two natural
+readers (6: `night-light`, 7: `reading-light`), health after two nights of commissioning. 1,801 ticks: three days and
+the tick that runs the third night. The lamp's sensor (`light-lamp`) reads 0 from tick 900 to 1499; the third night
+names it and mutes its two nodes in both readers. `button-1` is pressed before every 97th tick, `button-2` before
+every 131st. A runtime opens the bundle, wires the inputs, outputs and feedback sources by name and replays the ticks.
+
+Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `readings.bin` | int32 | 1801 × 2 | Each input's reading at each tick, inputs in the DEVICE section's order |
+| `presses.bin` | uint8 | 1801 × 2 | 1 when the feedback source is pressed before that tick, sources in the DEVICE section's order |
+| `decisions.bin` | uint8 | 1801 × 2 | Each output's reader's decision at the tick; 255 before the first |
+| `acted.bin` | uint8 | 1801 × 2 | The decision each output was acted on with at the tick; 255 when it was not |
+| `nodes.bin` | uint8 | 1801 × 4 × 36 | Each node's report of the tick, packed as in `node_v1` |
+| `readers.bin` | uint8 | 1801 × 2 × 20 | Each reader's report of the tick, packed as in `resolver_v1` |
+| `heartbeat.bin` | uint8 | 1801 × 140 | The device's heartbeat at the tick, as a slot (length byte, bytes, zeros); length 0 when none was due |
+| `nights.bin` | int32 | 3 × 4 × 6 | Health's report each night, as in `health_v1` |

@@ -1,0 +1,85 @@
+{
+ "format": 2,
+ "kind": "device",
+ "settings": {},
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-12-03",
+  "data": "procedural (tools/make_vectors.py, readings)",
+  "arithmetic": "spec/arithmetic.md draft 3",
+  "pipeline": "int8",
+  "device": "tools/demo built on a day of 600 ticks: four leaky-bank graph nodes, two natural readers, health after two nights; the lamp's sensor reads 0 from tick 900 to 1499; button-1 pressed every 97 ticks, button-2 every 131"
+ },
+ "bundles": {
+  "device.n3b": "e00f21108725c2f89f1b340d8017a529a2af1e301c77a9d9b8b60a01f581f622"
+ },
+ "files": {
+  "readings": {
+   "dtype": "<i4",
+   "shape": [
+    1801,
+    2
+   ],
+   "sha256": "ca17a429e1f09eefde5bd4d7064050fc6a5d3f0e68ffca76d9e1cfdaeba70ba3"
+  },
+  "presses": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    2
+   ],
+   "sha256": "54cefb808d3a38012c1f647662f4fa446c460aff59bf777e96e7024de3462d4e"
+  },
+  "decisions": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    2
+   ],
+   "sha256": "86a42568924640b84f2979d2cc007204286bbe4e16966da974e0c54271d6d723"
+  },
+  "acted": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    2
+   ],
+   "sha256": "9e7a6437a3daadf3254acf808be8990736fcdf3f5a87b64870b89dd1b17e3382"
+  },
+  "nodes": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    4,
+    36
+   ],
+   "sha256": "e7acb1b48b1a9311e23edf1c646175a7da790a258d55f3560c3427c9155a36a3"
+  },
+  "readers": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    2,
+    20
+   ],
+   "sha256": "20cafcf961a646ba2d52420c7958cf6981dc82b9d9ff1a29f895e65fad63ae03"
+  },
+  "heartbeat": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    140
+   ],
+   "sha256": "ecf40f7aece2a1ad980a2c19eda76eead56730c56aed6d86a589fd8361593da5"
+  },
+  "nights": {
+   "dtype": "<i4",
+   "shape": [
+    3,
+    4,
+    6
+   ],
+   "sha256": "57ac3a8a312ef728a9163bccce389b2f3c116e45b815ba44771b508bdb42f2eb"
+  }
+ }
+}

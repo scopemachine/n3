@@ -1,0 +1,173 @@
+"""Private: the C runtime loaded from Python, through cffi in ABI mode.
+
+`make -C runtime lib` builds the runtime and the plug-ins n3 ships as one shared library, with n3.h as the
+compiler reads it; this module declares that header to cffi and loads it. It is the one place that knows C is
+underneath: n3.runtime builds the public classes on it, and another language's binding would replace this
+module, not n3.runtime's API.
+
+    DEFINES, C   the header's N3_* constants (C is a namespace over them)
+    ffi, lib     the cffi interface and the loaded library
+    offer        offer an outside plug-in's shared library beside n3's
+    N3Error      a call the runtime refused; .code is its N3_ERR_*
+
+N3_LIB_DIR names a folder with a built library and its declarations instead of building one from this repository.
+"""
+import ast
+import operator
+import os
+import re
+import struct
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+from cffi import FFI
+
+ROOT = Path(__file__).resolve().parents[2]
+LIB_DIR = Path(os.environ.get("N3_LIB_DIR", ROOT / "out" / "c-build" / "lib"))
+_BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.floordiv,
+           ast.LShift: operator.lshift, ast.RShift: operator.rshift, ast.BitOr: operator.or_}
+
+
+def _evaluate(text, names):
+    """An integer constant expression of the header (no casts, no suffixes): positive operands, so / is C's."""
+    def walk(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return node.value
+        if isinstance(node, ast.Name) and node.id in names:
+            return names[node.id]
+        if isinstance(node, ast.BinOp) and type(node.op) in _BINARY:
+            return _BINARY[type(node.op)](walk(node.left), walk(node.right))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -walk(node.operand)
+        raise ValueError(f"not an integer constant: {text}")
+    return walk(ast.parse(text.strip(), mode="eval").body)
+
+
+def _defines(text):
+    """The header's object-like N3_ constants, resolved in as many passes as they refer to each other."""
+    pending, known, progress = dict(re.findall(r"^#define (N3_\w+) (.+)$", text, re.MULTILINE)), {}, True
+    while pending and progress:
+        progress = False
+        for name, value in list(pending.items()):
+            try:
+                known[name] = _evaluate(value, known)
+            except (ValueError, SyntaxError):
+                continue
+            del pending[name]
+            progress = True
+    return known
+
+
+def _declarations(text):
+    """The preprocessed header as cffi reads it: array sizes computed; global variables without `const`, which cffi
+    would take for a constant it cannot read from a dlopen'd library."""
+    text = re.sub(r"\[([^\[\]]*[^\[\]\d\s][^\[\]]*)\]", lambda m: f"[{_evaluate(m.group(1), {})}]", text)
+    return re.sub(r"^extern\s+const\s+", "extern ", text, flags=re.MULTILINE)
+
+
+def _build():
+    if "N3_LIB_DIR" not in os.environ:
+        subprocess.run(["make", "-s", "-C", str(ROOT / "runtime"), "lib"], check=True, stdout=subprocess.DEVNULL)
+
+
+_build()
+_API = (LIB_DIR / "n3_api.h").read_text()
+DEFINES = _defines((LIB_DIR / "n3_defines.h").read_text())
+globals().update(DEFINES)
+C = SimpleNamespace(**DEFINES)
+ffi = FFI()
+ffi.cdef(_declarations(_API))
+lib = ffi.dlopen(str(LIB_DIR / "libn3.so"))
+STANDARD = ffi.addressof(lib, "n3_standard_plugins")
+_outside = {"libraries": [], "list": [STANDARD.list[k] for k in range(STANDARD.count)], "set": STANDARD}
+
+
+def offer(library, *symbols):
+    """Front plug-ins from outside n³ (spec/front.md): a shared library built against n3.h and the names of its
+    n3_front_plugin_t, offered from now on beside n³'s wherever a plug-in set is not handed over."""
+    for symbol in symbols:
+        if not re.fullmatch(r"[A-Za-z_]\w*", symbol):
+            raise ValueError(f"a plug-in is named by a C identifier, not {symbol!r}")
+        ffi.cdef(f"extern n3_front_plugin_t {symbol};", override=True)    # cffi takes no const globals
+    loaded = ffi.dlopen(str(library))
+    _outside["libraries"].append(loaded)
+    taken = {(ffi.string(p.name).decode(), p.version) for p in _outside["list"]}
+    for symbol in symbols:
+        plugin = ffi.addressof(loaded, symbol)
+        key = (ffi.string(plugin.name).decode(), plugin.version)
+        if key not in taken:
+            _outside["list"].append(plugin)
+            taken.add(key)
+    pointers = ffi.new("const n3_front_plugin_t *[]", _outside["list"])
+    _outside["set"] = ffi.new("n3_plugins_t *", {"list": pointers, "count": len(_outside["list"])})
+    _outside["pointers"] = pointers
+
+
+def offered():
+    """The plug-ins this runtime offers: n³'s, and those offered from outside."""
+    return _outside["set"]
+_ERRORS = {value: name for name, value in DEFINES.items() if name.startswith("N3_ERR_")}
+
+
+class N3Error(ValueError):
+    """A call the runtime refused, with nothing changed; .code is its N3_ERR_*."""
+    def __init__(self, code, call):
+        self.code = code
+        super().__init__(f"{call}: {_ERRORS.get(code, code)}")
+
+
+def _check(code, call):
+    if code < 0:
+        raise N3Error(code, call)
+    return code
+
+
+# --- the binding checked against the compiler ---------------------------------------------------------------------
+
+def layout_probes():
+    """(struct type, field or None for its size) for every struct the header declares."""
+    types = re.findall(r"\}\s*(n3_\w+_t)\s*;", _API)
+    return [(t, None) for t in types] + [(t, name) for t in types for name, _ in ffi.typeof(t).fields]
+
+
+def layout_expression(type_name, field):
+    return f"sizeof({type_name})" if field is None else f"offsetof({type_name}, {field})"
+
+
+def layout_value(type_name, field):
+    return ffi.sizeof(type_name) if field is None else ffi.offsetof(type_name, field)
+
+
+def include_flags():
+    return [f"-I{ROOT / 'runtime' / 'n3' / 'include'}", *(f"-I{p}" for p in sorted((ROOT / "plugins").glob("n3_*")))]
+
+
+# --- buffers ----------------------------------------------------------------------------------------------------
+
+class _Bundle:
+    """A bundle's bytes at a 4-byte aligned address (n3.h), kept alive while what was opened from it points into it."""
+    def __init__(self, data):
+        self.words = ffi.new("uint32_t[]", max(1, (len(data) + 3) // 4))
+        ffi.memmove(self.words, data, len(data))
+        self.data, self.length = ffi.cast("const uint8_t *", self.words), len(data)
+
+
+class _Messages:
+    def __init__(self, messages):
+        self.buffers = [ffi.from_buffer("uint8_t[]", bytes(m)) for m in messages]
+        self.pointers = ffi.new("const uint8_t *[]", self.buffers or [ffi.NULL])
+        self.lengths = ffi.new("size_t[]", [len(b) for b in self.buffers] or [0])
+        self.count = len(self.buffers)
+
+
+def _bytes(array, n):
+    return bytes(ffi.buffer(array, n))
+
+
+def _ids(senders, bits):
+    return {s for k, s in enumerate(senders) if bits >> k & 1}
+
+

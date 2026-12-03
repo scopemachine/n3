@@ -48,7 +48,7 @@ set +e
 "${pin[@]}" podman run --rm --network=none --userns=keep-id \
     --cpus="${THREADS}" --memory="${N3_MEM:-5g}" \
     -e OMP_NUM_THREADS="${THREADS}" -e OPENBLAS_NUM_THREADS="${THREADS}" \
-    -e PYTHONPATH=/work/n3/python -e PYTHONDONTWRITEBYTECODE=1 \
+    -e PYTHONPATH=/work/n3/python:/work/n3/plugins -e PYTHONDONTWRITEBYTECODE=1 \
     -v "${ROOT}:/work/n3:ro" -v "${ROOT}/out:/work/n3/out" "${evidence[@]}" \
     -w /work/n3 "${IMAGE}" "$@" 2>&1 | tee -a "${LOG_FILE}"
 status=${PIPESTATUS[0]}

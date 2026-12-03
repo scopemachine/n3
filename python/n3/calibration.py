@@ -31,14 +31,18 @@ def publish(calibrations):
 
 
 def table_of(published):
-    """(gain uint16, offset int16) per unit."""
-    q = 128 - published.spread.astype(np.int64)
-    a, b = q // 16, q % 16
-    up = POW[b] << np.maximum(a - 5, 0)
-    down = (POW[b] + (np.int64(1) << np.maximum(4 - a, 0))) >> np.maximum(5 - a, 0)
-    gain = np.minimum(np.where(a >= 5, up, down), 65535)
-    offset = np.clip(-((gain * published.mean.astype(np.int64) + 8) >> 4), -32768, 32767)
-    return gain.astype(np.uint16), offset.astype(np.int16)
+    """(gain uint16, offset int16) per unit, by the C runtime's n3_calibration_table (arithmetic.md, 7b)."""
+    from n3 import _native
+    ffi, lib = _native.ffi, _native.lib
+    n = len(published.mean)
+    gain, offset = ffi.new("uint16_t[]", n), ffi.new("int16_t[]", n)
+    mean = ffi.from_buffer("uint8_t[]", np.ascontiguousarray(published.mean, np.uint8))
+    spread = ffi.from_buffer("uint8_t[]", np.ascontiguousarray(published.spread, np.uint8))
+    for first in range(0, n, 32768):            # the C count is a uint16; a node's units never reach it
+        lib.n3_calibration_table(mean + first, spread + first, min(32768, n - first),
+                                 gain + first, offset + first)
+    return (np.frombuffer(ffi.buffer(gain, 2 * n), np.uint16).copy(),
+            np.frombuffer(ffi.buffer(offset, 2 * n), np.int16).copy())
 
 
 # --- the calibration update ------------------------------------------------------------------------------------

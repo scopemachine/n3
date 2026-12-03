@@ -279,7 +279,7 @@ function story() {
   document.getElementById("story").innerHTML = `<h2>O que se passa</h2>
     <p>Uma placa numa sala: dois sensores de luz (janela, candeeiro), cada um lido por dois nós de banco «leaky» (um rápido, um lento),
     e dois LEDs, cada um decidido por um leitor natural dos quatro nós e corrigido por um botão. n³ constrói tudo a partir do
-    ficheiro do projeto (<code>tools/demo/deployment.toml</code>). Um dia comprimido: ${t.day} ticks de 100 ms.</p>
+    ficheiros do projeto (<code>tools/demo/</code>). Um dia comprimido: ${t.day} ticks de 100 ms.</p>
     <p>Dia ${deadDay}, ${hourOf(t.death)}: o sensor do candeeiro avaria: ${fault}.
     ${state.life === 1 ? "Nesta vida não há saúde: os leitores só se reajustam pelos botões e pelas noites." :
       named ? `Na noite ${named.day} a saúde nomeia-o e o dispositivo silencia os seus nós ${named.muted.join(" e ")} nos dois leitores, que se reajustam sem eles.` : ""}

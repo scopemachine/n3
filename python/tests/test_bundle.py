@@ -7,13 +7,13 @@ import numpy as np
 import pytest
 
 from n3.bundle import read_bundle, write_bundle
-from n3.front import Unsupported, make_front
+from n3.front import Unsupported
 from n3.head import Head
 from n3.maintain import Canaries
 from n3.message import fit_port_code
 from n3.receiver import Receiver, SenderTable
-from n3.plugins.conv import CONV, PORT_COLUMNAR, PORT_WIDE, ConvParams
-from n3.runtime import from_bundle, to_bundle
+from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE, ConvGraph, ConvParams
+from n3.parts import node_from_bundle as from_bundle, node_to_bundle as to_bundle
 from tests.helpers import CANARY_STEPS, bank_demo
 from tests.test_plugin_conv import random_layer, tiny_front
 
@@ -50,7 +50,7 @@ def test_the_container_is_as_specified():
     assert data[:4] == b"N3B\0" and struct.unpack_from("<HH", data, 4) == (1, 2) and len(data) % 4 == 0
     tag, reserved, length = struct.unpack_from("<HHI", data, 8)
     assert (tag, reserved) == (1, 0) and struct.unpack_from("<H", data, 16 + length + (-length % 4))[0] == 2
-    assert data[16:24] == bytes([1, 0, 4, 0]) + b"conv"         # FRONT: plug-in version 1, a name of 4 bytes
+    assert data[16:25] == bytes([1, 0, 5, 0]) + b"graph"        # FRONT: plug-in version 1, a name of 5 bytes
     assert write_bundle(front=front, ports=ports) == data          # the same node always gives the same bytes
 
 
@@ -167,7 +167,7 @@ def test_the_front_header_carries_identity_and_declarations():
     name = bytes(data[FRONT_AT + 4:FRONT_AT + 28])
     digest = bytes(data[FRONT_AT + 28:FRONT_AT + 60])
     h, w, c, n_ports, scratch, cost, state, blob_length = struct.unpack_from("<BBBBIIII", data, FRONT_AT + 60)
-    assert (version, name_length, reserved, name) == (1, 4, 0, b"conv" + bytes(20))
+    assert (version, name_length, reserved, name) == (1, 5, 0, b"graph" + bytes(19))
     assert digest == hashlib.sha256(front.blob).digest() == front.digest and (h, w, c) == front.declared.input_shape
     assert (n_ports, scratch, cost, state) == (2, front.declared.scratch_bytes, front.declared.cost, 0)
     ports = [struct.unpack_from("<BBHI", data, FRONT_AT + 80 + 8 * k) for k in range(n_ports)]
@@ -176,12 +176,12 @@ def test_the_front_header_carries_identity_and_declarations():
     assert blob_length == len(front.blob) and bytes(data[blob_at:blob_at + blob_length]) == front.blob
 
 
-@pytest.mark.parametrize("change", [lambda d: d.__setitem__(FRONT_AT + 4, ord("k")),                  # "konv"
-                                    lambda d: struct.pack_into("<H", d, FRONT_AT, 2)])                # conv 2
+@pytest.mark.parametrize("change", [lambda d: d.__setitem__(FRONT_AT + 4, ord("k")),                  # "kraph"
+                                    lambda d: struct.pack_into("<H", d, FRONT_AT, 2)])                # graph 2
 def test_a_plugin_the_runtime_has_not_registered_is_unsupported(change):
     _, data = front_bytes()
     change(data)
-    with pytest.raises(Unsupported, match="onv"):
+    with pytest.raises(Unsupported, match="aph"):
         read_bundle(bytes(data))
 
 
@@ -212,10 +212,12 @@ def test_a_front_header_that_disagrees_with_its_blob_is_damaged(damage):
 def test_a_shadow_has_the_fronts_plugin_input_and_ports():
     front, ports, _ = parts()
     rng = np.random.default_rng(5)
-    twin = make_front(CONV, ConvParams((6, 6, 1), (random_layer(rng, 1, 2, True), random_layer(rng, 2, 3, True))))
+    twin = ConvGraph(ConvParams((6, 6, 1), (random_layer(rng, 1, 2, True), random_layer(rng, 2, 3, True))),
+                      (1.0, 1.0)).make()[0]
     back = read_bundle(write_bundle(front=front, ports=ports, shadow=twin))
     assert back.shadow == twin and back.shadow != front
-    other = make_front(CONV, ConvParams((6, 6, 1), (random_layer(rng, 1, 2, True), random_layer(rng, 2, 4, True))))
+    other = ConvGraph(ConvParams((6, 6, 1), (random_layer(rng, 1, 2, True), random_layer(rng, 2, 4, True))),
+                       (1.0, 1.0)).make()[0]
     with pytest.raises(ValueError, match="shadow"):
         read_bundle(write_bundle(front=front, ports=ports, shadow=other))
 

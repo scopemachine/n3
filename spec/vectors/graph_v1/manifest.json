@@ -1,0 +1,57 @@
+{
+  "plugin": {
+    "name": "graph",
+    "version": 1
+  },
+  "cases": [
+    {
+      "name": "conv-imagery",
+      "count": 20,
+      "blob": "conv-imagery.blob",
+      "inputs": "conv-imagery.inputs.bin",
+      "units": "conv-imagery.units.bin"
+    },
+    {
+      "name": "conv-sound",
+      "count": 8,
+      "blob": "conv-sound.blob",
+      "inputs": "conv-sound.inputs.bin",
+      "units": "conv-sound.units.bin"
+    },
+    {
+      "name": "conv-three-layers",
+      "count": 8,
+      "blob": "conv-three-layers.blob",
+      "inputs": "conv-three-layers.inputs.bin",
+      "units": "conv-three-layers.units.bin"
+    },
+    {
+      "name": "leaky-bank-probe",
+      "count": 800,
+      "blob": "leaky-bank-probe.blob",
+      "inputs": "leaky-bank-probe.inputs.bin",
+      "units": "leaky-bank-probe.units.bin"
+    },
+    {
+      "name": "leaky-bank-two-means",
+      "count": 64,
+      "blob": "leaky-bank-two-means.blob",
+      "inputs": "leaky-bank-two-means.inputs.bin",
+      "units": "leaky-bank-two-means.units.bin"
+    },
+    {
+      "name": "leaky-bank-widest",
+      "count": 300,
+      "blob": "leaky-bank-widest.blob",
+      "inputs": "leaky-bank-widest.inputs.bin",
+      "units": "leaky-bank-widest.units.bin"
+    },
+    {
+      "name": "every-operation",
+      "count": 60,
+      "blob": "every-operation.blob",
+      "inputs": "every-operation.inputs.bin",
+      "units": "every-operation.units.bin"
+    }
+  ]
+}

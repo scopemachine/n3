@@ -2,11 +2,11 @@
 import numpy as np
 import pytest
 
-from n3.front import make_front, port_units, run_front
+from n3.front import port_units, run_front
 from n3.head import head_logits, read_head
 from n3.maintain import Canaries, canary_distance, canary_drift, drift_byte, record_canaries
 from n3.recorder import Capture, contributions, node_alarms, peer_deviation, pinpoint, render_report
-from n3.plugins.leaky_bank import LEAKY_BANK, LeakyBankParams
+from n3.plugins.leaky_bank import LeakyBank, LeakyBankParams
 from tests.helpers import CANARY_STEPS, bank_demo, demo
 
 
@@ -35,7 +35,7 @@ def test_a_canary_of_a_stateful_front_runs_its_inputs_in_order_from_a_fresh_stat
         assert np.array_equal(read_head(parts.head, head_logits(parts.head, last))[2][0], canaries.recorded[k])
     assert canaries.recorded[0].argmax() == 0 and canaries.recorded[1].argmax() == 1          # a rise, then a fall
     assert canary_drift(parts.front, parts.head, canaries) == 0
-    numb = make_front(LEAKY_BANK, LeakyBankParams((0, 0, 0), (3,)))                          # its means never lag
+    numb = LeakyBank.of(LeakyBankParams((0, 0, 0), (3,))).make()[0]                       # its means never lag
     whole = canary_distance(numb, parts.head, canaries, 0, 3)
     assert whole > 0 and whole == sum(canary_distance(numb, parts.head, canaries, k, 1) for k in range(3))
 

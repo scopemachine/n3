@@ -791,6 +791,7 @@ typedef struct {
     n3_act_t act[N3_DEVICE_MAX_NAMES];
     void *act_context[N3_DEVICE_MAX_NAMES];
     volatile uint8_t pressed[N3_DEVICE_MAX_NAMES];
+    volatile uint32_t reset_day[N3_DEVICE_MAX_NAMES]; /* a pending reset's day weight, 0 for none */
     n3_rhythm_t rhythm;
     n3_health_t health;
     n3_health_work_t health_work;
@@ -803,6 +804,8 @@ typedef struct {
 /* What one tick of the loop did. */
 typedef struct {
     uint16_t presses;  /* a bit per feedback source taken before the tick */
+    uint16_t learnt;   /* a bit per feedback source whose press changed the readout (a mistake) */
+    uint16_t resets;   /* a bit per feedback source whose reset was taken before the tick */
     uint8_t night;     /* 1 when a night ran before the tick; `health` holds its report on a device with health */
     uint8_t n_nodes, n_readers, n_frames;
     uint8_t decisions[N3_DEVICE_MAX_NAMES]; /* per output, its reader's decision this tick (N3_NO_DECISION: none) */
@@ -827,6 +830,9 @@ int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *
 int n3_device_feedback(n3_device_t *device, const char *name);
 /* A press: its output's last decision was wrong. One byte written, so any task may call it; taken at the next tick. */
 int n3_device_wrong(n3_device_t *device, int feedback);
+/* A reset: its output's reader forgets to one `day` of presses (arithmetic.md, 16h). Taken at the next tick, before
+ * that source's press. day must be a whole number of presses per day, at least 1. */
+int n3_device_reset(n3_device_t *device, int feedback, uint32_t day);
 /* One tick (arithmetic.md, 16h). N3_ERR_STATE while an input has no reading wired. */
 int n3_device_tick(n3_device_t *device, n3_device_report_t *report);
 /* n ticks were skipped (16d): 1 when a heartbeat is due at the next tick, else 0. */

@@ -363,18 +363,47 @@ int n3_device_wrong(n3_device_t *device, int feedback)
     return N3_OK;
 }
 
+int n3_device_reset(n3_device_t *device, int feedback, uint32_t day)
+{
+    int status = usable(device);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (feedback < 0 || feedback >= device->n_feedback || day == 0) {
+        return N3_ERR_ARGUMENT;
+    }
+    device->reset_day[feedback] = day;
+    return N3_OK;
+}
+
 static void take_presses(n3_device_t *d, n3_device_report_t *report)
 {
     uint8_t f;
     for (f = 0; f < d->n_feedback; f++) {
+        if (d->reset_day[f] != 0) {
+            const uint8_t k = d->output_reader[d->feedback_output[f]];
+            const uint32_t day = d->reset_day[f];
+            d->reset_day[f] = 0;
+            if (d->reader_kept[k] != NOT_KEPT) {
+                (void)n3_reader_reset(&d->readers[k], &d->reader_states[k],
+                                      &d->kept->natural[d->reader_kept[k]], &d->kept->work, day);
+            } else {
+                (void)n3_resolver_reset(&d->readers[k], &d->reader_states[k], day);
+            }
+            report->resets = (uint16_t)(report->resets | (1u << f));
+        }
         if (d->pressed[f] != 0) {
             const uint8_t k = d->output_reader[d->feedback_output[f]];
+            int status;
             d->pressed[f] = 0;
             if (d->reader_kept[k] != NOT_KEPT) {
-                (void)n3_reader_wrong(&d->readers[k], &d->reader_states[k], &d->kept->natural[d->reader_kept[k]],
-                                      &d->kept->work);
+                status = n3_reader_wrong(&d->readers[k], &d->reader_states[k],
+                                         &d->kept->natural[d->reader_kept[k]], &d->kept->work);
             } else {
-                (void)n3_resolver_wrong(&d->readers[k], &d->reader_states[k]);
+                status = n3_resolver_wrong(&d->readers[k], &d->reader_states[k]);
+            }
+            if (status == 1) {
+                report->learnt = (uint16_t)(report->learnt | (1u << f));
             }
             report->presses = (uint16_t)(report->presses | (1u << f));
         }

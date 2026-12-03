@@ -143,10 +143,24 @@ def test_presses_between_two_ticks_count_once_and_wait_for_the_tick():
     loop.tick()
     loop.wrong(press)
     loop.wrong(press)
-    assert loop.tick().presses == ("button-2",)
+    tick = loop.tick()
+    assert (tick.presses, tick.learnt, tick.resets) == (("button-2",), ("button-2",), ())
     assert loop.tick().presses == ()
     with pytest.raises(KeyError, match="button-9"):
         loop.feedback("button-9")
+
+
+def test_a_reset_taken_at_the_next_tick_and_reported():
+    device, room = demo(), Room(np.full((10, 2), 2000))
+    loop = wired(device.device_bundle(), room)
+    press = loop.feedback("button-1")
+    loop.tick()
+    loop.reset(press, 3)
+    tick = loop.tick()
+    assert (tick.presses, tick.learnt, tick.resets) == ((), (), ("button-1",))
+    assert loop.tick().resets == ()
+    with pytest.raises(ValueError, match="n3_device_reset"):
+        loop.reset(press, 0)
 
 
 def test_a_skipped_night_runs_at_the_next_tick():

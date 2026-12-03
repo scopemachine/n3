@@ -183,6 +183,32 @@ static void test_the_wiring_and_what_the_device_refuses(void)
     CHECK(n3_device_missed(NULL, 5) == N3_ERR_ARGUMENT);
 }
 
+/* arithmetic.md, 16h (decisions 45 and 52): a reset pends with its day weight and is taken at the next tick, before
+ * that source's press; a press that was a mistake says so in the report's learnt bits. */
+static void test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed(void)
+{
+    static n3_device_t blank;
+    int handle;
+
+    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(n3_device_reset(&blank, 0, 3) == N3_ERR_STATE);
+    CHECK(n3_device_reset(&device, -1, 3) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_reset(&device, FEEDBACK, 3) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_reset(&device, 0, 0) == N3_ERR_ARGUMENT);
+    wire();
+    handle = n3_device_feedback(&device, feedback_names[0]);
+    CHECK(handle == 0);
+    CHECK(n3_device_reset(&device, handle, 3) == N3_OK);
+    now_tick = 0;
+    CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.resets == 1 && tick.presses == 0 && tick.learnt == 0);
+    CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.resets == 0);
+    CHECK(n3_device_wrong(&device, handle) == N3_OK);
+    CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.presses == 1 && tick.learnt == 1); /* it folded a mistake */
+    CHECK(n3_device_wrong(&device, handle) == N3_OK);
+    CHECK(n3_device_reset(&device, handle, 3) == N3_OK);
+    CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.resets == 1 && tick.presses == 1);
+}
+
 static void test_a_sampler_clamps_its_readings(void)
 {
     static const uint8_t table[4] = {10, 20, 30, 40};
@@ -211,6 +237,7 @@ int main(int argc, char **argv)
     const char *root = argc > 1 ? argv[1] : "../spec/vectors";
     bundle_len = load_bundle(root, SET, "device.n3b", bundle_words, sizeof bundle_words);
     test_the_device_reproduces_the_golden_ticks(root);
+    test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed();
     test_the_wiring_and_what_the_device_refuses();
     test_a_sampler_clamps_its_readings();
     test_a_senders_counters_wrap_and_count_its_transmissions();

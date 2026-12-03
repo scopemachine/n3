@@ -378,6 +378,8 @@ class Night:
 class LoopTick:
     """What one tick of the device loop did."""
     presses: tuple          # the feedback sources taken before it
+    learnt: tuple           # the ones whose press changed the readout (a mistake)
+    resets: tuple           # the ones whose reset was taken before it
     night: Night            # None when no night ran before it
     decisions: tuple        # per output, its reader's decision this tick
     frames: tuple
@@ -631,6 +633,10 @@ class DeviceLoop:
     def wrong(self, feedback):
         _check(lib.n3_device_wrong(self._device, feedback), "n3_device_wrong")
 
+    def reset(self, feedback, day):
+        """A reset (arithmetic.md, 16h): its reader forgets to one `day` of presses at the next tick."""
+        _check(lib.n3_device_reset(self._device, feedback, int(day)), "n3_device_reset")
+
     def missed(self, n):
         _check(lib.n3_device_missed(self._device, n), "n3_device_missed")
 
@@ -656,6 +662,8 @@ class DeviceLoop:
         if r.night:
             night = Night(_health_night(r.health, self.bundle.inputs) if self.bundle.commissioning_nights else None)
         return LoopTick(presses=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.presses >> k & 1),
+                        learnt=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.learnt >> k & 1),
+                        resets=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.resets >> k & 1),
                         night=night, decisions=tuple(r.decisions[k] for k in range(len(self.bundle.outputs))),
                         frames=tuple(_bytes(r.frames[k], r.frame_len[k]) for k in range(r.n_frames)),
                         nodes=nodes, resolvers=readers,

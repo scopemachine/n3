@@ -727,6 +727,10 @@ table's range: `table[min(max(reading, low), low + n − 1) − low]`.
 
 1. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, says "wrong" to its
    output's reader (16e; a natural reader folds and refits, 16f). Presses of one source between two ticks count once.
+   **Resets** likewise, per source in the same order: a reset pends with a whole-number day weight and scales its
+   reader to one day of presses (16e and 16f's reset) before that source's press is taken. The tick's report says,
+   per feedback source, which presses were taken and which changed the readout (a correction that was a mistake)
+   and which resets were taken.
 2. **The night,** once t has reached (nights run + 1) × the day, so a night that skipped ticks passed over runs at
    the next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
    those senders, then every natural reader's nightly refit (16f).

@@ -1,6 +1,9 @@
 /* The device loop (arithmetic.md, 16h) on a device bundle (bundle.md, 17): the parts opened in place, the wiring by
  * name, and a tick that takes the presses, runs the night when due, samples the readings, runs the parts as 16c says
  * and acts on the outputs that changed. */
+#if N3_DEVICE_RECORD
+#include <stdio.h>
+#endif
 #include <string.h>
 
 #include "n3_internal.h"
@@ -531,6 +534,9 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
     for (k = 0; k < device->n_inputs; k++) {
         readings[k] = device->read[k](device->read_context[k]);
     }
+    for (k = 0; k < device->n_inputs; k++) {
+        report->readings[k] = readings[k];
+    }
     step_parts(device, report, readings);
     for (k = 0; k < device->n_outputs; k++) {
         const uint8_t decision = report->readers[device->output_reader[k]].decision;
@@ -545,6 +551,44 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
     device->ticks++;
     device->now ^= 1u;
     return N3_OK;
+}
+
+int n3_device_record(const n3_device_t *device, const n3_device_report_t *report, uint8_t *out, size_t len,
+                     size_t *written)
+{
+#if !N3_DEVICE_RECORD
+    (void)device;
+    (void)report;
+    (void)out;
+    (void)len;
+    if (device == NULL || report == NULL || written == NULL) return N3_ERR_ARGUMENT;
+    return N3_ERR_UNSUPPORTED;
+#else
+    if (device == NULL || report == NULL || (out == NULL && written == NULL) ||
+        (out != NULL && written == NULL) || usable(device) != N3_OK) {
+        return usable(device) != N3_OK ? usable(device) : N3_ERR_ARGUMENT;
+    }
+    {
+        char tmp[256];
+        size_t used = 0, k;
+        used = (size_t)snprintf(tmp, sizeof tmp, "record,%lu", (unsigned long)device->ticks);
+        for (k = 0; k < device->n_inputs; k++) {
+            used += (size_t)snprintf(tmp + used, sizeof tmp - used, ",%ld", (long)report->readings[k]);
+        }
+        (void)used;
+        if (written != NULL) {
+            *written = used;
+        }
+        if (out == NULL) {
+            return N3_OK;
+        }
+        if (len < used) {
+            return N3_ERR_ARGUMENT;
+        }
+        memcpy(out, tmp, used);
+    }
+    return N3_OK;
+#endif
 }
 
 int n3_device_missed(n3_device_t *device, uint32_t n)

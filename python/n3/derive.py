@@ -101,6 +101,19 @@ def rebase_shift_for(seconds, tick, where="rebase_s"):
     return shift
 
 
+def window_ticks(reaction_s, tick_s):
+    """Long-window memory in ticks for a window front (decision 54), at least 1."""
+    if reaction_s <= 0 or tick_s <= 0:
+        raise ValueError("reaction_s and tick_s must be positive")
+    return max(1, round(reaction_s / tick_s))
+
+
+def window2_ticks(reaction_s, tick_s):
+    """(long, short) window memories in ticks for a two-unit window front (decision 54)."""
+    long_ticks = window_ticks(reaction_s, tick_s)
+    return long_ticks, max(1, long_ticks // 6)
+
+
 def day_ticks(deployment):
     """A device's day in its ticks (arithmetic.md, 16g): from one night to the next, 86,400 s."""
     return round(DAY_S / tick_s(deployment))

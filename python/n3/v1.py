@@ -29,8 +29,9 @@ class Reading:
 class Build:
     """What a node type sees while one of its instances is built."""
 
-    def __init__(self, tick_s, input_name, recording):
+    def __init__(self, tick_s, input_name, recording, reaction_s=None):
         self.tick_s, self.input = tick_s, input_name
+        self.reaction_s = reaction_s
         self._recording = recording
 
     def recording(self):
@@ -102,9 +103,10 @@ class Corrections:
 class ReaderBuild:
     """What a reader type sees while the reader of one output is built."""
 
-    def __init__(self, tick_s, name, classes, units, standard_learning):
+    def __init__(self, tick_s, name, classes, units, standard_learning, youth=()):
         self.tick_s, self.name, self.classes = tick_s, name, tuple(classes)
         self.nodes, self.units = tuple(units), dict(units)
+        self.youth = tuple((int(reading), int(label)) for reading, label in youth)
         self._standard_learning = standard_learning
 
     def standard_learning(self):

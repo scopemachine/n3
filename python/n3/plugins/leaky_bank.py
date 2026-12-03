@@ -4,6 +4,8 @@ several time constants and the jitter around the fastest, with no training; the 
   LeakyBank        the leaky bank as a node type's front (n3.v1.FrontV1), a graph of n³'s operations
   LeakyBankParams  its parameters: the means' shifts, fastest first, and the jitters'
   shift_for        a time constant in seconds -> its shift, for a stream sampled every tick_s seconds
+  derived_shifts   the derived memory (decision 54): shifts from the reaction window, front-agnostic cap
+  derived_taus     the derived memory in seconds
   probe_bank       the probe's bank on the board's light (serial-experiments lift-your-skinny-fingers)
   port_segments    per port, its segments for codes (arithmetic.md, 8): one, whose unit is 1/256 of an input step
 """
@@ -22,6 +24,22 @@ PROBE_TAUS_S, PROBE_JITTER_S = (0.2, 1.6, 6.4, 25.6, 102, 410, 1640, 6550), (6.4
 class LeakyBankParams:
     shifts: tuple                       # the means', fastest first
     jitter_shifts: tuple = ()
+
+
+DERIVED_SHIFTS = (1, 4, 6, 8)
+
+
+def derived_shifts(reaction_s, tick_s):
+    """Shift indices whose memory is capped at the reaction window (decision 54). At least (1,) stays."""
+    if reaction_s <= 0 or tick_s <= 0:
+        raise ValueError("reaction_s and tick_s must be positive")
+    shifts = tuple(s for s in DERIVED_SHIFTS if (2 ** s) * tick_s <= reaction_s)
+    return shifts or (1,)
+
+
+def derived_taus(reaction_s, tick_s):
+    """Time constants for a leaky bank capped at the reaction window (decision 54)."""
+    return tuple((2 ** s) * tick_s for s in derived_shifts(reaction_s, tick_s))
 
 
 def shift_for(tau_s, tick_s):

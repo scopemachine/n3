@@ -42,6 +42,7 @@ the results, in its bundles.
 | `outputs.step` | number, 0 < step ≤ 1 | the share of the error a correction removes, for a reader that learns from corrections alone | the reader's step, round(step × 256) in 1/256, at least 1 (`arithmetic.md`, 16e) |
 | `outputs.reader` | text: `module:Class` | the output's reader type (below, "Reader types"), found from the file's folder; n³'s standard reader when not stated | building its reader |
 | `outputs.reader_args` | table | the arguments the reader type takes, by name | building its reader |
+| `outputs.youth` | text: a path, from the file's folder | youth moments as jsonl (one `{"reading": int, "label": int}` per line) that n³ folds into the initial readout at build time (decision 54); absent: empty readout | the reader's initial readout (`project._youth_readout`) |
 | `[[feedback]]` | table per source of corrections | what corrects which output | how its reader learns |
 | `feedback.output` | text, required: a stated output | the output it corrects | |
 | `feedback.from` | text, required | the name n³ receives the corrections from the project under (a button) | |

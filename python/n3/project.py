@@ -7,6 +7,7 @@ the device's health; ids and wiring derived by n³.
     build_project   the deployment file -> one DeviceBuild per device
 """
 import importlib
+import json
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -16,7 +17,7 @@ import numpy as np
 from n3 import build, derive
 from n3.bundle import DeviceBundle, DevicePart, Sampler, write_device_bundle
 from n3.deployment import NotStated, load
-from n3.node import build_node
+from n3.node import build_node, node_codes
 from n3.parts import resolver_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
 from n3.reader import Learning
@@ -137,7 +138,9 @@ def _build_node(deployment, folder, node, sender_id, recordings):
         raise ValueError(f"node {node.name}: its type reads {instance.reads.kind} {list(instance.reads.range)}, but "
                          f"input {found.name} is {found.kind} {list(found.range)}")
     table, low = sample_table(instance, found.range), found.range[0]
-    context = Build(derive.tick_s(deployment), found.name, lambda: _recording(folder, found, recordings))
+    reaction_s = None if deployment.needs is None else getattr(deployment.needs, "reaction_s", None)
+    context = Build(derive.tick_s(deployment), found.name, lambda: _recording(folder, found, recordings),
+                    reaction_s)
     readings = _readings(instance.experience(context), found, f"node {node.name}'s experience")
     experience = table[readings - low].reshape(-1, 1, 1)
     front = instance.front(context)
@@ -176,19 +179,64 @@ def _heard(names, nodes, where):
     return [offered[n] for n in names]
 
 
+def _youth_rows(folder, output):
+    if output.youth is None:
+        return ()
+    path = folder / output.youth
+    rows = []
+    for line in path.read_text().splitlines():
+        if line.strip():
+            item = json.loads(line)
+            rows.append((int(item["reading"]), int(item["label"])))
+    if not rows:
+        raise ValueError(f"outputs.{output.name}.youth holds no rows in {output.youth}")
+    return tuple(rows)
+
+
+def _youth_readout(deployment, folder, output, heard):
+    """Initial readout fitted by n3 from the youth moments the deployment states (decision 54).
+
+    Features go through the nodes' own fronts, freshly built on the youth stream, and calibrated as the device's
+    own receive path does, then fit_readout + quantise_readout. No project file bakes the weights."""
+    youth = _youth_rows(folder, output)
+    if not youth:
+        return None
+    readings = [row for row, _ in youth]
+    labels = np.array([wanted for _, wanted in youth], dtype=int)
+    features_x = []
+    for part in heard:
+        decl = next(n for n in deployment.nodes if n.name == part.name)
+        instance = _instance(folder, decl.type, decl.args, NodeV1, f"nodes.{part.name}.type")
+        found = deployment.input(decl.input)
+        table, low = sample_table(instance, found.range), found.range[0]
+        tick = derive.tick_s(deployment)
+        reaction_s = None if deployment.needs is None else getattr(deployment.needs, "reaction_s", None)
+        context = Build(tick, found.name, lambda: readings, reaction_s)
+        experience = table[np.asarray(readings, dtype=int) - low].reshape(-1, 1, 1)
+        graph, segments = instance.front(context).make()
+        built = build_node(graph, segments, experience)
+        features_x.append(node_codes(built, experience))
+    from n3.receiver import fit_readout, quantise_readout
+    return quantise_readout(*fit_readout(np.hstack(features_x), labels, len(output.classes)))
+
+
 def _reader(deployment, folder, output, nodes, sender_id):
     where = f"outputs.{output.name}.reader"
     reader = _instance(folder, output.reader, output.reader_args or {}, ReaderV1, where)
     tick = derive.tick_s(deployment)
+    youth = _youth_rows(folder, output)
     context = ReaderBuild(tick, output.name, output.classes,
                           {p.name: int(p.parts.calibration.mean.size) for p in nodes},
-                          lambda: _standard_learning(deployment, output))
+                          lambda: _standard_learning(deployment, output), youth)
     heard = _heard(reader.hears(context), nodes, where)
     if not any(fb.output == output.name for fb in deployment.feedback):
         raise NotStated(f"feedback for {output.name}", "its reader's learning")
+    readout = reader.readout(context)
+    if readout is None and output.youth is not None:
+        readout = _youth_readout(deployment, folder, output, heard)
     return build.reader_parts(deployment, output.name, [p.parts for p in heard], sender_id, step=0,
                               learning=_learning(reader.learning(context), tick, where),
-                              readout=reader.readout(context))
+                              readout=readout)
 
 
 def build_project(path, recordings=None, day_ticks=None):

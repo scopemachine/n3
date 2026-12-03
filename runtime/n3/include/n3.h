@@ -817,6 +817,7 @@ typedef struct {
     size_t frame_len[N3_DEVICE_SLOTS];
     const uint8_t *heartbeat; /* NULL when none was due */
     size_t heartbeat_len;
+    int32_t readings[N3_DEVICE_MAX_NAMES]; /* per input, the reading this tick, 0 for no wired input */
 } n3_device_report_t;
 
 /* Opens a device bundle (bundle.md, 17) with the plug-ins its nodes may name: N3_ERR_BUNDLE for one that cannot run,
@@ -837,6 +838,10 @@ int n3_device_reset(n3_device_t *device, int feedback, uint32_t day);
 int n3_device_tick(n3_device_t *device, n3_device_report_t *report);
 /* n ticks were skipped (16d): 1 when a heartbeat is due at the next tick, else 0. */
 int n3_device_missed(n3_device_t *device, uint32_t n);
+/* The device's record line for calibration (capture): `record,<tick>,<reading0>,<reading1>,...` for the inputs in
+ * the bundle, byte-for-byte fixed for golden vectors. `out` may be NULL to probe the length; `written` receives it. */
+int n3_device_record(const n3_device_t *device, const n3_device_report_t *report, uint8_t *out, size_t len,
+                     size_t *written);
 
 #ifdef __cplusplus
 }

@@ -4,8 +4,8 @@ import pytest
 from n3.alarm import AlarmParams
 from n3.deployment import NotStated, parse
 from n3.derive import (HOLD_MIN, STUCK_TICKS_MAX, WINDOW_MIN, Stuck, alarm_for_deployment, alarm_for_reaction,
-                       commissioning_nights, day_ticks, reader_learning, rebase_shift, stuck_for_input,
-                       stuck_ticks, tick_s)
+                       commissioning_nights, day_ticks, reader_learning, rebase_shift,
+                       stuck_for_input, stuck_ticks, tick_s, window_ticks, window2_ticks)
 
 FITTED = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)
 
@@ -179,3 +179,17 @@ def test_commissioning_covers_the_nights_within_the_stated_time_and_at_least_one
 def test_commissioning_needs_its_stated_time():
     with pytest.raises(NotStated, match=r"health\.commissioning_s.*baseline"):
         commissioning_nights(parse(DEPLOYMENT))
+
+
+# --- derived window memory (decision 54, general across fronts) ------------------------------------------------
+
+def test_derived_windows_follow_the_reaction_window():
+    assert window_ticks(30, 0.1) == 300
+    assert window_ticks(60, 0.1) == 600
+    assert window2_ticks(30, 0.1) == (300, 50)
+
+
+@pytest.mark.parametrize("reaction, tick", [(0, 0.1), (30, 0), (-1, 0.1)])
+def test_derived_window_needs_a_positive_window_and_tick(reaction, tick):
+    with pytest.raises(ValueError):
+        window_ticks(reaction, tick)

@@ -77,3 +77,14 @@ def test_a_time_constant_becomes_the_nearest_power_of_two_steps():
 def test_each_port_is_one_segment_whose_unit_is_a_256th_of_an_input_step():
     bank = bank_of(PROBE)
     assert port_segments(bank) == (((1, 1 / 256, LEVEL_TOP),), ((14, 1 / 256, LEVEL_TOP),), ((2, 1 / 256, LEVEL_TOP),))
+
+
+def test_derived_memory_covers_the_reaction_window_and_stays_inside_it():
+    from n3.plugins.leaky_bank import DERIVED_SHIFTS, derived_shifts, derived_taus
+    assert DERIVED_SHIFTS == (1, 4, 6, 8)
+    assert derived_shifts(30, 0.1) == (1, 4, 6, 8)
+    assert derived_taus(30, 0.1) == (0.2, 1.6, 6.4, 25.6)
+    assert derived_shifts(5, 0.1) == (1, 4)
+    assert derived_shifts(0.3, 0.1) == (1,)
+    with __import__("pytest").raises(ValueError):
+        derived_shifts(0, 0.1)

@@ -4,7 +4,7 @@ import pytest
 from n3.alarm import AlarmParams
 from n3.deployment import NotStated, parse
 from n3.derive import (HOLD_MIN, STUCK_TICKS_MAX, WINDOW_MIN, Stuck, alarm_for_deployment, alarm_for_reaction,
-                       check_plugins, commissioning_nights, day_ticks, reader_learning, rebase_shift, stuck_for_input,
+                       commissioning_nights, day_ticks, reader_learning, rebase_shift, stuck_for_input,
                        stuck_ticks, tick_s)
 
 FITTED = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)
@@ -98,7 +98,6 @@ def test_an_input_that_states_no_stuck_time_or_rest_says_so():
 BOUNDARY = """
 project = "light-habit"
 format = 0
-plugins = ["graph"]
 
 [board]
 target = "esp32s3"
@@ -160,14 +159,8 @@ def test_the_rebase_shift_needs_the_stated_time_and_the_tick():
                      "led-1")
 
 
-def test_the_plugins_a_project_offers_must_be_in_the_runtime():
-    check_plugins(parse(BOUNDARY))
-    with pytest.raises(ValueError, match="random-features"):
-        check_plugins(parse(BOUNDARY.replace('plugins = ["graph"]', 'plugins = ["graph", "random-features"]')))
-    with pytest.raises(ValueError, match="conv"):
-        check_plugins(parse(BOUNDARY.replace('plugins = ["graph"]', 'plugins = ["conv"]')))
-    with pytest.raises(NotStated, match="plugins"):
-        check_plugins(parse(BOUNDARY.replace('plugins = ["graph"]\n', "")))
+def test_the_deployment_names_no_plug_ins():
+    assert not hasattr(parse(BOUNDARY), "plugins")
 
 
 # --- health (arithmetic.md, 16g) ------------------------------------------------------------------------------------

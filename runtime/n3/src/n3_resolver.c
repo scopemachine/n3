@@ -213,6 +213,31 @@ int n3_resolver_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state)
     return state->decision == N3_NO_DECISION ? 0 : n3_resolver_correct(resolver, state, (uint8_t)(1 - state->decision));
 }
 
+int n3_resolver_reset(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint32_t day)
+{
+    const int status = usable(resolver, state);
+    uint32_t n, k;
+    uint8_t c;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (!resolver->learns || resolver->kind != N3_LEARN_CORRECTIONS) {
+        return N3_ERR_MISSING; /* a natural reader is reset with its statistics: n3_reader_reset */
+    }
+    if (day == 0) {
+        return N3_ERR_ARGUMENT;
+    }
+    n = (uint32_t)resolver->receiver.n_features * resolver->receiver.n_classes;
+    for (k = 0; k < n; k++) {
+        state->weights[k] = (int32_t)n3_rdiv(state->weights[k], day);
+    }
+    for (c = 0; c < resolver->receiver.n_classes; c++) {
+        state->bias[c] = (int32_t)n3_rdiv(state->bias[c], day);
+    }
+    return 1;
+}
+
 int n3_resolver_usable(const n3_resolver_t *resolver, const n3_resolver_state_t *state)
 {
     return usable(resolver, state);

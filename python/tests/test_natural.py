@@ -190,6 +190,30 @@ def test_a_correction_folds_the_decision_input_and_refits_at_once():
     assert reader.step().decision == 1                                          # the press shows at once
 
 
+def test_a_reset_scales_the_statistics_to_weigh_one_day_and_counts_them():
+    x, y = rows(200, 10, 2, np.random.default_rng(6))
+    reader = kept(x, y, 2)
+    assert not reader._natural.counted
+    assert reader.statistics.count.sum() > 0
+    counts, sums = reader.statistics.count.copy(), reader.statistics.sum.copy()
+    reader.reset(2)
+    assert reader._natural.counted
+    halves = lambda v: np.where(v >= 0, (v + 1) // 2, -((-v + 1) // 2))
+    assert reader.statistics.count.tolist() == halves(counts).tolist()
+    assert np.array_equal(reader.statistics.sum, halves(sums))
+
+
+def test_a_reset_after_folds_leaves_the_day_weighing_the_past():
+    node_parts, stream = light_node(), light(200, seed=4)
+    wish = (stream[:, 0, 0] < 120).astype(int)
+    reader, _, presses = run(node_parts, reader_parts(node_parts, natural()), stream, wish)
+    assert presses > 0
+    before = reader.statistics.count.copy()
+    reader.reset(3)
+    after = reader.statistics.count
+    assert reader._natural.counted and np.all(after * 3 <= before + 1) and np.all(after >= 0)
+
+
 def test_only_a_mistake_is_folded():
     node_parts = light_node()
     reader, _, _ = run(node_parts, reader_parts(node_parts, natural()), light(3))

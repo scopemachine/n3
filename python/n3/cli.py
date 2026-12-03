@@ -39,8 +39,6 @@ def derive_command(args):
     deployment, derived = load(args.deployment), _Derivation()
     tick = derived("tick", lambda: derive.tick_s(deployment))
     print(f"project {deployment.project}" + (f", tick {round(tick * 1000)} ms" if tick else ""))
-    if derived("plugins", lambda: derive.check_plugins(deployment)) is None and deployment.plugins:
-        print("plugins: " + ", ".join(deployment.plugins) + " (offered by this runtime)")
     for found in deployment.inputs:
         ticks = derived(f"input {found.name}", lambda: derive.stuck_ticks(
             found.require("stuck_after_s", "its stuck rule"), derive.tick_s(deployment)))

@@ -193,6 +193,38 @@ def test_a_reader_without_learning_decides_as_before():
         on_runtime(parts).wrong()
 
 
+# --- a reset (decisions 45 and 52): the past weighs one day of presses -----------------------------------------
+
+def test_a_reset_scales_the_readout_to_weigh_one_day_of_presses():
+    reader = on_runtime(fed_parts([0], [0], weights=[[1, -2]], bias=[3, -1]))
+    before = reader.readout
+    reader.reset(2)
+    after = reader.readout
+    assert after.weights.tolist() == [[2 ** 13, -2 ** 14]] and after.bias.tolist() == [3 * 2 ** 13, -2 ** 13]
+    assert (after.weights * 2).tolist() == before.weights.tolist() and (after.bias * 2).tolist() == before.bias.tolist()
+
+
+def test_a_reset_with_a_day_of_one_keeps_the_readout():
+    reader = holding([10, 20], learning=Learning(step=256))
+    reader.step([ports([0, 0])])
+    reader.wrong()
+    before = reader.readout
+    reader.reset(1)
+    assert reader.readout.weights.tolist() == before.weights.tolist()
+    assert reader.readout.bias.tolist() == before.bias.tolist()
+
+
+def test_a_reset_needs_a_whole_day_of_at_least_one_press():
+    with pytest.raises(ValueError, match="N3_ERR_ARGUMENT"):
+        holding([10, 20]).reset(0)
+
+
+def test_a_reset_refuses_a_reader_without_learning():
+    node_parts = light_node()
+    with pytest.raises(ValueError, match="N3_ERR_MISSING"):
+        on_runtime(replace(reader_parts(node_parts, learning=None))).reset(3)
+
+
 def test_a_reader_learns_on_when_dark_from_presses():
     """The light switches between dim and bright every 40 ticks; the wish: the LED on (1) when dim. Presses come
     when the reader is wrong, at most one in ten ticks (someone noticing): the reader must follow within a few."""

@@ -241,6 +241,62 @@ static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const 
     CHECK(n3_resolver_open(&resolver, data, len) == N3_ERR_BUNDLE); /* corrections take one */
 }
 
+/* arithmetic.md, 16e and 16f (decisions 45 and 52): a reset scales the past to weigh one day of presses; for the
+ * corrections reader the readout by rdiv by the day, for the natural reader the statistics, then counted. */
+static void test_a_reset_scales_the_past_to_one_day_of_presses(const char *root)
+{
+    static uint32_t words[1024];
+    const uint8_t *reader = (const uint8_t *)replay_words, *messages[MAX_SLOTS];
+    static uint8_t first[MAX_SLOTS * SLOT];
+    size_t len, lengths[MAX_SLOTS], written, n = 0, s, k, sets;
+    uint8_t out[SLOT];
+    n3_resolver_report_t report;
+    n3_resolver_state_t before;
+    int32_t after[N3_MAX_READER_WEIGHTS + N3_MAX_CLASSES];
+
+    len = load_bundle(root, "reader_v1", "resolver.n3b", replay_words, sizeof replay_words);
+    CHECK(n3_resolver_open(&resolver, reader, len) == N3_OK);
+    memset(&state, 0, sizeof state);
+    CHECK(n3_resolver_reset(&resolver, &state, 2) == N3_ERR_STATE);
+    CHECK(n3_resolver_reset(NULL, &state, 2) == N3_ERR_ARGUMENT);
+    n3_resolver_start(&resolver, &state);
+    CHECK(n3_resolver_reset(&resolver, &state, 0) == N3_ERR_ARGUMENT);
+    n3_natural_start(&resolver, &natural);
+    CHECK(n3_reader_reset(&resolver, &state, &natural, &work, 2) == N3_ERR_MISSING); /* it steps, keeps nothing */
+
+    CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, sizeof heard) % SLOT == 0);
+    memcpy(first, heard, 2 * SLOT);
+    for (s = 0; s < 2; s++) {
+        if (first[s * SLOT] != 0) {
+            messages[n] = first + s * SLOT + 1;
+            lengths[n++] = first[s * SLOT];
+        }
+    }
+    CHECK(n3_resolver_step(&resolver, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(n3_resolver_wrong(&resolver, &state) == 1); /* the readout has moved from even */
+    before = state;
+    CHECK(n3_resolver_reset(&resolver, &state, 2) == 1);
+    sets = (size_t)resolver.receiver.n_features * resolver.receiver.n_classes;
+    CHECK(state.bias[0] == (before.bias[0] >= 0 ? (before.bias[0] + 1) / 2 : -((-before.bias[0] + 1) / 2)));
+    for (k = 0; k < sets; k++) {
+        const int32_t w = before.weights[k];
+        after[k] = w >= 0 ? (w + 1) / 2 : -((-w + 1) / 2);
+    }
+    CHECK(memcmp(state.weights, after, sets * sizeof(int32_t)) == 0);
+    CHECK(n3_resolver_reset(&resolver, &state, 1) == 1);
+    CHECK(memcmp(state.weights, after, sets * sizeof(int32_t)) == 0); /* a day of one keeps it */
+
+    len = load_bundle(root, "natural_v1", "resolver.n3b", words, sizeof words);
+    CHECK(n3_resolver_open(&resolver, (const uint8_t *)words, len) == N3_OK);
+    n3_resolver_start(&resolver, &state);
+    CHECK(n3_resolver_reset(&resolver, &state, 2) == N3_ERR_MISSING); /* natural needs its statistics */
+    n3_natural_start(&resolver, &natural);
+    CHECK(n3_reader_reset(&resolver, &state, &natural, &work, 0) == N3_ERR_ARGUMENT);
+    CHECK(natural.counted == 0);
+    CHECK(n3_reader_reset(&resolver, &state, &natural, &work, 4) == 1);
+    CHECK(natural.counted == 1); /* from now on every moment weighs one */
+}
+
 /* Hard statistics: features at their limits, some constant (their pivots are the ridge alone), some copies. The refit
  * is taken, and its factors stay in bounds: the bias pivot positive, the rest at least P / 2, |L| below 2^25 in Q20
  * (arithmetic.md, 16f). */
@@ -302,6 +358,7 @@ int main(int argc, char **argv)
         test_the_resolver_reproduces_a_golden_stream(argv[1], argv[k]);
     }
     test_a_resolver_refuses_misuse(argv[1]);
+    test_a_reset_scales_the_past_to_one_day_of_presses(argv[1]);
     test_a_reader_learns_only_from_its_mistakes(argv[1]);
     test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(argv[1]);
     test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(argv[1]);

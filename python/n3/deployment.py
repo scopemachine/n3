@@ -4,8 +4,6 @@ settings. n³ reads only its own keys and leaves the project's alone; a value th
 import tomllib
 from dataclasses import dataclass
 
-from n3.front import check_name
-
 FORMAT = 0
 
 
@@ -122,7 +120,6 @@ class Deployment:
     feedback: tuple = ()
     health: Health = Health()
     devices: tuple = None
-    plugins: tuple = None
     nodes: tuple = ()
 
     def input(self, name):
@@ -167,7 +164,6 @@ def _deployment(doc):
         feedback=tuple(_feedback(table) for table in doc.get("feedback", [])),
         health=_health(doc.get("health", {})),
         devices=None if "devices" not in doc else tuple(_device(table) for table in doc["devices"]),
-        plugins=_plugins(doc),
         nodes=tuple(_node(table) for table in doc.get("nodes", [])))
     tick, worst = deployment.board.tick_ms, deployment.board.worst_tick_ms
     if tick is not None and worst is not None and worst > tick:
@@ -283,13 +279,6 @@ def _device(table):
     return Device(name=name, inputs=_texts(table, "inputs", where) or (), outputs=_texts(table, "outputs", where) or (),
                   bytes=_whole(table, "bytes", where, least=1), tick_share=share,
                   kept_bytes=_whole(table, "kept_bytes", where, least=0))
-
-
-def _plugins(doc):
-    names = _texts(doc, "plugins", "")
-    for name in names or ():
-        check_name(name)
-    return names
 
 
 def _texts(table, key, where, at_least=1, at_most=None, required=False):

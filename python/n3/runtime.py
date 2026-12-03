@@ -290,6 +290,13 @@ class Resolver:
             return _check(lib.n3_reader_wrong(self._resolver, self._state, self._natural, self._work), "n3_reader_wrong")
         return _check(lib.n3_resolver_wrong(self._resolver, self._state), "n3_resolver_wrong")
 
+    def reset(self, day):
+        """A reset (arithmetic.md, 16e; decisions 45 and 52): the past weighs one day of `day` presses."""
+        if self.learns_naturally:
+            return _check(lib.n3_reader_reset(self._resolver, self._state, self._natural, self._work, int(day)),
+                          "n3_reader_reset")
+        return _check(lib.n3_resolver_reset(self._resolver, self._state, int(day)), "n3_resolver_reset")
+
     def night(self):
         return _check(lib.n3_reader_night(self._resolver, self._state, self._natural or ffi.NULL,
                                           self._work or ffi.NULL), "n3_reader_night")

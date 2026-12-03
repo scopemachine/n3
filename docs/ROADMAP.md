@@ -26,8 +26,9 @@ read it.
 3. **The reader** (6, 12.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,
    Done), and natural refitted from kept statistics at each correction and each night, taking mutes up (below,
    Done); still to come, the reader's state kept across restarts (n³ says how it is saved and restored, the port or
-   project stores it), a reset that lets a familiar behaviour be taught again (decision 45), and newcomers taken up on
-   their first night (decision 35).
+   project stores it), and newcomers taken up on their first night (decision 35). A reset that lets a familiar
+   behaviour be taught again is implemented for both kinds of reader (decisions 45 and 52; `arithmetic.md` 16e/16f,
+   `n3_resolver_reset`/`n3_reader_reset`); naming its source in the file, for the device to call it, stays open.
    After light-habit, outputs that act (decisions 39 and 40): a value every tick, corrections taken at once, a source
    that gives only a side, no rebasing by its own codes except behind a gate that opens only while every sensor's
    codes have moved together.

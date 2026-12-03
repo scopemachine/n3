@@ -540,6 +540,16 @@ that removes `step / 256` of the error on that moment (mistake-driven, as the pe
 serial-experiments `meaning`): with a step of 256 the corrected moment reads its right class at once. W_MAX keeps every
 logit within ±2^41 for up to 512 features, and every product within int64 (at most 2^61).
 
+**A reset** (decisions 45 and 52) forgets with a weight, not wholly: with `m`, a whole number of presses per day
+(at least 1), passed by the project's firmware from its `feedback.per_day` (`deployment.md`):
+
+```
+W[j][c] = rdiv(W[j][c], m)
+B[c]    = rdiv(B[c], m)
+```
+
+The rebase means and the last decision are untouched, so the next tick decides from the scaled readout at once.
+
 **Not yet:** keeping what was learnt across a reboot (in flash), and refusing a burst of presses.
 
 ## 16f. Natural: the readout refitted from kept statistics *(experimental)*
@@ -559,7 +569,9 @@ G[c][i][l] Σ u[i] × u[l] (int64)                 for i ≤ l: d (d + 1) / 2 en
 ```
 
 and the classes' **weighing**: *even* (every class with rows weighs the same) or *counted* (each weighs its count).
-A reader starts even; a reset (decision 45, to come) makes it counted.
+A reader starts even. **A reset** (decisions 45 and 52), with `m`, a whole number of presses per day (at least 1),
+scales every class's statistics by 1/m (`n`, `s` and `G` by `rdiv(·, m)`), makes the weighing counted, and refits
+at once; from then on every moment weighs one, so a day of presses outweighs the past as kept.
 
 **A correction** naming class k, when the last decision was neither k nor 255, folds that decision's input into k's
 statistics and refits. A class at N_MAX = 2^31 − 1 rows folds no more (its statistics stay).

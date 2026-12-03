@@ -3,7 +3,6 @@
 
 project = "n3-demo"
 format = 0
-plugins = ["graph"]
 
 [board]
 target = "esp32s3"

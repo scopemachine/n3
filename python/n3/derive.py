@@ -12,9 +12,7 @@ behaviour stands.
 import math
 from dataclasses import dataclass, replace
 
-import n3.plugins  # noqa: F401  (registers the standard set, for check_plugins)
 from n3.deployment import NotStated
-from n3.front import offered
 from n3.reader import SHIFT_MAX
 
 WINDOW_MIN, HOLD_MIN = 4, 2
@@ -113,12 +111,3 @@ def commissioning_nights(deployment):
     simulation that shortens its days keeps their number."""
     seconds = deployment.health.require("commissioning_s", "each node's healthy baseline")
     return max(1, math.ceil(seconds / DAY_S - 1e-9))
-
-
-def check_plugins(deployment):
-    """Refuse a plug-in the project offers that this runtime does not (spec/deployment.md, "Keys")."""
-    if deployment.plugins is None:
-        raise NotStated("plugins", "the candidates")
-    for name in deployment.plugins:
-        if not offered(name):
-            raise ValueError(f"plug-in {name!r} is offered by the project but not by this runtime")

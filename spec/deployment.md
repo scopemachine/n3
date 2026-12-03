@@ -30,12 +30,11 @@ the results, in its bundles.
 | `needs.reaction_s` | number > 0 | how long a sustained change, or a recovery, may take to be confirmed | the alarm's window and hold (`defaults.md`, "Deriving settings") |
 | `[[inputs]]` | table per input | what the device senses | |
 | `inputs.name` | text, required, unique | the input's name | finding it |
-| `inputs.kind` | text, required | what it is (`photoresistor`, `camera`, ...) | provenance; which plug-ins can serve it |
+| `inputs.kind` | text, required | what it is (`photoresistor`, `camera`, ...) | provenance; a node type that reads it must match its kind and range |
 | `inputs.range` | [low, high], whole numbers, required | the raw readings it gives | checking the values below |
 | `inputs.rest` | [low, high] within `range` | readings at which the sensor rests and may stay constant while healthy (a photoresistor in the dark) | the stuck rule (`arithmetic.md` 12b) |
 | `inputs.stuck_after_s` | number > 0 | how long a constant reading, outside `rest`, means the sensor is stuck | the stuck rule |
 | `inputs.recording` | text: a path, from the file's folder | readings recorded on this sensor: one whole number within `range` per line; empty lines and lines starting with `#` skipped | what the nodes that read it are fitted on, unless their type says otherwise |
-| `plugins` | list of plug-in names (`front.md`, 1), unique | the fronts n³ may build nodes from, a project's own among them | the candidates (`derive.check_plugins`: refused when the runtime offers no version of one) |
 | `[[outputs]]` | table per output | the decisions the project wants | a reader per output |
 | `outputs.name` | text, required, unique | the name n³ hands the decision to the project under | finding it |
 | `outputs.classes` | list of 2 to 255 texts, required, unique | the decisions it can take | the reader's classes, in this order |
@@ -46,7 +45,7 @@ the results, in its bundles.
 | `[[feedback]]` | table per source of corrections | what corrects which output | how its reader learns |
 | `feedback.output` | text, required: a stated output | the output it corrects | |
 | `feedback.from` | text, required | the name n³ receives the corrections from the project under (a button) | |
-| `feedback.per_day` | number > 0 | about how many corrections a day are expected; never a promise | how the reader learns (not derived yet) |
+| `feedback.per_day` | number > 0 | about how many corrections a day are expected; never a promise | a reset's weight: the past a reset leaves weighs one day of presses (decisions 45 and 52; times `arithmetic.md` 16e and 16f's reset), carried into the generated header by a project's build tool |
 | `health.report` | text | the name n³ hands the health report to the project under | the report (`arithmetic.md`, 16g; its place on the wire not yet specified) |
 | `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | the nights of commissioning that set each node's baseline, against which the report measures severity (`arithmetic.md`, 16g; not derived yet) |
 | `[[devices]]` | table per device | which board senses and decides what, within what budget | where nodes and readers run |
@@ -64,8 +63,9 @@ the results, in its bundles.
 **Refused**, besides a key stated with the wrong type or out of range: a name stated twice among inputs, outputs or
 devices; an output while no input is stated (nothing could serve it); feedback for an output that is not stated; a
 device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
-none. A plug-in the runtime does not offer is refused by `derive.check_plugins`, which needs the runtime's registry. A
-node's name stated twice, or also an output's or a device's; a node on an input that is not stated; a type that is not
+none. A node whose front needs a plug-in the runtime does not offer is refused when its bundle is opened
+(`front.md`, 4). A node's name stated twice, or also an output's or a device's; a node on an input that is not
+stated; a type that is not
 `module:Class`. When a project is built (`n3.project`): a type that is not a node type, an instance whose type does
 not read its input's kind and range, a sample outside 0 to 255.
 
@@ -99,9 +99,10 @@ instance's `args`, and reads:
 | `experience(build)` | no | the readings it is fitted on, a sequence of whole numbers within the range; by default the input's recording (`build.recording()`) |
 
 `build` (`n3.v1.Build`) offers what a type may depend on: `tick_s`, the instance's `input` and `recording()`. A front
-is a `FrontV1`: until the operations of `docs/architecture.md`, 14.4 are specified, one stands for a registered
-plug-in and its parameters (`FrontV1.make` gives the front and its port segments); the leaky bank's is
-`n3_leaky_bank.LeakyBank(time_constants_s, jitter_s, tick_s)`.
+is a `FrontV1`: a graph of n³'s operations, traced by `FrontV1.make` (`spec/ops.md`); the leaky bank's is
+`n3.plugins.leaky_bank.LeakyBank(time_constants_s, jitter_s, tick_s)`. There is no list of fronts to offer
+(decision 52 removed the `plugins` key): a node type's front is the front, and a front a type makes by a plug-in of
+its own (`FrontV1.make`) needs a runtime that offers it, refused at bundle open.
 
 ## Reader types
 
@@ -121,18 +122,19 @@ node's `units`, and `standard_learning()`. A reader's rebase shift comes from `r
 
 ## Planned: the rest of the project's boundary
 
-Decision 31: a project states its boundary and n³ builds the inside: the nodes (fronts from the plug-ins offered), a
+Decision 31: a project states its boundary and n³ builds the inside: the nodes (fronts from their node types), a
 reader per output, the links, health and the membership; a project may design node types (above), and n³ derives
 the rest of each node, gives the parts their ids and wires them. Read today
-and not yet used to build anything: `feedback.per_day`, `health.report`, the devices' budgets other than `kept_bytes`, and the plug-ins (above). Still to come, each with
-the part of n³ that uses it:
+and not yet used to build anything: `health.report` and the devices' budgets other than `kept_bytes`. Still to come,
+each with the part of n³ that uses it:
 
-- the input kinds a plug-in can serve, and refusing an input that no offered plug-in takes (`front.md`, 7);
+- the input kinds a plug-in can serve, and refusing an input that no node type reads (`front.md`, 7);
 - outputs that are values or come on a period, not only classes decided on change, and outputs that act (their
   action changes what their own nodes sense next): that they act, their range, and feedback sources of a second kind,
   which say only which way the output erred (decisions 39 and 40);
-- feedback sources of a third kind, a reset: "forget what I taught you about this output" (decision 45), and what
-  `feedback.per_day` sets for it, the weight a class's past keeps after a reset;
+- feedback sources of a third kind, a reset: "forget what I taught you about this output" — the reset itself is
+  specified in `arithmetic.md` 16e and 16f (decisions 45 and 52), with `feedback.per_day` its weight; what remains
+  is naming its source in the file, for the device to call it;
 - refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
 - what `feedback.per_day` sets;
 - `health.mute`, `day` or `night` (decision 41): when a dead sensor is muted; unstated, n³ derives it from the
@@ -142,8 +144,6 @@ the part of n³ that uses it:
 The boundary as a whole, for one board (the keys above; the project's own keys left out):
 
 ```toml
-plugins = ["leaky-bank"]
-
 [[inputs]]
 name = "light"
 kind = "photoresistor"
@@ -189,7 +189,6 @@ The first project's file, abridged (light-habit `deployment.toml`):
 ```toml
 project = "light-habit"
 format = 0
-plugins = ["leaky-bank"]
 
 [board]
 target = "esp32s3"

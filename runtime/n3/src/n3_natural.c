@@ -250,3 +250,32 @@ int n3_reader_night(const n3_resolver_t *resolver, n3_resolver_state_t *state, c
     const int status = checked(resolver, state, natural, work);
     return status != N3_OK ? status : refit(resolver, state, natural, work);
 }
+
+int n3_reader_reset(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+                    n3_natural_work_t *work, uint32_t day)
+{
+    const int status = checked(resolver, state, natural, work);
+    size_t pairs;
+    uint8_t c;
+    uint16_t k;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (day == 0) {
+        return N3_ERR_ARGUMENT;
+    }
+    pairs = (size_t)natural->d * (natural->d + 1u) / 2u;
+    for (c = 0; c < natural->n_classes; c++) {
+        natural->count[c] = (uint32_t)n3_rdiv(natural->count[c], day);
+        for (k = 0; k < natural->d; k++) {
+            natural->sum[c][k] = n3_rdiv(natural->sum[c][k], day);
+        }
+        for (k = 0; k < pairs; k++) {
+            natural->gram[c][k] = n3_rdiv(natural->gram[c][k], day);
+        }
+    }
+    natural->counted = 1;
+    (void)refit(resolver, state, natural, work);
+    return 1;
+}

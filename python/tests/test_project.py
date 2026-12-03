@@ -41,7 +41,6 @@ RECORDINGS = {"light-window": recording(1), "light-lamp": recording(2)}
 BOUNDARY = """
 project = "t"
 format = 0
-plugins = ["graph"]
 [board]
 target = "esp32s3"
 tick_ms = 100

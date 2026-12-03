@@ -195,7 +195,6 @@ def build_project(path, recordings=None, day_ticks=None):
     """The deployment file at `path` -> a DeviceBuild per device, in the file's order. `recordings` (input name ->
     readings) stands in for inputs.recording, and `day_ticks` shortens the day, both for a simulation."""
     deployment, folder = load(path), Path(path).resolve().parent
-    derive.check_plugins(deployment)
     ids, devices = assign_ids(deployment), []
     for device in deployment.devices:
         nodes = tuple(_build_node(deployment, folder, n, ids[n.name], recordings)

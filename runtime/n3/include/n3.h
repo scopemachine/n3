@@ -605,6 +605,10 @@ int n3_resolver_unmute(const n3_resolver_t *resolver, n3_resolver_state_t *state
  * for a class it does not have. n3_resolver_wrong is a press saying "wrong" to an output of two classes. */
 int n3_resolver_correct(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t right);
 int n3_resolver_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state);
+/* A reset (arithmetic.md, 16e): scale the readout by 1/day, so the past weighs one day of presses (decisions 45
+ * and 52). Returns 1; day must be a whole number of presses per day, at least 1. A natural reader is reset with its
+ * statistics: n3_reader_reset. */
+int n3_resolver_reset(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint32_t day);
 
 /* --- natural: a reader refitted from the statistics it keeps (arithmetic.md, 16f) ------------------------------- */
 
@@ -642,6 +646,10 @@ int n3_reader_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state, n
 /* The night's refit: 1 when the readout was refitted, 0 when no class has rows or a bound did not hold (kept). */
 int n3_reader_night(const n3_resolver_t *resolver, n3_resolver_state_t *state, const n3_natural_t *natural,
                     n3_natural_work_t *work);
+/* A reset (arithmetic.md, 16f): scale every class's statistics by 1/day, make the weighing counted and refit at
+ * once (decisions 45 and 52). Returns 1; day must be a whole number of presses per day, at least 1. */
+int n3_reader_reset(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+                    n3_natural_work_t *work, uint32_t day);
 void n3_resolver_card(const n3_resolver_t *resolver, const n3_resolver_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
 /* --- health on the device: the nightly score, the report and the mute (arithmetic.md, 16g) ---------------------- */

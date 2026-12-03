@@ -21,7 +21,6 @@ from tests.helpers import light, on_runtime
 DEPLOYMENT = """
 project = "example"
 format = 0
-plugins = ["graph"]
 [board]
 target = "esp32s3"
 tick_ms = 100

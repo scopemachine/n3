@@ -1,6 +1,6 @@
 {
   "plugin": {
-    "name": "leaky-bank",
+    "name": "graph",
     "version": 1
   },
   "cases": [

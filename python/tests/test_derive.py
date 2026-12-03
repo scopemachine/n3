@@ -98,7 +98,7 @@ def test_an_input_that_states_no_stuck_time_or_rest_says_so():
 BOUNDARY = """
 project = "light-habit"
 format = 0
-plugins = ["conv"]
+plugins = ["graph"]
 
 [board]
 target = "esp32s3"
@@ -162,11 +162,12 @@ def test_the_rebase_shift_needs_the_stated_time_and_the_tick():
 
 def test_the_plugins_a_project_offers_must_be_in_the_runtime():
     check_plugins(parse(BOUNDARY))
-    check_plugins(parse(BOUNDARY.replace('plugins = ["conv"]', 'plugins = ["conv", "leaky-bank"]')))
     with pytest.raises(ValueError, match="random-features"):
-        check_plugins(parse(BOUNDARY.replace('plugins = ["conv"]', 'plugins = ["conv", "random-features"]')))
+        check_plugins(parse(BOUNDARY.replace('plugins = ["graph"]', 'plugins = ["graph", "random-features"]')))
+    with pytest.raises(ValueError, match="conv"):
+        check_plugins(parse(BOUNDARY.replace('plugins = ["graph"]', 'plugins = ["conv"]')))
     with pytest.raises(NotStated, match="plugins"):
-        check_plugins(parse(BOUNDARY.replace('plugins = ["conv"]\n', "")))
+        check_plugins(parse(BOUNDARY.replace('plugins = ["graph"]\n', "")))
 
 
 # --- health (arithmetic.md, 16g) ------------------------------------------------------------------------------------

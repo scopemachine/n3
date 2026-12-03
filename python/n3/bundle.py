@@ -44,6 +44,33 @@ class Bundle:
     shadow: Front = None
     resolver: ResolverPolicy = None
     learning: Learning = None
+    sampler: "Sampler" = None
+
+
+SAMPLES_MAX = 1 << 16
+
+
+@dataclass(frozen=True, eq=False)
+class Sampler:
+    """A node's sampler for a scalar input (bundle.md, 16): the front's input byte per reading, from `low` on."""
+    low: int
+    table: np.ndarray
+
+    def __post_init__(self):
+        table = np.asarray(self.table, np.uint8)
+        if table.ndim != 1 or not 1 <= len(table) <= SAMPLES_MAX:
+            raise ValueError(f"a sampler's table covers 1 to {SAMPLES_MAX:,} readings, not {table.size:,}")
+        object.__setattr__(self, "table", table)
+
+    def sample(self, reading):
+        """arithmetic.md, 16h: the reading clamped to the table's range."""
+        return int(self.table[min(max(int(reading), self.low), self.low + len(self.table) - 1) - self.low])
+
+    def __eq__(self, other):
+        return (isinstance(other, Sampler) and self.low == other.low
+                and np.array_equal(self.table, other.table))
+
+    __hash__ = None
 
 
 class _Reader(Cursor):
@@ -271,6 +298,23 @@ def _read_learning(r):
     return Learning(shift, step, kind)
 
 
+_SAMPLER = struct.Struct("<iI")
+
+
+def _write_sampler(sampler):
+    return _SAMPLER.pack(sampler.low, len(sampler.table)) + array_bytes(sampler.table, "u1")
+
+
+def _read_sampler(r):
+    low, n = r.take(_SAMPLER)
+    if not 1 <= n <= SAMPLES_MAX:
+        raise ValueError(f"bundle: a SAMPLER covers 1 to {SAMPLES_MAX:,} readings, not {n:,}")
+    table = r.array("u1", n)
+    if r.at != len(r.data):
+        raise ValueError("bundle: a SAMPLER of another length than its readings")
+    return Sampler(low, table)
+
+
 # name -> (tag, write, read), in tag order
 _SECTIONS = {"front": (1, _write_front, _read_front), "ports": (2, _write_ports, _read_ports),
              "receiver": (3, _write_listener, _read_listener), "head": (4, _write_head, _read_head),
@@ -278,7 +322,8 @@ _SECTIONS = {"front": (1, _write_front, _read_front), "ports": (2, _write_ports,
              "novelty": (7, _write_novelty, _read_novelty), "projections": (8, _write_projections, _read_projections),
              "peers": (9, _write_listener, _read_listener), "alarms": (10, _write_alarms, _read_alarms),
              "canaries": (11, _write_canaries, _read_canaries), "shadow": (12, _write_front, _read_front),
-             "resolver": (13, _write_resolver, _read_resolver), "learning": (14, _write_learning, _read_learning)}
+             "resolver": (13, _write_resolver, _read_resolver), "learning": (14, _write_learning, _read_learning),
+             "sampler": (15, _write_sampler, _read_sampler)}
 _BY_TAG = {tag: (name, read) for name, (tag, _, read) in _SECTIONS.items()}
 assert set(_SECTIONS) == {f.name for f in fields(Bundle)}
 
@@ -327,4 +372,133 @@ def read_bundle(data):
         _check_shadow(parts["front"], parts["shadow"])
     if parts.get("canaries") is not None and parts.get("head") is None:
         raise ValueError("bundle: canaries are read through a head, and this node has none (bundle.md, 5)")
+    if parts.get("sampler") is not None and parts.get("front") is not None \
+            and tuple(parts["front"].declared.input_shape) != (1, 1, 1):
+        raise ValueError("bundle: a SAMPLER needs a front that reads 1 x 1 x 1 bytes (bundle.md, 16)")
     return Bundle(**parts)
+
+
+# --- a device bundle (bundle.md, 17) ---------------------------------------------------------------------------------
+
+DEVICE_TAG, PART_TAG = 16, 32
+NAME_BYTES, MAX_PARTS, MAX_NAMES = 32, 13, 16
+_DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBB2xII"), struct.Struct("<BBBx"), struct.Struct("<B3x")
+_KINDS = {"node": 1, "reader": 2}
+
+
+@dataclass(frozen=True)
+class DevicePart:
+    kind: str                       # "node" or "reader"
+    sender_id: int
+    index: int                      # a node's input, a reader's output, in the DEVICE section's order
+    bundle: bytes
+
+
+@dataclass(frozen=True)
+class DeviceBundle:
+    device_id: int
+    tick_us: int
+    day_ticks: int
+    commissioning_nights: int       # 0: no health
+    parts: tuple                    # DevicePart, in ascending sender id
+    inputs: tuple                   # names
+    outputs: tuple
+    feedback: tuple                 # (name, the index of the output it corrects)
+
+
+def _name(text):
+    data = text.encode()
+    if len(data) > NAME_BYTES:
+        raise ValueError(f"a name is at most 31 bytes, not {text!r}")
+    return data + bytes(NAME_BYTES - len(data))
+
+
+def write_device_bundle(device):
+    """Laid out as given: read_device_bundle is what refuses a device that cannot run."""
+    head = _DEVICE.pack(device.device_id, len(device.parts), len(device.inputs), len(device.outputs),
+                        len(device.feedback), device.commissioning_nights, device.tick_us, device.day_ticks)
+    payload = (head + b"".join(_PART.pack(_KINDS[p.kind], p.sender_id, p.index) for p in device.parts)
+               + b"".join(_name(n) for n in (*device.inputs, *device.outputs))
+               + b"".join(_name(n) + _FEEDBACK.pack(output) for n, output in device.feedback))
+    sections = [(DEVICE_TAG, payload)] + [(PART_TAG + k, p.bundle) for k, p in enumerate(device.parts)]
+    out = _CONTAINER.pack(MAGIC, FORMAT_VERSION, len(sections))
+    for tag, data in sections:
+        out += _SECTION.pack(tag, 0, len(data)) + pad(data)
+    return out
+
+
+def _read_name(r):
+    data = bytes(r.take(struct.Struct(f"{NAME_BYTES}s"))[0])
+    text = data.rstrip(b"\0")
+    if not 1 <= len(text) <= NAME_BYTES - 1 or any(data[len(text):]) or b"\0" in text:
+        raise ValueError(f"device bundle: a name is 1 to 31 bytes, then zeros to 32, not {data!r}")
+    return text.decode()
+
+
+def _distinct(names, what):
+    for name in names:
+        if names.count(name) > 1:
+            raise ValueError(f"device bundle: {what} {name!r} is named twice")
+
+
+def is_device_bundle(data):
+    """True for a bundle with a DEVICE section, which read_device_bundle then checks whole."""
+    return DEVICE_TAG in _payloads(data)
+
+
+def read_device_bundle(data):
+    """bytes -> DeviceBundle. Raises ValueError for a device bundle that cannot run (bundle.md, 17)."""
+    payloads = _payloads(data)
+    if DEVICE_TAG not in payloads:
+        raise ValueError("not a device bundle: no DEVICE section")
+    r = Cursor(payloads[DEVICE_TAG])
+    device_id, n_parts, n_inputs, n_outputs, n_feedback, nights, tick_us, day = r.take(_DEVICE)
+    if not 1 <= n_parts <= MAX_PARTS or not 1 <= n_inputs <= MAX_NAMES or n_outputs > MAX_NAMES \
+            or n_feedback > MAX_NAMES:
+        raise ValueError("device bundle: 1 to 13 parts, 1 to 16 inputs, at most 16 outputs and feedback sources")
+    if tick_us < 1 or day < 2:
+        raise ValueError(f"device bundle: a tick of at least 1 us and a day of at least 2 ticks, not {tick_us}, {day}")
+    rows = [r.take(_PART) for _ in range(n_parts)]
+    inputs = tuple(_read_name(r) for _ in range(n_inputs))
+    outputs = tuple(_read_name(r) for _ in range(n_outputs))
+    feedback = tuple((_read_name(r), r.take(_FEEDBACK)[0]) for _ in range(n_feedback))
+    if r.at != len(r.data):
+        raise ValueError("device bundle: a DEVICE section of another length than its counts")
+    _distinct(list(inputs), "input")
+    _distinct(list(outputs), "output")
+    _distinct([name for name, _ in feedback], "feedback source")
+    for name, output in feedback:
+        if output >= n_outputs:
+            raise ValueError(f"device bundle: feedback {name!r} corrects output {output}, of {n_outputs} outputs")
+    parts, kinds = [], {v: k for k, v in _KINDS.items()}
+    for k, (kind, sender, index) in enumerate(rows):
+        if kind not in kinds or index >= (n_inputs if kind == 1 else n_outputs):
+            raise ValueError(f"device bundle: part {k} has kind {kind} and index {index}")
+        if (parts and sender <= parts[-1].sender_id) or sender == device_id:
+            raise ValueError("device bundle: parts in ascending sender id, none the device's")
+        if PART_TAG + k not in payloads:
+            raise ValueError(f"device bundle: PART {k} is missing")
+        part = DevicePart(kinds[kind], sender, index, bytes(payloads[PART_TAG + k]))
+        _check_part(part)
+        parts.append(part)
+    for o, name in enumerate(outputs):
+        deciding = [p for p in parts if p.kind == "reader" and p.index == o]
+        if len(deciding) != 1:
+            raise ValueError(f"device bundle: output {name!r} is decided by {len(deciding)} readers, not 1")
+    return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback)
+
+
+def _check_part(part):
+    bundle = read_bundle(part.bundle)
+    if part.kind == "node":
+        if bundle.policy is None or bundle.front is None:
+            raise ValueError(f"device bundle: part {part.sender_id} is not a node bundle")
+        if bundle.sampler is None:
+            raise ValueError(f"device bundle: node {part.sender_id} has no SAMPLER section")
+        sender = bundle.policy.sender_id
+    else:
+        if bundle.resolver is None or bundle.receiver is None:
+            raise ValueError(f"device bundle: part {part.sender_id} is not a resolver bundle")
+        sender = bundle.resolver.sender_id
+    if sender != part.sender_id:
+        raise ValueError(f"device bundle: part {part.sender_id}'s bundle is sender {sender}'s")

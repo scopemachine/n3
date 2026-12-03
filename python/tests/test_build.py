@@ -4,25 +4,24 @@ import pytest
 
 from n3.alarm import AlarmParams
 from n3.build import health_settings, natural_bytes, node_parts, reader_parts
+from n3.runtime import Device
 from n3.calibration import table_of
 from n3.deployment import NotStated, parse
-from n3.device import Device
 from n3.derive import alarm_for_reaction
-from n3.front import make_front
 from n3.node import build_node
 from n3.plugins import leaky_bank
 from n3.policy import DEFAULT_HEARTBEAT_TICKS
 from n3.reader import Learning
-from n3.resolver import NO_DECISION, Resolver
-from n3.resolver import from_bundle as reader_from_bundle
-from n3.resolver import to_bundle as reader_to_bundle
-from n3.runtime import NO_CLASS, NodeRuntime, from_bundle, to_bundle
-from tests.helpers import light
+from n3.runtime import NO_DECISION
+from n3.parts import resolver_from_bundle as reader_from_bundle
+from n3.parts import resolver_to_bundle as reader_to_bundle
+from n3.parts import NO_CLASS
+from tests.helpers import light, on_runtime
 
 DEPLOYMENT = """
 project = "example"
 format = 0
-plugins = ["leaky-bank"]
+plugins = ["graph"]
 [board]
 target = "esp32s3"
 tick_ms = 100
@@ -43,9 +42,9 @@ def to_input(reading):
 
 
 def light_node():
-    bank = make_front(leaky_bank.LEAKY_BANK, leaky_bank.probe_bank(0.1))
+    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.probe_bank(0.1)).make()
     experience = light(1500, seed=11)
-    return build_node(bank, leaky_bank.port_segments(bank), experience), experience
+    return build_node(bank, segments, experience), experience
 
 
 def test_a_node_needs_the_reaction_time_or_an_alarm_chosen_knowingly():
@@ -61,7 +60,7 @@ def test_the_node_has_no_head_and_takes_its_stuck_rule_and_rhythm_from_the_file(
     policy = parts.policy
     assert (policy.sender_id, policy.stuck_ticks, policy.rest_low, policy.rest_high) == (4, 3000, 0, 0)  # 300 s of 0.1 s
     assert policy.period_tenths == round(policy.heartbeat_ticks * 0.1 * 10)                             # the card's period
-    runtime = NodeRuntime(from_bundle(to_bundle(parts)))
+    runtime = on_runtime(parts)
     assert {runtime.step(x).cls for x in light(50, seed=12)} == {NO_CLASS}
 
 
@@ -70,7 +69,7 @@ def test_a_stated_reaction_time_sets_the_alarms_window_and_hold():
     stated = parse(DEPLOYMENT + "[needs]\nreaction_s = 30\n")
     parts = node_parts(stated, "light", node, experience, to_input, sender_id=4)
     chosen = node_parts(parse(DEPLOYMENT), "light", node, experience, to_input, sender_id=4, alarm=AlarmParams())
-    runtime = NodeRuntime(chosen)
+    runtime = on_runtime(chosen)
     sends = sum(runtime.step(x).sent > 0 for x in experience)
     expected, _ = alarm_for_reaction(AlarmParams(), sends / (len(experience) * 0.1), 30)
     assert all((a.window, a.hold, a.k_sd, a.calibrate) == (expected.window, expected.hold, expected.k_sd,
@@ -165,8 +164,8 @@ def test_a_reader_built_so_learns_on_when_dim_from_presses_on_its_nodes_device()
     tick in ten; it follows within a few."""
     node = built_node()
     deployment = parse(READERS.replace("rebase_s = 25.6", "rebase_s = 0"))
-    reader = Resolver(reader_parts(deployment, "led", [node], sender_id=21, step=256))
-    device = Device(40, nodes=[NodeRuntime(node)], resolvers=[reader])
+    reader = on_runtime(reader_parts(deployment, "led", [node], sender_id=21, step=256))
+    device = Device(40, nodes=[on_runtime(node)], resolvers=[reader])
     stream, rng, decisions, presses = light(1600, seed=21), np.random.default_rng(0), [], 0
     wish = (stream[:, 0, 0] < 120).astype(int)
     for t, x in enumerate(stream):

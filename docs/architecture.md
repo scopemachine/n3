@@ -122,8 +122,9 @@ seconds, never ticks; what is not stated is absent, never defaulted; n³ reads o
 | **devices**: which board has which inputs, outputs and feedback | board A: light, LED 1, LED 2, two buttons | where nodes and readers run |
 | **plug-ins** offered | `leaky-bank`, `random-features` | the fronts n³ may build and grow from |
 
-A project does not design nodes, wire them or train them. It may offer a plug-in of its own (an encoder trained on its
-data, say) as one more front; n³ treats it as any other. The keys not built yet (outputs that act, sources of the
+A project may design node types (section 14): what a node reads, its sampler and its front, from plug-ins. n³
+derives everything after the units, gives the parts their ids and wires them. A project may offer a plug-in of its
+own (an encoder trained on its data, say) as one more front; n³ treats it as any other. The keys not built yet (outputs that act, sources of the
 side, `health.mute`) are listed in `spec/deployment.md`, "Planned".
 
 ## 4. Where learning lives
@@ -188,7 +189,8 @@ flowchart LR
 ### 5.2 The front contract
 
 A node's front is a sampler and an encoder, both plug-ins under one contract (decisions 30 and 32, `spec/front.md`);
-n³ ships a standard set under the same contract and holds no kind in its own source.
+n³ ships one front plug-in under that contract, `graph` (decision 51, section 14.4), and holds no kind in its own
+source.
 
 **A plug-in declares:** its identity (a name, a version, and the hash of its parameters: a published front is a
 contract, same identity, same behaviour); what it takes (an input kind, such as a scalar stream, a vector, an image or
@@ -207,10 +209,13 @@ front until it changes front (decision 33); the worst tick is measured with the 
 state are **opaque**: n³ versions, signs, stores and rolls them back without reading them.
 
 In the bundle a front is a generic header (identity, ports, sizes, cost) and an opaque blob; a runtime that lacks the
-plug-in refuses the bundle, naming it. In C a plug-in is a table of functions linked in, and a runtime offers its set
-when it opens a node; in Python a registration call. No plug-in needs a change to n³.
+plug-in refuses the bundle, naming it. Section 14 turns this into a graph of n³'s operations, which every runtime
+runs, with outside C kept as an operation plug-in for operations outside the set (decision 51). In C an operation
+plug-in is a table of functions against `n3.h` alone, offered to the runtime beside n³'s set when it opens a node
+(`n3.runtime.offer`); in Python a registration call. No plug-in needs a change to n³.
 
-**The standard set** (all settled as worth having, none as best everywhere: `genomes`, `scaling`):
+**The standard fronts** (all settled as worth having, none as best everywhere: `genomes`, `scaling`), each a graph
+of the operations (14.4) rather than a C plug-in since decision 51:
 
 | Plug-in | Front | Trained | `propose` |
 | --- | --- | --- | --- |
@@ -665,3 +670,244 @@ registries such as TensorFlow Lite Micro's, fault detection and isolation by ana
 computing and extreme learning machines, the mushroom body and the cerebellum as fixed expansions with plastic
 readouts, complementary learning systems, neural superposition (Kirschfeld 1967), the Hassenstein-Reichardt motion
 detector.
+
+## 14. The engine: a project's files, the build, the device
+
+**In plain words.** A game engine lets a team describe a game in files (scenes, assets, scripts against the engine's
+classes), builds them into a package and runs that package on any machine, while the team's own code only connects the
+controls. n³ does the same for local adaptive systems. A project describes its node types as Python classes and its
+wiring in one file; `n3 build` turns them into bundles; one runtime runs them on any board; the project's firmware
+connects sensors, outputs and buttons to names and lets n³ keep time. This section is the design (decision 47); each
+part becomes spec as it is built.
+
+### 14.1 Who owns what
+
+| Part | What it holds | Written in |
+| --- | --- | --- |
+| a project's Python modules | node types: what a node reads, its sampler, its front, what it is fitted on | Python, run at build time only |
+| a plug-in | fronts and samplers (`FrontV1`, `SamplerV1`) composed of n³'s operations | Python, run at build time only |
+| a project's reader types | how an output's reader is set up (`ReaderV1`): what it hears, how it learns | Python, run at build time only |
+| a project's `n3.toml` | the boundary (section 3) and the wiring: which node instances read which input, on which device | TOML |
+| a project's firmware | a reading per input, an action per output, a press per feedback source; then n³'s device loop | the project's language |
+| n³ | the operations (`OpsV1`), everything after the units, the build, the runtime, the device loop | C, reached from other languages through bindings |
+
+A node type is the project's design (decision 23); its codes, calibration, alarms, send policy, sender id and
+heartbeat are n³'s, derived (decision 31). Nothing in a node type runs on a device: it describes, `n3 build` compiles,
+`n3 inspect` shows what came out.
+
+### 14.2 A project's files
+
+```
+my-project/
+  n3.toml                 the deployment file (spec/deployment.md), with node instances
+  nodes/light.py          node types, and any helpers beside them
+  recordings/             what node types are fitted on
+  main/                   the firmware: wiring only
+```
+
+Node types live in ordinary Python modules, in any folder the project chooses. n³ finds nothing by looking: `n3.toml`
+names each instance's type as `module:Class`, and `n3 build` loads only those, with the project's folder on the Python
+path. Helpers are imported as usual, and a project's tests import its node types as any other code.
+
+### 14.3 A node type: `NodeV1`
+
+The base classes carry the version of the contract they implement, as the vector sets do (`node_v1`). Until v1 is
+frozen (decision 19), `V1` is the contract as it stands; once frozen, a `V2` may appear beside it and V1 node types
+keep their meaning.
+
+```python
+from math import log2
+from n3.v1 import NodeV1, Reading
+from n3_leaky_bank import LeakyBank
+
+class LightLevel(NodeV1):
+    """The light's level and its changes, from a photoresistor."""
+
+    reads = Reading(kind="photoresistor", range=(0, 4095))
+
+    def __init__(self, time_constants_s, jitter_s=(), knee=None):
+        self.time_constants_s, self.jitter_s, self.knee = time_constants_s, jitter_s, knee
+
+    def sample(self, reading):
+        if self.knee is None:
+            return reading * 255 // 4095
+        return round(255 * log2(1 + reading / self.knee) / log2(1 + 4095 / self.knee))
+
+    def front(self, build):
+        return LeakyBank(self.time_constants_s, self.jitter_s, tick_s=build.tick_s)
+```
+
+| Member | Required | What it gives |
+| --- | --- | --- |
+| `reads` | yes | the input it accepts: a kind and a range; `n3 build` refuses an instance on an input of another kind or range |
+| `sample(reading)` | yes, for a scalar input | the front's input byte for one reading; n³ tabulates it over the whole range into a table sampler, so any Python function can be a node's encoding and the device runs one integer lookup |
+| `sampler(build)` | instead of `sample`, for frames | a `SamplerV1` (a crop, a channel, a frame difference) |
+| `front(build)` | yes | a `FrontV1` with its parameters |
+| `experience(build)` | no | what the node is fitted on; by default the recordings of its input, sampled |
+| `train(build)` | no | for a front trained on the host (conv): returns the trained front |
+
+The sampler belongs to the node: the node's codes and calibration are fitted on sampled readings, so a node is built
+from one kind of data, and the bundle describes it from the reading on. What varies from one project or sensor to
+another (a range, a knee, a scale) is a node type's parameter. The firmware's part ends at a reading within the range
+`n3.toml` states.
+
+### 14.3b A reader type: `ReaderV1`
+
+A reader decides one output (section 6). n³ builds one per output; a project may give an output a reader type of its
+own, to try another way of reading, as it gives a node a node type. A reader type is a class inheriting `ReaderV1`;
+every member is optional, and a type that overrides none is n³'s standard reader (decision 36: natural where its
+device keeps bytes, corrections alone where it keeps none).
+
+```python
+from n3.v1 import ReaderV1
+
+class SlowViews(ReaderV1):
+    """Decides from the slower views only."""
+
+    def hears(self, build):
+        return [name for name in build.nodes if name.endswith("-slow")]
+```
+
+| Member | What it gives | By default |
+| --- | --- | --- |
+| `hears(build)` | the names of the nodes it reads, each a group of its own, among its device's | every node on its device |
+| `learning(build)` | how it learns: `Natural(rebase_s)` or `Corrections(step, rebase_s)` | from `kept_bytes`, `outputs.rebase_s` and `outputs.step` |
+| `readout(build)` | its readout before any feedback: weights (features × classes) and biases | empty |
+
+`build` offers `tick_s`, the output's name and classes, its device's nodes by name, each node's units, and n³'s own
+choice of learning (`standard_learning()`). In `n3.toml` an output names
+its type and arguments (`reader = "readers.light:SlowViews"`, `reader_args = {...}`). A reader type configures a reader
+whose rule the runtime has (`spec/arithmetic.md`, 16e and 16f). A new way of reading is tried first where only Python
+runs it (the simulation, the demo); once an experiment shows it pays, its rule enters the spec in integers and the
+runtimes, and reader types can name it.
+
+### 14.4 Fronts and samplers: `FrontV1`, `SamplerV1`, and the operations
+
+A plug-in is a Python class whose `build` composes n³'s operations; `n3 build` traces it into a graph, and the graph,
+with its constants, goes into the bundle as data. The C runtime implements each operation once and runs any graph; a
+new front needs no C.
+
+```python
+from n3.v1 import FrontV1, ops
+
+class LeakyBank(FrontV1):
+    name, version = "leaky-bank", 1
+
+    def __init__(self, time_constants_s, jitter_s=(), tick_s=0.1):
+        self.shifts = [shift_for(t, tick_s) for t in time_constants_s]
+        self.jitter_shifts = [shift_for(t, tick_s) for t in jitter_s]
+
+    def build(self, x):
+        x = ops.scale(x, 8)                                        # fixed point, 8 fractional bits
+        means = [ops.leaky(x, shift=s, start="input") for s in self.shifts]
+        d = ops.absdiff(x, means[0])
+        jitter = [ops.leaky(d, shift=t, start="zero") for t in self.jitter_shifts]
+        change = [ops.positive(ops.sub(means[0], m)) for m in means[1:]] + \
+                 [ops.positive(ops.sub(m, means[0])) for m in means[1:]]
+        ports = {"level": means[0], "change": ops.concat(change)}
+        return ports | ({"jitter": ops.concat(jitter)} if jitter else {})
+```
+
+The ports are the returned names, in order. The front's identity is its name, its version and the SHA-256 of its graph
+and constants (decision 32 unchanged in substance).
+
+**`OpsV1`, the operation set.** Each operation is an integer rule in `spec/arithmetic.md`, with its range rule (the
+range of its output from its inputs' ranges), its state and scratch bytes, its cost and its own vectors. A first set,
+from what the standard plug-ins need:
+
+| Operation | Rule | State |
+| --- | --- | --- |
+| `table` | a reading (uint16) looked up in a table of bytes: the scalar sampler | none |
+| `scale`, `sub`, `absdiff`, `positive`, `concat` | shift left; difference; absolute difference; max(0, x); join | none |
+| `leaky(shift, start)` | `m += (x − m) >> s`, starting at the first input or at 0 | one int32 per unit |
+| `conv2d` | conv's rule (`plugins/n3_conv/conv.md`, 2): int8 weights per channel, int32 accumulator, `mbqm`, fused ReLU | none |
+| `maxpool2`, `centre`, `sum_space`, `flatten` | 2 × 2 max pool; `q − zero_point`; a channel summed over space; row-major flattening | none |
+
+Because a graph is made of known operations, n³ derives what a plug-in declares today (input shape, ports and their
+largest values, scratch, state, cost) and checks every accumulator's bound from the ranges, instead of trusting the
+declarations and checking the outputs. The test of the set: conv and the leaky bank, written as graphs, reproduce
+`conv_v1` and `leaky_bank_v1` bit for bit.
+
+**Versions.** The operation set has a version of its own, apart from the contracts of node, front and reader types,
+as ONNX's operator sets are apart from its model format: a set only grows (a new operation, or a changed rule as a new
+operation), a graph names the set version it needs, and a runtime states the highest it runs and refuses a graph that
+needs more. `OpsV1` is the first set; a node type written against `NodeV1` keeps its meaning whichever set its front's
+graph uses.
+
+**The escape hatch.** An operation outside the set is an **operation plug-in** (decision 51): outside C code against
+`n3.h` alone, under the plug-in contract of `spec/front.md` (8), offered to the runtime beside n³'s set, which a
+runtime that lacks it refuses. A new kind of computation needs C once; a new front never does.
+
+### 14.5 `n3.toml`
+
+The deployment file (section 3, `spec/deployment.md`) keeps its keys and gains the node instances:
+
+```toml
+[[nodes]]
+name = "window-quick"
+type = "nodes.light:LightLevel"
+input = "light-window"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+```
+
+An output may name a reader type the same way (`reader`, `reader_args`; 14.3b). An instance names its type
+(`module:Class`), the input it reads and the arguments its type takes; its device is its
+input's. n³ assigns sender ids, on each device the nodes first and then the readers, in the file's order. An input
+with no instance is left to n³, to fill from the node types offered, once membership (7.2) builds nodes on its own.
+
+### 14.6 The build and the device bundle
+
+`n3 build` reads `n3.toml`, loads each instance's type, samples and fits it (section 5), builds a reader per output
+(section 6) and the device's health (7.1), and writes **one bundle per device**: its parts (nodes and readers) and a
+DEVICE section with what the device loop needs (the tick, the hosted senders, each input's, output's and feedback
+source's name and the parts they reach, health's day and commissioning). One file to embed in a firmware, opened in
+place. `n3 inspect` shows it, and `n3 check` replays a project's own recordings through it on any runtime.
+
+### 14.7 The device API
+
+The device loop that each firmware used to write (light-habit's `habit.c`: opening the bundles, the order of a tick,
+the Rhythm Machine, delivery between parts, nights) is n³'s (`spec/arithmetic.md`, 16h). In C, with every buffer the
+caller's:
+
+```c
+static n3_device_t board;                           /* the states of every part, at fixed limits */
+static n3_device_kept_t kept;                       /* the natural readers' statistics: the device's kept bytes */
+n3_device_open(&board, board_n3b, board_n3b_len, &n3_standard_plugins, &kept);
+n3_device_input(&board, "light-window", read_window, NULL);      /* int32_t read(void *context) */
+n3_device_output(&board, "night-light", show_night_light, NULL); /* void act(void *context, uint8_t decision) */
+button_1 = n3_device_feedback(&board, "button-1");  /* a handle; n3_device_wrong(&board, button_1) from any task */
+n3_device_run(&board, log_tick, NULL);              /* ticks, heartbeats and nights on n³'s FreeRTOS port */
+```
+
+Names are resolved once, when the firmware wires them; a tick takes the presses since the last one, runs the night
+when the day is over, reads each input once, samples it for each node, runs the parts in their order and calls each
+output on a change. `n3_device_tick(&board, &report)` runs one tick for a firmware that keeps its own loop, and the
+report says what the tick did (decisions, cards, frames, the night's health), for a log or a radio. Python offers the
+same through the binding (`n3.runtime.DeviceLoop`), and so will any
+other language's binding.
+
+### 14.8 The demo board, as a project
+
+The demo (`tools/demo.py`) is the worked example: `tools/demo/n3.toml` (the boundary and four instances: each light
+sensor read by a quick and a slow `LightLevel`) and `tools/demo/nodes/light.py` (its node type, a linear sample and a
+leaky bank). Its bundles equal those it once built by hand, byte for byte with the same ids. Its firmware of about
+twenty lines is light-habit's to adopt, last.
+
+### 14.9 Order and what stays open
+
+1. `NodeV1`, instances in `n3.toml`, `n3 build` from them, today's plug-ins wrapped as `FrontV1` classes: the demo
+   built from files (done).
+2. The device bundle, the device loop and the table sampler for scalar inputs, in C and through the binding (done);
+   light-habit's firmware reduced to its wiring, in its own repository.
+3. `ReaderV1` (14.3b): reader types that configure today's reader rules, named by the outputs in `n3.toml` (done).
+4. `OpsV1` and graphs (decisions 50 and 51): conv and the leaky bank rewritten as `FrontV1` graphs, the FRONT
+   section carries the graph, and the C plug-ins become operations; `graph` is the one front n³ ships, and an
+   operation outside the set stays possible as an operation plug-in (14.4). Done.
+5. A sampler for frames (a crop, a channel, a frame difference), from the operations.
+6. Retiring the Python runtime: done (decision 49). The binding carries every vector set, the demo and the
+   simulation; `n3.runtime` is the public face, `n3._native` the private C loading, `n3.parts` the bundle parts.
+
+A node built this way has no head, so no canaries (decision 48): nothing changes its front on the device, and health
+watches its sensor. The guard returns, its canaries recording codes, with growth (7.2).
+
+Open: how a node type's `train` records its provenance (the data, the seed).

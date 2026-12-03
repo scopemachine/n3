@@ -1,10 +1,12 @@
 # n³ front contract (v0, draft)
 
-Status: draft 3 (29 Nov 2026), decisions 30, 32 and 33; state between steps (section 6). A node's **front** turns what
-it senses into **units**; everything from the units on is n³'s (`arithmetic.md`, 5 onward). A front is a **plug-in**:
-anyone can write one, and a runtime runs it once it is registered, with no change to n³. n³ holds no front in its own
-rules; the plug-ins it ships (conv, the leaky bank, and later random features) are registered like any other, each with
-its rule under `spec/plugins/` and its vectors under `spec/vectors/` (conv: `conv_v1`).
+Status: draft 4 (3 Dec 2026), decisions 30, 32, 33 and 51; state between steps (section 6). A node's **front** turns
+what it senses into **units**; everything from the units on is n³'s (`arithmetic.md`, 5 onward). A front is a
+**plug-in**: anyone can write one, and a runtime runs it once it is registered, with no change to n³. n³ holds no
+front in its own rules; the front it ships is `graph` (spec/ops.md), and any other front is an **operation plug-in**,
+outside C code against `n3.h` alone, offered to the runtime through `n3.runtime.offer` (section 8). The fronts n³'s
+projects build, conv and the leaky bank, are graphs of its operations, built by their Python packages and documented
+in their own folders under `plugins/`, their rule countersigning the graph in `spec/ops.md` terms.
 
 A front is a **sampler** and then an **encoder**: the sampler turns the sensor's bytes into the view the node sees (a
 crop, one colour channel, a frame difference), the encoder turns the view into units, and the two are chosen
@@ -63,7 +65,7 @@ The declarations follow from the parameters alone: the same blob always declares
 | --- | --- | --- |
 | a bundle is opened | the FRONT section's header (`bundle.md`, 2) names a registered plug-in and version | refused as unsupported, naming the plug-in |
 | a bundle is opened | the SHA-256 of the blob equals the header's | refused as damaged |
-| a bundle is opened | the plug-in opens the blob, and its declarations equal the header's (input shape, ports, scratch bytes, cost, state bytes) | refused as damaged |
+| a bundle is opened | the plug-in opens the blob, and its declarations equal the header's (input shape, ports, scratch bytes, cost, state bytes); for `graph`, n³ checks each stated value's shape, range, storage, scratch and state offsets against its own derivation (`ops.md`, 5) instead of trusting declarations | refused as damaged |
 | a bundle is opened | every declared port, and the state, fits the runtime's limits (units, ports, state bytes) | refused as unsupported |
 | a bundle is opened | a plug-in that declares state bytes provides `start` | refused as unsupported |
 | every step | every unit lies within its port's declared range | an error for that step, never a crash: the step changes nothing else, and the node's card flags the front in use until the node changes front (`protocol.md`, 5) |
@@ -115,3 +117,11 @@ The input kinds a deployment names (`deployment.md`: which plug-ins can serve an
 to the shadow when the plug-in declares that its state means the same under both parameters (a leaky bank's means
 are means of the same input); at a boot, the state restored from flash within the device's `kept_bytes` when the
 front is the same. Additive: a declaration and a rule, no change to the state's layout.
+
+## 8. Operation plug-ins
+
+An operation the set cannot say stays possible as an **operation plug-in**: outside C code against `n3.h` alone,
+offered to the runtime through `n3.runtime.offer` (`n3_plugins_t` beside n³'s). It provides `open`, `start` and
+`step` exactly as section 3 states; n³ runs it through the same checks (section 4) and the same conformance
+(section 5). n³ ships none and keeps no C plug-in sources: a project that needs an operation builds it as an outside
+one, against `n3.h`, and offers it when it opens its nodes.

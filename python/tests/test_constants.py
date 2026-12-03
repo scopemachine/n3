@@ -6,36 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from n3 import conformance, health, reader
+from n3 import conformance, reader
 
-C = Path(__file__).resolve().parents[2] / "c"
+C = Path(__file__).resolve().parents[2] / "runtime"
 
 # (C file, C name, Python value)
 PAIRS = [
-    ("n3/src/n3_resolver.c", "W_MAX", reader.W_MAX),
-    ("n3/src/n3_resolver.c", "TARGET", reader.T),
-    ("n3/src/n3_resolver.c", "X_BIAS", reader.X_BIAS),
-    ("n3/src/n3_resolver.c", "D_MIN", reader.D_MIN),
-    ("n3/src/n3_resolver.c", "X_LIMIT", reader.X_LIMIT),
-    ("n3/src/n3_resolver.c", "START_SCALE", 1 << reader.START_SHIFT),
     ("n3/src/n3_resolver.c", "STEP_FULL", reader.STEP_FULL),
     ("n3/src/n3_resolver.c", "SHIFT_MAX", reader.SHIFT_MAX),
-    ("n3/src/n3_resolver.c", "NATURAL_FEATURES", reader.NATURAL_FEATURES),
-    ("n3/src/n3_natural.c", "X_BIAS", reader.X_BIAS),
-    ("n3/src/n3_natural.c", "W_MAX", reader.W_MAX),
-    ("n3/src/n3_natural.c", "B_MAX", reader.B_MAX),
-    ("n3/src/n3_natural.c", "RIDGE", reader.P),
-    ("n3/src/n3_natural.c", "Q", reader.Q),
-    ("n3/src/n3_natural.c", "L_LIMIT", reader.L_LIMIT),
-    ("n3/src/n3_natural.c", "N_MAX", reader.N_MAX),
-    ("n3/src/n3_health.c", "PRUNE", health.PRUNE),
-    ("n3/src/n3_health.c", "GROW", health.GROW),
-    ("n3/src/n3_health.c", "N_MIN", health.N_MIN),
-    ("n3/src/n3_health.c", "N_LIMIT", health.N_LIMIT),
-    ("n3/src/n3_health.c", "RIDGE", health.R),
-    ("n3/src/n3_health.c", "L_LIMIT", health.L_LIMIT),
-    ("n3/src/n3_health.c", "Z_LIMIT", health.Z_LIMIT),
-    ("n3/src/n3_health.c", "RELATIONS", health.RELATIONS),
     ("n3/include/n3.h", "N3_HEALTH_FLAGGED", conformance.FLAGGED),
     ("n3/include/n3.h", "N3_HEALTH_DAMAGED", conformance.DAMAGED),
     ("n3/include/n3.h", "N3_HEALTH_MUTED", conformance.MUTED),

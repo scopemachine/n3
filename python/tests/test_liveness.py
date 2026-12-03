@@ -1,5 +1,5 @@
-"""arithmetic.md section 15: phi accrual on a learnt rhythm, and suspicions grouped by link."""
-from n3.liveness import Liveness
+"""arithmetic.md section 15: phi accrual on a learnt rhythm, and suspicions grouped by link, on the runtime."""
+from n3.runtime import Liveness
 
 PERIOD = 2000
 
@@ -81,21 +81,6 @@ def test_a_neighbour_without_a_known_period_is_quiet_only_once_it_is_suspected_i
     assert not live.link_alarm(0, now)                       # 1.9 s quiet > 3 x 600 ms, yet within its rhythm
     assert not live.suspected(2, last + 4586) and not live.link_alarm(0, last + 4586)     # 1957 / 256 * 600 = 4586.7
     assert live.suspected(2, last + 4587) and live.link_alarm(0, last + 4587)           # now it is quiet: 1 of 2
-
-
-def test_phi_is_a_setting_of_its_own():
-    live = Liveness([0], factor_q8=2 * 1957)                 # twice Φ: twice the silence before suspicion
-    last = beating(live, 0, 11)
-    assert not live.suspected(0, last + 30578) and live.suspected(0, last + 30579)
-
-
-def test_the_quiet_multiple_is_a_setting_of_its_own():
-    def link_alarm(quiet_periods):
-        live = Liveness([0, 0], quiet_periods=quiet_periods)
-        beating(live, 0, 11, card=20)
-        beating(live, 1, 11, card=20)                        # both stop at 20 s
-        return live.link_alarm(0, 20000 + 15290 + 1)         # sender 0 suspected; sender 1 silent 7.6 periods
-    assert link_alarm(3) and not link_alarm(8)
 
 
 def test_a_silence_within_the_quiet_limit_is_never_evidence():

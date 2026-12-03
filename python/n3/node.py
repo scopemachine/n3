@@ -14,7 +14,7 @@ from n3.message import KIND_PORTS, Header, build_message, encode_codes, fit_cali
 from n3.monitor import fit_novelty, fit_projections, novelty, project, squared_distance
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, DEFAULT_THETA, Policy, change_threshold
 from n3.receiver import Z_ONE, Receiver, pool, sender_table, standardise
-from n3.runtime import PARTNER_GROUP, PEER_GROUP, NodeParts
+from n3.parts import PARTNER_GROUP, PEER_GROUP, NodeParts
 
 _SAMPLE = 300       # events used to find a score's typical size
 

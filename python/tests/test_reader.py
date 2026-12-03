@@ -6,14 +6,16 @@ import pytest
 
 from n3.bundle import read_bundle
 from n3.calibration import table_of
+from n3.message import KIND_PORTS, SENDER_NODE, Header, build_message
 from n3.policy import ResolverPolicy
-from n3.reader import T, W_MAX, Learning, Readout
+from n3.reader import Learning
 from n3.receiver import Receiver, SenderTable
-from n3.resolver import NO_DECISION, Resolver, ResolverParts, from_bundle, to_bundle
-from n3.runtime import NodeRuntime
-from tests.helpers import bank_demo, light
+from n3.parts import ResolverParts, resolver_from_bundle as from_bundle, resolver_to_bundle as to_bundle
+from n3.runtime import NO_DECISION
+from tests.helpers import bank_demo, light, on_runtime
 
-READER = 21
+READER, SENDER = 21, 4
+W_MAX = T = 1 << 22                 # a weight's bound and the target logit (arithmetic.md, 16e)
 
 
 def light_node():
@@ -31,7 +33,7 @@ def reader_parts(node_parts, learning=Learning(), classes=2):
 def run(node_parts, parts, stream, wish=None, press=lambda t: True):
     """The node and its reader on one device: the reader hears the node's message the same tick. With `wish`
     (stream -> class per tick), a press says "wrong" whenever the reader is wrong and `press(t)` lets it."""
-    node, reader, decisions, presses = NodeRuntime(node_parts), Resolver(parts), [], 0
+    node, reader, decisions, presses = on_runtime(node_parts), on_runtime(parts), [], 0
     for t, x in enumerate(stream):
         out = node.sense(x)
         node.listen()
@@ -86,20 +88,49 @@ def spec_input(features, shift):
     return out
 
 
+def fed_parts(gains, offsets, learning=Learning(), classes=2, weights=None, bias=None):
+    """A reader of one sender whose feature j is (code_j x gains[j] + offsets[j] + 8) >> 4, a table's z (16b), so a test
+    chooses its input."""
+    units = len(gains)
+    table = SenderTable(SENDER, 0, np.asarray(gains, np.uint16), np.asarray(offsets, np.int16))
+    weights = np.zeros((units, classes), np.int8) if weights is None else np.asarray(weights, np.int8)
+    bias = np.zeros(classes, np.int32) if bias is None else np.asarray(bias, np.int32)
+    return ResolverParts(Receiver((table,), weights, bias), ResolverPolicy(READER, 1, 20, 20), learning)
+
+
+def holding(x, **kwargs):
+    """A reader whose features stay at x whatever the codes."""
+    return on_runtime(fed_parts([0] * len(x), [16 * int(v) for v in x], **kwargs))
+
+
+def ports(codes, sequence=0):
+    return build_message(Header(SENDER, SENDER_NODE, sequence % 65536, 0, KIND_PORTS, 0), [(1, np.asarray(codes))])
+
+
+def logits(reader, x):
+    readout = reader.readout
+    return readout.bias.astype(np.int64) + np.asarray(x, np.int64) @ readout.weights.astype(np.int64)
+
+
 def test_rebasing_follows_the_spec_tick_by_tick():
-    rng = np.random.default_rng(3)
-    features = rng.integers(-511, 512, (300, 5)) // np.array([1, 4, 16, 64, 511])
-    readout = Readout(np.zeros((5, 2), np.int8), np.zeros(2, np.int32), Learning(rebase_shift=4))
-    assert [readout.input(f).tolist() for f in features] == spec_input(features, 4)
+    scale = np.array([64, 16, 4, 1, 0])
+    reader = on_runtime(fed_parts(16 * scale, -128 * scale, Learning(rebase_shift=4)))
+    codes = np.random.default_rng(3).integers(0, 16, (300, len(scale)))
+    inputs = []
+    for t, c in enumerate(codes):
+        reader.step([ports(c, t)])
+        inputs.append(reader.input.tolist())
+    assert inputs == spec_input(np.clip(scale * (codes - 8), -511, 511), 4)
 
 
 def test_not_rebased_the_input_is_the_features():
-    readout = Readout(np.zeros((3, 2), np.int8), np.zeros(2, np.int32), Learning())
-    assert readout.input(np.array([5, -7, 511])).tolist() == [5, -7, 511]
+    reader = holding([5, -7, 511], classes=2)
+    reader.step([ports([0, 0, 0])])
+    assert reader.input.tolist() == [5, -7, 511]
 
 
 def test_it_starts_from_the_fitted_readout_scaled_and_saturated():
-    readout = Readout(np.array([[1, -2]], np.int8), np.array([3, -(2 ** 30)], np.int32), Learning())
+    readout = on_runtime(fed_parts([0], [0], weights=[[1, -2]], bias=[3, -(2 ** 30)])).readout
     assert readout.weights.tolist() == [[2 ** 14, -2 ** 15]] and readout.bias.tolist() == [3 * 2 ** 14, -W_MAX]
 
 
@@ -109,45 +140,47 @@ def rounding_of(x):
 
 
 def test_a_full_step_makes_the_corrected_moment_read_right_at_once():
-    readout = Readout(np.zeros((4, 2), np.int8), np.zeros(2, np.int32), Learning(step=256))
-    x = np.array([64, -30, 200, 0])
-    assert readout.decide(x) == 0
-    assert readout.correct(x, 0, 1)
-    logits, rounding = readout.logits(x), rounding_of(x)
-    assert readout.decide(x) == 1 and abs(logits[1] - T) <= rounding and abs(logits[0]) <= rounding
+    x = [64, -30, 200, 0]
+    reader = holding(x, learning=Learning(step=256))
+    assert reader.step([ports([0] * 4)]).decision == 0
+    assert reader.correct(1) == 1
+    after, rounding = logits(reader, x), rounding_of(x)
+    assert abs(after[1] - T) <= rounding and abs(after[0]) <= rounding
+    assert reader.step([ports([0] * 4, 1)]).decision == 1
 
 
 def test_a_partial_step_removes_its_share_of_the_error():
-    readout = Readout(np.zeros((4, 2), np.int8), np.zeros(2, np.int32), Learning(step=64))
-    x = np.array([64, -30, 200, 0])
-    readout.correct(x, 0, 1)
-    assert abs(readout.logits(x)[1] - T // 4) <= rounding_of(x)
+    x = [64, -30, 200, 0]
+    reader = holding(x, learning=Learning(step=64))
+    reader.step([ports([0] * 4)])
+    reader.correct(1)
+    assert abs(logits(reader, x)[1] - T // 4) <= rounding_of(x)
 
 
 def test_only_a_mistake_changes_the_readout():
-    readout = Readout(np.zeros((2, 2), np.int8), np.zeros(2, np.int32), Learning())
-    x = np.array([10, 20])
-    assert not readout.correct(x, 1, 1) and not readout.correct(x, NO_DECISION, 1)
-    assert not readout.weights.any() and not readout.bias.any()
+    reader = holding([10, 20])
+    assert reader.correct(1) == 0                                       # no decision yet
+    reader.step([ports([0, 0])])
+    assert reader.decision == 0 and reader.correct(0) == 0
+    assert not reader.readout.weights.any() and not reader.readout.bias.any()
 
 
 def test_weights_saturate():
-    readout = Readout(np.zeros((1, 2), np.int8), np.zeros(2, np.int32), Learning())
-    for _ in range(50):
-        readout.correct(np.array([1]), readout.decide(np.array([1])), 1 - readout.decide(np.array([1])))
-    assert np.abs(readout.weights).max() <= W_MAX and np.abs(readout.bias).max() <= W_MAX
+    reader = holding([1])
+    for t in range(50):
+        reader.step([ports([0], t)])
+        reader.wrong()
+    assert np.abs(reader.readout.weights).max() <= W_MAX and np.abs(reader.readout.bias).max() <= W_MAX
 
-
-# --- a resolver that learns -----------------------------------------------------------------------------------------
 
 def test_wrong_names_the_other_class_of_two_and_needs_a_decision():
     node_parts = light_node()
-    reader = Resolver(reader_parts(node_parts))
+    reader = on_runtime(reader_parts(node_parts))
     assert not reader.wrong()                                           # no decision yet
     _, decisions, _ = run(node_parts, reader_parts(node_parts), light(5))
     assert decisions == [0] * 5                                         # the empty readout reads its first class
-    with pytest.raises(ValueError, match="two classes"):
-        Resolver(reader_parts(node_parts, classes=3)).wrong()
+    with pytest.raises(ValueError, match="N3_ERR_ARGUMENT"):
+        on_runtime(reader_parts(node_parts, classes=3)).wrong()
 
 
 def test_a_reader_without_learning_decides_as_before():
@@ -156,8 +189,8 @@ def test_a_reader_without_learning_decides_as_before():
         reader_parts(node_parts).receiver, bias=np.array([0, 5], np.int32)))
     _, decisions, _ = run(node_parts, parts, light(5))
     assert decisions == [1] * 5
-    with pytest.raises(ValueError, match="learn"):
-        Resolver(parts).wrong()
+    with pytest.raises(ValueError, match="N3_ERR_MISSING"):
+        on_runtime(parts).wrong()
 
 
 def test_a_reader_learns_on_when_dark_from_presses():
@@ -174,9 +207,9 @@ def test_a_reader_learns_on_when_dark_from_presses():
 def test_a_reader_on_its_nodes_device_keeps_a_silent_node_fresh_through_the_devices_heartbeat():
     """arithmetic.md 16c: a device's components hear its heartbeat the tick after, as any listener does; a node that
     stays silent in steady light is still read."""
-    from n3.device import Device
+    from n3.runtime import Device
     node_parts = light_node()
-    node, reader = NodeRuntime(node_parts), Resolver(reader_parts(node_parts))
+    node, reader = on_runtime(node_parts), on_runtime(reader_parts(node_parts))
     device = Device(40, nodes=[node], resolvers=[reader])
     steady = np.full((300, 1, 1), 120, np.uint8)
     decisions = [device.step({node_parts.policy.sender_id: x}).resolvers[READER].decision for x in steady]

@@ -38,10 +38,16 @@ Each kind of knowledge has one home.
 Someone must be able to write their own part (a front plug-in today, others later) and use it with n³ without
 changing n³'s source. This is decision 30's split: a front is a plug-in, and n³ starts at the units.
 
-- Before adding code to base n³ (`python/n3/` outside `plugins/`, `c/n3/`, or `spec/` outside `spec/plugins/`), ask
-  whether it names one plug-in. If it does, it belongs to that plug-in (`python/n3/plugins/<name>.py`,
-  `c/plugins/`, `spec/plugins/<name>.md`) or to the project that uses it. Example: conv's trunk export and its
-  activation scales live in `n3.plugins.conv`, not in `n3.node`.
+- Before adding code to base n³ (`python/n3/`, `runtime/n3/` or `spec/`), ask whether it names one plug-in. If it
+  does, it belongs in that plug-in's folder (`plugins/n3_<name>/`) or in the project that uses it. Example: conv's
+  trunk export and its activation scales live in `n3.plugins.conv`, not in `n3.node`.
+- A plug-in's folder looks the way an outside plug-in would: its rule (`<name>.md`), its C file and header against
+  `n3.h` alone (the rule's one implementation), a Python package that registers its Python part (`n3.front.register`:
+  its blob read and written, and any host-side export), and a `CMakeLists.txt` that makes it an ESP-IDF component or
+  a static library, all named `n3_<name>`. `n3_plugins` is the set n³ ships. `plugins/` is on the Python path beside
+  `python/`. An outside plug-in's C is a library of its own, offered to the runtime through `n3.runtime.offer`.
+  The fronts n³ ships are graphs rather than C plug-ins (decision 51): their rule stays in `plugins/n3_<name>/<name>.md`
+  and their single builder module lives at `python/n3/plugins/<name>.py`, imported as `n3.plugins.<name>`.
 - Base n³ offers only general interfaces, such as:
   - registration at run time (Python `n3.front.register`);
   - a plug-in set handed over when a node opens (C `n3_plugins_t`);
@@ -51,9 +57,9 @@ changing n³'s source. This is decision 30's split: a front is a plug-in, and n�
   - conformance run from a vector directory.
 - The plug-ins n³ ships are written the way an outside one would be, against n³'s public interfaces only (in C,
   `n3.h` alone).
-- A new interface is tested with a plug-in defined in the test itself (like the ones in `test_front.py`). That test
-  shows an outside plug-in gets through registration, export, bundles, vectors and both conformance harnesses
-  unchanged.
+- A new interface is tested with a plug-in defined in the test itself, built as an outside one would be
+  (`python/tests/outside/`, built and offered by `test_front.py`). That test shows an outside plug-in gets through
+  registration, export, bundles and vectors unchanged.
 - Vector sets are found by their folder. Python checks every set in `spec/vectors`; in C, `test_plugins <vectors root>
   <set>` runs any plug-in's own vectors and `test_node <vectors root> <set>` any node set.
 
@@ -63,7 +69,8 @@ changing n³'s source. This is decision 30's split: a front is a plug-in, and n�
 - **Spec before implementation.** A rule that a device computes goes into `spec/` before anyone implements it, in
   integers only.
 - **Bit for bit.** The Python reference and the C runtime give the same result for every input, checked against the
-  golden vectors in `spec/vectors/`.
+  golden vectors in `spec/vectors/`. The one runtime is the C runtime; Python reaches it through `n3.runtime`
+  (the private binding `n3._native` underneath), and the harness is `check_vectors(folder, runtime)`.
 - **Pre-alpha, no version bumps** (decision 19). Formats change in place, and the vectors are regenerated in place.
   - A refactor leaves every output unchanged bit for bit. To check one, regenerate the vectors into `out/` and compare
     with `spec/vectors/`: only the manifests' dates and draft labels may differ.
@@ -113,7 +120,7 @@ bundles it did not build.
 - Nothing walks bytes it has not checked. Every index comes from a size that was checked.
 - New error cases get a test before the code. New parsers get fuzzed (add them to `test_robust.c`).
 - The device runtime has no dynamic memory, no recursion and no unbounded loops.
-- Keep `make -C c analyze` silent. A finding is fixed, or explained in the code where it is suppressed.
+- Keep `make -C runtime analyze` silent. A finding is fixed, or explained in the code where it is suppressed.
 
 ### Where the checks are
 
@@ -122,9 +129,11 @@ bundles it did not build.
 | Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, the runtime's limits (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**, so that no int32 sum can overflow (`arithmetic.md`, sections 7, 10, 12) |
 | Fronts (`n3_front_open`, `n3_front_run`, `n3.front`) | A plug-in the runtime offers (`N3_ERR_UNSUPPORTED` otherwise), a well-formed name, the blob's SHA-256, a header equal to what the plug-in declares for the blob, declarations within the contract (including state bytes). At every step, each unit must lie within its port's declared range. A plug-in that breaks this fails the step (`N3_ERR_FRONT`), never the runtime. The node's card then flags the front until the node changes front (`front.md`, 4) |
 | Messages (`n3_message_check`, `n3_receiver_hear`, `n3_calibration_read`) | Length, kind, port sections, unit counts against the sender's table. Anything malformed is `N3_ERR_MESSAGE`, anything unusable `N3_ERR_IGNORED`. Functions that walk a message check it first themselves |
-| The tick (`n3_node_step`, `NodeRuntime.step`) | Arguments before anything changes; buffer sizes; the state's start mark; NULL slots in the heard list are skipped; the frame's shape and type (Python) |
+| The tick (`n3_node_step`, or `n3_node_sense`, `_listen` and `_finish`; `NodeRuntime`) | Arguments before anything changes; buffer sizes; the state's start mark; the three calls in their order, a tick opened once and finished once (`N3_ERR_STATE`); NULL slots in the heard list are skipped; the frame's shape and type (Python) |
 | Maintenance (`check_canaries`, `rollback`, `mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
 | Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, an exact length of 9 + 18 n bytes, no sender listed twice. A node or resolver reads entries only from a checked heartbeat |
+| A device bundle (`n3_device_open`, `n3.bundle.read_device_bundle`) | Counts within the limits (`N3_ERR_UNSUPPORTED` beyond the runtime's), names of 1 to 31 bytes padded with zeros and distinct, parts in ascending sender id and none the device's, every output decided by exactly one reader, every PART a valid bundle of its kind and its sender, every node with its SAMPLER, natural readers only with kept statistics (`N3_ERR_ARGUMENT` without) |
+| The device loop (`n3_device_tick`, `DeviceLoop`) | Every input wired before a tick (`N3_ERR_STATE`); a feedback handle within range; a refused part's tick sends nothing and the rest of the tick runs |
 | The resolver (`n3_resolver_open`, `n3_resolver_step`, `Resolver`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; at most `N3_MAX_KEPT` senders; arguments and the state's start mark, as for a node; at most 4 known resolvers, kept in a fixed array |
 | The device's Rhythm Machine (`n3_rhythm_start`, `RhythmMachine`, `Device`) | 1 to 13 hosted senders in ascending order, none with the device's id, and heartbeat ticks ≥ 1. A sender it does not host is refused. A heartbeat gets one card per hosted sender |
 | Errors (`n3.h`) | `N3_ERR_BUNDLE`, `UNSUPPORTED`, `MISSING`, `BUFFER`, `MESSAGE`, `IGNORED`, `ARGUMENT` (a NULL pointer or a count without its array), `STATE` (a state never started, or overwritten), `FRONT` (a front's step failed or broke its ranges). A function that returns nothing does nothing when given NULL |
@@ -135,29 +144,36 @@ Every change runs these checks, all in the project's podman image without networ
 
 | Check | Command | What it catches |
 | --- | --- | --- |
-| Golden vectors | `make -C c test`, `pytest python/tests` | Any difference from the reference, bit for bit |
-| Sanitisers | `make -C c test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, signed integer overflow, misaligned or NULL access |
-| Misuse tests | `c/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
-| Fuzzing, short | `c/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged resolver bundles, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a resolver |
-| Fuzzing, long | `make -C c fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
-| Static analysis | `make -C c analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, uninitialised values, on every path |
+| Golden vectors | `make -C runtime test`, `pytest python/tests` (the reference, and the C runtime through the binding) | Any difference from the reference, bit for bit |
+| The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
+| Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, signed integer overflow, misaligned or NULL access |
+| Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
+| Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged resolver bundles, 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a resolver |
+| Fuzzing, long | `make -C runtime fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
+| Static analysis | `make -C runtime analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, uninitialised values, on every path |
 | Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Werror` | Questionable code does not build |
 
 ## Running
 
-Everything runs in a podman image (`localhost/n3-env`: the experiments' image plus gcc and make), without network.
-Nothing is installed on the host. The repository needs nothing outside itself.
+Everything runs in a podman image (`localhost/n3-env`: the experiments' image plus gcc, make and cffi), without
+network. Nothing is installed on the host. The repository needs nothing outside itself. `tools/run.sh` puts `python/`
+and `plugins/` on the Python path; `n3._native` builds the shared library it loads (`make -C runtime lib`, into
+`out/`) on first use.
 
 ```
 podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only step that downloads
 tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
-tools/run.sh c_tests make -C c test                            # also: make -C c analyze, make -C c fuzz
+tools/run.sh c_tests make -C runtime test                      # also: make -C runtime analyze, make -C runtime fuzz
+tools/run.sh check python -m n3 check --runtime c              # the vectors on the C runtime, through the binding
+tools/run.sh derive python -m n3 derive tools/demo/n3.toml    # what n³ derives from a project's file
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
 tools/run.sh simulate python tools/simulate.py                 # a small network for one minute (seed 5; --seed N for another)
 tools/run.sh simulate python tools/simulate.py --skew          # the same, each node ticking at its own phase
 tools/run.sh simulate python tools/simulate.py --seeds 10      # seeds 1-10 in parallel: mean and spread per phase, checks passed (about 5 min)
+tools/run.sh simulate python tools/simulate.py --runtime c     # the same run on the C runtime, through the binding
 tools/run.sh demo python tools/demo.py                         # the demo board, seeds 1-4, both faults (about 6 min); then tools/viewer/demo.html
+tools/run.sh demo python tools/demo.py --runtime c             # the same days on the C runtime, through the binding
 ```
 
 The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out/sim/trace.js`. Open
@@ -165,7 +181,7 @@ The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out
 
 ### On the board
 
-ESP-IDF v6.0.2 runs on the host, not in the image. The firmware in `c/apps/esp-idf` runs on any ESP chip;
+ESP-IDF v6.0.2 runs on the host, not in the image. The firmware in `runtime/apps/esp-idf` runs on any ESP chip;
 `N3_APP` chooses which one to build:
 
 - `conformance`: the C tests on the board, against the vectors in its `vectors` partition. Each result line starts
@@ -175,9 +191,9 @@ ESP-IDF v6.0.2 runs on the host, not in the image. The firmware in `c/apps/esp-i
 
 ```
 B=out/esp32s3-conformance
-idf.py -C c/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig set-target esp32s3
-idf.py -C c/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -D N3_APP=conformance build
-idf.py -C c/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -p /dev/ttyACM0 flash
+idf.py -C runtime/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig set-target esp32s3
+idf.py -C runtime/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -D N3_APP=conformance build
+idf.py -C runtime/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -p /dev/ttyACM0 flash
 ```
 
 Vector paths (folder and name) must stay within the 64 characters the firmware allows SPIFFS. The image builder
@@ -187,18 +203,25 @@ owner has connected the board for the work in hand.
 ## Layout
 
 ```
-spec/        arithmetic.md, protocol.md, bundle.md, front.md, deployment.md, plugins/, defaults.md, vectors/
-fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
-python/n3/   quant, layout, front, plugins/ (the front plug-ins n³ ships), message, calibration, node, receiver,
-             bundle, head, policy, rhythm, alarm, monitor, liveness, maintain, recorder,
-             runtime (a node's tick), resolver, reader, device, deployment, derive, build, sim, conformance
+spec/        arithmetic.md, protocol.md, bundle.md, front.md (the plug-in contract), deployment.md, defaults.md,
+             vectors/ (the golden vectors every runtime reproduces)
+runtime/     the C runtime: n3/ (include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what
+             every OS's port shares; n3_freertos), tests/, Makefile, n3_flags.cmake, apps/esp-idf/ (n³'s firmware
+             for any ESP chip)
+plugins/     an outside plug-in's folder looks like: n3_<name>/ (its rule, its C against n3.h alone, its component
+             CMakeLists.txt); n3_plugins/ (the set n³ ships, C only since decision 51)
+python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project built from its files, its device bundles),
+             plugins/ (the fronts n³ ships as graphs: conv, leaky_bank, imported as n3.plugins.<name>),
+             deployment, derive, build, node, bundle, quant, layout, front, message, calibration;
+             the public runtime and its private binding: runtime, _native; the bundle parts: parts;
+             the builder's constituents: receiver, head, policy, rhythm, alarm, monitor, maintain, reader,
+             health; the command: cli (python -m n3); the harness: conformance;
+             host tools: recorder, sim
 python/tests/
-c/           n3/ (the runtime, portable: include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake),
-             plugins/ (n3_plugins: the front plug-ins n³ ships, against n3.h alone),
-             port/ (n3_port: what every OS's port shares; n3_freertos: the FreeRTOS port), tests/, Makefile,
-             apps/esp-idf/ (n³'s firmware for any ESP chip)
+fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
-             make_fixtures.py, simulate.py, sweep.py, serial_log.py, soak_report.py, viewer/index.html
+             make_fixtures.py, simulate.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/),
+             serial_log.py, soak_report.py, viewer/
 out/         logs and generated files (not versioned)
 ```
 

@@ -1,0 +1,204 @@
+# n³ operations (OpsV1) and the graph front
+
+Status: draft 1 (2 Dec 2026), decision 50. A front written as a Python class (`docs/architecture.md`, 14.4) is a
+**graph**: a list of n³'s operations, each an integer rule below, applied in order to the input and to what earlier
+operations gave. n³ traces the class into the graph once, on the host; a runtime implements each operation once and
+runs any graph, so a new front needs no C. A graph travels as the blob of one front plug-in that every runtime offers,
+`graph` (section 3), so the FRONT section (`bundle.md`, 2), the plug-in contract (`front.md`) and a front's identity
+are unchanged: the graph and its constants are the blob, and its digest is the front's.
+
+Everything a plug-in declares by hand today follows from a graph: its input shape, its ports and their largest
+values, its scratch, its state and its cost. Each value's range follows from its inputs' ranges, so every bound is
+checked when a bundle is opened, before the first step, instead of on the units after it.
+
+This document is normative for every runtime. Conventions are `arithmetic.md`'s.
+
+## 1. Values
+
+A graph has values numbered from 0. Value 0 is the **input**: the front's input bytes, of the input shape, each in 0
+to 255. Value k (1 to N) is what operation k gives. Every value has:
+
+- a **shape**: height, width and channels, each 1 to 255, its elements stored row by row with the channel index
+  varying fastest (as the input, `arithmetic.md`, 1); a flat value is 1 × 1 × n;
+- a **range** [lo, hi], two int32 that bound every element: the input's is [0, 255], an operation's follows from its
+  inputs' by the operation's range rule (section 7);
+- a **storage**, the smallest that holds its range, in this order: u8 for [0, 255], i8 for [−128, 127], u16 for
+  [0, 65535], i16 for [−32768, 32767], i32 otherwise; one, one, two, two and four bytes per element.
+
+An operation computes in integers wide enough for its stated intermediates; a graph in which a range or an
+intermediate (section 7) leaves int32 is refused.
+
+## 2. Scratch and state
+
+**Scratch.** Values 1 to N live in the scratch: value k's bytes are its elements in its storage, little-endian,
+starting at its **offset**, a multiple of 4. A value is **live** from its operation to the last operation that reads it,
+or to the end of the step if a port reads it. The scratch bytes a graph declares are the largest offset plus bytes of
+any value. Two values live at the same operation may not share a byte; nothing else constrains the offsets, which the
+graph states (section 4). n³'s builder places each value, in order, at the lowest offset that keeps that rule (first
+fit), so the same graph gets the same blob.
+
+**State.** A graph with a stateful operation keeps a state between steps (`front.md`, 6): 4 bytes, `started` (int32, 0
+or 1), then each stateful operation's state in order, at its **state offset**. A graph with none keeps no state.
+**Start:** every byte 0. After every step `started` is 1.
+
+## 3. The plug-in `graph`, version 1
+
+A front plug-in (`front.md`) that every runtime offers. Its blob is section 4's. It declares:
+
+| Declaration | From the graph |
+| --- | --- |
+| input shape | the header's |
+| ports | port k + 1 for the graph's port k, in order; its units the value's elements, its largest value the value's hi |
+| scratch bytes | section 2 |
+| state bytes | 4 plus every stateful operation's state, or 0 if there is none |
+| cost | the sum of the operations' costs (section 7) |
+
+A port's value must have lo ≥ 0, hi ≥ 1 and at most 65,535 elements. A port's units are its value's elements in
+storage order, as int32.
+
+## 4. Its blob
+
+All fields little-endian; every record and list ends on a multiple of 4 bytes, padded with zero bytes.
+
+**Header** (12 bytes):
+
+| Size | Field |
+| --- | --- |
+| 2 | the operation set it needs (uint16): 1 for OpsV1 |
+| 1 | input height |
+| 1 | input width |
+| 1 | input channels |
+| 1 | reserved = 0 |
+| 2 | number of operations N, 1 to 255 |
+| 1 | number of ports P, 1 to 4 |
+| 3 | reserved = 0 |
+
+**Operations**, N records in order. Each:
+
+| Size | Field |
+| --- | --- |
+| 1 | operation code (section 7) |
+| 1 | number of inputs |
+| 2 | attribute bytes A, a multiple of 4 |
+| 1 | height |
+| 1 | width |
+| 1 | channels |
+| 1 | storage: 0 u8, 1 i8, 2 u16, 3 i16, 4 i32 |
+| 4 | offset in the scratch (uint32) |
+| 4 | state offset (uint32): 0 for an operation with no state |
+| 4 | lo (int32) |
+| 4 | hi (int32) |
+
+then its inputs' value numbers (one byte each, each below its own number), padded to 4, then its A attribute bytes.
+
+**Ports**: P value numbers, one byte each, padded to 4. The blob ends there.
+
+Shape, storage, state offset, lo and hi are what the rules derive; the graph states them so that a runtime runs a step
+from the blob alone, and a runtime checks each against its own derivation when it opens the blob.
+
+## 5. What `open` checks
+
+A runtime refuses a blob as malformed (`front.md`, 4: damaged) unless:
+
+- its layout is section 4's, to the last byte, with reserved and padding bytes 0;
+- it needs an operation set no higher than the runtime's (OpsV1: 1); a higher one is refused as unsupported;
+- every operation code is in that set, with the number of inputs, attribute bytes and attributes its rule allows;
+- every input numbers an earlier value, and every port a value 1 to N;
+- each operation's shape, range, storage and state offset equal its rule's, and no range or intermediate leaves int32;
+- every value fits the scratch it declares, offsets are multiples of 4, and no two values live at the same operation
+  share a byte;
+- every port's value has lo ≥ 0, hi ≥ 1 and at most 65,535 elements, and the cost fits a uint32.
+
+## 6. A step
+
+For input bytes of the input shape and the state before: each operation in order reads its inputs' elements and writes
+its value's (stateful ones reading their state before and writing their state after, with `started` from the state
+before); then each port's value is read out as its units; then `started` is 1 in the state after. Every element an
+operation writes lies within its value's range, by the range rules, so a graph's units always lie within its ports'
+declared ranges.
+
+## 7. OpsV1
+
+Each operation: its code, inputs, attributes, the shape and range [lo, hi] of what it gives (from inputs a and b with
+ranges [alo, ahi] and [blo, bhi]), the intermediates that must fit int32, its state, its cost, and its rule per element.
+
+| Code | Operation | Inputs | Attributes (A bytes) |
+| --- | --- | --- | --- |
+| 1 | `scale` | 1 | bits, 0 to 30; 3 reserved (4) |
+| 2 | `sub` | 2 | none (0) |
+| 3 | `absdiff` | 2 | none (0) |
+| 4 | `positive` | 1 | none (0) |
+| 5 | `concat` | 2 to 255 | none (0) |
+| 6 | `leaky` | 1 | shift, 0 to 30; start, 0 = the input, 1 = zero; 2 reserved (4) |
+| 7 | `conv2d` | 1 | section 7.7 |
+| 8 | `maxpool2` | 1 | none (0) |
+| 9 | `sum_space` | 1 | none (0) |
+
+**7.1 `scale`**: `y = x × 2^bits`. Shape a's; range [alo × 2^bits, ahi × 2^bits]. Cost: its elements.
+
+**7.2 `sub`**: `y = a − b`, a and b of one shape. Range [alo − bhi, ahi − blo]. Cost: its elements.
+
+**7.3 `absdiff`**: `y = |a − b|`, a and b of one shape. Range [0, max(ahi − blo, bhi − alo)]. Cost: its elements.
+
+**7.4 `positive`**: `y = max(0, x)`. Range [max(0, alo), max(0, ahi)]. Cost: its elements.
+
+**7.5 `concat`**: every input's elements in storage order, the inputs in order: shape 1 × 1 × the sum of their
+elements, at most 255. Range [the least lo, the greatest hi]. Cost: its elements.
+
+**7.6 `leaky`**: a leaky integrator per element, at a time constant of about 2^shift steps. State: one int32 per
+element, m. Before the first step (`started` 0), m is the input's element (start 0) or 0 (start 1); then
+
+```
+m = m + ((x − m) >> shift)          y = m
+```
+
+Shape a's. Range [alo, ahi] for start 0, [min(0, alo), max(0, ahi)] for start 1. Intermediate: `x − m`, within
+[alo − hi, ahi − lo] of its own range [lo, hi]. A step moves m towards x by at most the distance between them, never
+past it, so m stays in its range. Cost: its elements.
+
+**7.7 `conv2d`**: conv's convolution with fused ReLU (`plugins/n3_conv/conv.md`, 2) on any input: stride 1, SAME
+padding, positions outside the input contributing 0, odd kernels. For output channel c at (y, x):
+
+```
+acc = bias[c] + Σ over (i, j, k) of x[y + i − ph][x + j − pw][k] × weight[c][i][j][k]
+y   = clamp(mbqm(acc, multiplier[c], shift[c]), 0, 255)
+```
+
+with `ph = (kh − 1) / 2`, `pw = (kw − 1) / 2` and `mbqm` as `arithmetic.md`, 2. Attributes:
+
+| Size | Field |
+| --- | --- |
+| 1 | kernel height kh (odd) |
+| 1 | kernel width kw (odd) |
+| 1 | output channels co, 1 or more |
+| 1 | reserved = 0 |
+| 4 × co | multiplier (int32 each, 0 or more) |
+| 4 × co | bias (int32 each) |
+| co, padded to 4 | shift (int8 each, −31 to 30) |
+| co × kh × kw × ci, padded to 4 | weights (int8), channel c first: index = ((c × kh + i) × kw + j) × ci + k |
+
+where ci is the input's channels. Shape: the input's height and width, co channels; range [0, 255]. Intermediate:
+`acc × 2^max(shift[c], 0)`, for every channel within `(|bias[c]| + Σ |weight[c]| × max(|alo|, |ahi|)) ×
+2^max(shift[c], 0)` (`mbqm`'s left shift). Cost: height × width × co × kh × kw
+× ci. On input bytes this is conv's layer exactly: conv's input and activations, minus their zero point −128, are 0 to
+255 (`conv.md`, 1).
+
+**7.8 `maxpool2`**: 2 × 2 windows, stride 2, no padding (an odd trailing row or column is dropped): the largest of the
+four. Shape: half the height and width, rounded down, each at least 1; range a's. Cost: its input's elements.
+
+**7.9 `sum_space`**: per channel, the sum over space. Shape 1 × 1 × channels; range [h × w × alo, h × w × ahi] for
+an input h × w. Cost: its input's elements.
+
+## 8. Versions
+
+The operation set grows and never changes: a new operation, or a changed rule as a new operation, makes a new set
+(OpsV2 holds OpsV1 and more), and a graph names the lowest set that holds its operations. A runtime states the
+highest set it runs. The plug-in `graph` takes a new version only when the blob's layout changes.
+
+## 9. Host side: tracing a front
+
+Not normative for runtimes. A front class (`n3.v1.FrontV1`) gives `build(x)`, which composes `n3.ops` on the input
+value `x` and returns its ports by name, in order. Each value carries, on the host, the real value of one of its units
+(the input's is 1; `scale` divides it by 2^bits; `conv2d` is given its own; the others keep their input's, and `sub` and
+`absdiff` take inputs with the same one). A port's segments (`arithmetic.md`, 6) are its value's: one per value, and a
+`concat` joins its inputs' segments, merging neighbours with the same real unit and the same largest value.

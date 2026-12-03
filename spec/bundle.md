@@ -43,6 +43,9 @@ A reader skips tags it does not know. A tag appears at most once.
 | 12 | SHADOW |
 | 13 | RESOLVER |
 | 14 | LEARNING |
+| 15 | SAMPLER |
+| 16 | DEVICE |
+| 32-44 | PART 0 to 12 |
 
 Inside a payload, arrays of int32 or int16 start at an offset that is a multiple of 4 or 2 from the start of the
 payload; the layouts below include the padding that ensures it.
@@ -263,7 +266,50 @@ the RECEIVER section's.
 A bundle with a shift above 16, a kind above 1, a step outside its kind's range, or a natural reader of more than 128
 features is refused.
 
-## 16. Not yet in the format
+## 16. SAMPLER (tag 15)
 
-Several heads, the calibration to publish, liveness and link configuration (a receiver
-passes them in code for now), a device's configuration (its id and what it hosts: passed in code), provenance records.
+In a node bundle, the node's sampler for a scalar input (`arithmetic.md`, 16h): the front's input byte for each
+reading of the input's range, so the node is described from the reading on. A node with a SAMPLER section has a front
+whose input shape is 1 × 1 × 1.
+
+| Size | Field |
+| --- | --- |
+| 4 | low: the reading the table starts at (int32) |
+| 4 | n: the readings it covers, 1 to 65,536 (uint32) |
+| n | the input byte of readings low to low + n − 1 |
+
+Refused: n out of range, a payload of another length (n, padded to 4), or a SAMPLER in a node whose front's input
+shape is not 1 × 1 × 1.
+
+## 17. A device bundle: DEVICE (tag 16) and PART (tags 32 to 44)
+
+A **device bundle** holds everything one device runs (`arithmetic.md`, 16h): a DEVICE section, and a PART section
+per part, its payload a whole node or resolver bundle, opened in place. PART k has tag 32 + k, for the k-th entry of
+the parts table. Names are 1 to 31 bytes of text, then zero bytes to 32: the firmware finds inputs, outputs and
+feedback by them.
+
+| Size | Field |
+| --- | --- |
+| 1 | device id |
+| 1 | parts P, 1 to 13 |
+| 1 | inputs I, 1 to 16 |
+| 1 | outputs O, 0 to 16 |
+| 1 | feedback sources F, 0 to 16 |
+| 1 | commissioning nights, 0 to 255: 0 = no health |
+| 2 | reserved = 0 |
+| 4 | tick length, microseconds (uint32, at least 1) |
+| 4 | day: ticks from one night to the next (uint32, at least 2) |
+| 4 × P | per part, in ascending sender id: kind (1 node, 2 reader), sender id, its input's index (a node) or its output's (a reader), reserved = 0 |
+| 32 × I | the inputs' names |
+| 32 × O | the outputs' names, each output decided by exactly one reader |
+| 36 × F | per feedback source: its name (32), the index of the output it corrects (1), reserved = 0 (3) |
+
+Refused: counts out of range; a part whose kind, input or output index is out of range; sender ids not ascending, or
+equal to the device id; a name empty, longer than 31 bytes or not padded with zeros; two inputs, outputs or feedback
+sources with one name; an output decided by no reader or by two; a PART section missing, or one that is not a valid
+bundle of its kind; a node without a SAMPLER section.
+
+## 18. Not yet in the format
+
+Several heads, the calibration to publish, liveness and link configuration (a receiver passes them in code for now),
+a sampler for frames (`docs/architecture.md`, 14.4), provenance records.

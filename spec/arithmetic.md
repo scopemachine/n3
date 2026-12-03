@@ -47,7 +47,7 @@ away from zero). Example: with the factor 0.5 (m = 2³⁰, s = 0), −1 gives 0 
 ## 3. The front's rule
 
 The plug-in's own: its document says, bit for bit, how its parameters turn input bytes into units, and its vectors
-check it (`front.md`, 3 and 5). The plug-ins n³ ships are under `plugins/` (conv: `plugins/conv.md`). No rule below
+check it (`front.md`, 3 and 5). The plug-ins n³ ships are under `plugins/` (conv: `plugins/n3_conv/conv.md`). No rule below
 depends on which plug-in a node runs.
 
 ## 4. The front's units at the boundary
@@ -67,7 +67,7 @@ PORTS section lists the front's ports, with the same ids and units.
 ## 6. From a port value to its v0 code
 
 A port is cut into segments of units that share one real scale; the front's plug-in says which (for conv,
-`plugins/conv.md`, 4). Each segment carries `mult` (uint16) and `shift` (1–31):
+`plugins/n3_conv/conv.md`, 4). Each segment carries `mult` (uint16) and `shift` (1–31):
 
 ```
 code = min(15, (u × mult + 2^(shift − 1)) >> shift)         (unsigned 32-bit arithmetic)
@@ -127,7 +127,7 @@ way; bundles store the tables, not the calibrations, for the senders a receiver 
 These produce the integers above from float models. They are normative for the Python exporter (the bundle is the
 contract with devices, but two exports of the same model must agree too).
 
-- **The front's blob:** its plug-in's export (for conv, `plugins/conv.md`, 7), which also gives the real value of one
+- **The front's blob:** its plug-in's export (for conv, `plugins/n3_conv/conv.md`, 7), which also gives the real value of one
   unit per segment.
 - **Multiplier and shift** for a real factor r (for `mbqm`, section 2): `(f, e) = frexp(r)`,
   `m = floor(f × 2^31 + 0.5)`; if m = 2³¹ then m = 2³⁰ and e = e + 1; `shift = e`.
@@ -166,7 +166,7 @@ A runtime rejects a bundle in which a logit could leave int32: `|bias[c]| + unit
 `largest` the port's largest unit value (section 5).
 
 Probabilities use a fixed table `EXP[t] = floor(65535 × exp(−t / 16) + 0.5)` for t = 0…255 (the same 256 numbers in
-every implementation: `python/n3/head.py`, `c/n3/src/n3_exp_table.h`). With the head's `prob_mult` (uint16) and
+every implementation: `python/n3/head.py`, `runtime/n3/src/n3_exp_table.h`). With the head's `prob_mult` (uint16) and
 `prob_shift` (1–31):
 
 ```
@@ -701,6 +701,32 @@ is 0); per input, whether it was named. Where it goes is the project's (`health.
 Not yet: the mute within the day (decision 41: its window's rule on published codes waits on a job, since a still
 view's codes can stay constant for half a lap, as a stuck camera's do), relations to nodes on other devices,
 wear's warning (decision 37), relevance and the classes redundant and unrelated.
+
+## 16h. The device loop *(experimental)*
+
+What a device does with its device bundle (`bundle.md`, 17), so that a firmware only wires: a **reading** per input
+(a whole number), an **action** per output (its decision, on a change), a **press** per feedback source ("the last
+decision was wrong"). The device keeps its tick counter t, from 0, and per output the decision last acted on.
+
+**Sampling.** A node's input byte is its SAMPLER table's entry for the reading, the reading first clamped to the
+table's range: `table[min(max(reading, low), low + n − 1) − low]`.
+
+**A tick**, in this order:
+
+1. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, says "wrong" to its
+   output's reader (16e; a natural reader folds and refits, 16f). Presses of one source between two ticks count once.
+2. **The night,** once t has reached (nights run + 1) × the day, so a night that skipped ticks passed over runs at
+   the next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
+   those senders, then every natural reader's nightly refit (16f).
+3. **The parts,** as 16c: the Rhythm Machine's tick; every input read once; every node, in ascending sender id, on its
+   sampled reading; health observes each node's code (16g); every reader on what the device sent the tick before
+   (other than itself) and what its nodes sent this tick; the transmissions; the heartbeat when one is due.
+4. **The actions.** Each output whose reader decided (not 255) and whose decision differs from the one last acted on
+   is acted on, in the DEVICE section's order.
+5. t advances by one. Skipped ticks advance it as 16d says; presses wait for the next tick.
+
+A refused node or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
+rest of the tick to run.
 
 ## 17. Not yet specified
 

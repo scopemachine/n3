@@ -21,10 +21,11 @@ from n3.health import HealthSettings
 from n3.message import SENDER_NODE
 from n3.node import assemble_node
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, ResolverPolicy
-from n3.reader import Learning
+from n3.reader import NATURAL, Learning
 from n3.receiver import Receiver, SenderTable
-from n3.resolver import ResolverParts
-from n3.runtime import SENT_PORTS, NodeRuntime
+from n3.parts import ResolverParts
+from n3.parts import node_to_bundle as to_bundle
+from n3.runtime import SENT_PORTS
 
 
 def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id, *, alarm=None,
@@ -40,31 +41,43 @@ def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id,
                           stuck=stuck)
     if alarm is not None:
         return parts
-    runtime = NodeRuntime(parts)
-    rate = sum(runtime.step(x).sent == SENT_PORTS for x in experience_u8) / (len(experience_u8) * tick)
+    from n3.runtime import Node                       # the runtime, on the node's own bundle
+    node = Node(to_bundle(parts))
+    rate = sum(node.step(x).sent == SENT_PORTS for x in experience_u8) / (len(experience_u8) * tick)
     derived, _ = derive.alarm_for_deployment(AlarmParams(), rate, deployment)
     return replace(parts, alarms=tuple(replace(derived, shift=a.shift, levels=a.levels) for a in parts.alarms))
 
 
-def reader_parts(deployment, output_name, nodes, sender_id, *, step):
+def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=None, readout=None):
     """`nodes`: the parts of the nodes it hears, each a group of its own in this order; `step`: in 1/256 of the error
     a correction removes, the project's, for a reader of corrections. NotStated when nothing corrects the output.
-    Where its device keeps bytes the reader is natural (decision 36): refused when its statistics do not fit them."""
+    Where its device keeps bytes the reader is natural (decision 36): refused when its statistics do not fit them.
+    `learning` (a Learning) and `readout` ((weights, bias)) stand in for the derived ones, for a reader type."""
     output = deployment.output(output_name)
     if not any(fb.output == output_name for fb in deployment.feedback):
         raise NotStated(f"feedback for {output_name}", "its reader's learning")
     senders = tuple(SenderTable(n.policy.sender_id, group, *table_of(n.calibration)) for group, n in enumerate(nodes))
     features, classes = sum(len(t.gain) for t in senders), len(output.classes)
-    shift = derive.rebase_shift(deployment, output_name)
-    if derive.reader_learning(deployment, output_name) == "natural":
-        kept, needed = deployment.device_of(output_name).kept_bytes, natural_bytes(features, classes)
+    if learning is None:
+        shift = derive.rebase_shift(deployment, output_name)
+        natural = derive.reader_learning(deployment, output_name) == "natural"
+        learning = Learning.natural(shift) if natural else Learning(shift, step)
+    if learning.kind == NATURAL:
+        device = deployment.device_of(output_name)
+        kept = 0 if device is None or device.kept_bytes is None else device.kept_bytes
+        needed = natural_bytes(features, classes)
         if kept < needed:
             raise ValueError(f"{output_name}'s natural reader keeps {needed:,} bytes ({features} features, {classes} "
                              f"classes); its device's kept_bytes is {kept:,}")
-        learning = Learning.natural(shift)
-    else:
-        learning = Learning(shift, step)
-    receiver = Receiver(senders, np.zeros((features, classes), np.int8), np.zeros(classes, np.int32))
+    if readout is None:
+        readout = np.zeros((features, classes), np.int8), np.zeros(classes, np.int32)
+    weights, bias = (np.asarray(a) for a in readout)
+    if weights.shape != (features, classes) or bias.shape != (classes,):
+        raise ValueError(f"{output_name}'s readout is {weights.shape} weights and {bias.shape} biases; its reader "
+                         f"reads {features} features of {classes} classes")
+    if not (np.array_equal(weights, weights.astype(np.int8)) and np.array_equal(bias, bias.astype(np.int32))):
+        raise ValueError(f"{output_name}'s readout takes whole weights of -128 to 127 and whole int32 biases")
+    receiver = Receiver(senders, weights.astype(np.int8), bias.astype(np.int32))
     task = deployment.outputs.index(output) + 1
     policy = ResolverPolicy(sender_id, task, DEFAULT_HEARTBEAT_TICKS, _period_tenths(derive.tick_s(deployment)))
     return ResolverParts(receiver, policy, learning)

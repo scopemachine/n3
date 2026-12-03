@@ -2,35 +2,26 @@
 import numpy as np
 import pytest
 
-from n3.health import GROW, N_MIN, PRUNE, Health, HalfSums, r2
+from n3.runtime import Health
 
 Q16 = 1 << 16
 
 
-def float_r2(a, b, alpha=0.01, unit=64.0):
-    """The held-out R^2 of the health probe's device-shaped score (serial-experiments 06, probes/health_codes.py)."""
-    half = len(a) // 2
-    fa, fb, sa, sb = a[:half], b[:half], a[half:], b[half:]
-    if np.all(sb.std(0) < 1e-9):
+PRUNE, GROW, N_MIN = 3277, 6554, 250  # 16g: the bar a worth falls below, a muted node's bar with no baseline, a half
+
+
+def float_r2(x, y, fit, alpha=0.01, unit=64.0):
+    """The held-out R^2 of y from x in floats, fitted on the rows `fit` says and scored on the rest (serial-experiments
+    06, probes/health_codes.py)."""
+    fx, fy, sx, sy = x[fit], y[fit], x[~fit], y[~fit]
+    if np.all(sy.std(0) < 1e-9):
         return 0.0
-    ma, mb = fa.mean(0), fb.mean(0)
-    gram = (fa - ma).T @ (fa - ma) + alpha * half * unit ** 2 * np.eye(a.shape[1])
-    w = np.linalg.solve(gram, (fa - ma).T @ (fb - mb))
-    residual = ((sb - (sa - ma) @ w - mb) ** 2).sum()
-    total = ((sb - sb.mean(0)) ** 2).sum()
+    mx, my = fx.mean(0), fy.mean(0)
+    gram = (fx - mx).T @ (fx - mx) + alpha * len(fx) * unit ** 2 * np.eye(x.shape[1])
+    w = np.linalg.solve(gram, (fx - mx).T @ (fy - my))
+    residual = ((sy - (sx - mx) @ w - my) ** 2).sum()
+    total = ((sy - sy.mean(0)) ** 2).sum()
     return float(np.clip(1 - residual / (total + 1e-12), 0, 1))
-
-
-def sums_of(x, y):
-    """The fit and score halves' sums of a pair, as a device keeps them."""
-    half = len(x) // 2
-    out = []
-    for part in (slice(0, half), slice(half, None)):
-        s = HalfSums(x.shape[1], y.shape[1])
-        for xi, yi in zip(x[part], y[part]):
-            s.add(xi, yi)
-        out.append(s)
-    return out
 
 
 def codes(n, units, rng, follow=0.9, scale=120):
@@ -42,52 +33,53 @@ def codes(n, units, rng, follow=0.9, scale=120):
     return np.clip(np.round(np.array(out) * scale), -511, 511).astype(np.int64)
 
 
+def one_day(own, others=()):
+    """Node 1 publishes `own` for a day of len(own) ticks; nodes 2, 3, of inputs of their own, publish `others`, its
+    relations. Its line of the night's report."""
+    nodes = [(1, "own", own.shape[1])] + [(2 + k, f"other{k}", o.shape[1]) for k, o in enumerate(others)]
+    health = Health(nodes, len(own), 0)
+    for t in range(len(own)):
+        health.observe({1: own[t], **{2 + k: o[t] for k, o in enumerate(others)}})
+    return health.night().nodes[0]
+
+
+def fit_rows(n):
+    """The rows of a day of n ticks in its fit half: the first tick counts in neither (it has no previous code)."""
+    return 2 * np.arange(1, n) < n
+
+
 # --- the score ------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("units, others", [(4, 4), (6, 18), (16, 48), (16, 64)])
+@pytest.mark.parametrize("units, others", [(4, (4,)), (8, (8, 8)), (6, (8, 4))])
 def test_the_integer_r2_agrees_with_the_float_one(units, others):
-    rng = np.random.default_rng(units + others)
-    y = codes(2001, units, rng)
-    x_own = y[:-1]
-    mix = rng.normal(size=(units, others)) * 0.3
-    x_others = np.clip(np.round(y[1:] @ mix + rng.normal(0, 60, (2000, others))), -511, 511).astype(np.int64)
-    for x in (x_own, x_others):
-        fit, score = sums_of(x, y[1:])
-        assert r2(fit, score) / Q16 == pytest.approx(float_r2(x.astype(float), y[1:].astype(float)), abs=2e-3)
+    rng = np.random.default_rng(units + sum(others))
+    y = codes(2000, units, rng)
+    mix = rng.normal(size=(units, sum(others))) * 0.3
+    x = np.clip(np.round(y @ mix + rng.normal(0, 60, (2000, sum(others)))), -511, 511).astype(np.int64)
+    line, fit = one_day(y, np.split(x, np.cumsum(others)[:-1], axis=1)), fit_rows(2000)
+    assert line.inward / Q16 == pytest.approx(float_r2(y[:-1].astype(float), y[1:].astype(float), fit), abs=2e-3)
+    assert line.between / Q16 == pytest.approx(float_r2(x[1:].astype(float), y[1:].astype(float), fit), abs=2e-3)
 
 
 def test_a_code_that_does_not_vary_is_worth_nothing():
-    rng = np.random.default_rng(1)
-    x = codes(600, 4, rng)
-    y = np.full((600, 4), 37, np.int64)
-    fit, score = sums_of(x, y)
-    assert r2(fit, score) == 0
+    line = one_day(np.full((600, 4), 37, np.int64), [codes(600, 4, np.random.default_rng(1))])
+    assert line.inward == line.between == line.worth == 0
 
 
 def test_a_code_the_input_repeats_scores_near_one_and_noise_near_zero():
     rng = np.random.default_rng(2)
-    y = codes(1001, 6, rng, follow=0.999)
-    fit, score = sums_of(y[:-1], y[1:])
-    assert r2(fit, score) > 0.95 * Q16
-    noise = rng.integers(-300, 300, (1000, 6))
-    fit, score = sums_of(noise[:-1], noise[1:])
-    assert r2(fit, score) < 0.02 * Q16
+    assert one_day(codes(1000, 6, rng, follow=0.999)).inward > 0.95 * Q16
+    assert one_day(rng.integers(-300, 300, (1000, 6))).inward < 0.02 * Q16
 
 
 def test_a_half_too_short_gives_no_score():
-    rng = np.random.default_rng(3)
-    y = codes(2 * N_MIN - 2, 4, rng)
-    fit, score = sums_of(y[:-1], y[1:])
-    assert r2(fit, score) is None
+    line = one_day(codes(2 * N_MIN, 4, np.random.default_rng(3)))
+    assert line.inward is None and line.worth is None
 
 
-def test_sums_stay_exact_and_a_half_at_its_limit_counts_no_more():
-    s = HalfSums(2, 2)
-    s.add(np.array([511, -511]), np.array([-511, 511]))
-    assert s.sxx.tolist() == [[511 * 511, -511 * 511], [-511 * 511, 511 * 511]] and s.syy == 2 * 511 * 511
-    s.n = 1 << 24
-    s.add(np.array([1, 1]), np.array([1, 1]))
-    assert s.n == 1 << 24 and s.sx.tolist() == [511, -511]
+def test_a_node_with_no_others_is_worth_its_inward_score():
+    line = one_day(codes(1000, 4, np.random.default_rng(4)))
+    assert line.between == 0 and line.worth == line.inward
 
 
 # --- the night ------------------------------------------------------------------------------------------------------
@@ -114,8 +106,8 @@ def live(health, days, day_ticks, broken=lambda day: (), seed=0, nodes=NODES):
 
 
 def test_mates_are_the_same_inputs_nodes_and_relations_the_two_lowest_ids_of_other_inputs():
-    health = Health(NODES + [(14, "third", 4)], day_ticks=600, commissioning_nights=2)
-    assert health.others(10) == [11, 12, 13]
+    health = Health(NODES[:3] + [(14, "third", 4)], day_ticks=600, commissioning_nights=2)
+    assert health.others(10) == [11, 12, 14]                                  # its mate, then the two lowest others
     assert health.others(14) == [10, 11]
     assert Health([(10, "only", 4)], day_ticks=600, commissioning_nights=2).others(10) == []
 
@@ -169,4 +161,4 @@ def test_codes_beyond_their_clamp_or_for_too_few_nodes_are_refused_with_nothing_
                 {**good, 12: np.zeros(3, np.int64)}):
         with pytest.raises(ValueError):
             health.observe(bad)
-    assert health._tick == 1
+    assert health.tick == 1

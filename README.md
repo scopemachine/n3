@@ -3,8 +3,9 @@
 n³ is an engine for local adaptive systems: it builds them sized to their budget. A project states what it senses,
 what it must decide or do, what feedback it can give and its budget per device; n³ builds the rest: many cheap, fixed
 views of each sensor, a reader per output that learns fast from a little feedback, and a device that names its broken
-sensors and stops listening to them. One spec, one bundle format, three implementations (Python reference, C99
-runtime, Rust `no_std` crate). N³ reads as "n cubed"; in code the name is `n3`.
+sensors and stops listening to them. One spec and one bundle format; nodes and readers built once, by n³'s builder,
+into bundles; one runtime, in portable C99, that runs them on any board and is reached from other languages through
+bindings (Python's today). N³ reads as "n cubed"; in code the name is `n3`.
 
 Three kinds of part: a **node** perceives (one sensor stream in, one small message out, its own checks); a
 **resolver** decides for the network from the messages it hears; a **device** is the hardware that hosts them, with
@@ -16,6 +17,28 @@ and different views of each sensor through fronts that are plug-ins under one co
 that learns from feedback at once and at night; keep itself, health per device, a report and a dead sensor muted).
 Where things stand: [docs/ROADMAP.md](docs/ROADMAP.md) (what v0 is for, now and parked) and
 [docs/decisions.md](docs/decisions.md) (what was decided and why). Spec sections are labelled stable or experimental.
+
+## The parts
+
+| Part | What it is |
+| --- | --- |
+| `spec/` | the rules, the bundle, the protocol and the plug-in contract; `spec/vectors/`, the golden vectors every runtime must reproduce |
+| `runtime/` | the engine: the C runtime (`n3/`, with `n3.h`), its ports (FreeRTOS), its tests and n³'s firmware for ESP chips |
+| `plugins/` | the front plug-ins n³ ships, one folder each with its rule, its Python and its C, written as an outside one would be |
+| `python/n3` | the builder (a project's file to bundles), the runtime's public face in Python (`n3.runtime`, over the private `n3._native` binding to the C runtime), the bundle parts (`n3.parts`) and the `n3` command |
+| `tools/` | the simulation, the demo, the viewer, vector generation, the image |
+
+```
+n3 derive  deployment.toml                       what n³ derives from a project's file
+n3 inspect node.n3b                              what a bundle holds
+n3 check   [set ...] [--runtime python|c]        the golden vectors on a runtime
+n3 build   n3.toml [--out build]                 a project's device bundles, one file per device
+```
+
+A project's node types are Python classes inheriting `n3.v1.NodeV1`, and its `n3.toml` names an instance of one per
+node (`spec/deployment.md`, "Node types"; `tools/demo/` is an example); an output may name a reader type, a class
+inheriting `n3.v1.ReaderV1` ("Reader types"). In this repository the command runs as
+`python -m n3` in n³'s image (`AGENTS.md`, Running); the package will be `n3-engine`.
 
 ## Documentation
 

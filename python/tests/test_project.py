@@ -1,0 +1,238 @@
+"""A project built from its files (spec/deployment.md, "Node types"; decision 47): node instances in the deployment
+file, node types as classes inheriting NodeV1, ids and wiring derived by n³."""
+import sys
+import textwrap
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from n3.plugins import leaky_bank
+from n3 import build
+from n3.bundle import Sampler
+from n3.deployment import NotStated, load, parse
+from n3.front import run_front
+from n3.node import build_node
+from n3.project import assign_ids, build_project, sample_table
+from n3.parts import resolver_to_bundle as reader_bundle
+from n3.parts import node_to_bundle as node_bundle
+from n3.v1 import FrontV1, NodeV1, Reading
+from n3.plugins.leaky_bank import LEVEL_TOP, LeakyBank
+
+DEMO = Path(__file__).resolve().parents[2] / "tools" / "demo"
+SENSORS = ("light-window", "light-lamp")
+BANKS = {"quick": ((0.2, 0.8, 1.6, 3.2), (1.6,)), "slow": ((6.4, 12.8, 25.6, 51.2), (12.8,))}
+
+
+def recording(seed, n=3000):
+    """A light that drifts, a lamp switched on and off: readings 0-4095."""
+    rng = np.random.default_rng(seed)
+    level = np.clip(np.cumsum(rng.normal(0, 12, n)) + 1500, 0, 4095)
+    level[n // 3: n // 2] += 1800
+    return np.clip(level, 0, 4095).astype(int)
+
+
+RECORDINGS = {"light-window": recording(1), "light-lamp": recording(2)}
+
+
+# --- the deployment file's node instances ------------------------------------------------------------------------
+
+BOUNDARY = """
+project = "t"
+format = 0
+plugins = ["graph"]
+[board]
+target = "esp32s3"
+tick_ms = 100
+[needs]
+reaction_s = 30
+[[inputs]]
+name = "light"
+kind = "photoresistor"
+range = [0, 4095]
+stuck_after_s = 300
+[[outputs]]
+name = "led"
+classes = ["off", "on"]
+rebase_s = 0
+[[feedback]]
+output = "led"
+from = "button"
+[[devices]]
+name = "board"
+inputs = ["light"]
+outputs = ["led"]
+kept_bytes = 0
+"""
+NODE = '[[nodes]]\nname = "light-slow"\ntype = "lights:Level"\ninput = "light"\nargs = { time_constants_s = [6.4, 51.2] }\n'
+
+
+def test_node_instances_are_read_with_their_type_input_and_arguments():
+    nodes = parse(BOUNDARY + NODE).nodes
+    assert [(n.name, n.type, n.input, n.args) for n in nodes] == [
+        ("light-slow", "lights:Level", "light", {"time_constants_s": [6.4, 51.2]})]
+    assert parse(BOUNDARY).nodes == ()
+
+
+@pytest.mark.parametrize("change, refused", [
+    (NODE.replace('input = "light"', 'input = "sound"'), "input 'sound'"),
+    (NODE.replace('"lights:Level"', '"lights.Level"'), "module:Class"),
+    (NODE + NODE, "stated twice"),
+    (NODE.replace('name = "light-slow"', 'name = "led"'), "stated twice"),
+    (NODE.replace("args = { time_constants_s = [6.4, 51.2] }", 'args = "slow"'), "args"),
+])
+def test_a_node_instance_is_refused_when_it_cannot_be_built(change, refused):
+    with pytest.raises(ValueError, match=refused):
+        parse(BOUNDARY + change)
+
+
+def test_an_input_may_name_its_recording_and_an_output_its_step():
+    d = parse(BOUNDARY.replace("stuck_after_s = 300", 'stuck_after_s = 300\nrecording = "light.txt"')
+              .replace("rebase_s = 0", "rebase_s = 0\nstep = 0.5"))
+    assert (d.input("light").recording, d.output("led").step) == ("light.txt", 0.5)
+    with pytest.raises(ValueError, match="step"):
+        parse(BOUNDARY.replace("rebase_s = 0", "rebase_s = 0\nstep = 1.5"))
+
+
+def test_ids_count_from_1_per_device_the_device_its_nodes_then_its_readers():
+    two = BOUNDARY + NODE + NODE.replace("light-slow", "light-quick")
+    assert assign_ids(parse(two)) == {"board": 1, "light-slow": 2, "light-quick": 3, "led": 4}
+
+
+# --- node types ----------------------------------------------------------------------------------------------------
+
+def test_a_node_type_states_what_it_reads_and_gives_a_front():
+    with pytest.raises(TypeError, match="reads"):
+        class NoReading(NodeV1):                            # noqa: F841
+            def sample(self, reading):
+                return 0
+
+            def front(self, build):
+                return None
+
+    class NoFront(NodeV1):
+        reads = Reading("photoresistor", (0, 4095))
+
+        def sample(self, reading):
+            return 0
+
+    with pytest.raises(TypeError, match="front"):
+        NoFront()
+
+
+class Linear(NodeV1):
+    reads = Reading("photoresistor", (0, 4095))
+
+    def __init__(self, top=255):
+        self.top = top
+
+    def sample(self, reading):
+        return reading * self.top // 4095
+
+    def front(self, build):
+        return LeakyBank((0.2, 1.6), tick_s=build.tick_s)
+
+
+def test_a_sample_is_tabulated_over_the_inputs_range():
+    table = sample_table(Linear(), (0, 4095))
+    assert table.dtype == np.uint8 and len(table) == 4096 and (table[0], table[4095]) == (0, 255)
+    with pytest.raises(ValueError, match="0 to 255"):
+        sample_table(Linear(top=300), (0, 4095))
+
+
+def test_a_leaky_bank_front_is_a_graph_that_runs_and_calibrates_a_node():
+    front, segments = LeakyBank((0.2, 1.6), (1.6,), tick_s=0.1).make()
+    assert front.plugin.name == "graph" and segments == leaky_bank.port_segments(front)
+    again, _ = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams((1, 4), (4,))).make()
+    assert again == front and again.blob == front.blob                      # both paths build the same front
+    stream = np.array(recording(3, 400)) * 255 // 4095
+    experience = stream.astype(np.uint8).reshape(-1, 1, 1)
+    units = run_front(front, experience)
+    assert sum(u.shape[1] for u in units) == 1 + 2 + 1 and all(u.max() <= LEVEL_TOP for u in units)
+    node = build_node(front, segments, experience)
+    assert [p.count for p in node.ports] == [1, 2, 1]
+    assert isinstance(LeakyBank((0.2,), tick_s=0.1), FrontV1)
+
+
+# --- a project built from its files -------------------------------------------------------------------------------
+
+def project(tmp_path, nodes_py, toml_extra=NODE, recording_text=None):
+    (tmp_path / "lights.py").write_text(textwrap.dedent(nodes_py))
+    text = BOUNDARY + toml_extra
+    if recording_text is not None:
+        (tmp_path / "light.txt").write_text(recording_text)
+        text = text.replace("stuck_after_s = 300", 'stuck_after_s = 300\nrecording = "light.txt"')
+    (tmp_path / "n3.toml").write_text(text)
+    sys.modules.pop("lights", None)
+    return tmp_path / "n3.toml"
+
+
+LEVEL = """
+    from n3.v1 import NodeV1, Reading
+    from n3.plugins.leaky_bank import LeakyBank
+
+    class Level(NodeV1):
+        reads = Reading("photoresistor", (0, 4095))
+
+        def __init__(self, time_constants_s):
+            self.time_constants_s = time_constants_s
+
+        def sample(self, reading):
+            return reading * 255 // 4095
+
+        def front(self, build):
+            return LeakyBank(self.time_constants_s, tick_s=build.tick_s)
+"""
+
+
+def test_an_input_is_fitted_on_its_recording_file(tmp_path):
+    text = "# the light, one reading a tick\n" + "\n".join(map(str, recording(3, 600))) + "\n\n"
+    path = project(tmp_path, LEVEL.replace("NodeV1, Reading", "NodeV1, Reading  # a helper module may sit beside it"),
+                   recording_text=text)
+    with pytest.raises(NotStated, match="step"):          # a reader of corrections needs its step
+        build_project(path)
+    path.write_text(path.read_text().replace("rebase_s = 0", "rebase_s = 0\nstep = 1"))
+    (device,) = build_project(path)
+    assert (device.name, device.device_id) == ("board", 1)
+    assert [(p.name, p.sender_id) for p in (*device.nodes, *device.readers)] == [("light-slow", 2), ("led", 3)]
+    assert device.readers[0].parts.learning.step == 256
+    assert set(device.bundles()) == {"light-slow", "led"}
+
+
+def test_a_project_without_a_recording_says_what_is_missing(tmp_path):
+    with pytest.raises(NotStated, match="inputs.light.recording"):
+        build_project(project(tmp_path, LEVEL))
+
+
+@pytest.mark.parametrize("change, refused", [
+    (LEVEL.replace('Reading("photoresistor"', 'Reading("camera"'), "reads camera"),
+    (LEVEL.replace("(0, 4095))", "(0, 1023))"), "reads"),
+    (LEVEL.replace("class Level(NodeV1)", "class Level"), "NodeV1"),
+])
+def test_a_type_that_does_not_fit_its_instance_is_refused(tmp_path, change, refused):
+    with pytest.raises(ValueError, match=refused):
+        build_project(project(tmp_path, change), recordings={"light": recording(3, 600)})
+
+
+def test_the_demo_built_from_its_files_equals_the_demo_built_by_hand():
+    """The demo's file and node type against the construction tools/demo.py did by hand, with the same ids."""
+    (device,) = build_project(DEMO / "n3.toml", recordings=RECORDINGS)
+    deployment, tick = load(DEMO / "n3.toml"), 0.1
+    ids = assign_ids(deployment)
+    by_hand, parts = {}, []
+    for sensor in SENSORS:
+        for bank, (taus, jitter) in BANKS.items():
+            name = f"{sensor.removeprefix('light-')}-{bank}"
+            front, segments = LeakyBank(taus, jitter, tick_s=tick).make()
+            to_input = lambda r: int(r) * 255 // 4095  # noqa: E731
+            experience = np.array([to_input(r) for r in RECORDINGS[sensor]], np.uint8).reshape(-1, 1, 1)
+            node = build_node(front, segments, experience)
+            sampler = Sampler(0, np.array([to_input(r) for r in range(4096)], np.uint8))
+            parts.append(replace(build.node_parts(deployment, sensor, node, experience, to_input, ids[name]),
+                                 sampler=sampler))
+            by_hand[name] = node_bundle(parts[-1])
+    for output in ("night-light", "reading-light"):
+        by_hand[output] = reader_bundle(build.reader_parts(deployment, output, parts, ids[output], step=0))
+    assert device.bundles() == by_hand
+    assert device.health.inputs == {ids[n.name]: n.input for n in deployment.nodes}

@@ -1,0 +1,158 @@
+"""The device bundle and the device loop (bundle.md, 16 and 17; arithmetic.md, 16h): a node's sampler in its bundle,
+everything a device runs in one bundle, and the loop a firmware only wires."""
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from n3.bundle import DeviceBundle, DevicePart, Sampler, read_bundle, read_device_bundle, write_bundle, write_device_bundle
+from n3.runtime import Device, DeviceLoop
+from n3.project import build_project
+from n3.runtime import NO_DECISION
+from tests.helpers import on_runtime
+from tests.test_project import RECORDINGS
+
+ROOT = Path(__file__).resolve().parents[2]
+DEMO = ROOT / "tools" / "demo" / "n3.toml"
+DAY = 600
+
+
+def demo(day_ticks=DAY):
+    (device,) = build_project(DEMO, recordings=RECORDINGS, day_ticks=day_ticks)
+    return device
+
+
+# --- SAMPLER ----------------------------------------------------------------------------------------------------------
+
+def test_a_node_built_from_its_type_carries_its_sampler():
+    node = demo().nodes[0].parts
+    assert node.sampler.low == 0 and len(node.sampler.table) == 4096
+    assert read_bundle(write_bundle(sampler=node.sampler, front=node.front)).sampler == node.sampler
+    assert node.sampler.sample(-5) == node.sampler.table[0] and node.sampler.sample(9999) == node.sampler.table[-1]
+
+
+def test_a_sampler_is_refused_beside_a_front_that_does_not_read_one_byte():
+    conv = read_bundle((ROOT / "spec" / "vectors" / "node_v1" / "node.n3b").read_bytes()).front
+    with pytest.raises(ValueError, match="1 x 1 x 1"):
+        read_bundle(write_bundle(front=conv, sampler=Sampler(0, np.zeros(4, np.uint8))))
+    with pytest.raises(ValueError, match="65,536"):
+        Sampler(0, np.zeros(0, np.uint8))
+
+
+# --- the device bundle ------------------------------------------------------------------------------------------------
+
+def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
+    device = demo()
+    bundle = read_device_bundle(device.device_bundle())
+    assert (bundle.device_id, bundle.tick_us, bundle.day_ticks, bundle.commissioning_nights) == (1, 100_000, DAY, 2)
+    assert bundle.inputs == ("light-window", "light-lamp") and bundle.outputs == ("night-light", "reading-light")
+    assert bundle.feedback == (("button-1", 0), ("button-2", 1))
+    assert [(p.kind, p.sender_id, p.index) for p in bundle.parts] == [
+        ("node", 2, 0), ("node", 3, 0), ("node", 4, 1), ("node", 5, 1), ("reader", 6, 0), ("reader", 7, 1)]
+    assert [p.bundle for p in bundle.parts] == list(device.bundles().values())
+
+
+@pytest.mark.parametrize("change, refused", [
+    (lambda b: replace(b, inputs=("x" * 32, b.inputs[1])), "31 bytes"),
+    (lambda b: replace(b, outputs=("night-light", "night-light")), "twice"),
+    (lambda b: replace(b, parts=b.parts[:5]), "reading-light"),
+    (lambda b: replace(b, parts=(b.parts[1], b.parts[0], *b.parts[2:])), "ascending"),
+    (lambda b: replace(b, day_ticks=1), "day"),
+    (lambda b: replace(b, feedback=(("button-1", 2),)), "output"),
+])
+def test_a_device_bundle_that_cannot_run_is_refused(change, refused):
+    bundle = read_device_bundle(demo().device_bundle())
+    with pytest.raises(ValueError, match=refused):
+        read_device_bundle(write_device_bundle(change(bundle)))
+
+
+def test_a_node_without_its_sampler_cannot_be_part_of_a_device():
+    bundle = read_device_bundle(demo().device_bundle())
+    node = read_bundle(bundle.parts[0].bundle)
+    bare = replace(bundle.parts[0], bundle=write_bundle(**{**node.__dict__, "sampler": None}))
+    with pytest.raises(ValueError, match="SAMPLER"):
+        read_device_bundle(write_device_bundle(replace(bundle, parts=(bare, *bundle.parts[1:]))))
+
+
+# --- the loop -------------------------------------------------------------------------------------------------------
+
+class Room:
+    """Two light sensors read from a recording; LEDs that remember what they were told."""
+
+    def __init__(self, readings):
+        self.readings, self.t, self.shown = readings, 0, {}
+
+    def reader(self, k):
+        return lambda: int(self.readings[self.t, k])
+
+    def led(self, name):
+        return lambda decision: self.shown.setdefault(name, []).append((self.t, decision))
+
+
+def wired(device_bundle, room):
+    loop = DeviceLoop(device_bundle)
+    for k, name in enumerate(("light-window", "light-lamp")):
+        loop.input(name, room.reader(k))
+    for name in ("night-light", "reading-light"):
+        loop.output(name, room.led(name))
+    return loop
+
+
+def test_the_loop_runs_only_once_every_input_is_wired():
+    loop = DeviceLoop(demo().device_bundle())
+    loop.input("light-window", lambda: 0)
+    with pytest.raises(RuntimeError, match="light-lamp"):
+        loop.tick()
+    with pytest.raises(KeyError, match="sound"):
+        loop.input("sound", lambda: 0)
+
+
+def test_the_loop_is_the_device_the_demo_steps_by_hand():
+    """Sampling, the parts, presses before the tick and the night at the day's end, as tools/demo.py did it."""
+    device, n = demo(), 2 * DAY + 50
+    readings = np.stack([RECORDINGS["light-window"][:n], RECORDINGS["light-lamp"][:n]], 1)
+    room = Room(readings)
+    loop = wired(device.device_bundle(), room)
+    press = loop.feedback("button-1")
+    by_hand = Device(device.device_id, [on_runtime(p.parts) for p in device.nodes],
+                     [on_runtime(p.parts) for p in device.readers], device.health)
+    nights = []
+    for t in range(n):
+        room.t = t
+        if t and t % DAY == 0:
+            by_hand.night()
+        if t % 97 == 96:
+            loop.wrong(press)
+            by_hand.resolvers[6].wrong()
+        frames = {p.sender_id: np.full((1, 1), p.parts.sampler.sample(readings[t, 0 if p.input == "light-window" else 1]),
+                                       np.uint8) for p in device.nodes}
+        expected, got = by_hand.step(frames), loop.tick()
+        assert got.frames == expected.frames and got.decisions == tuple(r.decision for r in expected.resolvers.values())
+        nights.append(got.night is not None)
+    assert [t for t, ran in enumerate(nights) if ran] == [DAY, 2 * DAY]
+    acted = room.shown["night-light"]
+    assert acted and all(a[1] != b[1] for a, b in zip(acted, acted[1:]))     # acted on changes only
+    assert NO_DECISION not in {d for _, d in acted}
+
+
+def test_presses_between_two_ticks_count_once_and_wait_for_the_tick():
+    device, room = demo(), Room(np.full((10, 2), 2000))
+    loop = wired(device.device_bundle(), room)
+    press = loop.feedback("button-2")
+    loop.tick()
+    loop.wrong(press)
+    loop.wrong(press)
+    assert loop.tick().presses == ("button-2",)
+    assert loop.tick().presses == ()
+    with pytest.raises(KeyError, match="button-9"):
+        loop.feedback("button-9")
+
+
+def test_a_skipped_night_runs_at_the_next_tick():
+    device, room = demo(), Room(np.full((DAY + 10, 2), 2000))
+    loop = wired(device.device_bundle(), room)
+    for _ in range(DAY - 5):
+        loop.tick()
+    loop.missed(10)
+    assert loop.tick().night is not None

@@ -1,5 +1,5 @@
 """The demo network (n3.sim): who hears what within a tick, the receiver's view, and the maintenance rules the
-simulation applies on top of the nodes (quarantine, canary checks and rollback)."""
+simulation applies on top of the nodes (quarantine, probation, a partner left out), on either runtime."""
 import json
 from dataclasses import replace
 from functools import lru_cache
@@ -162,19 +162,6 @@ def test_the_network_quarantines_on_its_own_when_one_camera_stands_out():
     actions = [a for r in records for a in r["actions"]]
     assert {"tick": actions[0]["tick"], "action": "quarantine", "sender": PEERS[0]}.items() <= actions[0].items()
     assert records[-1]["quarantined"] == [PEERS[0]]
-
-
-def test_a_bad_front_update_is_checked_on_the_next_tick_and_rolled_back():
-    net, scenes = network(), smooth_images(4, seed=39)
-    run(net, scenes[:2])
-    net.corrupt(SENDER, demo()[0].front)
-    record = net.step(inputs(scenes[2]))
-    actions = [(a["action"], a["sender"]) for a in record["actions"]]
-    assert ("canary alarm", SENDER) in actions and ("rollback", SENDER) in actions
-    card = record["nodes"][SENDER]["card"]
-    assert card["flags"]["shadow"] and card["flags"]["canary"]
-    healthy = net.step(inputs(scenes[3]), check_canaries=True)
-    assert not healthy["nodes"][SENDER]["card"]["flags"]["canary"]
 
 
 def test_a_quarantined_camera_that_agrees_again_is_released_after_probation():

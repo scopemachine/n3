@@ -1,4 +1,4 @@
-"""The demo: n³'s adopted architecture on one device, built from a project's file (tools/demo/deployment.toml).
+"""The demo: n³'s adopted architecture on one device, built from a project's files (tools/demo/).
 
     tools/run.sh demo python tools/demo.py        # seeds 1-4: out/demo/summary.md; seed 1: trace.json, trace.js
     tools/run.sh demo python tools/demo.py --seeds 8
@@ -6,8 +6,8 @@
 One board in a room: two light sensors (by the window, by the lamp), each read by two leaky-bank nodes (a quicker and
 a slower bank), and two LEDs, a night light (on when the room is dark) and a reading light (on when it is too dim to
 read), each decided by a natural reader of all four nodes and corrected by a button. n³ builds the nodes, the readers
-and the device's health from the file (spec/deployment.md, "Derived settings"); the project gives the fronts, a
-recording to fit them on, and its encoding of a reading.
+and the device's health from the project's files: tools/demo/n3.toml names the four nodes, and tools/demo/nodes/light.py
+is their node type (spec/deployment.md, "Node types"); the demo hands the build its recording.
 
 Days are compressed: DAY ticks of the board's 100 ms stand for one day, with dawn, clouds, dusk and a lamp switched on
 in the evening. Someone presses an LED's button when it has been wrong for NOTICE ticks (a light that lags a switch by
@@ -29,22 +29,16 @@ import argparse
 import json
 import os
 from concurrent.futures import ProcessPoolExecutor
-from itertools import product
 from pathlib import Path
 
 import numpy as np
 
-from n3 import build
-from n3.deployment import load
-from n3.device import Device
-from n3.front import make_front
-from n3.node import build_node
-from n3.plugins import leaky_bank
-from n3.resolver import NO_DECISION, Resolver
-from n3.runtime import NodeRuntime
+from n3.runtime import Device, Node, Resolver
+from n3.project import build_project
+from n3.runtime import NO_DECISION
 
 HERE = Path(__file__).resolve().parent
-DEPLOYMENT = HERE / "demo" / "deployment.toml"
+DEPLOYMENT = HERE / "demo" / "n3.toml"
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "demo"
 
 DAY, DAYS, DEATH, REPAIR = 6000, 12, 4, 8              # ticks a day; days lived; the sensor dies, and is repaired
@@ -54,15 +48,7 @@ NOTICE, PRESSES = 100, 8                               # a wrong LED noticed aft
 DARK, DIM = 0.12, 0.3                                  # the room's level below which each LED should be on
 SENSORS = ("light-window", "light-lamp")
 OUTPUTS = ("night-light", "reading-light")
-BANKS = {"quick": ((0.2, 0.8, 1.6, 3.2), (1.6,)), "slow": ((6.4, 12.8, 25.6, 51.2), (12.8,))}     # taus, jitter (s):
-# the slowest under a tenth of the compressed day, as the probe bank's slowest is of a real one
-DEVICE, FIRST_NODE, FIRST_READER = 40, 4, 21
 RECORDING_DAYS, EVERY = 2, 10                          # the project's recording; the trace keeps every 10th tick
-
-
-def to_input(reading):
-    """The project's encoding of a reading (0-4095) into the leaky bank's input byte."""
-    return int(reading) * 255 // 4095
 
 
 # --- the room -------------------------------------------------------------------------------------------------------
@@ -95,26 +81,14 @@ def wishes(level):
 
 # --- the device, built from the file --------------------------------------------------------------------------------
 
-def nodes_of():
-    """(sender id, sensor, bank) of the device's four nodes, in id order."""
-    return [(FIRST_NODE + k, sensor, bank) for k, (sensor, bank) in enumerate(product(SENSORS, BANKS))]
-
-
-def build_device(deployment, recording, with_health):
-    tick = deployment.board.tick_ms / 1000
-    parts = []
-    for sender, sensor, bank in nodes_of():
-        taus, jitter = BANKS[bank]
-        front = make_front(leaky_bank.LEAKY_BANK, leaky_bank.LeakyBankParams(
-            tuple(leaky_bank.shift_for(t, tick) for t in taus), tuple(leaky_bank.shift_for(t, tick) for t in jitter)))
-        experience = np.array([to_input(r) for r in recording[:, SENSORS.index(sensor)]], np.uint8).reshape(-1, 1, 1)
-        node = build_node(front, leaky_bank.port_segments(front), experience)
-        parts.append(build.node_parts(deployment, sensor, node, experience, to_input, sender))
-    readers = [Resolver(build.reader_parts(deployment, output, parts, FIRST_READER + k, step=0))
-               for k, output in enumerate(OUTPUTS)]
-    health = build.health_settings(deployment, [(s, sensor) for s, sensor, _ in nodes_of()], day_ticks=DAY) \
-        if with_health else None
-    return Device(DEVICE, [NodeRuntime(p) for p in parts], readers, health)
+def build_device(recording, with_health):
+    """The device built from the project's files, fitted on `recording` (ticks x sensors), from its bundles, and its
+    nodes' parts."""
+    (built,) = build_project(DEPLOYMENT, recordings={s: recording[:, k] for k, s in enumerate(SENSORS)}, day_ticks=DAY)
+    bundles = built.bundles()
+    device = Device(built.device_id, [Node(bundles[p.name]) for p in built.nodes],
+                    [Resolver(bundles[p.name]) for p in built.readers], built.health if with_health else None)
+    return device, built.nodes
 
 
 # --- a life ---------------------------------------------------------------------------------------------------------
@@ -122,9 +96,8 @@ def build_device(deployment, recording, with_health):
 def live(with_health, seed=1, fault="dark"):
     """The days lived once: per tick the LEDs' decisions and presses (both every tick, kept every EVERY-th), per day
     the errors and presses, per night health's report."""
-    deployment = load(DEPLOYMENT)
     recording = room(RECORDING_DAYS, np.random.default_rng(seed + 1000))[1]
-    device = build_device(deployment, recording, with_health)
+    device, nodes = build_device(recording, with_health)
     level, readings, lamp = room(DAYS, np.random.default_rng(seed))
     dead = DEATH * DAY + int(DEATH_AT * DAY)
     readings[dead:REPAIR * DAY, SENSORS.index("light-lamp")] = FAULTS[fault]
@@ -137,8 +110,8 @@ def live(with_health, seed=1, fault="dark"):
         if t and t % DAY == 0:
             nights.append(night(device, t // DAY - 1))
             today = [0] * len(OUTPUTS)
-        frames = {s: np.full((1, 1), to_input(readings[t, SENSORS.index(sensor)]), np.uint8)
-                  for s, sensor, _ in nodes_of()}
+        frames = {p.sender_id: np.full((1, 1), p.parts.sampler.sample(readings[t, SENSORS.index(p.input)]), np.uint8)
+                  for p in nodes}
         device.step(frames)
         for k, reader in enumerate(readers):
             decision = reader.decision
@@ -151,7 +124,8 @@ def live(with_health, seed=1, fault="dark"):
                     pressed.append((t, k))
     nights.append(night(device, DAYS - 1))
     return {"health": with_health, "fault": fault, "level": level, "readings": readings, "lamp": lamp, "wish": wish,
-            "decided": decided, "pressed": pressed, "nights": nights, "dead": dead}
+            "decided": decided, "pressed": pressed, "nights": nights, "dead": dead,
+            "nodes": [{"sender": p.sender_id, "input": p.input, "bank": p.name.rsplit("-", 1)[1]} for p in nodes]}
 
 
 def night(device, day):
@@ -245,7 +219,7 @@ def trace(lives):
     first = lives[0]
     return {"day": DAY, "days": DAYS, "every": EVERY, "death": first["dead"], "repair": REPAIR * DAY,
             "sensors": list(SENSORS), "outputs": list(OUTPUTS),
-            "nodes": [{"sender": s, "input": sensor, "bank": bank} for s, sensor, bank in nodes_of()],
+            "nodes": first["nodes"],
             "level": np.round(first["level"][keep], 3).tolist(), "readings": first["readings"][keep].T.tolist(),
             "lamp": first["lamp"][keep].astype(int).tolist(), "wish": first["wish"][keep].T.tolist(),
             "lives": [{"health": life["health"], "decided": life["decided"][keep].T.tolist(),
@@ -272,4 +246,5 @@ def main(seeds):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--seeds", type=int, default=4, help="seeds 1 to N")
-    main(range(1, parser.parse_args().seeds + 1))
+    args = parser.parse_args()
+    main(range(1, args.seeds + 1))

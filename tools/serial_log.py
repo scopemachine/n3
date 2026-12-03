@@ -1,4 +1,4 @@
-"""Log a board's serial lines with the host's time, for hours or days (the soak firmware, c/apps/esp-idf).
+"""Log a board's serial lines with the host's time, for hours or days (the soak firmware, runtime/apps/esp-idf).
 
   python tools/serial_log.py /dev/ttyACM0 out/hw/soak_1.log
 

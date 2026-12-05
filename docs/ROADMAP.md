@@ -58,7 +58,7 @@ queue when a second board needs it); the stuck rule with a stuck time and a rest
 
 **The engine: a project's files, the build, the device** (decision 47; architecture 14), in order: node types and
 instances (done, below); the device bundle and the device loop with the scalar sampler (done, below); light-habit's
-firmware reduced to its wiring, last; reader types (done, below); a sampler for frames.
+firmware on the device loop (done: the firmware holds no n³ logic, every learning step an n³ call; how a person reaches the device (its gestures, its LEDs' blinks), where what the readers learnt is stored and what the log says stay the project's, as reset and forget are the firmware's to call (decision 55). n³'s port takes only plumbing every firmware repeats and that carries no choice (`n3_bundle_aligned`)); reader types (done, below); a sampler for frames.
 
 **The engine's parts and one runtime** (decision 46). Done: the parts (below, Done), the `n3` command and the C
 runtime reached from Python, which reproduces every vector set through the reference's harness, the plug-ins' own

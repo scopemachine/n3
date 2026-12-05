@@ -1,8 +1,10 @@
 /* The port layer's logic, without an OS (arithmetic.md 16d): the pacemaker's deadlines and
- * missed ticks on a fake clock, and the ownership check.
+ * missed ticks on a fake clock, the ownership check, and an embedded bundle placed where n³ reads it.
  *
  *   test_port <vectors root>     (the root is not used: every test here makes its own data)
  */
+#include <string.h>
+
 #include "check.h"
 #include "n3_port.h"
 
@@ -73,6 +75,34 @@ static void test_a_state_has_one_owner_at_a_time(void)
     CHECK(n3_owner_claim(&owner, 0) == 0); /* 0 is nobody */
 }
 
+/* A firmware image's bundle, at an aligned address and one byte past it. */
+static uint32_t image[5];
+static const uint8_t BUNDLE[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
+static void test_an_aligned_bundle_is_read_where_it_is(void)
+{
+    uint32_t words[2] = {0, 0};
+    memcpy(image, BUNDLE, sizeof BUNDLE);
+    CHECK(n3_bundle_aligned((const uint8_t *)image, sizeof BUNDLE, words, sizeof words) == (const uint8_t *)image);
+    CHECK(words[0] == 0 && words[1] == 0); /* nothing copied */
+}
+
+static void test_a_misaligned_bundle_is_copied_to_aligned_room(void)
+{
+    uint32_t words[2] = {0, 0};
+    const uint8_t *bytes = (const uint8_t *)image + 1;
+    memcpy((uint8_t *)image + 1, BUNDLE, sizeof BUNDLE);
+    CHECK(n3_bundle_aligned(bytes, sizeof BUNDLE, words, sizeof words) == (const uint8_t *)words);
+    CHECK(memcmp(words, BUNDLE, sizeof BUNDLE) == 0);
+}
+
+static void test_a_misaligned_bundle_larger_than_its_room_is_refused(void)
+{
+    uint32_t words[1] = {0};
+    CHECK(n3_bundle_aligned((const uint8_t *)image + 1, sizeof BUNDLE, words, sizeof words) == NULL);
+    CHECK(words[0] == 0);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -83,5 +113,8 @@ int main(int argc, char **argv)
     test_the_clock_may_wrap();
     test_the_worst_tick_is_kept_until_read_and_reset();
     test_a_state_has_one_owner_at_a_time();
+    test_an_aligned_bundle_is_read_where_it_is();
+    test_a_misaligned_bundle_is_copied_to_aligned_room();
+    test_a_misaligned_bundle_larger_than_its_room_is_refused();
     return report("test_port");
 }

@@ -1,5 +1,7 @@
 #include "n3_port.h"
 
+#include <string.h>
+
 void n3_pace_start(n3_pace_t *pace, uint32_t now, uint32_t period)
 {
     pace->wake = now;
@@ -50,4 +52,16 @@ void n3_owner_release(n3_owner_t *o, uintptr_t who)
 int n3_owner_is(const n3_owner_t *o, uintptr_t who)
 {
     return who != 0 && o->owner == who;
+}
+
+const uint8_t *n3_bundle_aligned(const uint8_t *bytes, size_t len, uint32_t *words, size_t room)
+{
+    if ((uintptr_t)bytes % sizeof(uint32_t) == 0) {
+        return bytes;
+    }
+    if (len > room) {
+        return NULL;
+    }
+    memcpy(words, bytes, len);
+    return (const uint8_t *)words;
 }

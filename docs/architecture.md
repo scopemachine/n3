@@ -893,15 +893,21 @@ other language's binding.
 
 The demo (`tools/demo.py`) is the worked example: `tools/demo/n3.toml` (the boundary and four instances: each light
 sensor read by a quick and a slow `LightLevel`) and `tools/demo/nodes/light.py` (its node type, a linear sample and a
-leaky bank). Its bundles equal those it once built by hand, byte for byte with the same ids. Its firmware of about
-twenty lines is light-habit's to adopt, last.
+leaky bank). Its bundles equal those it once built by hand, byte for byte with the same ids.
+
+A firmware on the device loop holds no n³ logic: it wires its inputs, outputs and feedback by name and calls n³ for
+every learning step. How a person reaches the device (light-habit's presses and holds, its LEDs' blinks), where what
+the readers learnt is stored (`n3_device_save` gives the bytes and the report says when they changed) and what its
+log says stay the project's: they are its interface and its storage, not n³'s. n³'s ports take only plumbing every
+firmware repeats and that carries no choice, such as placing an embedded bundle where n³ reads it
+(`n3_bundle_aligned`).
 
 ### 14.9 Order and what stays open
 
 1. `NodeV1`, instances in `n3.toml`, `n3 build` from them, today's plug-ins wrapped as `FrontV1` classes: the demo
    built from files (done).
 2. The device bundle, the device loop and the table sampler for scalar inputs, in C and through the binding (done);
-   light-habit's firmware reduced to its wiring, in its own repository.
+   light-habit's firmware on the device loop, holding no n³ logic, in its own repository (done; 14.8).
 3. `ReaderV1` (14.3b): reader types that configure today's reader rules, named by the outputs in `n3.toml` (done).
 4. `OpsV1` and graphs (decisions 50 and 51): conv and the leaky bank rewritten as `FrontV1` graphs, the FRONT
    section carries the graph, and the C plug-ins become operations; `graph` is the one front n³ ships, and an

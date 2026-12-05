@@ -10,7 +10,7 @@ WARNINGS := -std=c99 -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcas
 CFLAGS ?= -O2
 SANITIZE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 
-PLUGINS := ../plugins/n3_plugins
+PLUGINS := n3_plugins
 SOURCES := $(wildcard n3/src/*.c) $(wildcard ports/n3_port/*.c) $(foreach p,$(PLUGINS),$(wildcard $(p)/*.c))
 HEADERS := $(wildcard n3/include/*.h n3/src/*.h ports/n3_port/*.h tests/*.h) $(foreach p,$(PLUGINS),$(wildcard $(p)/*.h))
 INCLUDES := -In3/include -In3/src -Iports/n3_port $(addprefix -I,$(PLUGINS))

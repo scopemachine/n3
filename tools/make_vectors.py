@@ -262,7 +262,7 @@ def liveness_set():
 
 def three_layer_front(rng):
     """Shapes the trained fronts do not have: three input channels, 3 x 1 and 1 x 1 kernels, and a third layer, which
-    writes on the scratch's other side (plugins/n3_conv/conv.md, 5). The units do not depend on the scales, which only
+    writes on the scratch's other side (spec/fronts/conv.md, 5). The units do not depend on the scales, which only
     say the real value of one unit."""
     def layer(ci, co, kernel, pool):
         return ConvLayer(weights=rng.integers(-127, 128, (co,) + kernel + (ci,)).astype(np.int8),

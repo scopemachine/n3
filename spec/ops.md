@@ -160,7 +160,7 @@ c >> shift is in [lo, hi], and the new c = y × (2^shift − 1) + (c − y × 2^
 0 ≤ c − y × 2^shift < 2^shift and x is in [lo, hi]. A step moves y towards x and never past it; a constant x is
 reached exactly, from above as from below, in the same time. Cost: its elements.
 
-**7.7 `conv2d`**: conv's convolution with fused ReLU (`plugins/n3_conv/conv.md`, 2) on any input: stride 1, SAME
+**7.7 `conv2d`**: conv's convolution with fused ReLU (`fronts/conv.md`, 2) on any input: stride 1, SAME
 padding, positions outside the input contributing 0, odd kernels. For output channel c at (y, x):
 
 ```

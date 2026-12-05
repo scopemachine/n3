@@ -82,7 +82,7 @@ Then per port, in ascending port id:
 
 Then the blob, which ends the payload. A runtime refuses a bundle whose plug-in (name and version) it has not
 registered as unsupported, and one whose blob does not have its digest, or whose header differs from what the plug-in declares
-for the blob, as damaged. The plug-ins n³ ships, and their blobs: `plugins/`.
+for the blob, as damaged. n³ ships one plug-in, `graph`, whose blob is a graph (`ops.md`); the fronts its projects build are graphs (`fronts/`).
 
 ## 3. PORTS (tag 2)
 

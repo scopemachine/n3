@@ -1,4 +1,4 @@
-"""plugins/n3_conv/conv.md as a graph (decision 51): conv layers with fused ReLU, each optionally followed by 2 x 2
+"""spec/fronts/conv.md as a graph (decision 51): conv layers with fused ReLU, each optionally followed by 2 x 2
 max pooling, built by ConvGraph and run on the `graph` plug-in; quantised from a float trunk against float."""
 from dataclasses import replace
 

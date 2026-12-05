@@ -22,9 +22,8 @@ Where things stand: [docs/ROADMAP.md](docs/ROADMAP.md) (what v0 is for, now and 
 
 | Part | What it is |
 | --- | --- |
-| `spec/` | the rules, the bundle, the protocol and the plug-in contract; `spec/vectors/`, the golden vectors every runtime must reproduce |
-| `runtime/` | the engine: the C runtime (`n3/`, with `n3.h`), its ports (FreeRTOS), its tests and n³'s firmware for ESP chips |
-| `plugins/` | the front plug-ins n³ ships, one folder each with its rule, its Python and its C, written as an outside one would be |
+| `spec/` | the rules, the bundle, the protocol, the plug-in contract and the operations; `spec/fronts/`, the rules of the fronts n³ ships as graphs (conv, the leaky bank); `spec/vectors/`, the golden vectors every runtime must reproduce |
+| `runtime/` | the engine: the C runtime (`n3/`, with `n3.h`), the plug-in set it ships (`n3_plugins/`: `graph`), its ports (FreeRTOS), its tests and n³'s firmware for ESP chips |
 | `python/n3` | the builder (a project's file to bundles), the runtime's public face in Python (`n3.runtime`, over the private `n3._native` binding to the C runtime), the bundle parts (`n3.parts`) and the `n3` command |
 | `tools/` | the simulation, the demo, the viewer, vector generation, the image |
 

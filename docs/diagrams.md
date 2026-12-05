@@ -69,8 +69,8 @@ flowchart TB
 
 A front is a plug-in (`spec/front.md`), and the spec holds no front rule. n³ ships one: `graph` (decision 51,
 `spec/ops.md`), a list of n³'s operations whose blob is the graph; what a project builds, conv (from
-`k-winners-taking-all`, `plugins/n3_conv/conv.md`) and the leaky bank, the first front that keeps a state
-(`plugins/n3_leaky_bank/leaky-bank.md`), are graphs of those operations, and an operation the set cannot say stays
+`k-winners-taking-all`, `spec/fronts/conv.md`) and the leaky bank, the first front that keeps a state
+(`spec/fronts/leaky-bank.md`), are graphs of those operations, and an operation the set cannot say stays
 possible as an operation plug-in beside `graph` (`front.md`, 8). A node is exported from any front: its Python part
 gives the parameters and each port's segments, and n³ fits the calibration and codes. Outside its package, conv is
 still assumed on the host:
@@ -265,7 +265,7 @@ measurements of clock skew and radio delay.
 ## 4. The integer data path
 
 No float on the device. Every step is integer and specified to the bit. The front's part is its plug-in's rule; shown
-here is conv's graph (`plugins/n3_conv/conv.md`), which follows the TensorFlow Lite int8 conventions so ESP-NN and
+here is conv's graph (`spec/fronts/conv.md`), which follows the TensorFlow Lite int8 conventions so ESP-NN and
 CMSIS-NN kernels can replace the portable ones. Everything from the port units on is the engine's.
 
 ```mermaid
@@ -404,16 +404,16 @@ case, measured with the bench firmware (decision 13).
 ## 7. The code
 
 Python (the builder, the runtime's public face and its binding, the command and host tools) and C (the runtime and its
-ports); each front's Python package lives in its folder under `plugins/`, and the one C plug-in is `graph` inside
-`runtime/n3/src`. Inside `python/n3` and `runtime/n3/src`,
+ports); each front n³ ships has its rule in `spec/fronts/` and its builder in `python/n3/plugins/`, and the one C
+plug-in is `graph` inside `runtime/n3/src`, offered by the set in `runtime/n3_plugins`. Inside `python/n3` and `runtime/n3/src`,
 arrows point from a module to those built on it; elsewhere, from a part to what it uses.
 
 ```mermaid
 flowchart BT
     subgraph python["python/n3"]
         message --> front
-        plugins_conv["n3_conv (plugins/)"] --> front
-        plugins_leaky["n3_leaky_bank (plugins/)"] --> front
+        plugins_conv["plugins.conv"] --> front
+        plugins_leaky["plugins.leaky_bank"] --> front
         plugins_conv --> layout
         plugins_conv --> quant
         quant --> message
@@ -483,7 +483,7 @@ flowchart BT
         n3_graph --> n3_quant
         n3_front --> n3_graph
     end
-    subgraph cplugins["plugins/, their C: the standard set alone (decision 51)"]
+    subgraph cplugins["runtime/n3_plugins: the standard set alone (decisions 51, 57)"]
         n3_plugins["n3_plugins: offers graph"] --> n3_graph
     end
     subgraph cport["runtime/ports"]

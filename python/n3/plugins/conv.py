@@ -1,4 +1,4 @@
-"""Conv as a graph of n³'s operations (plugins/n3_conv/conv.md, decision 51): conv layers with fused ReLU, each optionally followed
+"""Conv as a graph of n³'s operations (spec/fronts/conv.md, decision 51): conv layers with fused ReLU, each optionally followed
 by 2 × 2 max pooling; ports columnar and wide-field.
 
   ConvGraph        the front as n³'s operations (spec/ops.md), on the `graph` plug-in
@@ -21,7 +21,7 @@ from n3.node import build_node
 from n3.quant import quantize_multiplier, round_half_away
 from n3.v1 import FrontV1, ops
 
-PORT_COLUMNAR, PORT_WIDE = 1, 2                 # conv's port ids (plugins/n3_conv/conv.md)
+PORT_COLUMNAR, PORT_WIDE = 1, 2                 # conv's port ids (spec/fronts/conv.md)
 
 ACT_LEVELS, INPUT_SCALE = 255, 1.0 / 255.0
 _TOP = 255                                     # the largest value of an activation minus its zero point (-128)
@@ -166,7 +166,7 @@ def quantise(trunk, x_u8, pools=(True, True), act_percentile=100.0, act_scales=N
 # --- what the ports mean ----------------------------------------------------------------------------------------------
 
 def port_segments(params, scales):
-    """port name -> [(units, real value of one unit, largest unit value)], in port order (plugins/n3_conv/conv.md, 4)."""
+    """port name -> [(units, real value of one unit, largest unit value)], in port order (spec/fronts/conv.md, 4)."""
     sizes, last = _map_sizes(params)
     layers = params.layers
     return {"columnar": [(last * len(layers[-1].bias), scales[-1], _TOP)],

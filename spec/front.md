@@ -6,7 +6,7 @@ what it senses into **units**; everything from the units on is n³'s (`arithmeti
 front in its own rules; the front it ships is `graph` (spec/ops.md), and any other front is an **operation plug-in**,
 outside C code against `n3.h` alone, offered to the runtime through `n3.runtime.offer` (section 8). The fronts n³'s
 projects build, conv and the leaky bank, are graphs of its operations, built by their Python packages and documented
-in their own folders under `plugins/`, their rule countersigning the graph in `spec/ops.md` terms.
+in `fronts/`, their rule countersigning the graph in `spec/ops.md` terms.
 
 A front is a **sampler** and then an **encoder**: the sampler turns the sensor's bytes into the view the node sees (a
 crop, one colour channel, a frame difference), the encoder turns the view into units, and the two are chosen

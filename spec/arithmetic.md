@@ -47,7 +47,7 @@ away from zero). Example: with the factor 0.5 (m = 2³⁰, s = 0), −1 gives 0 
 ## 3. The front's rule
 
 The plug-in's own: its document says, bit for bit, how its parameters turn input bytes into units, and its vectors
-check it (`front.md`, 3 and 5). The plug-ins n³ ships are under `plugins/` (conv: `plugins/n3_conv/conv.md`). No rule below
+check it (`front.md`, 3 and 5). The fronts n³'s projects build have their rules under `fronts/` (conv: `fronts/conv.md`). No rule below
 depends on which plug-in a node runs.
 
 ## 4. The front's units at the boundary
@@ -67,7 +67,7 @@ PORTS section lists the front's ports, with the same ids and units.
 ## 6. From a port value to its v0 code
 
 A port is cut into segments of units that share one real scale; the front's plug-in says which (for conv,
-`plugins/n3_conv/conv.md`, 4). Each segment carries `mult` (uint16) and `shift` (1–31):
+`fronts/conv.md`, 4). Each segment carries `mult` (uint16) and `shift` (1–31):
 
 ```
 code = min(15, (u × mult + 2^(shift − 1)) >> shift)         (unsigned 32-bit arithmetic)
@@ -127,7 +127,7 @@ way; bundles store the tables, not the calibrations, for the senders a receiver 
 These produce the integers above from float models. They are normative for the Python exporter (the bundle is the
 contract with devices, but two exports of the same model must agree too).
 
-- **The front's blob:** its plug-in's export (for conv, `plugins/n3_conv/conv.md`, 7), which also gives the real value of one
+- **The front's blob:** its plug-in's export (for conv, `fronts/conv.md`, 7), which also gives the real value of one
   unit per segment.
 - **Multiplier and shift** for a real factor r (for `mbqm`, section 2): `(f, e) = frexp(r)`,
   `m = floor(f × 2^31 + 0.5)`; if m = 2³¹ then m = 2³⁰ and e = e + 1; `shift = e`.

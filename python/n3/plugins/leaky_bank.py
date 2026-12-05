@@ -1,4 +1,4 @@
-"""The leaky bank as a graph of n³'s operations (plugins/n3_leaky_bank/leaky-bank.md, decision 51): leaky integrators of a scalar stream at
+"""The leaky bank as a graph of n³'s operations (spec/fronts/leaky-bank.md, decision 51): leaky integrators of a scalar stream at
 several time constants and the jitter around the fastest, with no training; the first front that keeps a state.
 
   LeakyBank        the leaky bank as a node type's front (n3.v1.FrontV1), a graph of n³'s operations
@@ -59,7 +59,7 @@ def port_segments(front):
 
 class LeakyBank(FrontV1):
     """Means at `time_constants_s` and jitters at `jitter_s`, for a stream sampled every `tick_s` seconds: the
-    rule (plugins/n3_leaky_bank/leaky-bank.md, 1) as n³'s operations, giving its units bit for bit."""
+    rule (spec/fronts/leaky-bank.md, 1) as n³'s operations, giving its units bit for bit."""
 
     def __init__(self, time_constants_s, jitter_s=(), *, tick_s):
         self.params = LeakyBankParams(tuple(shift_for(t, tick_s) for t in time_constants_s),

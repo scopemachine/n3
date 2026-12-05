@@ -142,7 +142,7 @@ def layout_value(type_name, field):
 
 
 def include_flags():
-    return [f"-I{ROOT / 'runtime' / 'n3' / 'include'}", *(f"-I{p}" for p in sorted((ROOT / "plugins").glob("n3_*")))]
+    return [f"-I{ROOT / 'runtime' / 'n3' / 'include'}", f"-I{ROOT / 'runtime' / 'n3_plugins'}"]
 
 
 # --- buffers ----------------------------------------------------------------------------------------------------

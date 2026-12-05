@@ -39,15 +39,15 @@ Someone must be able to write their own part (a front plug-in today, others late
 changing n³'s source. This is decision 30's split: a front is a plug-in, and n³ starts at the units.
 
 - Before adding code to base n³ (`python/n3/`, `runtime/n3/` or `spec/`), ask whether it names one plug-in. If it
-  does, it belongs in that plug-in's folder (`plugins/n3_<name>/`) or in the project that uses it. Example: conv's
-  trunk export and its activation scales live in `n3.plugins.conv`, not in `n3.node`.
-- A plug-in's folder looks the way an outside plug-in would: its rule (`<name>.md`), its C file and header against
-  `n3.h` alone (the rule's one implementation), a Python package that registers its Python part (`n3.front.register`:
-  its blob read and written, and any host-side export), and a `CMakeLists.txt` that makes it an ESP-IDF component or
-  a static library, all named `n3_<name>`. `n3_plugins` is the set n³ ships. `plugins/` is on the Python path beside
-  `python/`. An outside plug-in's C is a library of its own, offered to the runtime through `n3.runtime.offer`.
-  The fronts n³ ships are graphs rather than C plug-ins (decision 51): their rule stays in `plugins/n3_<name>/<name>.md`
-  and their single builder module lives at `python/n3/plugins/<name>.py`, imported as `n3.plugins.<name>`.
+  does, it belongs in that plug-in's own folder or in the project that uses it. Example: conv's trunk export and its
+  activation scales live in `n3.plugins.conv`, not in `n3.node`.
+- An outside plug-in's folder holds its rule (`<name>.md`), its C file and header against `n3.h` alone (the rule's
+  one implementation), a Python package that registers its Python part (`n3.front.register`: its blob read and
+  written, and any host-side export), and a `CMakeLists.txt` that makes it an ESP-IDF component or a static library,
+  all named `n3_<name>`. Its C is a library of its own, offered to the runtime through `n3.runtime.offer`.
+  `runtime/n3_plugins` is the set n³ ships, which offers `graph`.
+- The fronts n³ ships are graphs, not plug-ins (decisions 51 and 57): their rule lives in `spec/fronts/<name>.md` and
+  their single builder module at `python/n3/plugins/<name>.py`, imported as `n3.plugins.<name>`.
 - Base n³ offers only general interfaces, such as:
   - registration at run time (Python `n3.front.register`);
   - a plug-in set handed over when a node opens (C `n3_plugins_t`);
@@ -157,7 +157,7 @@ Every change runs these checks, all in the project's podman image without networ
 
 Everything runs in a podman image (`localhost/n3-env`: the experiments' image plus gcc, make and cffi), without
 network. Nothing is installed on the host. The repository needs nothing outside itself. `tools/run.sh` puts `python/`
-and `plugins/` on the Python path; `n3._native` builds the shared library it loads (`make -C runtime lib`, into
+on the Python path; `n3._native` builds the shared library it loads (`make -C runtime lib`, into
 `out/`) on first use.
 
 ```
@@ -203,15 +203,15 @@ owner has connected the board for the work in hand.
 ## Layout
 
 ```
-spec/        arithmetic.md, protocol.md, bundle.md, front.md (the plug-in contract), deployment.md, defaults.md,
-             vectors/ (the golden vectors every runtime reproduces)
+spec/        arithmetic.md, protocol.md, bundle.md, front.md (the plug-in contract), ops.md, deployment.md, defaults.md,
+             fronts/ (the rules of the fronts n³ ships as graphs: conv, leaky-bank), vectors/ (the golden vectors
+             every runtime reproduces)
 runtime/     the C runtime: n3/ (include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what
-             every OS's port shares; n3_freertos), tests/, Makefile, n3_flags.cmake, apps/esp-idf/ (n³'s firmware
-             for any ESP chip)
-plugins/     an outside plug-in's folder looks like: n3_<name>/ (its rule, its C against n3.h alone, its component
-             CMakeLists.txt); n3_plugins/ (the set n³ ships, C only since decision 51)
+             every OS's port shares; n3_freertos), n3_plugins/ (the plug-in set n³ ships: graph), tests/, Makefile,
+             n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
 python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project built from its files, its device bundles),
-             plugins/ (the fronts n³ ships as graphs: conv, leaky_bank, imported as n3.plugins.<name>),
+             plugins/ (the fronts n³ ships as graphs: conv, leaky_bank, imported as n3.plugins.<name>; their rules in
+             spec/fronts/),
              deployment, derive, build, node, bundle, quant, layout, front, message, calibration;
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
              the builder's constituents: receiver, head, policy, rhythm, alarm, monitor, maintain, reader,

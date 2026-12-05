@@ -1,4 +1,4 @@
-"""plugins/n3_leaky_bank/leaky-bank.md as a graph (decision 51): leaky integrators of a scalar stream and the jitter
+"""spec/fronts/leaky-bank.md as a graph (decision 51): leaky integrators of a scalar stream and the jitter
 around the fastest, with a state, built by LeakyBank and run on the `graph` plug-in."""
 import numpy as np
 import pytest

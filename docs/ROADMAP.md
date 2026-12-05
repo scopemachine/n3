@@ -68,6 +68,11 @@ outside this repository needs it; a plug-in's own vectors in its folder, once th
 gathers sets from more than `spec/vectors`. The package ships no C plug-in sources (decision 51): conv and the leaky
 bank ship as Python graph builders, and the runtime offers `graph` alone.
 
+**When a press folds its moment** (planned, the owner's, 5 Dec 2026; decision 56's open transient): a deployment
+setting, with an instant default for projects like light-habit (fold the pressed moment, then swap it for the moment
+a reaction window later) and delayed folds for teaching that knows the process (a robot body). Waits for
+serial-experiments 03's fold job.
+
 ## Done since the scope was set
 
 **A leaky mean carries its remainder** (5 Dec 2026; decision 56). `spec/ops.md` 7.6 and `leaky-bank.md`: the state
@@ -208,7 +213,7 @@ sends on change alone and keeps no canaries, and the readers of its codes decide
 node, built so from its file and recordings, runs on n³'s runtime every 100 ms.
 
 **Fronts that keep a state, and the leaky bank** (29 Nov 2026, Architecture 5.2, 12.3; `front.md`, 6;
-`plugins/n3_leaky_bank/leaky-bank.md`): n³ holds a front's state with the node's, starts it fresh when the front becomes active
+`spec/fronts/leaky-bank.md`): n³ holds a front's state with the node's, starts it fresh when the front becomes active
 (node start, install, rollback), keeps the state after a step only when its units pass, and runs a canary of such a
 front as L inputs from a fresh state of its own. The leaky bank in Python and in C against `n3.h` alone, with its own
 vectors (`leaky_bank_v1`) and a light node whose front keeps a state (`node_state_v1`: canary checks that leave the
@@ -228,7 +233,7 @@ a plug-in the runtime does not offer. Nothing is built from them yet.
 
 **The front contract and its registry** (27 Nov 2026, Architecture 5.2, 12.1; decisions 30 and 32): `spec/front.md`; the
 FRONT section, a header n³ reads and a blob only the plug-in reads (`bundle.md`, 2); no front rule left in
-`arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`plugins/n3_conv/conv.md`), in C against the public
+`arithmetic.md`. Conv moved out of n³'s source as the first plug-in (`spec/fronts/conv.md`), in C against the public
 header alone; the conformance harness and conv's own vectors (`conv_v1`). Every output of every vector set is
 unchanged bit for bit; only the bundles' bytes changed (decision 19). Still open: input kinds (with the project
 boundary), `propose` and `learn`.

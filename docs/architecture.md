@@ -823,7 +823,7 @@ from what the standard plug-ins need:
 | `table` | a reading (uint16) looked up in a table of bytes: the scalar sampler | none |
 | `scale`, `sub`, `absdiff`, `positive`, `concat` | shift left; difference; absolute difference; max(0, x); join | none |
 | `leaky(shift, start)` | `m += (x − m) >> s`, starting at the first input or at 0 | one int32 per unit |
-| `conv2d` | conv's rule (`plugins/n3_conv/conv.md`, 2): int8 weights per channel, int32 accumulator, `mbqm`, fused ReLU | none |
+| `conv2d` | conv's rule (`spec/fronts/conv.md`, 2): int8 weights per channel, int32 accumulator, `mbqm`, fused ReLU | none |
 | `maxpool2`, `centre`, `sum_space`, `flatten` | 2 × 2 max pool; `q − zero_point`; a channel summed over space; row-major flattening | none |
 
 Because a graph is made of known operations, n³ derives what a plug-in declares today (input shape, ports and their

@@ -435,3 +435,11 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the first seconds of a new light, standardised change units are then at about ±8 standard deviations, and a
     natural reader folds that row for good: a job of its own. Open: the readers' rebasing (`arithmetic.md`, 16e)
     keeps its running mean and deviation with the same floor shift.
+57. **The rules of the fronts n³ ships live in the spec; the standard set lives with the runtime** (5 Dec 2026, the
+    owner's call). Refines 51 and 46. Since 51 the fronts n³ ships (conv, the leaky bank) are graphs: their folders
+    under `plugins/` held one rule document each, and `plugins/n3_plugins` the C set that offers `graph`. A rule is
+    the spec's, so their documents moved to `spec/fronts/` (`conv.md`, `leaky-bank.md`); the set moved to
+    `runtime/n3_plugins` beside the rest of the C, and `plugins/` left the tree and the Python path. Their builders
+    stay `python/n3/plugins/<name>.py`. An outside plug-in keeps the folder AGENTS.md describes, in its own
+    repository or project. No rule, format or output changed. A project that names n³'s component path (light-habit's
+    `CMakeLists.txt`) changes it when its pin moves.

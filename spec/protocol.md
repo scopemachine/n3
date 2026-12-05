@@ -36,7 +36,7 @@ In every registry 0 is reserved (never sent) and 255 means "unknown / extension"
 **Port ids** are not a registry: a port's id is the one its node's front declares (`front.md`, 2), 1 to 254, and 255
 marks an extension section. The wire names no kind of front, and a node's sender type says only that it is a node:
 what kind it is belongs to its front's identity (`front.md`, 1). Conv, for example, declares its columnar port as 1
-and its wide-field port as 2 (`plugins/n3_conv/conv.md`).
+and its wide-field port as 2 (`fronts/conv.md`).
 
 ## 3. Ports message (kind 1)
 

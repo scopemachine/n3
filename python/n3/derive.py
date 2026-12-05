@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass, replace
 
 from n3.deployment import NotStated
+from n3.policy import DEFAULT_THETA
 from n3.reader import SHIFT_MAX
 
 WINDOW_MIN, HOLD_MIN = 4, 2
@@ -41,6 +42,13 @@ def alarm_for_reaction(params, rate_per_s, reaction_s):
     window = max(WINDOW_MIN, params.window * budget // fitted)
     hold = max(HOLD_MIN, budget - window)
     return replace(params, window=window, hold=hold), (window + hold) / rate_per_s
+
+
+def send_theta(deployment):
+    """θ of every node's send policy (arithmetic.md, 11): 0 on a deployment of one device, whose messages never
+    leave it, so its readers hear every change of a node's codes (decision 55); n³'s default elsewhere, and where the
+    file states no devices."""
+    return 0.0 if len(deployment.devices or ()) == 1 else DEFAULT_THETA
 
 
 def tick_s(deployment):

@@ -51,7 +51,7 @@ another domain or on other hardware, it should be known what it depends on. Four
 | Message format (int4, 138 bytes) | per front | the front's width (252 units, image front) | follows from the front; the frame limit (250 bytes) from the radio |
 | Activation scale, calibration clip, spread floor | self-scaling | the node's experience | at export, as now |
 | Published calibration | exact | – | – |
-| Send threshold θ | derived | sensor noise against the size of a real change; the radio budget | from a send budget (messages per scene or per second), checked during calibration on site |
+| Send threshold θ | derived | sensor noise against the size of a real change; the radio budget | 0 on a deployment of one device, whose messages never leave it (decision 55); elsewhere from a send budget (messages per scene or per second), checked during calibration on site |
 | Tick length (100 ms) | derived | the board and the front: worst-case tick time; the application's reaction time | at least the measured worst-case tick on the target, with margin (ESP32-S3, portable kernels: 76 ms worst, 14 ms median) |
 | Heartbeat after | derived | the tick length; how fast a dead sender must be noticed | heartbeat period ≈ tolerated detection delay ÷ 7.6 (Φ × ln 10); stated in seconds, converted to ticks per device |
 | Liveness Φ | self-scaling | the radio's gap distribution (E2b's links) | relative to each sender's own mean gap, never within the quiet limit (3 heartbeat periods, `arithmetic.md` 15); Φ itself re-measured on real links |
@@ -94,14 +94,14 @@ hold also raise the false alarms; a false-alarm budget per day (k sd chosen by r
 the next rule to specify.
 
 **Deriving representation and learning settings (open).** Per decision 53, what follows is derived from stated needs
-plus measured quantities, not stated per behaviour. The formulas below are not yet implemented: today a project still
-states the node args, the sampler function and `outputs.step` explicitly, and the builder substitutes no default
-(`deployment.md`, Rules). The table states the intended derivation; the job that settles it is serial-experiments 03
+plus measured quantities, not stated per behaviour. Of the formulas below only a leaky bank's memory is implemented
+(a node type that states no time constants gets the capped ones); a project still states the sampler function and
+`outputs.step` explicitly, and the builder substitutes no other default (`deployment.md`, Rules). The table states the intended derivation; the job that settles it is serial-experiments 03
 stage 2 (hand vs derived vs oracle on held out real light, read by presses, time wrong and flips in steady light).
 
 | Setting | From | Proposed rule | Status |
 | --- | --- | --- | --- |
-| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` and `tick_share` | cover the reaction window within budget without drifting past it; cap the slowest constant by the reaction window and the tick budget | open |
+| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` and `tick_share` | cover the reaction window within budget without drifting past it; cap the slowest constant by the reaction window and the tick budget | settled for leaky banks (decisions 54 and 55): taught by presses, the capped bank held the two-step wish with no flips, the hand bank flipped about 80 times; other fronts open |
 | Encoding sampler | `inputs.range`, the recorded experience | score candidate encodings (for example log vs linear) on the experience by held out separation; keep what fits the budget | open |
 | Corrections step | told learning kind (`kept_bytes`), `feedback.per_day` | natural is the default where `kept_bytes` allows; where corrections alone must be used, derive step from the expected corrections per day | open |
 | Rebase time | whether the output decides or acts, the world rate measured on the experience | 0 where the level itself is what the output answers, the shift from `rebase_s` where the usual must be taken away, behind the gate where the output acts | open |

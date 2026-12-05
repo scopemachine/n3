@@ -4,8 +4,6 @@
     n3 inspect <bundle.n3b>                               what a bundle holds
     n3 check   [<set> ...]                                the golden vectors on the runtime (all of spec/vectors by default)
     n3 build   <n3.toml> [--out <folder>]                 a project's device bundles, <folder>/<device>.n3b
-    n3 record  --port PORT --deployment n3.toml \
-               --label CLASS [--output youth.jsonl]    labelled capture lines for outputs.youth
 
 A project's node types are classes inheriting n3.v1.NodeV1, which its deployment file names per node instance; n³
 derives the rest (spec/deployment.md, "Node types"). Nothing is written unless every part builds.
@@ -15,11 +13,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from n3 import derive
-from n3.bundle import is_device_bundle, read_bundle, read_device_bundle
 from n3.deployment import NotStated, load
-from n3.project import build_project
-from n3.reader import NATURAL
 
 VECTORS = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 
@@ -38,6 +32,7 @@ class _Derivation:
 
 
 def derive_command(args):
+    from n3 import derive
     deployment, derived = load(args.deployment), _Derivation()
     tick = derived("tick", lambda: derive.tick_s(deployment))
     print(f"project {deployment.project}" + (f", tick {round(tick * 1000)} ms" if tick else ""))
@@ -62,6 +57,7 @@ def derive_command(args):
 
 
 def _describe(bundle):
+    from n3.reader import NATURAL
     if bundle.resolver is not None:
         r, receiver = bundle.resolver, bundle.receiver
         learning = bundle.learning
@@ -81,6 +77,7 @@ def _describe(bundle):
 
 
 def _describe_device(device):
+    from n3.bundle import read_bundle
     lines = [f"device {device.device_id}, {len(device.parts)} parts, a tick of {device.tick_us} us, a day of "
              f"{device.day_ticks} ticks, " + (f"health after {device.commissioning_nights} nights of commissioning"
                                               if device.commissioning_nights else "no health")]
@@ -95,6 +92,7 @@ def _describe_device(device):
 
 
 def inspect_command(args):
+    from n3.bundle import is_device_bundle, read_bundle, read_device_bundle
     data = Path(args.bundle).read_bytes()
     try:
         if is_device_bundle(data):
@@ -124,6 +122,7 @@ def check_command(args):
 
 
 def build_command(args):
+    from n3.project import build_project
     try:
         devices = build_project(args.deployment)
     except (NotStated, ValueError, OSError) as refused:
@@ -135,61 +134,6 @@ def build_command(args):
         path.write_bytes(data)
         parts = ", ".join(f"{p.name} {p.sender_id}" for p in (*device.nodes, *device.readers))
         print(f"{path}: {len(data)} bytes; device {device.device_id}; {parts}")
-    return 0
-
-
-def record_rows(lines, label, prefix):
-    """Youth rows from runtime formatter lines `record,<tick>,<reading>` for the deployment's single input.
-
-    `prefix` is the runtime's record token (`record`); `light-habit:record` is also accepted for bundles from
-    record firmware printed by projects. `label` is the class index of the captured scene."""
-    rows = []
-    for line in lines:
-        text = line.decode(errors="replace") if isinstance(line, bytes) else str(line)
-        fields = text.rstrip("\n").rpartition("\t")[-1].split(",")
-        if fields[0] not in (prefix, "record"):
-            continue
-        if len(fields) < 3:
-            raise ValueError(f"malformed record line {text!r}")
-        rows.append({"reading": int(fields[2]), "label": int(label)})
-    return rows
-
-
-def record_command(args):
-    """Capture a labeled scene into outputs.youth; the port answers `light-habit:record,...` lines."""
-    deployment = load(args.deployment)
-    name = args.output_name if getattr(args, "output_name", None) is not None else deployment.outputs[0].name
-    output = deployment.output(name)
-    try:
-        label = output.classes.index(args.label)
-    except ValueError:
-        print(f"{args.label!r} is not a class of output {output.name}")
-        return 2
-    try:
-        import serial
-    except ImportError:
-        print("n3 record needs pyserial on the host (ESP-IDF's Python has it)")
-        return 2
-    rows = []
-    try:
-        link = serial.Serial(port=args.port, baudrate=115200, timeout=args.timeout)
-        link.dtr = link.rts = False
-        collected = []
-        while args.seconds is None or len(collected) < args.seconds:
-            collected.append(link.readline())
-    except (OSError, ValueError) as error:
-        print(f"{args.port}: cannot record ({error})")
-        return 1
-    prefix = "record"
-    try:
-        rows = record_rows(collected, label, prefix)
-    except ValueError as malformed:
-        print(str(malformed))
-        return 1
-    with open(args.output, "a", buffering=1) as out:
-        for row in rows:
-            out.write(__import__("json").dumps(row) + "\n")
-    print(f"{args.output}: {len(rows)} rows, class {args.label!r} ({label})")
     return 0
 
 
@@ -209,15 +153,6 @@ def parser():
     p.add_argument("deployment")
     p.add_argument("--out", default="build")
     p.set_defaults(run=build_command)
-    p = commands.add_parser("record", help="capture a labelled youth scene from a recorder firmware")
-    p.add_argument("--port", required=True, help="the board's serial port")
-    p.add_argument("--deployment", required=True, help="the project's n3.toml")
-    p.add_argument("--label", required=True, help="the scene's class name in the output")
-    p.add_argument("--output-name", default=None, help="the output whose youth the capture feeds (default: the first)")
-    p.add_argument("--output", default="youth.jsonl", help="the youth file to append to")
-    p.add_argument("--timeout", type=float, default=5, help="serial timeout in seconds")
-    p.add_argument("--seconds", type=int, default=None, help="number of lines to capture before stopping")
-    p.set_defaults(run=record_command)
     return top
 
 

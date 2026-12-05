@@ -1,9 +1,6 @@
 /* The device loop (arithmetic.md, 16h) on a device bundle (bundle.md, 17): the parts opened in place, the wiring by
  * name, and a tick that takes the presses, runs the night when due, samples the readings, runs the parts as 16c says
  * and acts on the outputs that changed. */
-#if N3_DEVICE_RECORD
-#include <stdio.h>
-#endif
 #include <string.h>
 
 #include "n3_internal.h"
@@ -299,6 +296,11 @@ int n3_device_open(n3_device_t *device, const uint8_t *bundle, size_t len, const
             n3_natural_start(&device->readers[k], &kept->natural[device->reader_kept[k]]);
         }
     }
+    {
+        uint8_t digest[N3_DIGEST_BYTES];
+        n3_sha256(bundle, len, digest);
+        memcpy(device->fingerprint, digest, N3_DEVICE_FINGERPRINT);
+    }
     device->kept = kept;
     memset(device->shown, N3_NO_DECISION, sizeof device->shown);
     device->mark = DEVICE_MARK;
@@ -379,10 +381,32 @@ int n3_device_reset(n3_device_t *device, int feedback, uint32_t day)
     return N3_OK;
 }
 
+int n3_device_forget(n3_device_t *device, int feedback)
+{
+    int status = usable(device);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (feedback < 0 || feedback >= device->n_feedback) {
+        return N3_ERR_ARGUMENT;
+    }
+    device->forget[feedback] = 1;
+    return N3_OK;
+}
+
 static void take_presses(n3_device_t *d, n3_device_report_t *report)
 {
     uint8_t f;
     for (f = 0; f < d->n_feedback; f++) {
+        if (d->forget[f] != 0) {
+            const uint8_t k = d->output_reader[d->feedback_output[f]];
+            d->forget[f] = 0;
+            if (d->reader_kept[k] != NOT_KEPT) {
+                n3_natural_start(&d->readers[k], &d->kept->natural[d->reader_kept[k]]);
+            }
+            (void)n3_resolver_forget(&d->readers[k], &d->reader_states[k]);
+            report->forgets = (uint16_t)(report->forgets | (1u << f));
+        }
         if (d->reset_day[f] != 0) {
             const uint8_t k = d->output_reader[d->feedback_output[f]];
             const uint32_t day = d->reset_day[f];
@@ -553,42 +577,113 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
     return N3_OK;
 }
 
-int n3_device_record(const n3_device_t *device, const n3_device_report_t *report, uint8_t *out, size_t len,
-                     size_t *written)
+/* --- what the readers learnt, kept across restarts (arithmetic.md, 16i) ----------------------------------------- */
+
+#define SAVE_MAGIC 0x736b336eu /* "n3ks" */
+#define SAVE_VERSION 1u
+
+static size_t reader_save_bytes(const n3_resolver_t *r)
 {
-#if !N3_DEVICE_RECORD
-    (void)device;
-    (void)report;
-    (void)out;
-    (void)len;
-    if (device == NULL || report == NULL || written == NULL) return N3_ERR_ARGUMENT;
-    return N3_ERR_UNSUPPORTED;
-#else
-    if (device == NULL || report == NULL || (out == NULL && written == NULL) ||
-        (out != NULL && written == NULL) || usable(device) != N3_OK) {
-        return usable(device) != N3_OK ? usable(device) : N3_ERR_ARGUMENT;
+    const size_t f = r->receiver.n_features, c = r->receiver.n_classes;
+    return 4u * (f * c + c + 2u * f) + 4u;
+}
+
+static size_t save_bytes(const n3_device_t *d)
+{
+    size_t total = N3_DEVICE_SAVE_HEAD;
+    uint8_t k;
+    for (k = 0; k < d->n_readers; k++) {
+        total += reader_save_bytes(&d->readers[k]);
     }
-    {
-        char tmp[256];
-        size_t used = 0, k;
-        used = (size_t)snprintf(tmp, sizeof tmp, "record,%lu", (unsigned long)device->ticks);
-        for (k = 0; k < device->n_inputs; k++) {
-            used += (size_t)snprintf(tmp + used, sizeof tmp - used, ",%ld", (long)report->readings[k]);
-        }
-        (void)used;
-        if (written != NULL) {
-            *written = used;
-        }
-        if (out == NULL) {
-            return N3_OK;
-        }
-        if (len < used) {
-            return N3_ERR_ARGUMENT;
-        }
-        memcpy(out, tmp, used);
+    return total;
+}
+
+static uint8_t *put_words(uint8_t *at, const int32_t *words, size_t n)
+{
+    memcpy(at, words, 4u * n); /* little-endian, as the runtime requires */
+    return at + 4u * n;
+}
+
+static const uint8_t *get_words(const uint8_t *at, int32_t *words, size_t n)
+{
+    memcpy(words, at, 4u * n);
+    return at + 4u * n;
+}
+
+int n3_device_save(const n3_device_t *device, uint8_t *out, size_t len, size_t *written)
+{
+    const int status = usable(device);
+    const uint32_t magic = SAVE_MAGIC;
+    uint8_t *at;
+    size_t need;
+    uint8_t k;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (written == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    need = save_bytes(device);
+    *written = need;
+    if (out == NULL) {
+        return N3_OK;
+    }
+    if (len < need) {
+        return N3_ERR_ARGUMENT;
+    }
+    memset(out, 0, need);
+    memcpy(out, &magic, 4u);
+    out[4] = SAVE_VERSION;
+    out[5] = device->n_readers;
+    memcpy(out + 8, device->fingerprint, N3_DEVICE_FINGERPRINT);
+    at = out + N3_DEVICE_SAVE_HEAD;
+    for (k = 0; k < device->n_readers; k++) {
+        const n3_resolver_state_t *s = &device->reader_states[k];
+        const size_t f = device->readers[k].receiver.n_features, c = device->readers[k].receiver.n_classes;
+        at = put_words(at, s->weights, f * c);
+        at = put_words(at, s->bias, c);
+        at = put_words(at, s->mean, f);
+        at = put_words(at, s->deviation, f);
+        at[0] = s->rebase_started;
+        at += 4;
     }
     return N3_OK;
-#endif
+}
+
+int n3_device_restore(n3_device_t *device, const uint8_t *in, size_t len)
+{
+    const int status = usable(device);
+    uint32_t magic;
+    const uint8_t *at;
+    uint8_t k;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (in == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (len < N3_DEVICE_SAVE_HEAD || len != save_bytes(device)) {
+        return N3_ERR_BUNDLE;
+    }
+    memcpy(&magic, in, 4u);
+    if (magic != SAVE_MAGIC || in[4] != SAVE_VERSION || in[5] != device->n_readers || in[6] != 0 || in[7] != 0 ||
+        memcmp(in + 8, device->fingerprint, N3_DEVICE_FINGERPRINT) != 0) {
+        return N3_ERR_BUNDLE;
+    }
+    at = in + N3_DEVICE_SAVE_HEAD;
+    for (k = 0; k < device->n_readers; k++) {
+        n3_resolver_state_t *s = &device->reader_states[k];
+        const size_t f = device->readers[k].receiver.n_features, c = device->readers[k].receiver.n_classes;
+        at = get_words(at, s->weights, f * c);
+        at = get_words(at, s->bias, c);
+        at = get_words(at, s->mean, f);
+        at = get_words(at, s->deviation, f);
+        s->rebase_started = at[0];
+        at += 4;
+    }
+    return N3_OK;
 }
 
 int n3_device_missed(n3_device_t *device, uint32_t n)

@@ -197,6 +197,7 @@ def test_an_input_is_fitted_on_its_recording_file(tmp_path):
     assert [(p.name, p.sender_id) for p in (*device.nodes, *device.readers)] == [("light-slow", 2), ("led", 3)]
     assert device.readers[0].parts.learning.step == 256
     assert set(device.bundles()) == {"light-slow", "led"}
+    assert device.nodes[0].parts.policy.change_threshold == 0       # one device: every change of its codes is sent
 
 
 def test_a_project_without_a_recording_says_what_is_missing(tmp_path):

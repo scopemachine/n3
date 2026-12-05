@@ -209,6 +209,90 @@ static void test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed(
     CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.resets == 1 && tick.presses == 1);
 }
 
+static int same_readout(const n3_device_t *a, const n3_device_t *b, uint8_t k)
+{
+    return memcmp(a->reader_states[k].weights, b->reader_states[k].weights, sizeof a->reader_states[k].weights) == 0 &&
+           memcmp(a->reader_states[k].bias, b->reader_states[k].bias, sizeof a->reader_states[k].bias) == 0;
+}
+
+static void teach(int handle, size_t count)
+{
+    size_t k;
+    for (k = 0; k < count; k++) {
+        CHECK(n3_device_wrong(&device, handle) == N3_OK);
+        now_tick = k;
+        CHECK(n3_device_tick(&device, &tick) == N3_OK);
+    }
+}
+
+/* arithmetic.md, 16h: a forget pends like a reset and is taken at the next tick, before that source's reset and
+ * press: its output's reader goes back to the readout its bundle gave it, and a natural reader's statistics empty. */
+static void test_a_forget_goes_back_to_the_bundles_readout(void)
+{
+    static n3_device_t blank, fresh;
+    static n3_device_kept_t fresh_kept;
+    uint8_t k;
+    int handle;
+
+    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(n3_device_open(&fresh, bundle, bundle_len, &n3_standard_plugins, &fresh_kept) == N3_OK);
+    k = device.output_reader[device.feedback_output[0]];
+    CHECK(n3_device_forget(&blank, 0) == N3_ERR_STATE);
+    CHECK(n3_device_forget(&device, -1) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_forget(&device, FEEDBACK) == N3_ERR_ARGUMENT);
+    wire();
+    handle = n3_device_feedback(&device, feedback_names[0]);
+    teach(handle, 40);
+    CHECK(!same_readout(&device, &fresh, k)); /* the presses taught it something */
+    CHECK(n3_device_forget(&device, handle) == N3_OK);
+    CHECK(n3_device_reset(&device, handle, 3) == N3_OK);
+    CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.forgets == 1 && tick.resets == 1 && tick.presses == 0);
+    CHECK(same_readout(&device, &fresh, k));
+    if (device.reader_kept[k] != 255) {
+        CHECK(kept.natural[device.reader_kept[k]].count[0] == 0 && kept.natural[device.reader_kept[k]].count[1] == 0);
+    }
+    CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.forgets == 0);
+}
+
+/* arithmetic.md, 16i: what the readers learnt goes out as bytes and comes back on a device of the same bundle; bytes
+ * of another bundle, another version or a cut length are refused and change nothing. */
+static void test_what_the_readers_learnt_is_saved_and_restored(void)
+{
+    static n3_device_t restored, blank;
+    static n3_device_kept_t restored_kept;
+    static uint8_t saved[N3_DEVICE_SAVE_MAX], bad[N3_DEVICE_SAVE_MAX];
+    size_t len = 0, probed = 0, k, differing = 0;
+
+    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);
+    wire();
+    teach(n3_device_feedback(&device, feedback_names[0]), 40);
+    teach(n3_device_feedback(&device, feedback_names[1]), 40);
+    CHECK(n3_device_save(&blank, saved, sizeof saved, &len) == N3_ERR_STATE);
+    CHECK(n3_device_save(&device, NULL, 0, &probed) == N3_OK && probed > 12);
+    CHECK(n3_device_save(&device, saved, probed - 1, &len) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_save(&device, saved, sizeof saved, &len) == N3_OK && len == probed);
+
+    CHECK(n3_device_open(&restored, bundle, bundle_len, &n3_standard_plugins, &restored_kept) == N3_OK);
+    memcpy(bad, saved, len);
+    bad[8] ^= 1u; /* the bundle's fingerprint */
+    CHECK(n3_device_restore(&restored, bad, len) == N3_ERR_BUNDLE);
+    memcpy(bad, saved, len);
+    bad[4] = 99; /* the version */
+    CHECK(n3_device_restore(&restored, bad, len) == N3_ERR_BUNDLE);
+    CHECK(n3_device_restore(&restored, saved, len - 1) == N3_ERR_BUNDLE);
+    CHECK(n3_device_restore(&restored, saved, len + 1) == N3_ERR_BUNDLE);
+    for (k = 0; k < device.n_readers; k++) {
+        differing += !same_readout(&restored, &device, (uint8_t)k);
+    }
+    CHECK(differing == device.n_readers); /* a refused restore left the fresh readouts */
+    CHECK(n3_device_restore(&restored, saved, len) == N3_OK);
+    for (k = 0; k < device.n_readers; k++) {
+        CHECK(same_readout(&restored, &device, (uint8_t)k));
+        CHECK(memcmp(restored.reader_states[k].mean, device.reader_states[k].mean,
+                     sizeof device.reader_states[k].mean) == 0);
+    }
+}
+
 static void test_a_sampler_clamps_its_readings(void)
 {
     static const uint8_t table[4] = {10, 20, 30, 40};
@@ -238,6 +322,8 @@ int main(int argc, char **argv)
     bundle_len = load_bundle(root, SET, "device.n3b", bundle_words, sizeof bundle_words);
     test_the_device_reproduces_the_golden_ticks(root);
     test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed();
+    test_a_forget_goes_back_to_the_bundles_readout();
+    test_what_the_readers_learnt_is_saved_and_restored();
     test_the_wiring_and_what_the_device_refuses();
     test_a_sampler_clamps_its_readings();
     test_a_senders_counters_wrap_and_count_its_transmissions();

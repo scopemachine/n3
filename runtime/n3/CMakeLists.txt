@@ -4,8 +4,6 @@
 #   any other CMake build:  add_subdirectory(<n3>/runtime/n3), then link the static library n3; or build this folder alone
 # Zephyr comes here too when it is needed (decision 18). The runtime has no static RAM and no platform code: its
 # states live wherever the caller puts them, and the platform's part is the port layer's.
-# N3_DEVICE_RECORD=OFF builds the slim production variant without the record formatter (calibration/debug pay for it).
-option(N3_DEVICE_RECORD "Include the device record formatter" ON)
 if(NOT ESP_PLATFORM AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     cmake_minimum_required(VERSION 3.22)
     project(n3 C)
@@ -15,10 +13,8 @@ file(GLOB n3_sources ${N3_RUNTIME}/src/*.c)
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${n3_sources} INCLUDE_DIRS include PRIV_INCLUDE_DIRS src)
     target_compile_options(${COMPONENT_LIB} PRIVATE ${N3_WARNINGS})
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE N3_DEVICE_RECORD=$<BOOL:${N3_DEVICE_RECORD}>)
 else()
     add_library(n3 STATIC ${n3_sources})
     target_include_directories(n3 PUBLIC ${N3_RUNTIME}/include PRIVATE ${N3_RUNTIME}/src)
     target_compile_options(n3 PRIVATE ${N3_WARNINGS})
-    target_compile_definitions(n3 PRIVATE N3_DEVICE_RECORD=$<BOOL:${N3_DEVICE_RECORD}>)
 endif()

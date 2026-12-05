@@ -549,6 +549,13 @@ B[c]    = rdiv(B[c], m)
 ```
 
 The rebase means and the last decision are untouched, so the next tick decides from the scaled readout at once.
+On a reader that learns by a step, a reset changes no decision by itself (every logit scales alike): it makes the
+presses that follow outweigh the past.
+
+**A forget** (decision 55) goes back to the readout the bundle gave: W and B as at the start (16e, the fitted readout
+scaled up and saturated), for a reader of either kind; a natural reader's statistics are emptied as at the start
+(16f). The rebase means and the last decision are untouched. A reset keeps what was taught at a day's weight (the
+studied default, `reteach`), a forget keeps nothing; a device may offer both.
 
 **Not yet:** keeping what was learnt across a reboot (in flash), and refusing a burst of presses.
 
@@ -727,10 +734,11 @@ table's range: `table[min(max(reading, low), low + n − 1) − low]`.
 
 1. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, says "wrong" to its
    output's reader (16e; a natural reader folds and refits, 16f). Presses of one source between two ticks count once.
-   **Resets** likewise, per source in the same order: a reset pends with a whole-number day weight and scales its
-   reader to one day of presses (16e and 16f's reset) before that source's press is taken. The tick's report says,
-   per feedback source, which presses were taken and which changed the readout (a correction that was a mistake)
-   and which resets were taken.
+   **Forgets and resets** likewise, per source in the same order: a forget pends and takes its reader back to its
+   bundle's readout (16e's forget); a reset pends with a whole-number day weight and scales its reader to one day of
+   presses (16e and 16f's reset); for one source, the forget first, then the reset, then the press. Which gesture
+   asks for which is the firmware's. The tick's report says, per feedback source, which presses were taken and which
+   changed the readout (a correction that was a mistake), and which forgets and resets were taken.
 2. **The night,** once t has reached (nights run + 1) × the day, so a night that skipped ticks passed over runs at
    the next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
    those senders, then every natural reader's nightly refit (16f).
@@ -743,6 +751,26 @@ table's range: `table[min(max(reading, low), low + n − 1) − low]`.
 
 A refused node or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
 rest of the tick to run.
+
+## 16i. What the readers learnt, kept across restarts *(experimental)*
+
+A device gives what its readers learnt as bytes, for its firmware to keep (flash, NVS) and give back after a restart,
+so a reboot does not undo the presses (decision 55). The bytes, little-endian:
+
+| Bytes | Field |
+| --- | --- |
+| 4 | `n3ks` |
+| 1 | version, 1 |
+| 1 | the device's readers |
+| 2 | 0 |
+| 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
+| per reader, in the device's order | W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0) |
+
+A device takes bytes back only when every field matches it: the magic, the version, its readers, the fingerprint of
+the bundle it was opened from and the length these give; otherwise it refuses them and nothing changes, so a firmware
+flashed with a new bundle starts from that bundle. A natural reader's statistics are not in them: they are the kept
+bytes the caller places already (decision 36). When to save is the firmware's: after a press, a forget or a reset is
+enough, a few writes a day.
 
 ## 17. Not yet specified
 

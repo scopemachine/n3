@@ -63,7 +63,6 @@ class Output(Stated):
     step: float = None
     reader: str = None              # a reader type, module:Class; None: n³'s standard reader
     reader_args: dict = None
-    youth: str = None                # a youth moments file (jsonl reading,label), from the deployment file's folder
 
     @property
     def _prefix(self):
@@ -232,8 +231,7 @@ def _output(table):
     reader = None if table.get("reader") is None else _type_reference(table, "reader", where)
     return Output(name=name, classes=_texts(table, "classes", where, at_least=2, at_most=255, required=True),
                   rebase_s=_number(table, "rebase_s", where, zero=True), step=step, reader=reader,
-                  reader_args=_arguments(table, "reader_args", where),
-                  youth=None if table.get("youth") is None else _text(table, "youth", where))
+                  reader_args=_arguments(table, "reader_args", where))
 
 
 def _node(table):

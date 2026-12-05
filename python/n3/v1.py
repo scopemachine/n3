@@ -103,10 +103,9 @@ class Corrections:
 class ReaderBuild:
     """What a reader type sees while the reader of one output is built."""
 
-    def __init__(self, tick_s, name, classes, units, standard_learning, youth=()):
+    def __init__(self, tick_s, name, classes, units, standard_learning):
         self.tick_s, self.name, self.classes = tick_s, name, tuple(classes)
         self.nodes, self.units = tuple(units), dict(units)
-        self.youth = tuple((int(reading), int(label)) for reading, label in youth)
         self._standard_learning = standard_learning
 
     def standard_learning(self):

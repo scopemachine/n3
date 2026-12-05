@@ -38,7 +38,7 @@ def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id,
     stuck = derive.stuck_for_input(deployment, input_name, to_input)
     parts = assemble_node(node, experience_u8, None, sender_id, node_type, heartbeat_ticks=DEFAULT_HEARTBEAT_TICKS,
                           period_tenths=_period_tenths(tick), alarm=alarm or AlarmParams(),
-                          stuck=stuck)
+                          stuck=stuck, theta=derive.send_theta(deployment))
     if alarm is not None:
         return parts
     from n3.runtime import Node                       # the runtime, on the node's own bundle

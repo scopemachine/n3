@@ -163,6 +163,42 @@ def test_a_reset_taken_at_the_next_tick_and_reported():
         loop.reset(press, 0)
 
 
+def _taught(loop, press, ticks=40):
+    for _ in range(ticks):
+        loop.wrong(press)
+        loop.tick()
+
+
+def test_a_forget_goes_back_to_what_the_bundle_decided():
+    device, room = demo(), Room(np.full((200, 2), 2000))
+    fresh, loop = wired(device.device_bundle(), room), wired(device.device_bundle(), room)
+    press = loop.feedback("button-1")
+    for _ in range(40):
+        fresh.tick()
+    _taught(loop, press)
+    assert loop.save() != fresh.save()                                 # the presses taught it something
+    loop.forget(press)
+    tick = loop.tick()
+    assert (tick.forgets, tick.resets, tick.presses) == (("button-1",), (), ())
+    fresh.tick()
+    assert loop.save() == fresh.save()
+    assert loop.tick().forgets == ()
+
+
+def test_what_the_readers_learnt_comes_back_after_a_restart():
+    device, room = demo(), Room(np.full((200, 2), 2000))
+    loop = wired(device.device_bundle(), room)
+    _taught(loop, loop.feedback("button-1"))
+    _taught(loop, loop.feedback("button-2"))
+    saved = loop.save()
+    restarted = wired(device.device_bundle(), room)
+    restarted.restore(saved)
+    assert restarted.save() == saved
+    assert restarted.tick().decisions == loop.tick().decisions
+    with pytest.raises(ValueError, match="n3_device_restore"):
+        restarted.restore(saved[:-1])
+
+
 def test_a_skipped_night_runs_at_the_next_tick():
     device, room = demo(), Room(np.full((DAY + 10, 2), 2000))
     loop = wired(device.device_bundle(), room)

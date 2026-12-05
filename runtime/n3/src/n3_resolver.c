@@ -77,6 +77,19 @@ static int32_t saturated(int64_t value)
     return (int32_t)(value > W_MAX ? W_MAX : value < -W_MAX ? -W_MAX : value);
 }
 
+static void starting_readout(const n3_resolver_t *resolver, n3_resolver_state_t *state)
+{
+    const n3_receiver_t *r = &resolver->receiver; /* the fitted readout, scaled up and saturated (16e) */
+    size_t k;
+    uint8_t c;
+    for (k = 0; k < (size_t)r->n_features * r->n_classes; k++) {
+        state->weights[k] = saturated((int64_t)r->weights[k] * START_SCALE);
+    }
+    for (c = 0; c < r->n_classes; c++) {
+        state->bias[c] = saturated((int64_t)r->bias[c] * START_SCALE);
+    }
+}
+
 void n3_resolver_start(const n3_resolver_t *resolver, n3_resolver_state_t *state)
 {
     if (resolver == NULL || state == NULL) {
@@ -85,16 +98,8 @@ void n3_resolver_start(const n3_resolver_t *resolver, n3_resolver_state_t *state
     memset(state, 0, sizeof *state);
     state->decision = N3_NO_DECISION;
     state->mark = STATE_MARK;
-    if (resolver->learns) { /* the fitted readout, scaled up and saturated (arithmetic.md, 16e) */
-        const n3_receiver_t *r = &resolver->receiver;
-        size_t k;
-        uint8_t c;
-        for (k = 0; k < (size_t)r->n_features * r->n_classes; k++) {
-            state->weights[k] = saturated((int64_t)r->weights[k] * START_SCALE);
-        }
-        for (c = 0; c < r->n_classes; c++) {
-            state->bias[c] = saturated((int64_t)r->bias[c] * START_SCALE);
-        }
+    if (resolver->learns) {
+        starting_readout(resolver, state);
     }
 }
 
@@ -235,6 +240,19 @@ int n3_resolver_reset(const n3_resolver_t *resolver, n3_resolver_state_t *state,
     for (c = 0; c < resolver->receiver.n_classes; c++) {
         state->bias[c] = (int32_t)n3_rdiv(state->bias[c], day);
     }
+    return 1;
+}
+
+int n3_resolver_forget(const n3_resolver_t *resolver, n3_resolver_state_t *state)
+{
+    const int status = usable(resolver, state);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (!resolver->learns) {
+        return N3_ERR_MISSING;
+    }
+    starting_readout(resolver, state);
     return 1;
 }
 

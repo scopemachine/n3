@@ -84,28 +84,3 @@ def test_build_writes_each_devices_bundles(tmp_path, capsys):
 def test_build_names_what_is_not_stated_and_writes_nothing(tmp_path, capsys):
     assert main(["build", str(DEMO), "--out", str(tmp_path / "out")]) == 1
     assert "recording" in capsys.readouterr().out and not (tmp_path / "out").exists()
-
-
-def test_record_turns_recorder_lines_into_youth_rows():
-    from n3.cli import record_rows
-    lines = [b"record,1000,42\n", b"noise\n", "2026-12-03T00:00:00+00:00\trecord,1100,43\n"]
-    assert record_rows(lines, 1, "record") == [{"reading": 42, "label": 1}, {"reading": 43, "label": 1}]
-
-
-def test_record_accepts_the_projects_prefix():
-    from n3.cli import record_rows
-    lines = [b"demo:record,1000,42\n"]
-    assert record_rows(lines, 0, "demo:record") == [{"reading": 42, "label": 0}]
-
-
-def test_record_refuses_a_malformed_record_line():
-    from n3.cli import record_rows
-    import pytest
-    with pytest.raises(ValueError):
-        record_rows([b"record,1000\n"], 0, "record")
-
-
-def test_record_refuses_an_unknown_class_label(tmp_path, capsys):
-    output = tmp_path / "youth.jsonl"
-    assert main(["record", "--port", "PORT", "--deployment", str(DEMO), "--label", "unknown", "--output", str(output)]) == 2
-    assert "unknown" not in output.read_text() if output.exists() else True

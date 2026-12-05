@@ -324,6 +324,9 @@ flowchart LR
   new answer read 29.1 points better after the night, the rest of their tasks +0.6; a reset given by mistake costs the
   rest 4.1 for the rest of the life. Kept as one moment or dropped, the past taught a little faster but cost the rest
   4.4 and 5.8 and a slip 9.7 and 11.2; the board's full step at once costs 9 to 10 everywhere else (`reteach`).
+  Beside it, **a forget** (decision 55) goes back to the readout the bundle gave; both are device calls and the
+  firmware chooses which gesture asks for which (light-habit: held 2 s a reset, held 6 s a forget). What the readers
+  learnt is kept across restarts as bytes the firmware stores (`arithmetic.md` 16i).
 - **Take-ups** (decisions 35 and 38): a newcomer is regressed onto what the colony sent before it, its class meaning
   taken from the reader's own decisions that night, on its first night (being told the truth adds 1.3 at most,
   `newcomers`); a muted sensor's nodes are refitted out the night they are muted, and back in when heard again. A muted

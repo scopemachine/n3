@@ -380,6 +380,7 @@ class LoopTick:
     presses: tuple          # the feedback sources taken before it
     learnt: tuple           # the ones whose press changed the readout (a mistake)
     resets: tuple           # the ones whose reset was taken before it
+    forgets: tuple          # the ones whose forget was taken before it
     night: Night            # None when no night ran before it
     decisions: tuple        # per output, its reader's decision this tick
     frames: tuple
@@ -637,6 +638,22 @@ class DeviceLoop:
         """A reset (arithmetic.md, 16h): its reader forgets to one `day` of presses at the next tick."""
         _check(lib.n3_device_reset(self._device, feedback, int(day)), "n3_device_reset")
 
+    def forget(self, feedback):
+        """A forget (arithmetic.md, 16h): its reader goes back to its bundle's readout at the next tick."""
+        _check(lib.n3_device_forget(self._device, feedback), "n3_device_forget")
+
+    def save(self):
+        """What the readers learnt, as bytes to keep across restarts (arithmetic.md, 16i)."""
+        written = ffi.new("size_t *")
+        _check(lib.n3_device_save(self._device, ffi.NULL, 0, written), "n3_device_save")
+        out = ffi.new("uint8_t[]", written[0])
+        _check(lib.n3_device_save(self._device, out, written[0], written), "n3_device_save")
+        return _bytes(out, written[0])
+
+    def restore(self, saved):
+        """Takes saved bytes back, on a device of the same bundle (arithmetic.md, 16i)."""
+        _check(lib.n3_device_restore(self._device, saved, len(saved)), "n3_device_restore")
+
     def missed(self, n):
         _check(lib.n3_device_missed(self._device, n), "n3_device_missed")
 
@@ -664,6 +681,7 @@ class DeviceLoop:
         return LoopTick(presses=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.presses >> k & 1),
                         learnt=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.learnt >> k & 1),
                         resets=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.resets >> k & 1),
+                        forgets=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.forgets >> k & 1),
                         night=night, decisions=tuple(r.decisions[k] for k in range(len(self.bundle.outputs))),
                         frames=tuple(_bytes(r.frames[k], r.frame_len[k]) for k in range(r.n_frames)),
                         nodes=nodes, resolvers=readers,

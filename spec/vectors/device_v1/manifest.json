@@ -11,7 +11,7 @@
   "device": "tools/demo built on a day of 600 ticks: four leaky-bank graph nodes, two natural readers, health after two nights; the lamp's sensor reads 0 from tick 900 to 1499; button-1 pressed every 97 ticks, button-2 every 131"
  },
  "bundles": {
-  "device.n3b": "1ebf69b90b33d9227307e19369704681734dcd3fa97c21bc115fee413ff9e249"
+  "device.n3b": "9b8a383e3ff981fa4a8e36703b06dfb31233ea3ef4f6bd7efbc0d85ea561e98b"
  },
  "files": {
   "readings": {
@@ -36,7 +36,7 @@
     1801,
     2
    ],
-   "sha256": "c58d7ee15b9465165635ce8c4265918265bad05bb180cbbe4a71f4cf7e5220b8"
+   "sha256": "db6b5471c96c9be3b977afe6fbf5cf1cb3ce895f6aaf2a1ae3ba006646025d6e"
   },
   "acted": {
    "dtype": "u1",
@@ -44,7 +44,7 @@
     1801,
     2
    ],
-   "sha256": "48adbcd899d9b0c4e4d834c27648e5bc9a35d7006040e4cc59d95a51794011c8"
+   "sha256": "d0cb438a51a31de0969dfd783e738e955d2948af2df67516eef789be3a72c8f3"
   },
   "nodes": {
    "dtype": "u1",
@@ -53,7 +53,7 @@
     4,
     36
    ],
-   "sha256": "7fe57fe7b27e9cc024a2cc85c6cf4d4cf5422b5124e87b5f36f1426a4e938bde"
+   "sha256": "71ddf4436170ca35c6581670b8a2aba9ad8a2c0b3129cf65539301aac5b33a35"
   },
   "readers": {
    "dtype": "u1",
@@ -62,7 +62,7 @@
     2,
     20
    ],
-   "sha256": "1d6a41eb0fa6f50e5a2cabb143c9d0df94bed19019e2ac92d0f9b9cf4f4c9562"
+   "sha256": "97110e6aa8ed0c2a888c9977ee4e31ad2e4af9b87f5a7276f7ec0798abab4906"
   },
   "heartbeat": {
    "dtype": "u1",
@@ -70,7 +70,7 @@
     1801,
     140
    ],
-   "sha256": "08f27d487cfba1da10c538a032897db0301f44046c08a3562ac90160e7f4e643"
+   "sha256": "60d67da7a0fd20dcc74b8f7b1592badb5b824332891fa1839857a773eadfc64b"
   },
   "nights": {
    "dtype": "<i4",
@@ -79,7 +79,7 @@
     4,
     6
    ],
-   "sha256": "57ac3a8a312ef728a9163bccce389b2f3c116e45b815ba44771b508bdb42f2eb"
+   "sha256": "5f275c788b2e102fa063dda36f676b22045876bd63971c7754c3151234a6944f"
   }
  }
 }

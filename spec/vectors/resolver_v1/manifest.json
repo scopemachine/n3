@@ -7,7 +7,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-03",
+  "date": "2026-12-05",
   "data": "fixtures/",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",

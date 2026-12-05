@@ -70,6 +70,16 @@ bank ship as Python graph builders, and the runtime offers `graph` alone.
 
 ## Done since the scope was set
 
+**A leaky mean carries its remainder** (5 Dec 2026; decision 56). `spec/ops.md` 7.6 and `leaky-bank.md`: the state
+is the mean times 2^shift with its remainder, so a mean lands on a steady input from either side at its stated time
+constant; a graph whose carry could leave int32 is refused by the builder and by the runtime at open (a leaky bank on
+Q8 bytes: shifts to 15). **A change of outputs:** `leaky_bank_v1`, `graph_v1` (its leaky cases and every-operation),
+`node_state_v1`, `reader_v1`, `natural_v1`, `health_v1` and `device_v1` regenerated; every other set identical but
+for manifest dates. Python 541 passed, C both builds, `make analyze` silent, `n3 check` 12 of 12. The demo: health
+names, mutes and reinstates as before in every seed with no false name; the LEDs' figures move both ways within
+four seeds. light-habit's bundle needs no rebuild to run (the rule is the runtime's) but its calibration was fitted
+on the old means: rebuild it when its pin moves.
+
 **C plug-ins become operations** (3 Dec 2026; decision 51). Conv and the leaky bank are graphs only: every builder
 goes through `FrontV1.make()`, and their C sources, components and the standard set's members are deleted; the
 runtime offers `graph` alone, kept in `runtime/n3/src`. An operation the set cannot say stays possible as an

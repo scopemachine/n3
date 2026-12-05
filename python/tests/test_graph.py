@@ -9,7 +9,7 @@ import pytest
 
 import n3.plugins  # noqa: F401  (registers the standard plug-ins, the graph among them)
 from n3 import ops
-from n3.front import Unsupported, make_front, open_front, run_front, start_front, step_front
+from n3.front import Unsupported, _runtime_front, make_front, open_front, run_front, start_front, step_front
 from n3.graph import GRAPH, read as read_graph
 from n3.v1 import FrontV1
 from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, port_segments as conv_segments, quantise
@@ -56,14 +56,14 @@ def test_conv_as_a_graph_gives_its_vectors(name, blob, count, inputs, units):
 
 
 @pytest.mark.parametrize("params, units, state", [
-    (LeakyBankParams((1, 4, 6, 8, 10, 12, 14, 16), (6, 10)), (1, 14, 2), 44),  # the probe bank
+    (LeakyBankParams((1, 4, 6, 8, 10, 12, 14, 15), (6, 10)), (1, 14, 2), 44),  # the probe bank
     (LeakyBankParams((1, 4, 6), (3,)), (1, 4, 1), 20),                          # bank_demo's bank
     (LeakyBankParams((2, 5, 7), (4,)), (1, 4, 1), 20),                          # its shadow
     (LeakyBankParams((1, 3, 5, 7), (4,)), (1, 6, 1), 24),                       # node_state_v1's bank
     (LeakyBankParams((2, 4, 6, 8), (5,)), (1, 6, 1), 24),                       # its shadow
     (LeakyBankParams((0, 0, 0), (3,)), (1, 4, 1), 20),                          # means that never lag
     (LeakyBankParams((1, 4), (4,)), (1, 2, 1), 16),                            # the project's probe
-    (LeakyBankParams((0, 16), (0, 16)), (1, 2, 2), 20),                         # the harshest stream's bank
+    (LeakyBankParams((0, 15), (0, 15)), (1, 2, 2), 20),                         # the harshest stream's bank
     (LeakyBankParams((0, 3), ()), (1, 2), 12),                                  # no jitter: no jitter port
 ])
 def test_every_converted_leaky_bank_build_runs_its_ports(params, units, state):
@@ -111,7 +111,7 @@ def test_a_conv_graph_declares_what_the_export_computes():
 
 
 def test_a_leaky_bank_graph_declares_what_its_rule_says():
-    params = LeakyBankParams((1, 4, 6, 8, 10, 12, 14, 16), (6, 10))
+    params = LeakyBankParams((1, 4, 6, 8, 10, 12, 14, 15), (6, 10))
     _, segments = LeakyBank.of(params).make()
     assert segments == (((1, 1 / 256, LEVEL_TOP),), ((14, 1 / 256, LEVEL_TOP),), ((2, 1 / 256, LEVEL_TOP),))
 
@@ -131,6 +131,18 @@ def test_an_operation_that_could_leave_int32_is_refused():
         ops.scale(x, 24)
     with pytest.raises(ValueError, match="int32"):
         ops.sub(ops.scale(x, 23), ops.scale(ops.sub(x, x), 23))
+
+
+def test_a_leaky_whose_carry_could_leave_int32_is_refused():
+    """spec/ops.md 7.6: the state holds the mean times 2^shift and its remainder, within int32."""
+    x = ops.Graph((1, 1, 1)).input
+    assert ops.leaky(x, 23).range == (0, 255)                  # 255 x 2^23 + 2^23 - 1 = 2^31 - 1
+    with pytest.raises(ValueError, match="int32"):
+        ops.leaky(x, 24)
+    both = ops.sub(x, x)                                        # [-255, 255]: -255 x 2^23 still fits
+    assert ops.leaky(both, 23).range == (-255, 255)
+    with pytest.raises(ValueError, match="int32"):
+        ops.leaky(both, 24)
 
 
 def test_a_conv_with_an_even_kernel_or_lost_channels_is_refused():
@@ -205,6 +217,22 @@ def test_opening_a_graph_checks_what_it_states():
             open_front("graph", 1, damaged(blob, at, value))
     with pytest.raises(ValueError):
         open_front("graph", 1, blob + bytes(4))
+
+
+def test_the_runtime_refuses_a_leaky_whose_carry_could_leave_int32():
+    """spec/ops.md 7.6, checked by the C runtime at open, not only by the builder: a byte's leaky at shift 23 fits
+    exactly, at 24 it does not."""
+    graph = ops.Graph((1, 1, 1))
+    graph.ports(a=ops.leaky(graph.input, 23))
+    blob = bytearray(graph.blob())
+    shift = 12 + 24 + 4                                             # header, the record, its input: its attributes
+    assert blob[shift] == 23
+    _runtime_front("graph", 1, bytes(blob))
+    blob[shift] = 24
+    with pytest.raises(ValueError):
+        _runtime_front("graph", 1, bytes(blob))
+    with pytest.raises(ValueError, match="int32"):
+        open_front("graph", 1, bytes(blob))                         # the builder's reading refuses it too
 
 
 def test_values_live_at_once_may_not_share_bytes():

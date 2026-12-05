@@ -138,7 +138,8 @@ def concat(*values):
 
 
 def leaky(x, shift, start="input"):
-    """A leaky integrator per element, time constant about 2^shift steps, starting at the first input or at zero."""
+    """A leaky integrator per element that carries its remainder (spec/ops.md, 7.6): time constant 2^shift steps,
+    both ways, starting at the first input or at zero."""
     if start not in ("input", "zero"):
         raise ValueError(f"leaky starts at 'input' or 'zero', not {start!r}")
     return x.graph.add(g.LEAKY, [x], {"shift": int(shift), "start": 0 if start == "input" else 1}, x.unit)

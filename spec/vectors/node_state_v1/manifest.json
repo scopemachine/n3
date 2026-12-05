@@ -7,7 +7,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-03",
+  "date": "2026-12-05",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -16,7 +16,7 @@
   "alarm_rule": "window 20, hold 10, 3 sd, calibrate 100 (novelty 40)"
  },
  "bundles": {
-  "node.n3b": "f9e9f5143ad4b9d1b504f993db574dfd1629d3ecfaabdd10493da09e66dafb4b"
+  "node.n3b": "3fef03c208f2eeb7b6d5867302fde1900b9e86764c1fd86d1911773199fee6ef"
  },
  "files": {
   "inputs": {
@@ -42,7 +42,7 @@
     1,
     140
    ],
-   "sha256": "c86182540c2966932ca3b70481eab68c4e1754dfe31e3a5c559729890c1bbae0"
+   "sha256": "b9d720002c1df962b1334b8d111ec5b4b2bcfa6c3768675896c72c4701dbbb4d"
   },
   "out": {
    "dtype": "u1",
@@ -50,7 +50,7 @@
     360,
     140
    ],
-   "sha256": "a77c4f2700e1d44b7a976b244690b51a0e0661b9749c34f4ad36e793edccbd67"
+   "sha256": "5aaf0dcc64d635c7623f2ace456c618e654538acc90e25eb8ccf24c02789ba4e"
   },
   "report": {
    "dtype": "u1",
@@ -58,7 +58,7 @@
     360,
     36
    ],
-   "sha256": "fdf08c2e9bccf47a22e39c0313311eb9af9bf42ca0cb0d72d298beed4c5af4ba"
+   "sha256": "92871c1a01179fd9efee441f2271dcfaac915351d625dc9cae98a2eb1932354d"
   }
  }
 }

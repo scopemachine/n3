@@ -17,7 +17,7 @@ from n3.v1 import FrontV1, ops
 PORT_LEVEL, PORT_CHANGE, PORT_JITTER = 1, 2, 3
 FRAC = 8
 LEVEL_TOP = 255 << FRAC                 # the largest value of any unit
-PROBE_TAUS_S, PROBE_JITTER_S = (0.2, 1.6, 6.4, 25.6, 102, 410, 1640, 6550), (6.4, 102)
+PROBE_TAUS_S, PROBE_JITTER_S = (0.2, 1.6, 6.4, 25.6, 102, 410, 1640, 3280), (6.4, 102)   # spec, 5
 
 
 @dataclass(frozen=True)

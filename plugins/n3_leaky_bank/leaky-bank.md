@@ -11,23 +11,25 @@ document's; n³'s rules start at its units (`spec/arithmetic.md`, 5).
 ## 1. Its rule
 
 One input byte b per step. Values are fixed point with 8 fractional bits: `x = b × 256`, so every value below lies in
-0 to 65,280. The state is a flag `started`, the means `m[0]` to `m[K − 1]` and the jitters `j[0]` to `j[J − 1]`, each
-int32.
+0 to 65,280. The state is a flag `started`, the means' carries `a[0]` to `a[K − 1]` and the jitters' `c[0]` to
+`c[J − 1]`, each int32: each is its mean (or jitter) times 2^shift, plus the remainder the shift has not yet paid out
+(`spec/ops.md`, 7.6).
 
 **Start:** `started = 0`.
 
 **Step:**
 
 ```
-if started = 0:  m[k] = x for every k;  j[k] = 0 for every k;  started = 1
-m[k] = m[k] + ((x − m[k]) >> s[k])              for k = 0 … K − 1
-d    = |x − m[0]|                               (m[0] as just updated)
-j[k] = j[k] + ((d − j[k]) >> t[k])              for k = 0 … J − 1
+if started = 0:  a[k] = x × 2^s[k] for every k;  c[k] = 0 for every k;  started = 1
+a[k] = a[k] + (x − (a[k] >> s[k]));   m[k] = a[k] >> s[k]          for k = 0 … K − 1
+d    = |x − m[0]|                                                  (m[0] as just updated)
+c[k] = c[k] + (d − (c[k] >> t[k]));   j[k] = c[k] >> t[k]          for k = 0 … J − 1
 ```
 
 `>>` is an arithmetic shift (rounds toward −∞, `spec/arithmetic.md`, conventions). A step moves a mean towards x, and a
-jitter towards d, by at most the distance between them and never past it, so no value leaves 0 to 65,280. A shift s
-gives a time constant of about 2^s steps.
+jitter towards d, never past it, so no value leaves 0 to 65,280. A shift s gives a time constant of 2^s steps, the
+same rising as falling, and a steady input is reached exactly from either side (decision 56): the change units of a
+steady light are 0 whichever way the light came.
 
 ## 2. Its ports
 
@@ -53,14 +55,15 @@ No `propose` yet (`spec/front.md`, 7).
 | 1 | K, the number of means, 2-16 |
 | 1 | J, the number of jitters, 0-4 |
 | 2 | reserved = 0 |
-| K | the means' shifts `s[k]`, each 0-16, k = 0 first |
-| J | the jitters' shifts `t[k]`, each 0-16 |
+| K | the means' shifts `s[k]`, each 0-15, k = 0 first |
+| J | the jitters' shifts `t[k]`, each 0-15 |
 
-Then zero bytes to a multiple of 4. `open` refuses a blob of another length, K or J out of range, a shift above 16
-(the step of a larger one is only 0 or −1, so its mean could only fall) and reserved or padding bytes that are not 0.
+Then zero bytes to a multiple of 4. `open` refuses a blob of another length, K or J out of range, a shift above 15
+(65,280 × 2^16 passes int32, `spec/ops.md`, 7.6) and reserved or padding bytes that are not 0.
 
 ## 5. Choosing its parameters (host side)
 
 For a stream sampled every T seconds, a time constant of τ seconds is the shift `round(log2(τ / T))`, at least 0. The
-probe's bank on the board's light, at T = 0.1 s: means at τ = 0.2, 1.6, 6.4, 25.6, 102, 410, 1,640 and 6,550 s (shifts
-1, 4, 6, 8, 10, 12, 14 and 16) and jitters at 6.4 and 102 s (shifts 6 and 10): 17 units, 44 bytes of state.
+probe's bank on the board's light, at T = 0.1 s: means at τ = 0.2, 1.6, 6.4, 25.6, 102, 410, 1,640 and 3,280 s (shifts
+1, 4, 6, 8, 10, 12, 14 and 15) and jitters at 6.4 and 102 s (shifts 6 and 10): 17 units, 44 bytes of state. (The
+probe itself had a mean at 6,550 s, shift 16, beyond the carry's bound at this tick.)

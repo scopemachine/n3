@@ -145,16 +145,20 @@ ranges [alo, ahi] and [blo, bhi]), the intermediates that must fit int32, its st
 **7.5 `concat`**: every input's elements in storage order, the inputs in order: shape 1 × 1 × the sum of their
 elements, at most 255. Range [the least lo, the greatest hi]. Cost: its elements.
 
-**7.6 `leaky`**: a leaky integrator per element, at a time constant of about 2^shift steps. State: one int32 per
-element, m. Before the first step (`started` 0), m is the input's element (start 0) or 0 (start 1); then
+**7.6 `leaky`**: a leaky integrator per element, at a time constant of 2^shift steps, that carries the remainder of
+each step (decision 56). State: one int32 per element, c, the mean times 2^shift plus what the shift has not yet
+paid out. Before the first step (`started` 0), c is the input's element times 2^shift (start 0) or 0 (start 1); then
 
 ```
-m = m + ((x − m) >> shift)          y = m
+c = c + (x − (c >> shift))          y = c >> shift
 ```
 
-Shape a's. Range [alo, ahi] for start 0, [min(0, alo), max(0, ahi)] for start 1. Intermediate: `x − m`, within
-[alo − hi, ahi − lo] of its own range [lo, hi]. A step moves m towards x by at most the distance between them, never
-past it, so m stays in its range. Cost: its elements.
+Shape a's. Range [alo, ahi] for start 0, [min(0, alo), max(0, ahi)] for start 1; call it [lo, hi]. State: c within
+[lo × 2^shift, hi × 2^shift + 2^shift − 1]; a graph in which that leaves int32 is refused (for bytes in Q8, [0,
+65,280], shifts up to 15). Intermediate: `x − (c >> shift)`, within [alo − hi, ahi − lo]. With c in its bound, y =
+c >> shift is in [lo, hi], and the new c = y × (2^shift − 1) + (c − y × 2^shift) + x stays in its bound, since
+0 ≤ c − y × 2^shift < 2^shift and x is in [lo, hi]. A step moves y towards x and never past it; a constant x is
+reached exactly, from above as from below, in the same time. Cost: its elements.
 
 **7.7 `conv2d`**: conv's convolution with fused ReLU (`plugins/n3_conv/conv.md`, 2) on any input: stride 1, SAME
 padding, positions outside the input contributing 0, odd kernels. For output channel c at (y, x):

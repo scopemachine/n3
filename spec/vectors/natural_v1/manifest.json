@@ -7,7 +7,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-03",
+  "date": "2026-12-05",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -15,7 +15,7 @@
   "node": "two graphs of the leaky-bank light node without a head (node_state_v1's bank; senders 4 and 5, one light each, the second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
  },
  "bundles": {
-  "resolver.n3b": "3211ba69df612f447f8172d2552db6c67f4ac3e547c958de15a0768097487a3d"
+  "resolver.n3b": "bc6e65c73129227c70274406703c85659a09630281ae6e488c85c8d3e71aa1ec"
  },
  "files": {
   "ops": {
@@ -23,7 +23,7 @@
    "shape": [
     600
    ],
-   "sha256": "9e1eade2a98c54370b106e35611a2290d04ec6ffc94d3a9270d99e89fb1bdf2d"
+   "sha256": "6a666d0a313ff1eec0a0ed4d1bbed10295f7523dbd0ac16fdbf1ad53b24bee31"
   },
   "heard": {
    "dtype": "u1",
@@ -32,7 +32,7 @@
     3,
     140
    ],
-   "sha256": "4e5ba0050899e908da74a42dec39de2dda348fb0e4ebe06720d5b2012a410355"
+   "sha256": "1e413bca2c4ced12a22b3a7f6fc664557c16792a9b9e6ca53325a1b584687f6e"
   },
   "out": {
    "dtype": "u1",
@@ -40,7 +40,7 @@
     600,
     140
    ],
-   "sha256": "b44b8fab46e3c2cd3e84bf38ffe8e1da1369fe6dff8662bd7406aeb4002a39ac"
+   "sha256": "9f36462042dba4db58869ac7acedf5cfb139581d7ca789826f5d2e1809952edc"
   },
   "report": {
    "dtype": "u1",
@@ -48,7 +48,7 @@
     600,
     20
    ],
-   "sha256": "728467f621524f48a1ff60493a8da30eba7fecab5d1e19231d1ffeceea598792"
+   "sha256": "c4f429bc71e90a658a81f18ba15937d22d85a19543292a4e86e86ae8655947b9"
   },
   "readout": {
    "dtype": "<i4",
@@ -56,7 +56,7 @@
     600,
     34
    ],
-   "sha256": "9ea8a353119a8a2a3a1a19c17f4090d0d9189984b3eed2f91f4233c6bbd7ff68"
+   "sha256": "bc093cb3dcfd9b919e1d65c299c4722d344965032616293ea62d89ee6dcb0dfd"
   }
  }
 }

@@ -115,7 +115,7 @@ The input kinds a deployment names (`deployment.md`: which plug-ins can serve an
 
 **Carrying a state over** instead of starting fresh, at no cost per tick: at a rollback, the live front's state given
 to the shadow when the plug-in declares that its state means the same under both parameters (a leaky bank's means
-are means of the same input); at a boot, the state restored from flash within the device's `kept_bytes` when the
+are means of the same input; a `leaky` carry is the mean times 2^shift, so it is rescaled to the shadow's shift); at a boot, the state restored from flash within the device's `kept_bytes` when the
 front is the same. Additive: a declaration and a rule, no change to the state's layout.
 
 ## 8. Operation plug-ins

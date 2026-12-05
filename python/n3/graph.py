@@ -138,6 +138,7 @@ def _leaky(ins, attrs):
         raise ValueError(f"leaky takes a shift of 0 to {SHIFT_MAX} and a start of 0 or 1, not {shift} and {start}")
     lo, hi = (a.lo, a.hi) if start == 0 else (min(0, a.lo), max(0, a.hi))
     _fits("leaky's step", a.lo - hi, a.hi - lo)
+    _fits("leaky's carry", lo << shift, (hi << shift) + (1 << shift) - 1)
     return Derived(a.shape, lo, hi, _size(a.shape), state=_size(a.shape))
 
 

@@ -309,11 +309,11 @@ def light(n, rng):
 
 def leaky_bank_set():
     rng = np.random.default_rng(4)
-    widest = leaky_bank.LeakyBankParams(tuple(int(v) for v in rng.integers(0, 17, 16)),
-                                        tuple(int(v) for v in rng.integers(0, 17, 4)))
-    extremes = np.repeat(np.array([255, 0, 255, 0, 128], np.uint8), [8, 24, 16, 4, 12])   # shift 16: a mean that only falls
+    widest = leaky_bank.LeakyBankParams(tuple(int(v) for v in rng.integers(0, 16, 16)),
+                                        tuple(int(v) for v in rng.integers(0, 16, 4)))
+    extremes = np.repeat(np.array([255, 0, 255, 0, 128], np.uint8), [8, 24, 16, 4, 12])   # shift 15: the slowest in Q8
     cases = {"probe": (leaky_bank.probe_bank(0.1), light(800, rng)),
-             "two-means": (leaky_bank.LeakyBankParams((0, 16)), extremes.reshape(-1, 1, 1)),
+             "two-means": (leaky_bank.LeakyBankParams((0, 15)), extremes.reshape(-1, 1, 1)),
              "widest": (widest, rng.integers(0, 256, (300, 1, 1)).astype(np.uint8))}
     cases = {name: (leaky_bank.LeakyBank.of(params).make()[0], x) for name, (params, x) in cases.items()}
     write_plugin_vectors(OUT / "leaky_bank_v1", cases)

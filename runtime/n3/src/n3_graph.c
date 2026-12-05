@@ -263,7 +263,8 @@ static int derive(const op_t *op, const op_t *in, derived_t *d)
         d->lo = a[1] == 0 || in[0].lo < 0 ? in[0].lo : 0;
         d->hi = a[1] == 0 || in[0].hi > 0 ? in[0].hi : 0;
         d->state = in[0].size;
-        return fits(in[0].lo - d->hi) && fits(in[0].hi - d->lo);
+        return fits(in[0].lo - d->hi) && fits(in[0].hi - d->lo) && fits(d->lo * ((int64_t)1 << a[0]))
+               && fits(((int64_t)d->hi + 1) * ((int64_t)1 << a[0]) - 1);
     case CONV2D:
         return op->n_in == 1 && conv2d_attrs_fit(op, &in[0], d);
     case MAXPOOL2:
@@ -564,10 +565,11 @@ static void run_leaky(const op_t *op, const op_t *in, const uint8_t *x, uint8_t 
     uint32_t i;
     for (i = 0; i < op->size; i++) {
         const int32_t v = load(x, in->storage, i);
-        int32_t m = started ? (int32_t)n3_rd32(before + op->state_at + 4u * i) : (from_zero ? 0 : v);
-        m += (v - m) >> shift;
-        store(y, op->storage, i, m);
-        store(after + op->state_at, I32, i, m);
+        int32_t c = started ? (int32_t)n3_rd32(before + op->state_at + 4u * i)
+                            : (from_zero ? 0 : (int32_t)((int64_t)v * ((int64_t)1 << shift)));
+        c += v - (c >> shift);                          /* ops.md 7.6: the bound is checked at open */
+        store(y, op->storage, i, c >> shift);
+        store(after + op->state_at, I32, i, c);
     }
 }
 

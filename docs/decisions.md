@@ -416,3 +416,22 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     and bands. Open: natural readers that start empty
     never learn from presses when their first answer is one of the classes (only the other is ever pressed); the
     window families fail in the dark under presses, so the cap's claim to be front-agnostic is untested.
+56. **A leaky mean carries its remainder** (5 Dec 2026). Refines 51 and 55. The `leaky` operation keeps, per element,
+    the mean times 2^shift with what the shift has not yet paid out, `c = c + (x − (c >> shift))`, and gives
+    `c >> shift` (`spec/ops.md`, 7.6); before, it added `(x − m) >> shift` and dropped the remainder. Why: rounding
+    each step toward −∞ made a mean stop short of a rising input by up to 2^shift − 1 while landing on a falling one,
+    so a steady light's change units depended on the side it came from; its time constant depended on the direction
+    too (at shift 12, 39 % slower rising and 21 % faster falling), and at shift 16 a rising mean never moved. The
+    rounding job (serial-experiments 03, `rounding`, 145 local units: floor, nearest, toward and carry, alone and on
+    the board's lives at 0.1 s through n³'s codes and calibration) found the carry alone exact both ways at every
+    shift, at its stated time constant; on the hand bank (shifts to 16) the step reader went from 119 steady flips
+    and 2.5 % wrong to none; on the capped bank, whose residual is a tenth of a code, no rule showed. Its bar that no
+    rule costs anything on the capped bank failed only on a natural reader hearing change units, which is 67 %
+    wrong under every rule (below); the owner adopted the carry on that reading. The price: the state holds the mean
+    times 2^shift, so a graph whose carry could leave int32 is refused at build and at open, which bounds a leaky
+    bank on bytes in Q8 at shift 15 (the light probe's 6,550 s mean at 0.1 s no longer fits; the bank n³ ships for it
+    stops at 3,280 s). Every vector set with a leaky operation was regenerated (a change of outputs). The same job
+    found what decision 55's "calibration magnifies" was: not the residual but the transient. A person presses in
+    the first seconds of a new light, standardised change units are then at about ±8 standard deviations, and a
+    natural reader folds that row for good: a job of its own. Open: the readers' rebasing (`arithmetic.md`, 16e)
+    keeps its running mean and deviation with the same floor shift.

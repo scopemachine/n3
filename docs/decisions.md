@@ -504,4 +504,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     limits that hold its bundle. A device laid out at run time in memory the firmware gives it (one firmware for any
     bundle that fits, a budget in bytes rather than in parts) is the later step, for a project that changes its
     bundle's shape without rebuilding firmware; the deployment file and the build's checks stay as they are for it.
-    Per-part limits (a node's units, a reader's features and classes) are not yet derived. Refines 36 and 53.
+    Per-part limits (a node's units, a reader's features and classes) are not yet derived. Since a firmware's files
+    could see other limits than the runtime it links, the library passes the header to whatever links it, and a
+    device opened at sizes that are not the runtime's is refused before anything is written (the owner's go, 6 Dec
+    2026, after Linux's sized structs and its refusal of modules built for another configuration). Refines 36 and 53.

@@ -106,7 +106,12 @@ them to exactly what that bundle holds; each value at least 1, since C has no em
 | `N3_MAX_COMMISSIONING` | nights of commissioning |
 | `N3_DEVICE_MAX_NAMES` | the most of its inputs, outputs or feedback sources |
 
-A firmware compiles n³ with it by naming it: `-DN3_LIMITS='"board.limits.h"'`. Unnamed, n³'s defaults stand (4 nodes,
+A firmware compiles n³ with it by naming it: `-DN3_LIMITS='"board.limits.h"'`. Every file that includes `n3.h` must
+see the same header, since a device's layout follows it: n³'s CMake library (ESP-IDF's component included) takes the
+header's absolute path (`-DN3_LIMITS=<path>`) and passes it to whatever links it. A file that saw other limits still
+cannot corrupt a device: `n3_device_open` passes the sizes its caller compiled the device and the kept bytes at, and a
+device whose sizes are not the runtime's is refused (`N3_ERR_UNSUPPORTED`) before one byte of either is written.
+Unnamed, n³'s defaults stand (4 nodes,
 4 readers, 2 natural readers, 4096 bytes of scratch, 4 nodes for health, 32 nights, 16 names). The values are read
 from the device the runtime opens from the bundle, so they are what it holds, not an estimate.
 

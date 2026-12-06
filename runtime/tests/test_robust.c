@@ -395,6 +395,33 @@ static void test_damaged_device_bundles_are_refused_or_run_safely(void)
     CHECK(refused > 0 && opened > 0);
 }
 
+/* A firmware whose files see other limits than the runtime's (deployment.md, "A device's limits"): its device and
+ * kept bytes have other sizes, refused before one byte of either is written. */
+static void test_a_device_compiled_at_other_limits_is_refused_untouched(void)
+{
+    const uint8_t *d = (const uint8_t *)&device, *k = (const uint8_t *)&kept;
+    size_t i, written = 0;
+
+    memset(&device, 0xA5, sizeof device);
+    memset(&kept, 0xA5, sizeof kept);
+    CHECK(n3_device_open_sized(&device, sizeof device - 4, device_bundle, device_len, &n3_standard_plugins, &kept,
+                               sizeof kept) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_device_open_sized(&device, sizeof device + 4, device_bundle, device_len, &n3_standard_plugins, &kept,
+                               sizeof kept) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_device_open_sized(&device, sizeof device, device_bundle, device_len, &n3_standard_plugins, &kept,
+                               sizeof kept - 8) == N3_ERR_UNSUPPORTED);
+    for (i = 0; i < sizeof device; i++) {
+        written += d[i] != 0xA5;
+    }
+    for (i = 0; i < sizeof kept; i++) {
+        written += k[i] != 0xA5;
+    }
+    CHECK(written == 0);
+    CHECK(n3_device_open_sized(NULL, sizeof device - 4, device_bundle, device_len, &n3_standard_plugins, &kept,
+                               sizeof kept) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_open(&device, device_bundle, device_len, &n3_standard_plugins, &kept) == N3_OK);
+}
+
 /* Damaged bytes of what a device keeps (arithmetic.md, 16i and 16k), as a flash could give them back: refused with
  * nothing changed, or taken and ticked safely. */
 static void test_damaged_kept_bytes_are_refused_or_taken_safely(void)
@@ -510,6 +537,7 @@ int main(int argc, char **argv)
     test_damaged_reader_bundles_are_refused_or_run_safely(natural_bundle, natural_len);
     test_any_message_is_heard_safely();
     test_damaged_device_bundles_are_refused_or_run_safely();
+    test_a_device_compiled_at_other_limits_is_refused_untouched();
     test_damaged_kept_bytes_are_refused_or_taken_safely();
     test_kept_statistics_within_their_bounds_refit_safely();
     return report("test_robust");

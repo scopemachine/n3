@@ -614,8 +614,9 @@ class DeviceLoop:
             if len(kept) != self._KEPT_BYTES:
                 raise ValueError(f"kept bytes are {self._KEPT_BYTES} long, not {len(kept)}")
             ffi.memmove(self._kept, kept, len(kept))
-        _check(lib.n3_device_open(self._device, self._bundle.data, self._bundle.length, plugins or offered(),
-                                  self._kept), "n3_device_open")
+        _check(lib.n3_device_open_sized(self._device, ffi.sizeof("n3_device_t"), self._bundle.data, self._bundle.length,
+                                        plugins or offered(), self._kept, ffi.sizeof("n3_device_kept_t")),
+               "n3_device_open")
         self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
 
     _KEPT_BYTES = ffi.offsetof("n3_device_kept_t", "work")

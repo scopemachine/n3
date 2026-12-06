@@ -418,7 +418,8 @@ static int brittle_step(const void *params, const uint8_t *input, uint8_t *work,
     return status;
 }
 
-static const n3_front_plugin_t brittle_bank = {"graph", 1, bank_open, bank_start, brittle_step};
+static const n3_front_plugin_t brittle_bank = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = bank_open,
+                                               .start = bank_start, .step = brittle_step};
 static n3_node_t twin;
 static n3_node_state_t twin_state;
 static const uint8_t light[12] = {40, 41, 39, 200, 202, 199, 201, 60, 58, 61, 120, 121};

@@ -285,8 +285,8 @@ static void take_kept(n3_device_t *device, n3_device_kept_t *kept)
     memset(kept->reserved, 0, sizeof kept->reserved);
 }
 
-int n3_device_open(n3_device_t *device, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
-                   n3_device_kept_t *kept)
+int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t *bundle, size_t len,
+                         const n3_plugins_t *plugins, n3_device_kept_t *kept, size_t kept_bytes)
 {
     const uint8_t *rows = NULL;
     uint8_t n_parts = 0, natural = 0, k;
@@ -294,6 +294,9 @@ int n3_device_open(n3_device_t *device, const uint8_t *bundle, size_t len, const
 
     if (device == NULL || bundle == NULL || plugins == NULL) {
         return N3_ERR_ARGUMENT;
+    }
+    if (device_bytes != sizeof *device || kept_bytes != sizeof(n3_device_kept_t)) {
+        return N3_ERR_UNSUPPORTED; /* the caller compiled n3.h at other limits (deployment.md, "A device's limits") */
     }
     memset(device, 0, sizeof *device);
     memset(device->output_reader, SLOT_NONE, sizeof device->output_reader);

@@ -58,6 +58,12 @@ The declarations follow from the parameters alone: the same blob always declares
 - **learn(target, ...)** (optional): reserved; not specified until a run shows that changing a published front pays
   on a device.
 - **vectors:** blobs, inputs and the units they must give, in the layout of section 5.
+- **its record's sizes** (C): a plug-in is compiled apart from the runtime, against an `n3.h` that may be older or
+  newer. Its record starts with the size of the record and of the declarations as it was compiled
+  (`N3_FRONT_PLUGIN_SIZES`), and these two stay first in every version of `n3.h`, so any runtime can read them. A
+  runtime offers only a plug-in whose sizes are its own: one compiled against another layout is refused as not
+  offered (`N3_ERR_UNSUPPORTED`), never read at the wrong offsets. The record's other fields are set by name, so a
+  field added at its end leaves a plug-in's source valid.
 
 ## 4. What n³ checks
 

@@ -80,7 +80,9 @@ writes `<device>.limits.h` beside each bundle, sized to what it holds (`n3.limit
 measures n³'s memory there (`n3.limits.memory`, the host compiler's layout) and refuses a device beyond its
 `devices.bytes`; `n3.h` includes the header a firmware names (`N3_LIMITS`), the defaults otherwise. The host
 library holds any device a bundle can describe (`runtime/lib.limits.h`: 13 parts, 255 nights), and every C test
-also runs at those limits (`make -C runtime test-limits`). No output changes. The layout in a firmware's buffer is
+also runs at those limits (`make -C runtime test-limits`). n³'s CMake library passes the header to whatever links it,
+and `n3_device_open` refuses a device compiled at other sizes before writing to it; a front plug-in's record carries
+its sizes, and a runtime offers only one compiled at its own (`front.md`, 3). No output changes. The layout in a firmware's buffer is
 the later step.
 
 **A device takes its natural readers' statistics back after a restart** (6 Dec 2026; decision 61; `arithmetic.md`

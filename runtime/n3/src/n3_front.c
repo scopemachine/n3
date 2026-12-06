@@ -32,7 +32,9 @@ static const n3_front_plugin_t *offered(const n3_plugins_t *plugins, const uint8
     uint8_t i;
     for (i = 0; i < plugins->count; i++) {
         const n3_front_plugin_t *p = plugins->list[i];
-        if (p != NULL && p->name != NULL && p->version == version && strlen(p->name) == length &&
+        /* its sizes first: a record compiled at others may hold its name elsewhere (front.md, 3) */
+        if (p != NULL && p->plugin_bytes == sizeof *p && p->declared_bytes == sizeof(n3_front_declared_t) &&
+            p->name != NULL && p->version == version && strlen(p->name) == length &&
             memcmp(p->name, name, length) == 0) {
             return p;
         }

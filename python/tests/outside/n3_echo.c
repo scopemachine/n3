@@ -107,7 +107,11 @@ static int tally_step(const void *params, const uint8_t *input, uint8_t *scratch
     return N3_OK;
 }
 
-const n3_front_plugin_t n3_echo_plugin = {"echo", 1, open_blob, NULL, echo_step};
-const n3_front_plugin_t n3_split_plugin = {"split", 1, split_open, NULL, echo_step};
-const n3_front_plugin_t n3_liar_plugin = {"liar", 1, open_blob, NULL, liar_step};
-const n3_front_plugin_t n3_tally_plugin = {"tally", 1, tally_open, tally_start, tally_step};
+const n3_front_plugin_t n3_echo_plugin = {N3_FRONT_PLUGIN_SIZES, .name = "echo", .version = 1, .open = open_blob,
+                                          .step = echo_step};
+const n3_front_plugin_t n3_split_plugin = {N3_FRONT_PLUGIN_SIZES, .name = "split", .version = 1, .open = split_open,
+                                           .step = echo_step};
+const n3_front_plugin_t n3_liar_plugin = {N3_FRONT_PLUGIN_SIZES, .name = "liar", .version = 1, .open = open_blob,
+                                          .step = liar_step};
+const n3_front_plugin_t n3_tally_plugin = {N3_FRONT_PLUGIN_SIZES, .name = "tally", .version = 1, .open = tally_open,
+                                           .start = tally_start, .step = tally_step};

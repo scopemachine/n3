@@ -65,6 +65,24 @@ def test_a_damaged_bundle_is_refused_with_the_runtimes_own_error():
     assert refused.value.code == runtime.N3_ERR_BUNDLE
 
 
+def test_a_device_compiled_at_other_limits_is_refused_before_anything_is_written():
+    """The C call under runtime.Device takes the sizes its caller compiled at (deployment.md, "A device's limits")."""
+    ffi, lib = _native.ffi, _native.lib
+    data = (COMMITTED / "device_v1" / "device.n3b").read_bytes()
+    bundle = ffi.new("uint32_t[]", (len(data) + 3) // 4)
+    ffi.memmove(bundle, data, len(data))
+    device, kept = ffi.new("n3_device_t *"), ffi.new("n3_device_kept_t *")
+    ffi.memmove(device, b"\xa5" * ffi.sizeof("n3_device_t"), ffi.sizeof("n3_device_t"))
+    sizes = ffi.sizeof("n3_device_t"), ffi.sizeof("n3_device_kept_t")
+    for device_bytes, kept_bytes in [(sizes[0] - 4, sizes[1]), (sizes[0], sizes[1] + 8)]:
+        code = lib.n3_device_open_sized(device, device_bytes, ffi.cast("uint8_t *", bundle), len(data),
+                                        _native.offered(), kept, kept_bytes)
+        assert code == runtime.N3_ERR_UNSUPPORTED
+    assert set(bytes(ffi.buffer(device))) == {0xA5}
+    assert lib.n3_device_open_sized(device, sizes[0], ffi.cast("uint8_t *", bundle), len(data), _native.offered(),
+                                    kept, sizes[1]) == runtime.N3_OK
+
+
 def test_a_wrong_frame_is_refused_before_anything_changes():
     node = runtime.Node((COMMITTED / "node_v1" / "node.n3b").read_bytes())
     device = runtime.Device(40, nodes=[node])

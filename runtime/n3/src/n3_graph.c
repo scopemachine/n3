@@ -678,4 +678,5 @@ static int graph_step(const void *params, const uint8_t *input, uint8_t *scratch
     return N3_OK;
 }
 
-const n3_front_plugin_t n3_graph_plugin = {"graph", 1, graph_open, graph_start, graph_step};
+const n3_front_plugin_t n3_graph_plugin = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = graph_open,
+                                           .start = graph_start, .step = graph_step};

@@ -76,11 +76,16 @@ static int graph_step(const void *params, const uint8_t *input, uint8_t *work, c
     return n3_graph_plugin.step(params, input, work, before, after, out);
 }
 
-static const n3_front_plugin_t liar = {"graph", 1, liar_open, NULL, liar_step};
-static const n3_front_plugin_t failing = {"graph", 1, liar_open, NULL, failing_step};
-static const n3_front_plugin_t flaky = {"graph", 1, liar_open, NULL, flaky_step};
-static const n3_front_plugin_t renumbered = {"graph", 1, renumbered_open, NULL, graph_step};
-static const n3_front_plugin_t graph2 = {"graph", 2, NULL, NULL, NULL}; /* never called: no bundle names it */
+static const n3_front_plugin_t liar = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = liar_open,
+                                       .step = liar_step};
+static const n3_front_plugin_t failing = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = liar_open,
+                                          .step = failing_step};
+static const n3_front_plugin_t flaky = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = liar_open,
+                                        .step = flaky_step};
+static const n3_front_plugin_t renumbered = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1,
+                                             .open = renumbered_open, .step = graph_step};
+static const n3_front_plugin_t graph2 = {N3_FRONT_PLUGIN_SIZES, .name = "graph",
+                                         .version = 2}; /* never called: no bundle names it */
 static int bank_open(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
 {
     return n3_graph_plugin.open(params, params_len, blob, len, declared);
@@ -93,7 +98,8 @@ static int bank_step(const void *params, const uint8_t *input, uint8_t *work, co
 }
 
 /* A graph front without its `start`: a plug-in that declares a state it cannot begin. */
-static const n3_front_plugin_t unstarted = {"graph", 1, bank_open, NULL, bank_step};
+static const n3_front_plugin_t unstarted = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = bank_open,
+                                            .step = bank_step};
 
 static n3_node_t node;        /* static: whole node states do not belong on a test's stack */
 static n3_node_state_t state;
@@ -124,6 +130,29 @@ static void test_a_plugin_the_runtime_does_not_offer_is_unsupported(void)
     CHECK(n3_front_open(&front, &wrong, bundle, bundle_len) == N3_ERR_UNSUPPORTED);
     CHECK(n3_front_open(&front, NULL, bundle, bundle_len) == N3_ERR_ARGUMENT);
     CHECK(n3_front_open(NULL, &n3_standard_plugins, bundle, bundle_len) == N3_ERR_ARGUMENT);
+}
+
+/* graph as plug-ins compiled against another n3.h record it: a wider plug-in record, or an older declaration
+ * (front.md, 3). Not offered, so a bundle naming graph finds no plug-in. */
+static const n3_front_plugin_t same_sizes = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = bank_open,
+                                             .step = bank_step};
+static const n3_front_plugin_t wider = {.plugin_bytes = sizeof(n3_front_plugin_t) + 8,
+                                        .declared_bytes = sizeof(n3_front_declared_t), .name = "graph", .version = 1,
+                                        .open = bank_open, .step = bank_step};
+static const n3_front_plugin_t older = {.plugin_bytes = sizeof(n3_front_plugin_t),
+                                        .declared_bytes = sizeof(n3_front_declared_t) - 8, .name = "graph",
+                                        .version = 1, .open = bank_open, .step = bank_step};
+
+static void test_a_plugin_compiled_at_other_sizes_is_not_offered(void)
+{
+    static const n3_front_plugin_t *const same_set[] = {&same_sizes}, *const wider_set[] = {&wider},
+                                          *const older_set[] = {&older};
+    const n3_plugins_t same = {same_set, 1}, wide = {wider_set, 1}, old = {older_set, 1};
+    n3_front_t front;
+
+    CHECK(n3_front_open(&front, &same, bundle, bundle_len) == N3_OK);
+    CHECK(n3_front_open(&front, &wide, bundle, bundle_len) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_front_open(&front, &old, bundle, bundle_len) == N3_ERR_UNSUPPORTED);
 }
 
 static void put32(uint8_t *at, uint32_t value)
@@ -363,6 +392,7 @@ int main(int argc, char **argv)
     state_bundle_len = load_bundle(argv[1], STATE_SET, "node.n3b", state_bundle_words, sizeof state_bundle_words);
     test_conv_opens_node_v1_and_declares_its_ports();
     test_a_plugin_the_runtime_does_not_offer_is_unsupported();
+    test_a_plugin_compiled_at_other_sizes_is_not_offered();
     test_sha256_gives_the_standards_digests();
     test_a_header_that_disagrees_with_its_blob_is_damaged();
     test_a_step_fills_every_port_within_its_range();

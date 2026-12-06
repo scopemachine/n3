@@ -117,8 +117,12 @@ typedef struct {
  * into `state`; NULL for a plug-in whose fronts keep none. `step` turns in_h x in_w x in_c input bytes into the units of
  * every port, in declared order, reading the state `before` and writing the state `after` (state_bytes each, NULL when
  * the front keeps none; byte arrays with no alignment); it writes only `scratch` (scratch_bytes), `after` and `units`,
- * and allocates nothing. */
+ * and allocates nothing. `plugin_bytes` and `declared_bytes`, first and always first, are the sizes of this record
+ * and of n3_front_declared_t as the plug-in was compiled, which N3_FRONT_PLUGIN_SIZES sets: a runtime offers only a
+ * plug-in whose sizes are its own (front.md, 3). Set the rest by name, so a field added later leaves its source valid.
+ */
 typedef struct {
+    uint16_t plugin_bytes, declared_bytes;
     const char *name; /* 1-24 ASCII letters, digits or '-' */
     uint16_t version;
     int (*open)(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
@@ -126,6 +130,8 @@ typedef struct {
     int (*step)(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
                 int32_t *units);
 } n3_front_plugin_t;
+
+#define N3_FRONT_PLUGIN_SIZES .plugin_bytes = sizeof(n3_front_plugin_t), .declared_bytes = sizeof(n3_front_declared_t)
 
 /* The front plug-in `graph`, version 1 (spec/ops.md): a front as a list of n³'s operations, its blob the graph. Every
  * runtime offers it; it runs graphs that need operation sets up to N3_OPS_VERSION. */
@@ -814,9 +820,14 @@ typedef struct {
 } n3_device_report_t;
 
 /* Opens a device bundle (bundle.md, 17) with the plug-ins its nodes may name: N3_ERR_BUNDLE for one that cannot run,
- * N3_ERR_UNSUPPORTED beyond the limits above, N3_ERR_ARGUMENT for a device with natural readers and no `kept`. */
-int n3_device_open(n3_device_t *device, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
-                   n3_device_kept_t *kept);
+ * N3_ERR_UNSUPPORTED beyond the limits above, N3_ERR_ARGUMENT for a device with natural readers and no `kept`.
+ * `device_bytes` and `kept_bytes` are the sizes the caller compiled n3_device_t and n3_device_kept_t at, which the
+ * macro n3_device_open passes: N3_ERR_UNSUPPORTED, with nothing written, when they are not the runtime's
+ * (deployment.md, "A device's limits"). */
+int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t *bundle, size_t len,
+                         const n3_plugins_t *plugins, n3_device_kept_t *kept, size_t kept_bytes);
+#define n3_device_open(device, bundle, len, plugins, kept)                                                           \
+    n3_device_open_sized((device), sizeof(n3_device_t), (bundle), (len), (plugins), (kept), sizeof(n3_device_kept_t))
 /* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have. */
 int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context);
 int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context);

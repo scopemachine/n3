@@ -29,12 +29,12 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-05",
+  "date": "2026-12-06",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "health": "arithmetic.md 16g on a day of 600 ticks, 2 nights of commissioning",
-  "node": "four leaky-bank graph nodes without a head (senders 4-7; 4 and 6 node_state_v1's bank, 5 and 7 its shadow's), two to a sensor (inputs 0 and 1); a stuck sensor reads 128: {2: (1,), 3: (0, 1), 4: (0, 1)}; day 7 is 300 ticks"
+  "node": "four leaky-bank graph nodes (senders 4-7; 4 and 6 node_state_v1's bank, 5 and 7 a slower one, shifts (2, 4, 6, 8)), two to a sensor (inputs 0 and 1); a stuck sensor reads 128: {2: (1,), 3: (0, 1), 4: (0, 1)}; day 7 is 300 ticks"
  },
  "bundles": {},
  "files": {
@@ -43,7 +43,7 @@
    "shape": [
     4508
    ],
-   "sha256": "e31ddcb5166d52d7b45b0378623191e2160d50b6c013af93efa0348d6d9cd209"
+   "sha256": "1ca08501e78e5ea7d16efc12936136809552fe583173e92c2fbe753523128581"
   },
   "codes": {
    "dtype": "<i2",

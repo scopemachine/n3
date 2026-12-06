@@ -8,14 +8,12 @@ import pytest
 
 from n3.bundle import read_bundle, write_bundle
 from n3.front import Unsupported
-from n3.head import Head
-from n3.maintain import Canaries
 from n3.message import fit_port_code
 from n3.receiver import Receiver, SenderTable
-from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE, ConvGraph, ConvParams
+from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE
 from n3.parts import node_from_bundle as from_bundle, node_to_bundle as to_bundle
-from tests.helpers import CANARY_STEPS, bank_demo
-from tests.test_plugin_conv import random_layer, tiny_front
+from tests.helpers import bank_demo
+from tests.test_plugin_conv import tiny_front
 
 
 def parts():
@@ -38,7 +36,7 @@ def test_a_bundle_reads_back_what_was_written():
 
 def test_a_policy_reads_back_with_its_stuck_rule():
     from n3.policy import Policy
-    for policy in (Policy(4, 1, 20, 20, 1234), Policy(4, 1, 20, 20, 1234, 2, 1, stuck_ticks=3000, rest_low=0,
+    for policy in (Policy(4, 1, 20, 20, 1234), Policy(4, 1, 20, 20, 1234, 2, stuck_ticks=3000, rest_low=0,
                                                        rest_high=2)):
         assert read_bundle(write_bundle(policy=policy)).policy == policy
     assert (Policy(4, 1, 20, 20, 1).stuck_ticks, Policy(4, 1, 20, 20, 1).rests) == (0, False)   # n³'s default rule
@@ -106,51 +104,6 @@ def test_a_receiver_bias_that_could_overflow_the_accumulator_is_refused():
         read_bundle(write_bundle(receiver=loud))
 
 
-def test_a_head_bias_that_could_overflow_is_refused():
-    front, ports, _ = parts()
-    units = front.declared.ports[0].units
-    weights = np.ones((units, 3), np.int8)
-    ok = Head(weights, np.array([INT32_MAX - units * 255 * 128, 0, 0], np.int32), 1, 1)
-    over = Head(weights, np.array([INT32_MAX - units * 255 * 128 + 1, 0, 0], np.int32), 1, 1)
-    read_bundle(write_bundle(front=front, ports=ports, head=ok))
-    with pytest.raises(ValueError, match="int32"):
-        read_bundle(write_bundle(front=front, ports=ports, head=over))
-
-
-def test_a_head_names_the_port_it_reads_and_0_keeps_the_first():
-    front, ports, _ = parts()
-    columnar, wide = front.declared.ports
-    first = Head(np.ones((columnar.units, 2), np.int8), np.zeros(2, np.int32), 1, 1)
-    on_wide = Head(np.ones((wide.units, 2), np.int8), np.zeros(2, np.int32), 1, 1, port=PORT_WIDE)
-    data = write_bundle(front=front, ports=ports, head=first)
-    assert read_bundle(data).head.port == 0
-    assert read_bundle(write_bundle(front=front, ports=ports, head=on_wide)).head.port == PORT_WIDE
-    offset = data.index(struct.pack("<BBHH", 2, 1, columnar.units, 1))          # HEAD: classes, shift, units, mult
-    assert data[offset + 6] == 0                                                 # then the port byte: 0, as before
-
-
-def test_a_head_must_fit_the_port_it_reads():
-    front, ports, _ = parts()
-    columnar, wide = front.declared.ports
-    with pytest.raises(ValueError, match="port"):                               # no such port
-        read_bundle(write_bundle(front=front, ports=ports, head=Head(np.ones((columnar.units, 2), np.int8),
-                                                                    np.zeros(2, np.int32), 1, 1, port=7)))
-    with pytest.raises(ValueError, match="units"):                              # the wide port has other units
-        read_bundle(write_bundle(front=front, ports=ports, head=Head(np.ones((columnar.units, 2), np.int8),
-                                                                    np.zeros(2, np.int32), 1, 1, port=PORT_WIDE)))
-
-
-def test_a_head_bias_is_checked_against_its_ports_largest_value():
-    front, ports, _ = parts()
-    wide = front.declared.ports[1]
-    weights = np.ones((wide.units, 2), np.int8)
-    edge = INT32_MAX - wide.units * wide.largest * 128
-    read_bundle(write_bundle(front=front, ports=ports, head=Head(weights, np.array([edge, 0], np.int32), 1, 1, port=PORT_WIDE)))
-    with pytest.raises(ValueError, match="int32"):
-        read_bundle(write_bundle(front=front, ports=ports,
-                                 head=Head(weights, np.array([edge + 1, 0], np.int32), 1, 1, port=PORT_WIDE)))
-
-
 # --- FRONT (bundle.md, 2): a header n³ reads, then a blob only the plug-in reads -----------------------------------
 
 FRONT_AT = 16                                     # the FRONT payload, in a bundle that starts with it
@@ -209,21 +162,7 @@ def test_a_front_header_that_disagrees_with_its_blob_is_damaged(damage):
     assert not isinstance(refused.value, Unsupported)
 
 
-def test_a_shadow_has_the_fronts_plugin_input_and_ports():
-    front, ports, _ = parts()
-    rng = np.random.default_rng(5)
-    twin = ConvGraph(ConvParams((6, 6, 1), (random_layer(rng, 1, 2, True), random_layer(rng, 2, 3, True))),
-                      (1.0, 1.0)).make()[0]
-    back = read_bundle(write_bundle(front=front, ports=ports, shadow=twin))
-    assert back.shadow == twin and back.shadow != front
-    other = ConvGraph(ConvParams((6, 6, 1), (random_layer(rng, 1, 2, True), random_layer(rng, 2, 4, True))),
-                       (1.0, 1.0)).make()[0]
-    with pytest.raises(ValueError, match="shadow"):
-        read_bundle(write_bundle(front=front, ports=ports, shadow=other))
-
-
-
-# --- a front that keeps a state, and its canaries (bundle.md, 2 and 12; front.md, 6) ---------------------------------
+# --- a front that keeps a state (bundle.md, 2; front.md, 6) ------------------------------------------------------
 
 def payload(data, tag):
     at = 8
@@ -235,30 +174,20 @@ def payload(data, tag):
     raise AssertionError(f"no section {tag}")
 
 
-def test_a_stateful_front_and_its_canaries_of_several_steps_read_back():
+def test_a_stateful_front_reads_back():
     parts, _ = bank_demo()
     data = to_bundle(parts)
     back = from_bundle(data)
     assert back.front == parts.front and back.front.declared.state_bytes == 4 * (1 + 3 + 1)
     assert struct.unpack_from("<I", payload(data, 1), 72)[0] == back.front.declared.state_bytes
-    assert payload(data, 11)[:4] == bytes([3, 2, parts.canaries.threshold, CANARY_STEPS - 1])
-    assert back.canaries.steps == CANARY_STEPS and np.array_equal(back.canaries.recorded, parts.canaries.recorded)
-    assert np.array_equal(back.canaries.inputs, parts.canaries.inputs)
 
 
-def test_canaries_of_several_steps_need_a_front_that_keeps_a_state():
-    front = tiny_front()
-    h, w, _ = front.declared.input_shape
-    canaries = Canaries(np.zeros((4, h, w), np.uint8), np.zeros((2, 3), np.uint8), steps=2)
-    with pytest.raises(ValueError, match="state"):
-        read_bundle(write_bundle(front=front, canaries=canaries))
-
-
-# --- a node without a head (bundle.md, 5) -------------------------------------------------------------------------
-
-def test_a_node_without_a_head_reads_back_without_one_and_keeps_no_canaries():
-    parts, _ = bank_demo()
-    back = from_bundle(to_bundle(replace(parts, head=None, canaries=None)))
-    assert back.head is None and back.canaries is None and back.front == parts.front
-    with pytest.raises(ValueError, match="head"):
-        read_bundle(write_bundle(front=parts.front, canaries=parts.canaries))
+def test_a_nodes_reserved_bytes_stay_zero():
+    """protocol.md, 1 and 5: the header's byte 4, the node card's bytes 2, 3 and 10 and its flags 3 and 4."""
+    from n3.runtime import Node
+    parts, experience = bank_demo()
+    node = Node(to_bundle(parts))
+    reports = [node.step(x) for x in experience[:200]]
+    sent = [r.out for r in reports if r.out]
+    assert sent and all(m[4] == 0 for m in sent)                                     # the header's reserved byte
+    assert all(r.card[2:4] == b"\0\0" and r.card[10] == 0 and not r.card[11] & 0b11000 for r in reports)

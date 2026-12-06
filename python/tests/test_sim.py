@@ -10,10 +10,10 @@ import pytest
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, SENDER_NODE, parse_message
 from n3.node import assemble_node
 from n3.receiver import Receiver, sender_table
-from n3.rhythm import FLAG_CANARY, FLAG_FRONT, FLAG_PEER, FLAG_SHADOW, NodeCard
+from n3.rhythm import FLAG_FRONT, FLAG_PEER, NodeCard
 from n3.sim import (Member, Network, Trace, blame_first_alarm, blame_partner, card_fields, same_kind,
                     summarise_runs)
-from tests.helpers import ALARM, PARTNER, PEERS, SENDER, demo, noisy, partner_view, steady
+from tests.helpers import ALARM, PARTNER, PEERS, SENDER, demo, noisy, partner_view
 from tests.test_plugin_conv import smooth_images
 
 CAMERAS = (SENDER,) + PEERS
@@ -22,10 +22,8 @@ LINK_OF = {SENDER: 0, PEERS[0]: 0, PEERS[1]: 1, PARTNER: 1}
 
 @lru_cache(maxsize=None)
 def members():
-    base, node, partner, experience = steady(), *demo()[1:]
-    rng = np.random.default_rng(3)
-    sound = assemble_node(partner, partner_view(experience), (0.3 * rng.normal(size=(216, 4)), np.zeros(4)), PARTNER,
-                          SENDER_NODE, alarm=ALARM)
+    base, node, partner, experience = demo()[0], *demo()[1:]
+    sound = assemble_node(partner, partner_view(experience), PARTNER, SENDER_NODE, alarm=ALARM)
     cameras = tuple(Member(f"camera {s}", same_kind(base, s) if s != SENDER else base, LINK_OF[s], (0.1 * s, 0.2))
                     for s in CAMERAS)
     return cameras + (Member("microphone", sound, LINK_OF[PARTNER], (0.5, 0.9)),)
@@ -52,7 +50,7 @@ def run(net, scenes, **faults):
 
 
 def test_same_kind_gives_another_node_of_the_kind_that_listens_to_the_original_in_its_own_place():
-    parts = steady()
+    parts = demo()[0]
     other = same_kind(parts, PEERS[0])
     assert other.policy.sender_id == PEERS[0] and other.front is parts.front
     assert sorted(t.sender_id for t in other.peers.senders) == sorted((SENDER, PEERS[1], PARTNER))
@@ -193,12 +191,11 @@ def test_the_receiver_leaves_out_a_partner_its_listeners_disagree_with_and_takes
 
 
 def test_card_fields_names_every_flag():
-    card = NodeCard(2, 1, 99, 7, 30, FLAG_PEER | FLAG_CANARY | FLAG_SHADOW | FLAG_FRONT, 20, 32, 64, 16).pack()
+    card = NodeCard(2, 99, 7, FLAG_PEER | FLAG_FRONT, 20, 32, 64, 16).pack()
     fields = card_fields(card)
-    assert (fields["front_version"], fields["shadow_version"]) == (2, 1)
-    assert (fields["uptime"], fields["messages_sent"], fields["canary_drift"], fields["health"]) == (99, 7, 30, [32, 64, 16])
-    assert fields["flags"] == {"novelty": False, "peer": True, "cross": False, "canary": True, "shadow": True,
-                               "calibrating": False, "stuck": False, "front": True}
+    assert (fields["front_version"], fields["uptime"], fields["messages_sent"], fields["health"]) == (2, 99, 7, [32, 64, 16])
+    assert fields["flags"] == {"novelty": False, "peer": True, "cross": False, "calibrating": False, "stuck": False,
+                               "front": True}
 
 
 def test_the_trace_is_json_and_keeps_an_input_only_when_it_changes():

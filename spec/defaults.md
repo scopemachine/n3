@@ -11,7 +11,7 @@ float models with v0 messages; it is used as is and still has to be re-measured 
 | Calibration clip | 99.9th percentile | E2 | int8: fitted on the node's integer port values at export |
 | Spread floor | 0.01 × median std | brief 3.4 | int8: same |
 | Published calibration | per unit: mean in 1/16 code step, spread on a log scale (16 steps per octave); fragments of 118 units | design, 16 Nov 2026 (option A: per-unit spread published) | int8 |
-| Send threshold θ | 0.85, with the surprise trigger | E2b part 1 | **float** |
+| Send threshold θ | 0.85 | E2b part 1 | **float** |
 | Heartbeat after | 20 silent ticks of any sender on the device; one heartbeat per device | E2b; one per device: design, 19 Nov 2026 | **float** |
 | Liveness Φ | 3.32 (factor 1957 / 256), minimum history 10 | E2b part 2 | **float**; the device's running mean replaces E2b's last-100-gaps window and was not compared on E2b's links |
 | Link grouping | half of the link's recently heard senders quiet (> 3 periods; suspected while the period is unknown), horizon 120 s | E2b addendum | **float** |
@@ -20,17 +20,14 @@ float models with v0 messages; it is used as is and still has to be re-measured 
 | Cross-modal projection | CCA, 10 dimensions, regularisation 1e-3 | E3 | int8: fitted on integer-pipeline messages at export |
 | Alarm rule | window 20, 3 sd, hold 50, calibrate on 500 values (novelty: one value per ports message) | E3 (fixed in advance; E3's values were events) | parameters **float**; the usual level and threshold are int8 (calibrated on the device, or preset from integer-pipeline scores) |
 | Natural's ridge | α = 0.1 of one standard deviation squared on the features, none on the bias (P = 104858 in `arithmetic.md` 16f's units); classes weigh evenly until a reset | serial-experiments 05 (every reader since `meaning`; `overnight`, `awake`, `reteach`); the integer refit probe | int8: the integer refit decides as the float ridge on 99.7-100 % of moments |
-| Canary drift threshold | 26 / 255 (0.103) | E1c tuning | **float** |
-| Installed front's unit scales | the replaced front's, for life | design (arithmetic.md, section 14) | int8 |
 | Stuck input | identical for `heartbeat_ticks` ticks; no rest range. A deployment sets its own stuck time and rest range per input | design, 18 Nov 2026; parameters 21 Nov 2026 (decision 21) | – |
-| Canary checks | at the first tick, at the tick after a peer-deviation or cross-modal alarm fired, on request; a failed check rolls back | design, 19 Nov 2026 (E1c, E3 step 5) | – |
 | Release from quarantine (probation) | own peer-deviation level at or below its threshold for `hold` values in a row; decided above the node | design, 19 Nov 2026 | **float**, provisional |
 | Reader succession | per task, the lowest sender id acts; steps back while a lower-id reader of its task was heard within 2 × heartbeat_ticks | design, 19 Nov 2026 | – |
 | Quarantine | leave the blamed sender out, move to the level without it, restart the window | E7b (2 of 5 seeds) | **float**, provisional |
 | Node-card health byte | level × 32 / usual level | proposed with the spec | – |
 
 Not re-measured yet on the integer pipeline: θ, the heartbeat count, Φ and link grouping, the alarm parameters'
-false-alarm and delay figures, the canary threshold. The golden vectors use a shorter alarm rule (window 20,
+false-alarm and delay figures. The golden vectors use a shorter alarm rule (window 20,
 hold 10, calibrate 100) to keep the stream small; that is a test setting, not a default.
 
 ## What each default depends on
@@ -52,15 +49,13 @@ another domain or on other hardware, it should be known what it depends on. Four
 | Activation scale, calibration clip, spread floor | self-scaling | the node's experience | at export, as now |
 | Published calibration | exact | – | – |
 | Send threshold θ | derived | sensor noise against the size of a real change; the radio budget | 0 on a deployment of one device, whose messages never leave it (decision 55); elsewhere from a send budget (messages per scene or per second), checked during calibration on site |
-| Tick length (100 ms) | derived | the board and the front: worst-case tick time; the application's reaction time | at least the measured worst-case tick on the target, with margin (ESP32-S3, portable kernels: 76 ms worst, 14 ms median) |
+| Tick length (100 ms) | derived | the board and the front: worst-case tick time; the application's reaction time | at least the measured worst-case tick on the target, with margin (ESP32-S3, portable kernels: 14 ms median; the worst tick is to be measured) |
 | Heartbeat after | derived | the tick length; how fast a dead sender must be noticed | heartbeat period ≈ tolerated detection delay ÷ 7.6 (Φ × ln 10); stated in seconds, converted to ticks per device |
 | Liveness Φ | self-scaling | the radio's gap distribution (E2b's links) | relative to each sender's own mean gap, never within the quiet limit (3 heartbeat periods, `arithmetic.md` 15); Φ itself re-measured on real links |
 | Link grouping (half quiet, > 3 periods, 120 s) | self-scaling | heartbeat period; number of senders per link | relative already; the horizon should follow the heartbeat period |
 | Receiver pooling | exact | – | – |
 | Novelty directions, CCA dimensions (10) | per front | the message's effective dimension; the modality pair | at export, by explained variance, not a fixed count |
 | Alarm rule (window, k sd, hold, calibrate) | derived | the event rate (values per second); how fast faults develop; the cost of a false alarm | window and hold from the reaction time and the measured event rate (below); the usual level and threshold stay self-scaling (calibrated on site); k sd from a false-alarm budget (not yet specified) |
-| Canary drift threshold (26/255) | per front | the front, its canary set, the size of a harmful adaptation | at export: between the drift of benign adaptations and that of harmful ones, as E1c did, for each front |
-| Canary checks (when) | derived | the canary check's cost against the tick budget (61 ms on the ESP32-S3) | not inside a tick where it does not fit: a check spread over ticks (`arithmetic.md`, 14) |
 | Stuck input (identical for stuck ticks, outside the rest range) | derived | the sensor's noise and resolution; where it rests (a photoresistor in the dark) | from the deployment: `inputs.stuck_after_s` and `inputs.rest` (`deployment.md`, `derive.stuck_for_input`); unset, identical for heartbeat_ticks with no rest range, a safe test only where the sensor has noise at every level |
 | Release from quarantine, quarantine | exact (rule) | the alarm rule's parameters | follows the alarm rule |
 | Reader succession | exact | – | – |
@@ -85,7 +80,6 @@ deviation take a value per ports message of the node; cross-modal distance per m
 | Setting | Rule |
 | --- | --- |
 | Tick length | at least the worst-case tick, with a margin (`arithmetic.md` 16d) |
-| Canary budget | the canaries that fit in a tick beside the worst-case tick; 0 (all at once) where the whole check fits |
 | Heartbeat period | detection delay for a dead sender ÷ 7.6 (Φ × ln 10), and not below what the radio budget allows; heartbeat ticks = period ÷ tick length. A dead sender is then suspected after at most the stated delay, and never before 3 periods (`arithmetic.md` 15) |
 | Alarm window W and hold H | budget = ⌊r × R⌋ values. When budget ≥ W₀ + H₀ (the fitted rule, 20 + 50 by default), keep W₀ and H₀. Otherwise W = max(4, W₀ × budget / (W₀ + H₀)) and H = max(2, budget − W), integer division. When 4 + 2 > budget, R cannot be met at this event rate: the tool reports the reaction it can give, (W + H) / r, and the deployment chooses (a longer R, or more events: a lower θ) |
 

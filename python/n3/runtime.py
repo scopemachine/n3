@@ -22,7 +22,7 @@ from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bytes, _check,
 from n3.bundle import read_device_bundle
 
 globals().update(DEFINES)
-_NODE_REPORT, _READER_REPORT = struct.Struct("<BBBBB3xIII16s"), struct.Struct("<BBBB16s")
+_NODE_REPORT, _READER_REPORT = struct.Struct("<BBBxIII16s"), struct.Struct("<BBBB16s")
 SENT_NOTHING, SENT_PORTS = 0, N3_KIND_PORTS
 SENT_DECISION = N3_KIND_DECISION
 NO_DECISION, ROLE_ACTIVE = 255, 1
@@ -38,8 +38,6 @@ def _bundle_bytes(bundle, what):
 
 @dataclass(frozen=True)
 class NodeReport:
-    cls: int
-    confidence: int
     sent: int
     valid: int
     fired: int
@@ -50,7 +48,7 @@ class NodeReport:
     out: bytes
 
     def pack(self):
-        return _NODE_REPORT.pack(self.cls, self.confidence, self.sent, self.valid, self.fired, self.novelty,
+        return _NODE_REPORT.pack(self.sent, self.valid, self.fired, self.novelty,
                                  self.peer_deviation, self.cross_distance, self.card)
 
 
@@ -94,9 +92,6 @@ class Node:
     period_tenths = property(lambda self: self._node.period_tenths)
     units = property(lambda self: self._node.units)
     muted = property(lambda self: _ids(self.listening, self._state.muted))
-    on_shadow = property(lambda self: bool(self._state.on_shadow))
-    canary_drift = property(lambda self: self._state.canary_drift)
-    canary_alarm = property(lambda self: bool(self._state.canary_alarm))
 
     @property
     def code(self):
@@ -123,7 +118,7 @@ class Node:
         return self._report(report, _bytes(self._out, written[0]))
 
     def sense(self, x):
-        """Steps 0 to 4: the ports message the node sends this tick (b"" if none)."""
+        """Steps 1 to 3: the ports message the node sends this tick (b"" if none)."""
         frame, written, report = self.frame(x), ffi.new("size_t *"), ffi.new("n3_report_t *")
         _check(lib.n3_node_sense(self._node, self._state, frame, self._scratch, len(self._scratch), self._out,
                                  len(self._out), written, report), "n3_node_sense")
@@ -143,20 +138,13 @@ class Node:
 
     @staticmethod
     def _report(report, out):
-        return NodeReport(report.cls, report.confidence, report.sent, report.valid, report.fired, report.novelty,
+        return NodeReport(report.sent, report.valid, report.fired, report.novelty,
                           report.peer_deviation, report.cross_distance, _bytes(report.card, C.N3_CARD_BYTES), out)
 
     def card(self):
         card = ffi.new("uint8_t[]", C.N3_CARD_BYTES)
         lib.n3_node_card(self._node, self._state, card)
         return _bytes(card, len(card))
-
-    def check_canaries(self):
-        return _check(lib.n3_node_check_canaries(self._node, self._state, self._scratch, len(self._scratch)),
-                      "n3_node_check_canaries")
-
-    def rollback(self):
-        _check(lib.n3_node_rollback(self._node, self._state), "n3_node_rollback")
 
     def mute(self, sender_id):
         _check(lib.n3_node_mute(self._node, self._state, sender_id), "n3_node_mute")
@@ -180,29 +168,8 @@ class Node:
 
     @property
     def front_state(self):
-        """The active front's own state (front.md, 6)."""
-        front = self._node.shadow if self._state.on_shadow else self._node.front
-        return _bytes(self._state.front_state, front.declared.state_bytes)
-
-    @property
-    def canary_budget(self):
-        return self._state.canary_budget
-
-    @canary_budget.setter
-    def canary_budget(self, budget):
-        _check(lib.n3_node_canary_budget(self._node, self._state, budget), "n3_node_canary_budget")
-
-    def measure_canaries(self, first, count, shadow=False):
-        """D over canaries first to first + count - 1, through the shadow front or the live one (section 14)."""
-        distance = ffi.new("uint32_t *")
-        _check(lib.n3_canary_measure(self._node, int(shadow), first, count, self._scratch, len(self._scratch),
-                                     distance), "n3_canary_measure")
-        return distance[0]
-
-    def decide_canaries(self, distance, shadow):
-        """The decision on D over every canary: the drift, or None when the front measured is no longer active."""
-        drift = lib.n3_node_decide_canaries(self._node, self._state, int(shadow), distance)
-        return None if drift == C.N3_ERR_IGNORED else _check(drift, "n3_node_decide_canaries")
+        """The front's own state (front.md, 6)."""
+        return _bytes(self._state.front_state, self._node.front.declared.state_bytes)
 
 
 # --- a reader ---------------------------------------------------------------------------------------------------
@@ -668,7 +635,7 @@ class DeviceLoop:
         def sent(slot):
             return _bytes(d.sent[side][slot], d.sent_len[side][slot])
 
-        nodes = {d.nodes[k].sender_id: NodeReport(n.cls, n.confidence, n.sent, n.valid, n.fired, n.novelty,
+        nodes = {d.nodes[k].sender_id: NodeReport(n.sent, n.valid, n.fired, n.novelty,
                                                   n.peer_deviation, n.cross_distance, _bytes(n.card, C.N3_CARD_BYTES),
                                                   sent(k))
                  for k, n in ((k, r.nodes[k]) for k in range(r.n_nodes))}
@@ -762,8 +729,7 @@ class Slice:
     def __init__(self, node_bundle, receiver_bundle, plugins=None):
         self._node, self._receiver_bundle = _Bundle(node_bundle), _Bundle(receiver_bundle)
         front = ffi.new("n3_front_t *")
-        _check(lib.n3_front_open(front, plugins or offered(), self._node.data, self._node.length, C.N3_TAG_FRONT),
-               "n3_front_open")
+        _check(lib.n3_front_open(front, plugins or offered(), self._node.data, self._node.length), "n3_front_open")
         self._run = _FrontRun(front)
         self._ports, self._receiver = ffi.new("n3_ports_t *"), ffi.new("n3_receiver_t *")
         self._calibration = ffi.new("n3_calibration_t *")
@@ -780,7 +746,7 @@ class Slice:
     @staticmethod
     def _header(h):
         return ffi.new("n3_header_t *", {"sender_id": h.sender_id, "node_type": h.node_type, "sequence": h.sequence,
-                                         "confidence": h.confidence, "kind": h.kind, "trace_id": h.trace_id})
+                                         "kind": h.kind, "trace_id": h.trace_id})
 
     def message(self, header, units):
         units = np.ascontiguousarray(units, np.int32)

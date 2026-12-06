@@ -53,7 +53,7 @@ def test_nibbles_pack_high_first_and_pad_an_odd_count_with_zero():
 def test_a_conv_nodes_message_is_138_bytes_and_little_endian():
     rng = np.random.default_rng(0)
     col, wide = rng.integers(0, 16, 216).astype(np.uint8), rng.integers(0, 16, 36).astype(np.uint8)
-    header = Header(sender_id=7, node_type=SENDER_NODE, sequence=0x1234, confidence=0, kind=KIND_PORTS, trace_id=0xBEEF)
+    header = Header(sender_id=7, node_type=SENDER_NODE, sequence=0x1234, kind=KIND_PORTS, trace_id=0xBEEF)
     data = build_message(header, [(PORT_COLUMNAR, col), (PORT_WIDE, wide)])
     assert len(data) == 138 == message_size([216, 36]) and message_size([192, 36]) == 126
     assert data[:8] == bytes([7, 1, 0x34, 0x12, 0, 1, 0xEF, 0xBE])
@@ -63,14 +63,14 @@ def test_a_conv_nodes_message_is_138_bytes_and_little_endian():
 
 
 def test_sections_go_out_in_ascending_port_id():
-    header = Header(1, SENDER_NODE, 0, 0, KIND_PORTS, 0)
+    header = Header(1, SENDER_NODE, 0, KIND_PORTS, 0)
     a, b = np.zeros(4, np.uint8), np.ones(2, np.uint8)
     assert build_message(header, [(PORT_WIDE, b), (PORT_COLUMNAR, a)]) == build_message(header, [(PORT_COLUMNAR, a), (PORT_WIDE, b)])
 
 
 @pytest.mark.parametrize("damage", ["short header", "cut section", "zero count", "repeated port", "kind 0"])
 def test_malformed_messages_are_rejected(damage):
-    header = Header(1, SENDER_NODE, 0, 0, KIND_PORTS, 0)
+    header = Header(1, SENDER_NODE, 0, KIND_PORTS, 0)
     good = bytearray(build_message(header, [(PORT_COLUMNAR, np.zeros(4, np.uint8)), (PORT_WIDE, np.zeros(2, np.uint8))]))
     bad = {"short header": good[:5], "cut section": good[:-1], "zero count": good[:9] + b"\0" + good[10:],
            "repeated port": good[:12] + bytes([PORT_COLUMNAR]) + good[13:], "kind 0": good[:5] + b"\0" + good[6:]}[damage]
@@ -79,14 +79,14 @@ def test_malformed_messages_are_rejected(damage):
 
 
 def test_any_port_id_from_1_to_254_is_a_port_and_0_and_255_are_skipped():
-    header = Header(1, SENDER_NODE, 0, 0, KIND_PORTS, 0)
+    header = Header(1, SENDER_NODE, 0, KIND_PORTS, 0)
     sections = [(0, np.ones(2, np.uint8)), (3, np.full(4, 5, np.uint8)), (254, np.zeros(3, np.uint8)), (255, np.ones(1, np.uint8))]
     assert list(parse_message(build_message(header, sections), known_ports=PORT_IDS)[1]) == [3, 254]
 
 
 def test_build_rejects_codes_that_are_not_four_bits():
     with pytest.raises(ValueError):
-        build_message(Header(1, SENDER_NODE, 0, 0, KIND_PORTS, 0), [(PORT_COLUMNAR, np.array([16], np.uint8))])
+        build_message(Header(1, SENDER_NODE, 0, KIND_PORTS, 0), [(PORT_COLUMNAR, np.array([16], np.uint8))])
 
 
 def test_calibration_takes_the_clip_scale_and_floors_the_spread():

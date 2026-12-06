@@ -68,8 +68,7 @@ def _describe(bundle):
     if bundle.policy is not None:
         p, front = bundle.policy, bundle.front
         units = sum(port.count for port in bundle.ports)
-        head = "no head" if bundle.head is None else "a head"
-        return (f"node, sender {p.sender_id}, front {front.plugin.name} {front.plugin.version}, {units} units, {head}, "
+        return (f"node, sender {p.sender_id}, front {front.plugin.name} {front.plugin.version}, {units} units, "
                 f"heartbeat every {p.heartbeat_ticks} ticks")
     if bundle.receiver is not None:
         return f"receiver, {bundle.receiver.weights.shape[1]} classes over {len(bundle.receiver.senders)} senders"

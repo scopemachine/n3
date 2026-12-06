@@ -443,3 +443,19 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     stay `python/n3/plugins/<name>.py`. An outside plug-in keeps the folder AGENTS.md describes, in its own
     repository or project. No rule, format or output changed. A project that names n³'s component path (light-habit's
     `CMakeLists.txt`) changes it when its pin moves.
+58. **A node has no head, no canaries and no shadow** (6 Dec 2026, the owner's call). Refines 48; closes 5 and 27
+    until growth. Since 48 nodes built by the engine carried neither a head nor canaries; heads, canaries, the shadow
+    front and rollback lived on only in nodes built the old way (`node_v1`, `node_state_v1`, the simulation). They
+    leave the format, the runtime, the builder and the tests: the HEAD, CANARIES and SHADOW sections, a node's class
+    and confidence, the canary check, budget and measurement, rollback, `n3.head` and `n3.maintain`. A node sends on
+    change alone. The header's byte 4 and the node card's bytes 2, 3 and 10 and flags 3 and 4 are reserved and 0:
+    the header's length and the card's are shared with every message kind and the reader card. Alarm recalibration
+    and calibration updates stay. `node_v1`, `node_state_v1` and `resolver_v1` were regenerated, the node report
+    lost its class and confidence (`device_v1`), and the op codes of the vector sets were renumbered. With no class
+    to send on, the simulation's covered camera falls almost silent and its peer alarm and quarantine no longer
+    come, and with fewer sends the cameras' cross-modal alarm on the wrong sound does not fire either: a node's checks
+    see a sensor only when it sends. Why: deciding is
+    the readers' (26, 42), nothing changes a published front on the device (42), and a broken sensor is health's
+    (34); kept beside them, heads and canaries were a second way to decide and a guard for what cannot happen,
+    carried by every reader of the code. The guard comes with growth, its canaries recording codes
+    (`docs/architecture.md`, 7.3).

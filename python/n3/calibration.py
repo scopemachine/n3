@@ -54,7 +54,7 @@ def fragments(header, version, published, first_sequence=None):
     out = []
     for k, first in enumerate(range(0, len(published.mean), FRAGMENT_UNITS)):
         part = slice(first, first + FRAGMENT_UNITS)
-        fields = astuple(header)[:2] + ((sequence + k) % 65536,) + (header.confidence, KIND_CALIBRATION, header.trace_id)
+        fields = astuple(header)[:2] + ((sequence + k) % 65536, KIND_CALIBRATION, header.trace_id)
         out.append(_HEADER.pack(*fields) + _FRAGMENT.pack(version, first, len(published.mean[part]))
                    + published.mean[part].tobytes() + published.spread[part].tobytes())
     return out

@@ -7,7 +7,7 @@
 <style>
   :root {
     --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #d9dee5; --dim: #8b95a3;
-    --ports: #4ea1ff; --beat: #5ad17a; --alarm: #ff5c5c; --warn: #f0b429; --shadow: #b18cff;
+    --ports: #4ea1ff; --beat: #5ad17a; --alarm: #ff5c5c; --warn: #f0b429; --cross: #b18cff;
     --quarantine: #ff8a3d; --ok: #3fb67a; --calib: #59636f; --decision: #e879f9; --device: #3a4452;
   }
   * { box-sizing: border-box; }
@@ -96,7 +96,7 @@
         <span title="para um resolver: o seu papel e se a decisão acerta">linhas: saúde do nó escolhido (escala log, 32 = habitual)</span>
         <span><i style="background:var(--ports)"></i>novidade</span>
         <span><i style="background:var(--quarantine)"></i>desvio dos pares</span>
-        <span><i style="background:var(--shadow)"></i>cross-modal</span>
+        <span><i style="background:var(--cross)"></i>cross-modal</span>
         <span title="quarentena e libertação, parceiro fora">▲ ações</span>
         <span>números: eventos do cenário · aponte para ler, clique ou arraste para navegar</span>
       </div>
@@ -128,7 +128,7 @@ const KIND = { 1: "portas", 2: "heartbeat (do dispositivo)", 3: "calibração", 
 const TYPE = { 1: "nó", 4: "dispositivo", 5: "resolver" };              // a node's sender type names no front (decision 33)
 const ALARMS = [["novelty", "novidade"], ["peer", "desvio dos pares"], ["cross", "cross-modal"]];
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const C = Object.fromEntries(["ports", "beat", "alarm", "warn", "shadow", "quarantine", "ok", "calib", "dim", "line", "text", "panel",
+const C = Object.fromEntries(["ports", "beat", "alarm", "warn", "cross", "quarantine", "ok", "calib", "dim", "line", "text", "panel",
   "decision", "device", "bg"]
   .map(k => [k, css("--" + k)]));
 
@@ -185,7 +185,7 @@ function bytesOf(hex) {
 }
 
 function parseMessage(b) {
-  const h = { sender: b[0], type: b[1], sequence: b[2] | b[3] << 8, confidence: b[4], kind: b[5], trace: b[6] | b[7] << 8 };
+  const h = { sender: b[0], type: b[1], sequence: b[2] | b[3] << 8, kind: b[5], trace: b[6] | b[7] << 8 };
   const ports = {};
   if (h.kind === 1) {
     for (let at = 8; at + 2 <= b.length;) {
@@ -368,7 +368,7 @@ function drawNode(n, t, size) {
   const quarantined = t.quarantined.includes(n.id), box = [x - size / 2, y - size / 2];
   // status ring
   let ring = C.line;
-  if (rec && (rec.card.flags.canary || rec.card.flags.stuck)) ring = C.warn;
+  if (rec && rec.card.flags.stuck) ring = C.warn;
   if (rec && rec.card.flags.front) ring = C.alarm;
   if (quarantined) ring = C.quarantine;
   if (!rec) ring = C.alarm;
@@ -386,13 +386,9 @@ function drawNode(n, t, size) {
     mctx.fillStyle = C.alarm; mctx.font = "600 12px system-ui"; mctx.textAlign = "center";
     mctx.fillText("desligado", x, y + 4);
   }
-  // name, class, confidence
+  // name
   mctx.textAlign = "center"; mctx.fillStyle = C.text; mctx.font = "600 12px system-ui";
   mctx.fillText(n.device == null ? `${n.name} · #${n.id} · L${n.link}` : `nó #${n.id} · ${n.name}`, x, box[1] - 15);
-  if (rec) {
-    mctx.font = "12px system-ui"; mctx.fillStyle = C.dim;
-    mctx.fillText(`vê ${T.meta.classes[rec.cls] ?? rec.cls} · confiança ${Math.round(rec.confidence / 2.55)}%`, x, box[1] + size + 19);
-  }
   // three lamps, each named inside: novelty, peers, cross-modal
   ALARMS.forEach(([, label], k) => {
     const lx = x - 22 + 22 * k, ly = box[1] + size + 33;
@@ -455,7 +451,7 @@ function drawTimeline() {
     });
     tctx.globalAlpha = 1;
   } else if (selected !== "rx") {
-    const colors = [C.ports, C.quarantine, C.shadow];
+    const colors = [C.ports, C.quarantine, C.cross];
     ALARMS.forEach((_, a) => {
       tctx.strokeStyle = colors[a]; tctx.lineWidth = 1.3; tctx.beginPath();
       let pen = false;
@@ -532,21 +528,19 @@ function renderNodePanel() {
       + `<span></span><span class="muted" style="font-size:11px;grid-column:span 2">pontuação deste tick: ${raw}</span>`;
   }).join("");
   const chips = [["novelty", "novidade", C.alarm], ["peer", "pares", C.alarm], ["cross", "cross-modal", C.alarm],
-    ["canary", "canary", C.warn], ["shadow", "shadow core", C.shadow], ["calibrating", "a calibrar", C.calib], ["stuck", "entrada parada", C.warn], ["front", "front falhou", C.alarm]]
+    ["calibrating", "a calibrar", C.calib], ["stuck", "entrada parada", C.warn], ["front", "front falhou", C.alarm]]
     .map(([k, label, color]) => `<span class="chip ${f[k] ? "on" : ""}" style="${f[k] ? "background:" + color : ""}">${label}</span>`).join("");
   el.innerHTML = `<h2>${esc(meta.name)} · nó #${meta.id} · ${TYPE[meta.type] || meta.type} · link ${meta.link}</h2>
     <div class="row" style="align-items:flex-start">
       <canvas id="big" width="112" height="112" style="width:112px;height:112px;border:1px solid var(--line)"></canvas>
       <div class="kv" style="flex:1">
-        <span>vê</span><span><b>${T.meta.classes[rec.cls] ?? rec.cls}</b> (confiança ${Math.round(rec.confidence / 2.55)}%)</span>
         ${meta.device != null ? `<span>dispositivo</span><span>#${meta.device}: hospeda este nó${meta.resolver != null ? ` e o resolver #${meta.resolver}` : ""}; um tick e um heartbeat para todos</span>` : ""}
         ${res ? `<span>resolver #${meta.resolver}</span><span><b>${res.role & 1 ? "ativo" : "em espera"}</b>, decide ${T.meta.classes[res.decision] ?? "?"} (${res.used} emissores)</span>` : ""}
         <span>neste tick</span><span>${rec.sent === 1 ? `enviou portas (${rec.bytes.length / 2} B)` : rec.sent === 2 ? `o dispositivo levou o seu cartão no heartbeat (${rec.bytes.length / 2} B)` : "ficou calado"}</span>
         <span>ouviu</span><span>${rec.heard.length ? rec.heard.join(", ") : "ninguém"}</span>
         <span>silenciou</span><span>${rec.muted.length ? rec.muted.join(", ") : "ninguém"}</span>
         <span>uptime</span><span>${c.uptime} ticks</span>
-        <span>front / shadow</span><span>v${c.front_version ?? c.core_version} / v${c.shadow_version}</span>
-        <span>deriva canary</span><span>${c.canary_drift}/255 (limiar 26)</span>
+        <span>front</span><span>v${c.front_version}</span>
       </div>
     </div>
     <h2 style="margin-top:10px">Saúde (vai no cartão do heartbeat)</h2>
@@ -567,7 +561,7 @@ function lastMessage(id, tick) {
   return `<h2 style="margin-top:10px">Última mensagem · tick ${k} (${tick - k} ticks atrás)</h2>
     <div class="kv" style="font-size:12px">
       <span>tipo</span><span>${KIND[h.kind]} · ${b.length} bytes</span>
-      <span>cabeçalho</span><span>emissor ${h.sender} (${TYPE[h.type] || h.type}), seq ${h.sequence}, confiança ${h.confidence}/255, trace ${h.trace}</span>
+      <span>cabeçalho</span><span>emissor ${h.sender} (${TYPE[h.type] || h.type}), seq ${h.sequence}, trace ${h.trace}</span>
     </div>
     ${h.kind === 1 ? `<p class="muted" style="font-size:11px;margin:6px 0 2px">códigos de 4 bits, porta por porta</p>
       <canvas id="codes" class="codes" style="width:${CODE_COLS * CODE_CELL}px;height:${codesHeight(m.ports)}px;margin-bottom:6px"></canvas>` : ""}
@@ -626,7 +620,7 @@ function explainer() {
   return `<p class="muted" style="margin:0">Três peças. <b>Dispositivo</b> (moldura tracejada): o hardware, com um rádio, um
     relógio e o seu Rhythm Machine; dá um tick a tudo o que hospeda e manda um só heartbeat por todos (verde).
     <b>Nó</b> (imagem): percebe, com uma entrada e uma mensagem de portas (azul); roda o pipeline inteiro em inteiros: a rede
-    int8, os códigos de 4 bits, o head e os três alarmes. <b>Resolver</b> (por baixo, nos dispositivos das câmeras 1 e 3): decide
+    int8, os códigos de 4 bits e os três alarmes. <b>Resolver</b> (por baixo, nos dispositivos das câmeras 1 e 3): decide
     pela rede a partir do que ouve e anuncia a decisão (magenta); age o de id mais baixo. Os bytes mostrados são exatamente os
     que um microcontrolador enviaria. As lâmpadas N, P e C são os alarmes de novidade, de desvio em relação aos pares e
     cross-modal; cinza quer dizer que o alarme ainda calibra ou não tem valor (o microfone não escuta ninguém).</p>`;

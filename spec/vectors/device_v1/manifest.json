@@ -4,7 +4,7 @@
  "settings": {},
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-05",
+  "date": "2026-12-06",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -51,9 +51,9 @@
    "shape": [
     1801,
     4,
-    36
+    32
    ],
-   "sha256": "71ddf4436170ca35c6581670b8a2aba9ad8a2c0b3129cf65539301aac5b33a35"
+   "sha256": "79fdc99ae08c1afdfbefda818b932cb515a9e82c09c09fa433f486c0ff66af8e"
   },
   "readers": {
    "dtype": "u1",

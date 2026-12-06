@@ -1,8 +1,8 @@
 /* A long soak (hours to days) on the ESP32-S3: two node tasks, one per core, each the owner of its own state
  * (arithmetic.md, section 16d), sharing one bundle memory-mapped from flash, both paced at 100 ms:
  *  - core 0: the golden node, restarted at every pass of node_v1's 360 ticks, every output checked against the stream;
- *  - core 1: a long-lived node, never restarted, on the same inputs in a loop, with a canary budget of 1; every message
- *    it sends must carry its tick count mod 65,536 as trace id, across the wraps (one every 1.8 h).
+ *  - core 1: a long-lived node, never restarted, on the same inputs in a loop; every message it sends must carry its
+ *    tick count mod 65,536 as trace id, across the wraps (one every 1.8 h).
  * Both are paced by n³'s FreeRTOS port (n3_freertos): a tick that ends past its deadline skips the ticks it overran
  * (firm real time) and counts them, each task feeds the watchdog (a hung tick resets the board: the uptime shows it),
  * and each checks at every tick that it owns its runner (debug builds). A low-priority reporter reads the photoresistor
@@ -103,7 +103,6 @@ static void long_task(void *arg)
         vTaskDelete(NULL);
     }
     golden_restart(&node, r);
-    (void)n3_node_canary_budget(&node, &r->state, 1);
     for (uint32_t k = 0;; k++) {
         const int t = (int)(k % GOLDEN_TICKS);
         n3_pacemaker_begin(&pm);

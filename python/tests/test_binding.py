@@ -70,7 +70,7 @@ def test_a_wrong_frame_is_refused_before_anything_changes():
     device = runtime.Device(40, nodes=[node])
     with pytest.raises(ValueError, match="bytes"):
         device.step({node.sender_id: np.zeros(3, np.uint8)})
-    assert device.step({node.sender_id: np.zeros((14, 14), np.uint8)}).nodes[node.sender_id].cls >= 0
+    assert device.step({node.sender_id: np.zeros((14, 14), np.uint8)}).nodes[node.sender_id].sent == runtime.SENT_PORTS
 
 
 def test_a_reader_on_the_runtime_hears_and_is_muted_by_sender_id():

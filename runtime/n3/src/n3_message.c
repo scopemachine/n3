@@ -104,7 +104,7 @@ static void write_header(uint8_t *out, const n3_header_t *header)
     out[1] = header->node_type;
     out[2] = (uint8_t)(header->sequence & 0xFF);
     out[3] = (uint8_t)(header->sequence >> 8);
-    out[4] = header->confidence;
+    out[4] = 0;
     out[5] = header->kind;
     out[6] = (uint8_t)(header->trace_id & 0xFF);
     out[7] = (uint8_t)(header->trace_id >> 8);
@@ -150,7 +150,6 @@ int n3_message_check(const uint8_t *message, size_t len, n3_header_t *header)
     header->sender_id = message[0];
     header->node_type = message[1];
     header->sequence = n3_rd16(message + 2);
-    header->confidence = message[4];
     header->kind = message[5];
     header->trace_id = n3_rd16(message + 6);
     if (header->kind != N3_KIND_PORTS) {

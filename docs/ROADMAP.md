@@ -9,7 +9,7 @@ The direction is `docs/architecture.md` (decisions 24 to 45). v0 is ready when n
 project's deployment file alone: nodes whose fronts are plug-ins of more than one kind behind one contract, a reader per
 declared output that rebases what it hears, refits each night from its corrections and takes up newcomers and mutes,
 nodes that relate instead of being averaged as clones, health on each device (the report; a dead sensor muted and
-reinstated), and a membership that grows for coverage through the shadow and the canaries. light-habit's board (an
+reinstated), and a membership that grows for coverage under the guard (7.3). light-habit's board (an
 ESP32-S3, a photoresistor, two LEDs, two buttons) is the first test bed, for a node alone. A second board, with a camera
 or a second sensor, is the test bed for relations, health and membership.
 
@@ -74,6 +74,15 @@ a reaction window later) and delayed folds for teaching that knows the process (
 serial-experiments 03's fold job.
 
 ## Done since the scope was set
+
+**A node has no head, no canaries and no shadow** (6 Dec 2026; decision 58; `NEXT.md`, stage 0). They leave the
+format, the runtime, the builder, the tools and the firmware apps; a node sends on change alone, and the header's byte
+4 and the node card's bytes 2, 3 and 10 and flags 3 and 4 are reserved, 0. **A change of outputs:** `node_v1`,
+`node_state_v1` and `resolver_v1` regenerated; `device_v1` (a node report of 32 bytes); `reader_v1`, `natural_v1`
+and `health_v1` in their op codes only; every other set identical. Python 515 passed, C both builds, `make analyze`
+silent, `n3 check` 12 of 12; the demo's summary unchanged. The simulation: 3 of its 11 checks no longer hold (camera
+2's quarantine and its release, the cameras' cross-modal alarm), since the cameras sent on their head's class too: a
+node's checks see a sensor only when it sends. The ESP-IDF apps are updated but not built here.
 
 **A leaky mean carries its remainder** (5 Dec 2026; decision 56). `spec/ops.md` 7.6 and `leaky-bank.md`: the state
 is the mean times 2^shift with its remainder, so a mean lands on a steady input from either side at its stated time
@@ -281,10 +290,10 @@ they are critical.
 
 | Item | Why | When |
 | --- | --- | --- |
-| Integrity of the bundle at rest: its signature verified at every start, before the canary check | Damage to a front's blob is caught at open by its digest (decision 32); damage elsewhere in the bundle, and any tampering, only if the structural checks or the canaries notice it (`arithmetic.md` 14). Messages carry no CRC (E2c); integrity against tampering comes from the security design (signed bundles, authenticated messages) | With the security step; before anything travels over the air |
+| Integrity of the bundle at rest: its signature verified at every start | Damage to a front's blob is caught at open by its digest (decision 32); damage elsewhere in the bundle, and any tampering, only if the structural checks notice it. Messages carry no CRC (E2c); integrity against tampering comes from the security design (signed bundles, authenticated messages) | With the security step; before anything travels over the air |
 | A watchdog and the worst-case time of a tick on each board | Firm real-time: a tick that misses its deadline is dropped, a hung one must reset the node | Hardware milestone |
 | Authenticated messages and signed bundles | A forged message or bundle is well-formed by construction; only keys tell it apart | Security step |
-| What a bundle's signature covers | The whole bundle: the head, calibration, policy and canaries guard a front too; the front's digest is its identity inside it. Fronts a device proposes itself (`propose`) have no host to sign them, so the design covers them too, for example by the plug-in's identity and the seed, since `propose` is deterministic | Hardening phase, with the security step |
+| What a bundle's signature covers | The whole bundle: the calibration, policy and alarms guard a front too; the front's digest is its identity inside it. Fronts a device proposes itself (`propose`) have no host to sign them, so the design covers them too, for example by the plug-in's identity and the seed, since `propose` is deterministic | Hardening phase, with the security step |
 | Coverage of the C runtime (`gcov`, part of GCC) | To see which error paths the tests never reach | When convenient |
 | A MISRA C subset, or similar | A recognised rule set for embedded C, if a customer needs it | When a deployment asks for it |
 | Fuzzing guided by coverage (libFuzzer or AFL) | Finds deeper paths than random mutation | Needs a toolchain approval |

@@ -32,15 +32,12 @@ A reader skips tags it does not know. A tag appears at most once.
 | 1 | FRONT |
 | 2 | PORTS |
 | 3 | RECEIVER |
-| 4 | HEAD |
 | 5 | POLICY |
 | 6 | CALIBRATION |
 | 7 | NOVELTY |
 | 8 | PROJECTIONS |
 | 9 | PEERS |
 | 10 | ALARMS |
-| 11 | CANARIES |
-| 12 | SHADOW |
 | 13 | RESOLVER |
 | 14 | LEARNING |
 | 15 | SAMPLER |
@@ -134,22 +131,6 @@ Senders of one group have the same d. The number of features F is the sum of d o
 | 4 × C | bias (int32 each) |
 | F × C, padded to 4 | weights (int8), feature first: index = j × C + c |
 
-## 5. HEAD (tag 4)
-
-Optional in a node. A node without a head leaves its decisions to the readers of its codes (decision 26): it has no
-class of its own and keeps no canaries, so a bundle with CANARIES and no HEAD is refused (`arithmetic.md`, 10).
-
-| Size | Field |
-| --- | --- |
-| 1 | classes C |
-| 1 | prob_shift |
-| 2 | units d |
-| 2 | prob_mult (uint16) |
-| 1 | port: the id of the port the head reads (`protocol.md`); 0 = the front's first port |
-| 1 | reserved = 0 |
-| 4 × C | bias (int32 each) |
-| d × C, padded to 4 | weights (int8), unit first: index = j × C + c |
-
 ## 6. POLICY (tag 5)
 
 | Size | Field |
@@ -160,7 +141,7 @@ class of its own and keeps no canaries, so a bundle with CANARIES and no HEAD is
 | 1 | heartbeat period, tenths of a second |
 | 4 | change threshold T (uint32) |
 | 2 | front version |
-| 2 | shadow version |
+| 2 | reserved = 0 |
 | 2 | stuck ticks: identical input ticks that mean stuck; 0 = heartbeat ticks (`arithmetic.md`, section 12b) |
 | 1 | rest low: the lowest input byte of the rest range |
 | 1 | rest high: the highest; rest low > rest high = no rest range (written 255, 0) |
@@ -221,24 +202,6 @@ cross-modal partner.
 | 8 × L | per level: usual (uint32), threshold (uint32) |
 
 Level 0 holds with every peer in; level i with the i-th sender of PEERS group 0 left out (quarantine).
-
-## 12. CANARIES (tag 11)
-
-| Size | Field |
-| --- | --- |
-| 1 | canaries n |
-| 1 | classes C |
-| 1 | drift threshold |
-| 1 | steps per canary L, less one (`arithmetic.md`, 14) |
-| n × L × input bytes, padded to 4 | the canary inputs, each canary's L inputs in order |
-| n × C, padded to 4 | recorded probabilities (uint8), each canary's after its last input |
-
-L is 1 when the bundle's front keeps no state (`front.md`, 6); a bundle with more is refused.
-
-## 13. SHADOW (tag 12)
-
-The previous front, in the FRONT layout: the same plug-in and version, the same input shape and the same ports with
-the same units.
 
 ## 14. RESOLVER (tag 13) *(experimental)*
 
@@ -310,5 +273,5 @@ bundle of its kind; a node without a SAMPLER section.
 
 ## 18. Not yet in the format
 
-Several heads, the calibration to publish, liveness and link configuration (a receiver passes them in code for now),
+The calibration to publish, liveness and link configuration (a receiver passes them in code for now),
 a sampler for frames (`docs/architecture.md`, 14.4), provenance records.

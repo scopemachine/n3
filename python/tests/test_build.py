@@ -12,10 +12,9 @@ from n3.node import build_node
 from n3.plugins import leaky_bank
 from n3.policy import DEFAULT_HEARTBEAT_TICKS
 from n3.reader import Learning
-from n3.runtime import NO_DECISION
+from n3.runtime import NO_DECISION, SENT_NOTHING, SENT_PORTS
 from n3.parts import reader_from_bundle as reader_from_bundle
 from n3.parts import reader_to_bundle as reader_to_bundle
-from n3.parts import NO_CLASS
 from tests.helpers import light, on_runtime
 
 DEPLOYMENT = """
@@ -52,15 +51,15 @@ def test_a_node_needs_the_reaction_time_or_an_alarm_chosen_knowingly():
         node_parts(parse(DEPLOYMENT), "light", node, experience, to_input, sender_id=4)
 
 
-def test_the_node_has_no_head_and_takes_its_stuck_rule_and_rhythm_from_the_file():
+def test_the_node_takes_its_stuck_rule_and_rhythm_from_the_file():
     node, experience = light_node()
     parts = node_parts(parse(DEPLOYMENT), "light", node, experience, to_input, sender_id=4, alarm=AlarmParams())
-    assert parts.head is None and parts.canaries is None and parts.shadow is None and parts.peers is None
+    assert parts.peers is None
     policy = parts.policy
     assert (policy.sender_id, policy.stuck_ticks, policy.rest_low, policy.rest_high) == (4, 3000, 0, 0)  # 300 s of 0.1 s
     assert policy.period_tenths == round(policy.heartbeat_ticks * 0.1 * 10)                             # the card's period
     runtime = on_runtime(parts)
-    assert {runtime.step(x).cls for x in light(50, seed=12)} == {NO_CLASS}
+    assert runtime.step(light(1, seed=12)[0]).sent == SENT_PORTS and runtime.step(light(1, seed=12)[0]).sent == SENT_NOTHING
 
 
 def test_a_stated_reaction_time_sets_the_alarms_window_and_hold():

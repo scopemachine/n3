@@ -28,16 +28,16 @@ from n3.runtime import Device, Liveness, Node, Reader
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, PORT_IDS, Header, parse_message
 from n3.receiver import decide, pool
 from n3.parts import reader_to_bundle as reader_bundle
-from n3.rhythm import (CARD_PERIOD, FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_FRONT, FLAG_NOVELTY, FLAG_PEER,
-                       FLAG_SHADOW, FLAG_STUCK, NodeCard, parse_heartbeat)
+from n3.rhythm import (CARD_PERIOD, FLAG_CALIBRATING, FLAG_CROSS, FLAG_FRONT, FLAG_NOVELTY, FLAG_PEER, FLAG_STUCK,
+                       NodeCard, parse_heartbeat)
 from n3.parts import ALARM_CROSS, ALARM_NOVELTY, ALARM_PEER, PARTNER_GROUP, PEER_GROUP, VALID_PEER
 from n3.parts import node_to_bundle as to_bundle
 
 TICK_MS = 100
 DEVICE_BASE = 100                   # a member's device id: DEVICE_BASE + its node's sender id, unless given
 MIN_PEERS_IN = 2
-_FLAGS = {"novelty": FLAG_NOVELTY, "peer": FLAG_PEER, "cross": FLAG_CROSS, "canary": FLAG_CANARY,
-          "shadow": FLAG_SHADOW, "calibrating": FLAG_CALIBRATING, "stuck": FLAG_STUCK, "front": FLAG_FRONT}
+_FLAGS = {"novelty": FLAG_NOVELTY, "peer": FLAG_PEER, "cross": FLAG_CROSS, "calibrating": FLAG_CALIBRATING,
+          "stuck": FLAG_STUCK, "front": FLAG_FRONT}
 _ALARMS = ("novelty", "peer", "cross")
 
 
@@ -107,8 +107,8 @@ def summarise_runs(runs):
 def card_fields(card):
     """The node card's bytes as plain fields, flags by name."""
     c = NodeCard.unpack(card)
-    return {"front_version": c.front_version, "shadow_version": c.shadow_version, "uptime": c.uptime,
-            "messages_sent": c.messages_sent, "canary_drift": c.canary_drift, "heartbeat_period": c.heartbeat_period,
+    return {"front_version": c.front_version, "uptime": c.uptime, "messages_sent": c.messages_sent,
+            "heartbeat_period": c.heartbeat_period,
             "health": [c.novelty, c.peer_deviation, c.cross_modal],
             "flags": {name: bool(c.flags & bit) for name, bit in _FLAGS.items()}}
 
@@ -282,8 +282,7 @@ class Network:
     def _node_record(runtime, report, heard, heartbeat):
         """The node's tick; a tick in which its device's heartbeat carried its card shows as a heartbeat."""
         beat = heartbeat and report.sent != KIND_PORTS
-        return {"cls": int(report.cls), "confidence": int(report.confidence),
-                "sent": KIND_HEARTBEAT if beat else int(report.sent), "bytes": (heartbeat if beat else report.out).hex(),
+        return {"sent": KIND_HEARTBEAT if beat else int(report.sent), "bytes": (heartbeat if beat else report.out).hex(),
                 "valid": int(report.valid),
                 "fired": [name for k, name in enumerate(_ALARMS) if report.fired >> k & 1],
                 "scores": {"novelty": int(report.novelty), "peer": int(report.peer_deviation),

@@ -7,7 +7,6 @@ runs in the C runtime alone (n3.runtime): this module opens and runs fronts thro
   run_front        inputs -> the units of every port, in declared order, each checked against its range, from a
                    fresh state
   start_front      a fresh state (front.md, 6); step_front: inputs from a given state -> units and the state after
-  port_units       one port's units, by id
   write_vectors    a plug-in's vectors (front.md, 5); n3.conformance.check_vectors runs them on any runtime
   vector_file      a file of a vectors directory, by a name within it
 
@@ -189,16 +188,6 @@ def step_front(front, x_u8, state):
         return _runtime_front(front.plugin.name, front.plugin.version, front.blob).step(x_u8, bytes(state))
     except runtime.N3Error as refused:
         raise FrontError(f"{front.plugin.name} {front.plugin.version}: {refused}") from refused
-
-
-def port_units(front, units, port_id):
-    """From run_front's output, the units of port `port_id`; 0 means the front's first port (bundle.md, HEAD)."""
-    ids = [p.port_id for p in front.declared.ports]
-    if port_id == 0:
-        return units[0]
-    if port_id not in ids:
-        raise ValueError(f"the front declares no port {port_id} (ports {ids})")
-    return units[ids.index(port_id)]
 
 
 # --- a plug-in's vectors (front.md, 5) -----------------------------------------------------------------------------

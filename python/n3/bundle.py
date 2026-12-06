@@ -8,9 +8,7 @@ import numpy as np
 from n3.alarm import AlarmParams
 from n3.calibration import Published
 from n3.front import Declarations, Front, FrontPort, check_name, open_front
-from n3.head import Head
 from n3.layout import Cursor, array_bytes, pad
-from n3.maintain import Canaries
 from n3.message import PORT_IDS, PortCode, Segment
 from n3.monitor import Novelty, Projection
 from n3.policy import Policy, ResolverPolicy
@@ -22,9 +20,9 @@ _CONTAINER, _SECTION = struct.Struct("<4sHH"), struct.Struct("<HHI")
 _FRONT, _FRONT_PORT = struct.Struct("<HBB24s32sBBBBIIII"), struct.Struct("<BBHI")
 _PORTS, _PORT, _SEGMENT = struct.Struct("<B3x"), struct.Struct("<BBH"), struct.Struct("<HHB3x")
 _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
-_HEAD, _POLICY, _SELF = struct.Struct("<BBHHBx"), struct.Struct("<BBBBIHHHBB"), struct.Struct("<H2x")
+_POLICY, _SELF = struct.Struct("<BBBBIH2xHBB"), struct.Struct("<H2x")
 _NOVELTY, _COUNT, _PROJECTION = struct.Struct("<BxH"), struct.Struct("<B3x"), struct.Struct("<BbHi")
-_ALARM, _LEVEL, _CANARIES = struct.Struct("<BBBBHBx"), struct.Struct("<II"), struct.Struct("<BBBB")
+_ALARM, _LEVEL = struct.Struct("<BBBBHBx"), struct.Struct("<II")
 _RESOLVER, _LEARNING = struct.Struct("<BBBB"), struct.Struct("<BBH")
 
 
@@ -33,15 +31,12 @@ class Bundle:
     front: Front = None
     ports: tuple = None
     receiver: Receiver = None
-    head: Head = None
     policy: Policy = None
     calibration: Published = None
     novelty: Novelty = None
     projections: tuple = None
     peers: Receiver = None
     alarms: tuple = None
-    canaries: Canaries = None
-    shadow: Front = None
     resolver: ResolverPolicy = None
     learning: Learning = None
     sampler: "Sampler" = None
@@ -114,18 +109,10 @@ _INT32_MAX = 2 ** 31 - 1
 
 
 def _check_accumulator(bias, terms, largest_term):
-    """arithmetic.md, sections 7 and 10: an int32 sum of `terms` products of at most `largest_term`, started at a
+    """arithmetic.md, section 7: an int32 sum of `terms` products of at most `largest_term`, started at a
     bias, must not leave int32. Only a damaged or forged bundle breaks this."""
     if np.abs(np.asarray(bias, np.int64)).max(initial=0) + terms * largest_term > _INT32_MAX:
         raise ValueError("bundle: a bias lets an accumulator leave int32")
-
-
-def _check_shadow(front, shadow):
-    """bundle.md, 13: the shadow is the same plug-in with the same input and ports."""
-    same = (front.plugin is shadow.plugin and front.declared.input_shape == shadow.declared.input_shape
-            and front.declared.ports == shadow.declared.ports)
-    if not same:
-        raise ValueError("bundle: the shadow front differs from the front in plug-in, input or ports")
 
 
 def _write_ports(ports):
@@ -175,36 +162,9 @@ def _read_listener(r):
 
 # --- the node's own parts --------------------------------------------------------------------------------------
 
-def _write_head(head):
-    units, classes = head.weights.shape
-    return (_HEAD.pack(classes, head.prob_shift, units, head.prob_mult, head.port) + array_bytes(head.bias, "i4")
-            + array_bytes(head.weights, "i1"))
-
-
-def _head_port(front, port_id, units):
-    """The front's port a head reads, checked: it exists and has the head's units. Without a front, a port of bytes."""
-    if front is None:
-        return 255
-    ports = front.declared.ports
-    port = ports[0] if port_id == 0 else next((p for p in ports if p.port_id == port_id), None)
-    if port is None:
-        raise ValueError(f"bundle: the head reads port {port_id}, which the front does not declare")
-    if port.units != units:
-        raise ValueError(f"bundle: the head has {units} units, its port {port.port_id} has {port.units}")
-    return port.largest
-
-
-def _read_head(r):
-    classes, prob_shift, units, prob_mult, port = r.take(_HEAD)
-    largest = _head_port(r.front, port, units)
-    bias = r.array("i4", classes)
-    _check_accumulator(bias, units, largest * 128)
-    return Head(r.array("i1", units * classes, (units, classes)), bias, prob_mult, prob_shift, port)
-
-
 def _write_policy(p):
     return _POLICY.pack(p.sender_id, p.node_type, p.heartbeat_ticks, p.period_tenths, p.change_threshold,
-                        p.front_version, p.shadow_version, p.stuck_ticks, p.rest_low, p.rest_high)
+                        p.front_version, p.stuck_ticks, p.rest_low, p.rest_high)
 
 
 def _read_policy(r):
@@ -263,24 +223,6 @@ def _read_alarms(r):
     return tuple(out)
 
 
-def _write_canaries(c):
-    n, classes = c.recorded.shape
-    return (_CANARIES.pack(n, classes, c.threshold, c.steps - 1) + array_bytes(c.inputs, "u1")
-            + array_bytes(c.recorded, "u1"))
-
-
-def _read_canaries(r):
-    if r.front is None:
-        raise ValueError("canaries need the front they are inputs of")
-    n, classes, threshold, steps = r.take(_CANARIES)
-    steps += 1
-    if steps > 1 and not r.front.declared.state_bytes:
-        raise ValueError("bundle: canaries of several steps, but the front keeps no state (bundle.md, 12)")
-    h, w, c = r.front.declared.input_shape
-    inputs = r.array("u1", n * steps * h * w * c, (n * steps, h, w) if c == 1 else (n * steps, h, w, c))
-    return Canaries(inputs, r.array("u1", n * classes, (n, classes)), threshold, steps)
-
-
 def _write_resolver(p):
     return _RESOLVER.pack(p.sender_id, p.task, p.heartbeat_ticks, p.period_tenths)
 
@@ -317,11 +259,10 @@ def _read_sampler(r):
 
 # name -> (tag, write, read), in tag order
 _SECTIONS = {"front": (1, _write_front, _read_front), "ports": (2, _write_ports, _read_ports),
-             "receiver": (3, _write_listener, _read_listener), "head": (4, _write_head, _read_head),
+             "receiver": (3, _write_listener, _read_listener),
              "policy": (5, _write_policy, _read_policy), "calibration": (6, _write_calibration, _read_calibration),
              "novelty": (7, _write_novelty, _read_novelty), "projections": (8, _write_projections, _read_projections),
              "peers": (9, _write_listener, _read_listener), "alarms": (10, _write_alarms, _read_alarms),
-             "canaries": (11, _write_canaries, _read_canaries), "shadow": (12, _write_front, _read_front),
              "resolver": (13, _write_resolver, _read_resolver), "learning": (14, _write_learning, _read_learning),
              "sampler": (15, _write_sampler, _read_sampler)}
 _BY_TAG = {tag: (name, read) for name, (tag, _, read) in _SECTIONS.items()}
@@ -368,10 +309,6 @@ def read_bundle(data):
         if tag in _BY_TAG:
             name, read = _BY_TAG[tag]
             parts[name] = read(_Reader(payload, parts.get("front")))
-    if parts.get("front") is not None and parts.get("shadow") is not None:
-        _check_shadow(parts["front"], parts["shadow"])
-    if parts.get("canaries") is not None and parts.get("head") is None:
-        raise ValueError("bundle: canaries are read through a head, and this node has none (bundle.md, 5)")
     if parts.get("sampler") is not None and parts.get("front") is not None \
             and tuple(parts["front"].declared.input_shape) != (1, 1, 1):
         raise ValueError("bundle: a SAMPLER needs a front that reads 1 x 1 x 1 bytes (bundle.md, 16)")

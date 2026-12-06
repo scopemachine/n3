@@ -118,7 +118,7 @@ int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t *out,
     out[1] = N3_SENDER_DEVICE;
     out[2] = (uint8_t)(rhythm->sequence & 0xFF);
     out[3] = (uint8_t)(rhythm->sequence >> 8);
-    out[4] = 0; /* confidence */
+    out[4] = 0; /* reserved */
     out[5] = N3_KIND_HEARTBEAT;
     out[6] = (uint8_t)(rhythm->trace & 0xFF);
     out[7] = (uint8_t)(rhythm->trace >> 8);
@@ -157,7 +157,6 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
         header->sender_id = message[0];
         header->node_type = message[1];
         header->sequence = n3_rd16(message + 2);
-        header->confidence = message[4];
         header->kind = message[5];
         header->trace_id = n3_rd16(message + 6);
     }

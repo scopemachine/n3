@@ -8,9 +8,7 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
   node_v1      360 ticks of one imagery node (sender 4) on a device of its own, with two peers and a sound
                partner: scenes that stay and change, lost and broken messages, the peers' device heartbeats, a
                brightened camera from tick 200, the partner's microphone dead from 225, a peer muted at 250 and
-               unmuted at 310, canary checks and a rollback at 300-320, a recalibration at 340. The node starts on an
-               adapted (perturbed) front, which its first tick's canary check rolls back to the shadow (the developed
-               front).
+               unmuted at 310, a recalibration at 340.
   resolver_v1  360 ticks of a reader (sender 24) on a device of its own, hearing what node_v1's node hears:
                reader 20 of its task announces decisions at 150-159 and appears in a heartbeat at 190, so it
                stands by until 40 ticks after; peer 2 is muted at 250 and unmuted at 310.
@@ -19,10 +17,9 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
   leaky_bank_v1  the leaky bank's own cases, each a stream run in order from a fresh state
   graph_v1     the graph front's cases (spec/ops.md): conv_v1's and leaky_bank_v1's cases as graphs, giving the same
                units, and a graph of every operation over signed values and every storage
-  node_state_v1  360 ticks of one light node (sender 4) whose front keeps a state (a leaky bank): its canaries are
-               sequences, a check at 100 leaves the front's state alone, a rollback at 200 starts the shadow fresh,
-               and a check at 250 runs through the shadow
-  reader_v1    600 ticks of a reader (a reader that learns, sender 25) of a headless light node: rebased, half
+  node_state_v1  360 ticks of one light node (sender 4) whose front keeps a state (a leaky bank), hearing a
+               stranger
+  reader_v1    600 ticks of a reader (a reader that learns, sender 25) of a light node: rebased, half
                steps, presses when it is wrong about "on while dim"
   device_v1    the demo project (tools/demo) built on a day of 600 ticks and run through its device loop for three
                days and a tick: two light sensors, the lamp's dead (reading 0) from day 1.5 to day 2.5, presses on
@@ -39,15 +36,14 @@ import data
 from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
 from n3.calibration import publish, table_of
-from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, OP_WRONG,
+from n3.conformance import (NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG,
                             DAMAGED, FLAGGED, MUTED, NAMED, heard_messages, liveness_events, run_device, run_health,
                             run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
 from n3.graph import GRAPH
 from n3.plugins import leaky_bank
-from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, export_node, quantise
+from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, export_node
 from n3 import ops
-from n3.maintain import canary_drift
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
 from n3.policy import ResolverPolicy
 from n3.reader import Learning
@@ -61,7 +57,7 @@ from n3.runtime import RUNTIME
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors"
 EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS, VERSION = 2000, 5000, 56, 0.1, (1, 2), 1
 TICKS, PEERS, PARTNER, PAIRS = 360, (2, 3), 9, 3000
-STILL, FAULT_AT, MISMATCH_AT, MUTE_AT, CANARY_AT, BRIGHTER, LOST = (110, 165), 200, 225, 250, 300, 0.3, 0.1
+STILL, FAULT_AT, MISMATCH_AT, MUTE_AT, BRIGHTER, LOST = (110, 165), 200, 225, 250, 0.3, 0.1
 UNMUTE_AT, RECALIBRATE_AT = 310, 340
 NODE_ID, NODE_DEVICE, PEERS_DEVICE = 4, 40, 30    # the node and its device; the device hosting peers 2 and 3
 TASK_READER_ID, READER_DEVICE, OTHER_READER, TASK = 24, 60, 20, 1
@@ -122,20 +118,6 @@ def slice_set(img):
 
 # --- node ------------------------------------------------------------------------------------------------------
 
-def adapted_front(trunk, node, head, canaries, experience, rng):
-    """The developed front with its weights disturbed just enough for the canaries to notice."""
-    for strength in (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.2):
-        moved = [{"w": layer["w"] + strength * layer["w"].std() * rng.standard_normal(layer["w"].shape), "b": layer["b"]}
-                 for layer in trunk]
-        params, _ = quantise(moved, experience, act_scales=node.plugin_data)
-        front = ConvGraph(params, node.plugin_data).make()[0]
-        drift = canary_drift(front, head, canaries)
-        print(f"  disturbance {strength} sd: canary drift {drift}/255", flush=True)
-        if drift > canaries.threshold:
-            return front, strength, drift
-    raise RuntimeError("no disturbance moved the canaries")
-
-
 def node_set(img, snd):
     rng = np.random.default_rng(1)
     held_out = snd["speakers"] == sorted(set(snd["speakers"]))[0]
@@ -144,15 +126,12 @@ def node_set(img, snd):
 
     def clip_for(digits, pool_mask):
         return np.array([rng.choice(np.flatnonzero(pool_mask & (clip_digit == d))) for d in digits])
-    trunk, head = data.imagery_core()
-    node = export_node(trunk, images[:EXPERIENCE])
+    node = export_node(data.imagery_core()[0], images[:EXPERIENCE])
     partner = export_node(data.sound_core(), clips[~held_out])
     views = np.stack([second_view(images[:EXPERIENCE], rng, 0.05) for _ in PEERS], 1)
-    parts = assemble_node(node, images[:EXPERIENCE], head, NODE_ID, SENDER_NODE, peers=[(p, node) for p in PEERS], peer_views=views,
+    parts = assemble_node(node, images[:EXPERIENCE], NODE_ID, SENDER_NODE, peers=[(p, node) for p in PEERS], peer_views=views,
                           partner=(PARTNER, partner, images, clips[clip_for(image_digit, ~held_out)]), alarm=NODE_ALARM,
-                          preset_peer_levels=True, canary_inputs=img["digits_test_X"][500:505], versions=(2, 1))
-    front, strength, drift = adapted_front(trunk, node, parts.head, parts.canaries, images[:EXPERIENCE], rng)
-    parts = replace(parts, front=front, shadow=node.front)
+                          preset_peer_levels=True, front_version=2)
     parts = replace(parts, alarms=(replace(parts.alarms[0], calibrate=NOVELTY_CALIBRATE),) + parts.alarms[1:])
 
     scene = np.repeat(np.arange(TICKS), rng.integers(1, 7, TICKS))[:TICKS]          # each scene stays 1 to 6 ticks
@@ -167,8 +146,8 @@ def node_set(img, snd):
     heard.append(node_messages(partner, heard_clips, PARTNER, SENDER_NODE))
     beats = [b""] * TICKS                                                             # the peers' device, every 20 ticks
     for t in range(10, TICKS, 20):
-        card = NodeCard(1, 0, t + 1, t // 2, 0, 0, 20, 32, 32, 32).pack()
-        beats[t] = build_heartbeat(Header(PEERS_DEVICE, SENDER_DEVICE, t // 20, 0, KIND_HEARTBEAT, t),
+        card = NodeCard(1, t + 1, t // 2, 0, 20, 32, 32, 32).pack()
+        beats[t] = build_heartbeat(Header(PEERS_DEVICE, SENDER_DEVICE, t // 20, KIND_HEARTBEAT, t),
                                    [Entry(p, SENDER_NODE, card) for p in PEERS])
     heard.append(beats)
     heard = np.stack([slots(m) for m in heard], 1)
@@ -178,29 +157,27 @@ def node_set(img, snd):
     heard[52, 0, 1] = 77                                                              # from a stranger
     heard[53, 1] = heard[53, 0]                                                       # the same sender twice
     ops = np.zeros(TICKS, np.uint8)
-    ops[MUTE_AT], ops[CANARY_AT], ops[CANARY_AT + 1], ops[CANARY_AT + 20] = OP_MUTE, OP_CANARIES, OP_ROLLBACK, OP_CANARIES
-    ops[UNMUTE_AT], ops[RECALIBRATE_AT] = OP_UNMUTE, OP_RECALIBRATE
+    ops[MUTE_AT], ops[UNMUTE_AT], ops[RECALIBRATE_AT] = OP_MUTE, OP_UNMUTE, OP_RECALIBRATE
     bundles, given = {"node.n3b": to_bundle(parts)}, {"inputs": own, "ops": ops, "heard": heard}
     settings = {"mute": PEERS[0], "device": NODE_DEVICE}
     write_vectors(OUT / "node_v1", "node", given, settings, bundles, provenance(
-        front=f"a graph of the developed imagery conv (conv.md), weights disturbed by {strength} sd (canary drift {drift}/255); shadow: the developed front",
+        front="a graph of the developed imagery conv (conv.md)",
         partner="conv, fixtures/cores.npz sound front on fixtures/sound.npz", alarm_rule=f"window 20, hold 10, 3 sd, calibrate 100 (novelty {NOVELTY_CALIBRATE})"))
 
     out = run_node(bundles, given, settings, RUNTIME)
     lengths, report = out["out"][:, 0], out["report"]
-    fired, flags = report[:, 4], report[:, 31]
+    fired, flags = report[:, 2], report[:, 16 + 11]
     ticks = {name: np.flatnonzero(fired & bit).tolist() for name, bit in (("novelty", 1), ("peer deviation", 2), ("cross-modal", 4))}
     print(f"node_v1: bundle {len(bundles['node.n3b']):,} B; sent {np.sum(lengths == 138)} ports messages, "
           f"{np.sum(lengths == 27)} heartbeats, silent on {np.sum(lengths == 0)} ticks; alarms fired at ticks {ticks}", flush=True)
-    # The adapted front disagrees with its peers from the start; the brighter camera (tick 200) must show in novelty,
-    # the dead microphone (tick 225) in the cross-modal distance.
-    assert {0, 27, 138} == set(lengths.tolist()) and all(ticks.values()) and min(ticks["novelty"]) >= FAULT_AT and min(ticks["cross-modal"]) >= MISMATCH_AT
-    assert flags[0] & 8 and flags[0] & 16                     # the first tick's check catches the adapted front and rolls back
-    assert not flags[CANARY_AT] & 8 and flags[CANARY_AT + 1] & 16  # on the shadow front the canaries pass
+    # The brighter camera (tick 200) must show in novelty and peer deviation, the dead microphone (tick 225) in the
+    # cross-modal distance.
+    assert {0, 27, 138} == set(lengths.tolist()) and all(ticks.values()) and min(ticks["novelty"]) >= FAULT_AT
+    assert min(ticks["peer deviation"]) >= FAULT_AT and min(ticks["cross-modal"]) >= MISMATCH_AT
     assert flags[RECALIBRATE_AT] & 32 and not flags[RECALIBRATE_AT - 1] & 32
     stuck = np.flatnonzero(flags & 64)                                                # the still stretch repeats exactly
     assert len(stuck) and stuck.min() >= STILL[0] + 20 and stuck.max() < STILL[1]
-    assert (report[:, 3] == 0).any() and (report[:, 3] == 3).any()
+    assert (report[:, 1] == 0).any() and (report[:, 1] == 3).any()
     resolver_set(parts, heard, ops, rng)
 
 
@@ -212,9 +189,9 @@ def resolver_set(node_parts, node_heard, node_ops, rng):
     other = [b""] * TICKS                                                             # reader 20, a lower id of the task
     for t in range(*TASK_READER_HEARD):
         card = ReaderCard(TASK, 3, 1, 3, t + 1, t - TASK_READER_HEARD[0] + 1, 20)
-        other[t] = build_decision(Header(OTHER_READER, SENDER_READER, t, 0, KIND_DECISION, t), card)
+        other[t] = build_decision(Header(OTHER_READER, SENDER_READER, t, KIND_DECISION, t), card)
     card = ReaderCard(TASK, 3, 0, 3, TASK_READER_BEAT + 1, 10, 20).pack()
-    other[TASK_READER_BEAT] = build_heartbeat(Header(PEERS_DEVICE + 1, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, TASK_READER_BEAT),
+    other[TASK_READER_BEAT] = build_heartbeat(Header(PEERS_DEVICE + 1, SENDER_DEVICE, 0, KIND_HEARTBEAT, TASK_READER_BEAT),
                                            [Entry(OTHER_READER, SENDER_READER, card)])
     heard, other = node_heard.copy(), slots(other)
     heard[:, 3] = np.where((other[:, 0] > 0)[:, None], other, node_heard[:, 3])    # else the peers' device heartbeats
@@ -290,8 +267,7 @@ def conv_set(img, snd):
 
 # --- a front that keeps a state (front.md, 6) ---------------------------------------------------------------------
 
-STATE_SHIFTS, STATE_SHADOW = ((1, 3, 5, 7), (4,)), ((2, 4, 6, 8), (5,))
-STATE_CHECK_AT, STATE_ROLLBACK_AT, STATE_SHADOW_CHECK_AT, STATE_CANARY_STEPS = 100, 200, 250, 16
+STATE_SHIFTS, SLOW_SHIFTS = ((1, 3, 5, 7), (4,)), ((2, 4, 6, 8), (5,))
 
 
 def light(n, rng):
@@ -362,58 +338,28 @@ def graph_set(conv_cases, bank_cases):
     print(f"graph_v1: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
 
 
-def state_canaries(rng):
-    """Four canaries of STATE_CANARY_STEPS inputs: a lamp switched on, then off, steady light, a dusk."""
-    half = STATE_CANARY_STEPS // 2
-    on = np.repeat([40.0, 200.0], half)
-    levels = np.concatenate([on, on[::-1], np.full(STATE_CANARY_STEPS, 120.0), np.linspace(180, 60, STATE_CANARY_STEPS)])
-    noisy = levels + 2 * rng.standard_normal(len(levels))
-    return np.clip(np.rint(noisy), 0, 255).astype(np.uint8).reshape(-1, 1, 1)
-
-
-def state_head(params):
-    """Real-valued (w, b) on the change port: steady (class 0) until the fastest mean is about 100 input steps from
-    the slower ones in all, then brighter (1) when it is above them, darker (2) when below."""
-    k = len(params.shifts) - 1
-    w = np.zeros((2 * k, 3))
-    w[:, 0] = -1.0
-    w[:k, 1], w[k:, 1], w[:k, 2], w[k:, 2] = 1.0, -1.0, -1.0, 1.0
-    return w, np.array([100.0, 0.0, 0.0])
-
-
 def node_state_set():
     rng = np.random.default_rng(5)
-    params = leaky_bank.LeakyBankParams(*STATE_SHIFTS)
-    bank, segments = leaky_bank.LeakyBank.of(params).make()
-    shadow = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHADOW)).make()[0]
+    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
     experience = light(EXPERIENCE, rng)
     node = build_node(bank, segments, experience)
-    parts = assemble_node(node, experience, state_head(params), NODE_ID, SENDER_NODE, alarm=NODE_ALARM,
-                          canary_inputs=state_canaries(rng), canary_steps=STATE_CANARY_STEPS, shadow=shadow,
-                          head_port=leaky_bank.PORT_CHANGE, versions=(2, 1))
+    parts = assemble_node(node, experience, NODE_ID, SENDER_NODE, alarm=NODE_ALARM, front_version=2)
     parts = replace(parts, alarms=(replace(parts.alarms[0], calibrate=NOVELTY_CALIBRATE),) + parts.alarms[1:])
     inputs = light(TICKS, rng)
     stranger = node_messages(node, inputs, 77, SENDER_NODE)                          # a node it does not listen to
     heard = slots([m if t % 7 == 3 else b"" for t, m in enumerate(stranger)])[:, None]
-    ops = np.zeros(TICKS, np.uint8)
-    ops[STATE_CHECK_AT], ops[STATE_ROLLBACK_AT], ops[STATE_SHADOW_CHECK_AT] = OP_CANARIES, OP_ROLLBACK, OP_CANARIES
-    bundles, given = {"node.n3b": to_bundle(parts)}, {"inputs": inputs, "ops": ops, "heard": heard}
+    bundles, given = {"node.n3b": to_bundle(parts)}, {"inputs": inputs, "ops": np.zeros(TICKS, np.uint8), "heard": heard}
     settings = {"mute": 77, "device": NODE_DEVICE}
     write_vectors(OUT / "node_state_v1", "node", given, settings, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
-        front=f"a graph of the leaky bank (leaky-bank.md), shifts {STATE_SHIFTS[0]}, jitter {STATE_SHIFTS[1]}; shadow: shifts {STATE_SHADOW[0]}, "
-              f"jitter {STATE_SHADOW[1]}; head on the change port: steady, brighter, darker",
-        canaries=f"4 of {STATE_CANARY_STEPS} steps: a lamp on, off, steady light, a dusk",
+        front=f"a graph of the leaky bank (leaky-bank.md), shifts {STATE_SHIFTS[0]}, jitter {STATE_SHIFTS[1]}",
         alarm_rule=f"window 20, hold 10, 3 sd, calibrate 100 (novelty {NOVELTY_CALIBRATE})"))
 
     report = run_node(bundles, given, settings, RUNTIME)["report"]
-    classes, drift, flags = report[:, 0], report[:, 30], report[:, 31]
-    print(f"node_state_v1: bundle {len(bundles['node.n3b']):,} B; classes {np.bincount(classes, minlength=3).tolist()}; "
-          f"drift at {STATE_CHECK_AT} {drift[STATE_CHECK_AT]}, at {STATE_SHADOW_CHECK_AT} {drift[STATE_SHADOW_CHECK_AT]}",
-          flush=True)
-    assert set(classes.tolist()) == {0, 1, 2}                                         # steady, brighter and darker
-    assert drift[0] == drift[STATE_CHECK_AT] == 0 and not flags[STATE_ROLLBACK_AT - 1] & 16   # the live front passes
-    assert (flags[STATE_ROLLBACK_AT:] & 16).all()                                     # on the shadow from the rollback
+    sent = report[:, 0]
+    print(f"node_state_v1: bundle {len(bundles['node.n3b']):,} B; sent {int((sent != 0).sum())} ports messages in "
+          f"{TICKS} ticks", flush=True)
+    assert 0 < (sent != 0).sum() < TICKS // 2                                     # on the light's changes, not every tick
 
 
 # --- a reader: a reader that learns from corrections (arithmetic.md, 16e) ----------------------------------------
@@ -426,7 +372,7 @@ def reader_set():
     bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
     experience = light(EXPERIENCE, rng)
     node = build_node(bank, segments, experience)
-    node_parts = assemble_node(node, experience, None, NODE_ID, SENDER_NODE, alarm=NODE_ALARM)
+    node_parts = assemble_node(node, experience, NODE_ID, SENDER_NODE, alarm=NODE_ALARM)
     inputs = light(READER_TICKS, rng)
     table = SenderTable(NODE_ID, 0, *table_of(node_parts.calibration))
     units = len(table.gain)
@@ -451,9 +397,9 @@ def reader_set():
     settings = {"mute": NODE_ID, "device": READER_DEVICE}
     write_vectors(OUT / "reader_v1", "resolver", given, settings, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
-        reader=f"rebase shift {READER_SHIFT}, step {READER_STEP}/256, from an empty readout; presses (op 6) when wrong "
+        reader=f"rebase shift {READER_SHIFT}, step {READER_STEP}/256, from an empty readout; presses (op 4) when wrong "
                f"about 'on while dim' (below {READER_DIM}), with a chance of {READER_PRESS} a tick",
-        node="a graph of the leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports "
+        node="a graph of the leaky-bank light node (node_state_v1's bank) on the reader's device 40: its ports "
              "messages in slot 0, the device's heartbeat of the tick before in slot 1"))
     decision = run_reader(bundles, given, settings, RUNTIME)["report"][:, 0]
     assert decision.tolist() == decided                       # the replay hears what the reader heard on its device
@@ -478,7 +424,7 @@ def natural_set():
     bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
     experience = light(EXPERIENCE, rng)
     node = build_node(bank, segments, experience)
-    nodes = [assemble_node(node, experience, None, sender, SENDER_NODE, alarm=NODE_ALARM)
+    nodes = [assemble_node(node, experience, sender, SENDER_NODE, alarm=NODE_ALARM)
              for sender in (NODE_ID, SECOND_NODE)]
     first = light(READER_TICKS, rng)
     second = np.clip(first + rng.normal(0, 6, first.shape), 0, 255).astype(first.dtype)   # the same room, its own noise
@@ -512,10 +458,10 @@ def natural_set():
     write_vectors(OUT / "natural_v1", "natural", given, settings, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
         reader=f"natural (arithmetic.md 16f) of two nodes, rebase shift {READER_SHIFT}, from an empty readout; presses "
-               f"(op 6) when wrong about 'on while the first light is dim' (below {READER_DIM}), with a chance of "
-               f"{READER_PRESS} a tick; the second node muted (op 3) at {NATURAL_MUTE} and unmuted (op 5) at "
-               f"{NATURAL_UNMUTE}; nights (op 7) at {list(NATURAL_NIGHTS)}",
-        node="two graphs of the leaky-bank light node without a head (node_state_v1's bank; senders 4 and 5, one light each, the "
+               f"(op 4) when wrong about 'on while the first light is dim' (below {READER_DIM}), with a chance of "
+               f"{READER_PRESS} a tick; the second node muted (op 1) at {NATURAL_MUTE} and unmuted (op 3) at "
+               f"{NATURAL_UNMUTE}; nights (op 5) at {list(NATURAL_NIGHTS)}",
+        node="two graphs of the leaky-bank light node (node_state_v1's bank; senders 4 and 5, one light each, the "
              "second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, "
              "the device's heartbeat of the tick before in slot 2"))
     replay = run_reader(bundles, given, settings, RUNTIME)
@@ -547,10 +493,10 @@ def health_set():
     hear the second again, and a half day scores nothing."""
     rng = np.random.default_rng(12)
     experience = light(EXPERIENCE, rng)
-    banks = {"quick": STATE_SHIFTS, "slow": STATE_SHADOW}
+    banks = {"quick": STATE_SHIFTS, "slow": SLOW_SHIFTS}
     built = {name: build_node(*leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*shifts)).make(), experience)
              for name, shifts in banks.items()}
-    nodes = [RUNTIME.node(to_bundle(assemble_node(built[bank], experience, None, sender, SENDER_NODE,
+    nodes = [RUNTIME.node(to_bundle(assemble_node(built[bank], experience, sender, SENDER_NODE,
                                                   alarm=NODE_ALARM))) for sender, _, bank in HEALTH_NODES]
     units = max(n.units for n in nodes)
     ops, codes = [], []
@@ -575,8 +521,8 @@ def health_set():
     write_vectors(OUT / "health_v1", "health", given, settings, provenance=provenance(
         data="procedural (tools/make_vectors.py, light)",
         health=f"arithmetic.md 16g on a day of {HEALTH_DAY} ticks, {HEALTH_COMMISSIONING} nights of commissioning",
-        node=f"four leaky-bank graph nodes without a head (senders 4-7; 4 and 6 node_state_v1's bank, 5 and 7 its "
-             f"shadow's), two to a sensor (inputs 0 and 1); a stuck sensor reads 128: {HEALTH_DEAD}; day "
+        node=f"four leaky-bank graph nodes (senders 4-7; 4 and 6 node_state_v1's bank, 5 and 7 a slower one, "
+             f"shifts {SLOW_SHIFTS[0]}), two to a sensor (inputs 0 and 1); a stuck sensor reads 128: {HEALTH_DEAD}; day "
              f"{HEALTH_SHORT} is {HEALTH_DAY // 2} ticks"))
     report = run_health({}, given, settings, RUNTIME)["report"]
     flags = report[..., 5]

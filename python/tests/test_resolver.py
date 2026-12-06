@@ -42,7 +42,7 @@ def codes_of(messages):
 
 def announcement(sender_id, task=TASK, decision=2, sequence=0):
     card = ReaderCard(task, decision, ROLE_ACTIVE, 3, 10, 1, 20)
-    return build_decision(Header(sender_id, SENDER_READER, sequence, 0, KIND_DECISION, 0), card)
+    return build_decision(Header(sender_id, SENDER_READER, sequence, KIND_DECISION, 0), card)
 
 
 def test_the_decision_is_the_receiver_rule_over_the_last_message_kept_from_every_fresh_sender():
@@ -80,8 +80,8 @@ def test_a_kept_message_expires_after_twice_the_heartbeat_ticks_and_a_heartbeat_
     silent, beating = on_runtime(parts), on_runtime(parts)
     silent.step(messages)
     beating.step(messages)
-    entries = [Entry(s, SENDER_NODE, NodeCard(1, 0, 5, 1, 0, 0, 20, 32, 32, 32).pack()) for s in CAMERAS + (PARTNER,)]
-    beat = build_heartbeat(Header(60, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, 0), entries)
+    entries = [Entry(s, SENDER_NODE, NodeCard(1, 5, 1, 0, 20, 32, 32, 32).pack()) for s in CAMERAS + (PARTNER,)]
+    beat = build_heartbeat(Header(60, SENDER_DEVICE, 0, KIND_HEARTBEAT, 0), entries)
     for k in range(1, 11):
         assert silent.step().used == 4                                       # fresh up to 10 ticks
         beating.step([beat] if k == 6 else [])
@@ -109,7 +109,7 @@ def test_only_a_lower_id_of_the_same_task_makes_a_reader_stand_by():
 def test_a_heartbeat_entry_of_a_reader_of_the_task_counts_as_hearing_it():
     messages = heard(smooth_images(1, seed=75))[0]
     card = ReaderCard(TASK, 2, 0, 3, 10, 1, 20).pack()
-    beat = build_heartbeat(Header(60, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, 0), [Entry(ME - 1, SENDER_READER, card)])
+    beat = build_heartbeat(Header(60, SENDER_DEVICE, 0, KIND_HEARTBEAT, 0), [Entry(ME - 1, SENDER_READER, card)])
     assert on_runtime(reader_parts()).step(messages + [beat]).role == 0
 
 
@@ -131,7 +131,7 @@ def test_strange_and_broken_messages_are_ignored():
     parts, messages = reader_parts(), heard(smooth_images(1, seed=77))[0]
     reader = on_runtime(parts)
     rubbish = [b"", b"\x01", messages[0][:60], bytes(range(200)), announcement(ME - 1)[:23],
-               build_decision(Header(ME - 1, SENDER_READER, 0, 0, KIND_PORTS, 0), ReaderCard(TASK, 1, 1, 1, 1, 1, 20))]
+               build_decision(Header(ME - 1, SENDER_READER, 0, KIND_PORTS, 0), ReaderCard(TASK, 1, 1, 1, 1, 1, 20))]
     report = reader.step(rubbish)
     assert (report.used, report.role, report.decision) == (0, ROLE_ACTIVE, NO_DECISION)
     assert reader.step(messages).used == 4

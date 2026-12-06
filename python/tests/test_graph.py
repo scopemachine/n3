@@ -58,9 +58,9 @@ def test_conv_as_a_graph_gives_its_vectors(name, blob, count, inputs, units):
 @pytest.mark.parametrize("params, units, state", [
     (LeakyBankParams((1, 4, 6, 8, 10, 12, 14, 15), (6, 10)), (1, 14, 2), 44),  # the probe bank
     (LeakyBankParams((1, 4, 6), (3,)), (1, 4, 1), 20),                          # bank_demo's bank
-    (LeakyBankParams((2, 5, 7), (4,)), (1, 4, 1), 20),                          # its shadow
+    (LeakyBankParams((2, 5, 7), (4,)), (1, 4, 1), 20),                          # a slower one (test_device)
     (LeakyBankParams((1, 3, 5, 7), (4,)), (1, 6, 1), 24),                       # node_state_v1's bank
-    (LeakyBankParams((2, 4, 6, 8), (5,)), (1, 6, 1), 24),                       # its shadow
+    (LeakyBankParams((2, 4, 6, 8), (5,)), (1, 6, 1), 24),                       # a slower one (health_v1)
     (LeakyBankParams((0, 0, 0), (3,)), (1, 4, 1), 20),                          # means that never lag
     (LeakyBankParams((1, 4), (4,)), (1, 2, 1), 16),                            # the project's probe
     (LeakyBankParams((0, 15), (0, 15)), (1, 2, 2), 20),                         # the harshest stream's bank

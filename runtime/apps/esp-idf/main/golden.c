@@ -9,7 +9,7 @@
 
 #define MUTED_SENDER 2
 #define DEVICE 40 /* the vectors' device (manifest settings) */
-enum { OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE };
+enum { OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE };
 
 static uint8_t *load(const char *path, size_t *size)
 {
@@ -71,11 +71,7 @@ void golden_feed(golden_runner_t *r, const golden_t *g, int t)
 
 static void apply_op(const n3_node_t *node, golden_runner_t *r, uint8_t op)
 {
-    if (op == OP_CANARIES) {
-        (void)n3_node_check_canaries(node, &r->state, r->scratch, sizeof r->scratch);
-    } else if (op == OP_ROLLBACK) {
-        (void)n3_node_rollback(node, &r->state);
-    } else if (op == OP_MUTE) {
+    if (op == OP_MUTE) {
         (void)n3_node_mute(node, &r->state, MUTED_SENDER);
     } else if (op == OP_RECALIBRATE) {
         n3_node_recalibrate(node, &r->state);

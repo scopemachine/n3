@@ -41,7 +41,7 @@ extern "C" {
 #define N3_MAX_SENDERS 16
 #define N3_MAX_GROUPS 4
 #define N3_MAX_UNITS 256   /* units of one node's message, and of its front */
-#define N3_MAX_CLASSES 32  /* classes of a node's own head */
+#define N3_MAX_CLASSES 32  /* classes of a readout */
 #define N3_MAX_DIMS 16     /* novelty directions, projection dimensions */
 #define N3_MAX_WINDOW 32   /* alarm window */
 #ifndef N3_MAX_KEPT
@@ -51,7 +51,7 @@ extern "C" {
 #define N3_NOT_KEPT 255
 
 /* Registries (spec/protocol.md, section 2). */
-#define N3_SENDER_NODE 1     /* sender types: a node, whatever its front (2 and 3 are retired) */
+#define N3_SENDER_NODE 1 /* sender types: a node, whatever its front */
 #define N3_SENDER_DEVICE 4
 #define N3_SENDER_READER 5
 #define N3_KIND_PORTS 1
@@ -65,15 +65,12 @@ extern "C" {
 #define N3_TAG_FRONT 1
 #define N3_TAG_PORTS 2
 #define N3_TAG_RECEIVER 3
-#define N3_TAG_HEAD 4
 #define N3_TAG_POLICY 5
 #define N3_TAG_CALIBRATION 6
 #define N3_TAG_NOVELTY 7
 #define N3_TAG_PROJECTIONS 8
 #define N3_TAG_PEERS 9
 #define N3_TAG_ALARMS 10
-#define N3_TAG_CANARIES 11
-#define N3_TAG_SHADOW 12
 #define N3_TAG_RESOLVER 13
 #define N3_TAG_LEARNING 14
 #define N3_TAG_SAMPLER 15
@@ -143,10 +140,10 @@ typedef struct {
     uint64_t params[N3_FRONT_PARAMS_BYTES / 8];
 } n3_front_t;
 
-/* Opens the FRONT (or SHADOW) section (front.md, section 4): N3_ERR_UNSUPPORTED unless `plugins` offers its plug-in
+/* Opens the FRONT section (front.md, section 4): N3_ERR_UNSUPPORTED unless `plugins` offers its plug-in
  * (with a `start` if it keeps a state) and its ports and state fit this runtime; N3_ERR_BUNDLE unless the blob has its
  * digest, opens, and declares what the header says. */
-int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len, uint16_t tag);
+int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len);
 
 /* A fresh state (front.md, 6) into `state` (state_len bytes, at least the declared state bytes); nothing for a front
  * that keeps none. */
@@ -184,7 +181,7 @@ typedef struct {
 typedef struct {
     uint8_t sender_id, node_type;
     uint16_t sequence;
-    uint8_t confidence, kind;
+    uint8_t kind; /* byte 4 of the header is reserved, written 0 (protocol.md, 1) */
     uint16_t trace_id;
 } n3_header_t;
 
@@ -276,24 +273,6 @@ int n3_calibration_build(const n3_calibration_t *calibration, const n3_header_t 
  * table (in RAM), checks first + count against its units, and calls n3_calibration_table on that range. */
 int n3_calibration_read(const uint8_t *message, size_t len, n3_header_t *header, uint16_t *version, uint16_t *first,
                         uint8_t *count, const uint8_t **mean, const uint8_t **spread);
-
-/* --- head (arithmetic.md, section 10) -------------------------------------------------------------------------- */
-
-typedef struct {
-    uint8_t n_classes, prob_shift, port;
-    uint16_t units, prob_mult;
-    uint16_t first; /* where its port's units start among the front's */
-    const int32_t *bias;
-    const int8_t *weights;
-} n3_head_t;
-
-/* The head of a node whose front is `front`: its port (0 = the front's first) must be one the front declares, with the
- * head's units, and its biases must keep every logit within int32 for that port's largest value. */
-int n3_head_open(n3_head_t *head, const uint8_t *bundle, size_t len, const n3_front_t *front);
-
-/* Reads the front's units (every port, as n3_front_run gives them). Returns the class. Fills the confidence and,
- * unless NULL, n_classes probabilities, both in 1/255. */
-int n3_head_read(const n3_head_t *head, const int32_t *units, uint8_t *probabilities, uint8_t *confidence);
 
 /* --- the alarm rule (arithmetic.md, section 13) ------------------------------------------------------------------ */
 
@@ -405,8 +384,6 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
 #define N3_FLAG_NOVELTY 1
 #define N3_FLAG_PEER 2
 #define N3_FLAG_CROSS 4
-#define N3_FLAG_CANARY 8
-#define N3_FLAG_SHADOW 16
 #define N3_FLAG_CALIBRATING 32
 #define N3_FLAG_STUCK 64 /* the input stayed identical, not resting, for the stuck ticks (arithmetic.md, 12b) */
 #define N3_FLAG_FRONT 128 /* the front in use failed a step (front.md, 4); cleared when the node changes front */
@@ -415,35 +392,24 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
 #define N3_ALARM_CROSS 2
 #define N3_VALID_PEER 1
 #define N3_VALID_CROSS 2
-#define N3_NO_CLASS 255 /* the class of a node without a head (arithmetic.md, 10) */
-
-typedef struct {
-    uint8_t count, n_classes, threshold;
-    uint16_t steps; /* inputs per canary, run in order from a fresh state (arithmetic.md, 14) */
-    uint32_t input_bytes;
-    const uint8_t *inputs, *recorded;
-} n3_canaries_t;
 
 /* A node as its bundle describes it: constant. */
 typedef struct {
-    n3_front_t front, shadow;
+    n3_front_t front;
     n3_ports_t ports;
-    n3_head_t head;
     n3_novelty_t novelty;
     n3_projection_t own, partner;
     n3_receiver_t peers;
-    n3_canaries_t canaries;
     n3_alarm_params_t alarms[3];
     n3_calibration_t calibration;
     uint16_t gain[N3_MAX_UNITS]; /* the node's own table, derived from its calibration */
     int16_t offset[N3_MAX_UNITS];
-    uint32_t change_threshold, scratch_bytes; /* scratch: two state buffers, then the larger front's own (front.md, 6) */
-    uint16_t units, front_version, shadow_version;
+    uint32_t change_threshold, scratch_bytes; /* scratch: the state after the step, then the front's own (front.md, 6) */
+    uint16_t units, front_version;
     uint16_t stuck_ticks;          /* identical input ticks that mean stuck; 0 = heartbeat_ticks (arithmetic.md, 12b) */
     uint8_t rest_low, rest_high;   /* the input bytes at which the sensor rests; none when rest_low > rest_high */
     uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
-    uint8_t has_head; /* 0: its readers decide; class 255, confidence 0, no canaries (bundle.md, 5) */
-    uint8_t has_shadow, has_peers, has_projections, has_canaries;
+    uint8_t has_peers, has_projections;
     uint8_t kept_slot[N3_MAX_SENDERS]; /* listening sender index -> its kept-message slot, or N3_NOT_KEPT */
 } n3_node_t;
 
@@ -451,12 +417,9 @@ typedef struct {
 typedef struct {
     n3_counters_t counters;
     uint32_t muted;
-    uint8_t started, class_sent, on_shadow, canary_drift, canary_alarm, has_prev;
+    uint8_t started, has_prev;
     uint8_t front_fault; /* the front in use failed a step (N3_FLAG_FRONT) */
-    uint8_t check_due; /* a canary check at the start of the next tick (arithmetic.md, section 14) */
     uint8_t in_tick;   /* sensed, not yet finished: the tick in its three calls */
-    uint8_t canary_budget, check_next, check_shadow; /* canaries per tick (0 = all); a spread check under way */
-    uint32_t check_distance;                          /* its D so far */
     uint32_t mark;     /* set by n3_node_start: a state that was never started, or was overwritten, is refused */
     uint16_t repeats;    /* ticks the input has repeated exactly */
     uint32_t input_hash;
@@ -467,12 +430,11 @@ typedef struct {
     uint8_t kept_len[N3_MAX_KEPT];
     uint32_t heard_at[N3_MAX_KEPT];                  /* the tick counter when that sender was last heard */
     int32_t features[2 * N3_MAX_UNITS];
-    uint8_t front_state[N3_MAX_FRONT_STATE]; /* the active front's own (front.md, 6): fresh when it becomes active */
+    uint8_t front_state[N3_MAX_FRONT_STATE]; /* the front's own (front.md, 6): fresh when the node starts */
 } n3_node_state_t;
 
 /* What one tick did. */
 typedef struct {
-    uint8_t cls, confidence;
     uint8_t sent;  /* 0 or N3_KIND_PORTS: heartbeats are the device's */
     uint8_t valid; /* N3_VALID_*: which listening scores have a value this tick */
     uint8_t fired; /* a bit per alarm (1 << N3_ALARM_*) that fired this tick */
@@ -487,15 +449,15 @@ void n3_node_start(const n3_node_t *node, n3_node_state_t *state);
 
 /* One tick: `input` is the sensor frame; `heard` the messages that arrived since the last tick (any bytes: they
  * are checked). `scratch` holds node->scratch_bytes. A ports message, if the node sends one, is written to `out` (at
- * most n3_message_size bytes) and *written is its length, else 0. A node decides only for itself and sends no
- * heartbeat: deciding for the network is a reader's job, keeping time the device's. */
+ * most n3_message_size bytes) and *written is its length, else 0. A node decides nothing and sends no heartbeat:
+ * deciding is a reader's job, keeping time the device's. */
 int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input, const uint8_t *const *heard,
                  const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
                  size_t out_len, size_t *written, n3_report_t *report);
 
-/* The same tick in three calls, for a device whose nodes hear each other within the tick: n3_node_sense (steps 0 to
- * 4, and the ports message it sends), n3_node_listen (step 5, on what was heard, which may include its neighbours'
- * messages of this tick), n3_node_finish (step 7: the card in the report). Each, out of that order, is refused with
+/* The same tick in three calls, for a device whose nodes hear each other within the tick: n3_node_sense (steps 1 to
+ * 3, and the ports message it sends), n3_node_listen (step 4, on what was heard, which may include its neighbours'
+ * messages of this tick), n3_node_finish (step 6: the card in the report). Each, out of that order, is refused with
  * N3_ERR_STATE and changes nothing; so is n3_node_step while a tick is open. */
 int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input, uint8_t *scratch,
                   size_t scratch_len, uint8_t *out, size_t out_len, size_t *written, n3_report_t *report);
@@ -505,23 +467,8 @@ int n3_node_finish(const n3_node_t *node, n3_node_state_t *state, n3_report_t *r
 
 void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
-/* Maintenance (arithmetic.md, sections 13 and 14). The canary check returns the drift (0-255) and sets or clears the
- * canary alarm; a failed check rolls back to the shadow front. The node also checks on its own at its first tick and
- * after a peer-deviation or cross-modal alarm fires. Rollback switches to the shadow front; mute quarantines a sender
- * the node listens to and unmute takes it back; recalibrate makes every alarm calibrate again on site.
- * N3_ERR_MISSING if the node has no canaries, no shadow front or no such sender. */
-int n3_node_check_canaries(const n3_node_t *node, n3_node_state_t *state, uint8_t *scratch, size_t scratch_len);
-/* The two parts of a check (section 14). The measurement adds to *distance the part of D over canaries first to
- * first + count - 1, through the shadow front if `shadow`, else the live one; it reads only the node and `scratch`,
- * so any task may run it while the node ticks. N3_ERR_ARGUMENT for canaries the node does not keep. The decision
- * takes D over every canary and returns the drift, or N3_ERR_IGNORED when the front measured is no longer the
- * node's active one (nothing changes). n3_node_check_canaries runs both at once and answers a due check. */
-int n3_canary_measure(const n3_node_t *node, int shadow, uint8_t first, uint8_t count, uint8_t *scratch,
-                      size_t scratch_len, uint32_t *distance);
-int n3_node_decide_canaries(const n3_node_t *node, n3_node_state_t *state, int shadow, uint32_t distance);
-/* Canaries per tick for a due check, the device's choice from its tick time: 0 (the default) runs all at once. */
-int n3_node_canary_budget(const n3_node_t *node, n3_node_state_t *state, uint8_t budget);
-int n3_node_rollback(const n3_node_t *node, n3_node_state_t *state);
+/* Maintenance (arithmetic.md, section 13): mute quarantines a sender the node listens to and unmute takes it back
+ * (N3_ERR_MISSING for a sender it does not listen to); recalibrate makes every alarm calibrate again on site. */
 int n3_node_mute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id);
 int n3_node_unmute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id);
 void n3_node_recalibrate(const n3_node_t *node, n3_node_state_t *state);

@@ -8,15 +8,15 @@ from n3.runtime import Rhythm as RhythmMachine
 from n3.rhythm import (DECISION_BYTES, Entry, NodeCard, ReaderCard, build_decision, build_heartbeat,
                        heartbeat_bytes, parse_decision, parse_heartbeat)
 
-CARD = NodeCard(front_version=0x0102, shadow_version=3, uptime=0x0A0B0C0D, messages_sent=5, canary_drift=6, flags=7,
+CARD = NodeCard(front_version=0x0102, uptime=0x0A0B0C0D, messages_sent=5, flags=7,
                 heartbeat_period=20, novelty=32, peer_deviation=33, cross_modal=34)
 READER_CARD = ReaderCard(task=7, decision=3, role=1, used=4, uptime=0x01020304, decisions_sent=0x0506,
                              heartbeat_period=20)
 DEVICE = 50
 
 
-def test_the_node_card_is_16_little_endian_bytes():
-    assert CARD.pack() == bytes([2, 1, 3, 0, 0x0D, 0x0C, 0x0B, 0x0A, 5, 0, 6, 7, 20, 32, 33, 34])
+def test_the_node_card_is_16_little_endian_bytes_with_its_reserved_bytes_0():
+    assert CARD.pack() == bytes([2, 1, 0, 0, 0x0D, 0x0C, 0x0B, 0x0A, 5, 0, 0, 7, 20, 32, 33, 34])
     assert NodeCard.unpack(CARD.pack()) == CARD
 
 
@@ -27,7 +27,7 @@ def test_the_reader_card_is_16_bytes_with_the_period_where_the_node_card_has_it(
 
 
 def test_a_heartbeat_carries_one_entry_per_hosted_sender_in_9_plus_18_n_bytes():
-    header = Header(DEVICE, SENDER_DEVICE, 9, 0, KIND_HEARTBEAT, 77)
+    header = Header(DEVICE, SENDER_DEVICE, 9, KIND_HEARTBEAT, 77)
     entries = (Entry(1, SENDER_NODE, CARD.pack()), Entry(21, SENDER_READER, READER_CARD.pack()))
     data = build_heartbeat(header, entries)
     assert len(data) == heartbeat_bytes(2) == 45 and data[8] == 2 and data[9:11] == bytes([1, SENDER_NODE])
@@ -37,26 +37,26 @@ def test_a_heartbeat_carries_one_entry_per_hosted_sender_in_9_plus_18_n_bytes():
 
 @pytest.mark.parametrize("damage", ["cut", "longer", "no entries", "fourteen entries", "a sender twice", "not kind 2"])
 def test_a_malformed_heartbeat_is_rejected(damage):
-    header = Header(DEVICE, SENDER_DEVICE, 9, 0, KIND_HEARTBEAT, 77)
+    header = Header(DEVICE, SENDER_DEVICE, 9, KIND_HEARTBEAT, 77)
     entries = [Entry(k + 1, SENDER_NODE, CARD.pack()) for k in range(2)]
     data = {"cut": lambda: build_heartbeat(header, entries)[:-1],
             "longer": lambda: build_heartbeat(header, entries) + b"\0",
             "no entries": lambda: build_heartbeat(header, entries)[:8] + b"\0",
             "fourteen entries": lambda: build_heartbeat(header, [Entry(k + 1, 1, CARD.pack()) for k in range(14)]),
             "a sender twice": lambda: build_heartbeat(header, [entries[0], entries[0]]),
-            "not kind 2": lambda: build_heartbeat(Header(DEVICE, SENDER_DEVICE, 9, 0, KIND_PORTS, 77), entries)}[damage]
+            "not kind 2": lambda: build_heartbeat(Header(DEVICE, SENDER_DEVICE, 9, KIND_PORTS, 77), entries)}[damage]
     with pytest.raises(ValueError):
         parse_heartbeat(data())
 
 
 def test_a_decision_message_is_a_header_and_a_reader_card_in_24_bytes():
-    header = Header(21, SENDER_READER, 4, 0, KIND_DECISION, 9)
+    header = Header(21, SENDER_READER, 4, KIND_DECISION, 9)
     data = build_decision(header, READER_CARD)
     assert len(data) == DECISION_BYTES == 24 and parse_decision(data) == (header, READER_CARD)
     with pytest.raises(ValueError):
         parse_decision(data[:-1])
     with pytest.raises(ValueError):
-        parse_decision(build_decision(Header(21, SENDER_READER, 4, 0, KIND_HEARTBEAT, 9), READER_CARD))
+        parse_decision(build_decision(Header(21, SENDER_READER, 4, KIND_HEARTBEAT, 9), READER_CARD))
 
 
 # --- the device's Rhythm Machine (arithmetic.md, section 16c) ------------------------------------------------------

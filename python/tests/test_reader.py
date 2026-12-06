@@ -19,8 +19,8 @@ W_MAX = T = 1 << 22                 # a weight's bound and the target logit (ari
 
 
 def light_node():
-    """bank_demo's leaky-bank node without a head: its readers decide."""
-    return replace(bank_demo()[0], head=None, canaries=None, shadow=None)
+    """bank_demo's leaky-bank node: its readers decide."""
+    return bank_demo()[0]
 
 
 def reader_parts(node_parts, learning=Learning(), classes=2):
@@ -104,7 +104,7 @@ def holding(x, **kwargs):
 
 
 def ports(codes, sequence=0):
-    return build_message(Header(SENDER, SENDER_NODE, sequence % 65536, 0, KIND_PORTS, 0), [(1, np.asarray(codes))])
+    return build_message(Header(SENDER, SENDER_NODE, sequence % 65536, KIND_PORTS, 0), [(1, np.asarray(codes))])
 
 
 def logits(reader, x):

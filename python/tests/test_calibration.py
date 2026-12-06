@@ -7,7 +7,7 @@ from n3.calibration import (FRAGMENT_UNITS, POW, Published, apply_fragment, frag
 from n3.message import KIND_CALIBRATION, SENDER_NODE, Calibration, Header, fit_calibration
 from n3.receiver import SenderTable, sender_table, standardise
 
-HEADER = Header(5, SENDER_NODE, 0, 0, KIND_CALIBRATION, 0)
+HEADER = Header(5, SENDER_NODE, 0, KIND_CALIBRATION, 0)
 
 
 def spec_table(m, e):

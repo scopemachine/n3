@@ -31,7 +31,7 @@ MANIFEST = "manifest.json"
 SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
 SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
 FRAGMENT_SLOT = 250                            # slice: a calibration fragment's slot
-OP_STEP, OP_CANARIES, OP_ROLLBACK, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT = 0, 1, 2, 3, 4, 5, 6, 7
+OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT = 0, 1, 2, 3, 4, 5
 NO_SENDER = 255
 _EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender index or NO_SENDER, card period or 0
 
@@ -48,7 +48,7 @@ def run_slice(bundles, given, settings, runtime=RUNTIME):
     for k, sender_id in enumerate(sender_ids):
         units = path.front(inputs[:, k])
         joined = np.hstack(units)
-        messages.append([path.message(Header(sender_id, SENDER_NODE, (SEQUENCE_START + e) % 65536, 0, KIND_PORTS,
+        messages.append([path.message(Header(sender_id, SENDER_NODE, (SEQUENCE_START + e) % 65536, KIND_PORTS,
                                              (e * TRACE_STEP) % 65536), joined[e]) for e in range(events)])
         columnar.append(units[0])
         wide.append(units[1])
@@ -64,7 +64,7 @@ def calibration_update(path, sender_ids, events, version):
     """Each sender's calibration update after its messages, and the tables a receiver rebuilds from it."""
     sent, gains, offsets = [], [], []
     for sender_id in sender_ids:
-        header = Header(sender_id, SENDER_NODE, 0, 0, KIND_CALIBRATION, events % 65536)
+        header = Header(sender_id, SENDER_NODE, 0, KIND_CALIBRATION, events % 65536)
         parts = path.fragments(header, version, (SEQUENCE_START + events) % 65536)
         gain, offset = path.table(parts)
         sent.append(slots(parts, FRAGMENT_SLOT))
@@ -104,11 +104,7 @@ def run_node(bundles, given, settings, runtime=RUNTIME):
     sender = next(iter(device.nodes))
     out, report = [], []
     for x, op, arrived in zip(given["inputs"], given["ops"], given["heard"]):
-        if op == OP_CANARIES:
-            node.check_canaries()
-        elif op == OP_ROLLBACK:
-            node.rollback()
-        elif op == OP_MUTE:
+        if op == OP_MUTE:
             node.mute(settings["mute"])
         elif op == OP_RECALIBRATE:
             node.recalibrate()

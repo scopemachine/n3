@@ -4,7 +4,7 @@
     node_to_bundle, node_from_bundle       a node's parts <-> its bundle bytes
     reader_to_bundle, reader_from_bundle
 
-The constituent dataclasses stay in their spec modules (n3.front, n3.head, n3.policy, n3.monitor,
+The constituent dataclasses stay in their spec modules (n3.front, n3.policy, n3.monitor,
 n3.receiver, n3.reader, n3.bundle's Sampler); this module only assembles the two top-level parts.
 Nothing here runs on a device: the tick itself is n3.runtime, opened from the bytes these write.
 """
@@ -14,17 +14,14 @@ from dataclasses import dataclass, fields
 from n3.bundle import Sampler, read_bundle, write_bundle
 from n3.calibration import Published
 from n3.front import Front
-from n3.head import Head
-from n3.maintain import Canaries
 from n3.monitor import Novelty
 from n3.policy import Policy
 from n3.receiver import Receiver
 
-NO_CLASS = 255                      # the class of a node without a head: its readers decide (arithmetic.md, 10)
 VALID_PEER, VALID_CROSS = 1, 2
 PEER_GROUP, PARTNER_GROUP = 0, 1
 ALARM_NOVELTY, ALARM_PEER, ALARM_CROSS = 0, 1, 2
-NODE_REPORT_BYTES = struct.Struct("<BBBBB3xIII16s").size
+NODE_REPORT_BYTES = struct.Struct("<BBBxIII16s").size
 MAX_KNOWN_READERS = 4               # known readers of the task: the first four learnt of (section 16b)
 READER_REPORT_BYTES = struct.Struct("<BBBB16s").size
 
@@ -35,14 +32,11 @@ class NodeParts:
     front: Front
     ports: tuple
     calibration: Published          # what the node publishes; its own table derives from it
-    head: Head                      # None: a node whose readers decide (bundle.md, 5)
     policy: Policy
     novelty: Novelty
     alarms: tuple                   # AlarmParams: novelty, peer deviation, cross-modal distance
     peers: Receiver = None          # whom it listens to: group 0 peers of its kind, group 1 its partner
     projections: tuple = None       # (own side, partner side)
-    canaries: Canaries = None
-    shadow: Front = None
     sampler: Sampler = None         # from a reading to the front's input byte; the device applies it (16h)
 
 

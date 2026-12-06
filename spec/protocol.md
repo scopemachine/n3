@@ -17,7 +17,7 @@ All multi-byte fields are **little-endian**. There is no CRC (E2c); lost message
 | 0 | 1 | sender id | Unique within a network |
 | 1 | 1 | sender type | Registry below: a node, a device or a reader |
 | 2 | 2 | sequence number | Counts the sender's messages; wraps at 65,536 |
-| 4 | 1 | confidence | The node's own head margin (top-1 minus top-2 probability) in 1/255 (`arithmetic.md`, section 10); 0 if the node has no head |
+| 4 | 1 | reserved | 0 |
 | 5 | 1 | kind | Registry below |
 | 6 | 2 | trace id | One per event at the sender: its tick counter mod 65,536 (a node's, a reader's, or the device's for a heartbeat) |
 
@@ -28,9 +28,9 @@ In every registry 0 is reserved (never sent) and 255 means "unknown / extension"
 | Sender type | Value | | Kind | Value |
 | --- | --- | --- | --- | --- |
 | node | 1 | | ports (v0) | 1 |
-| retired, never sent | 2, 3 | | heartbeat (device) | 2 |
-| device | 4 | | calibration update | 3 |
-| reader | 5 | | projected (candidate) | 4 |
+| device | 4 | | heartbeat (device) | 2 |
+| reader | 5 | | calibration update | 3 |
+| | | | projected (candidate) | 4 |
 | | | | decision (reader) | 5 |
 
 **Port ids** are not a registry: a port's id is the one its node's front declares (`front.md`, 2), 1 to 254, and 255
@@ -68,7 +68,7 @@ device, in ascending sender id.
 
 | Size | Field |
 | --- | --- |
-| 8 | header: sender id = the device's, sender type 4 (device), kind 2, confidence 0, trace id = the device's tick |
+| 8 | header: sender id = the device's, sender type 4 (device), kind 2, trace id = the device's tick |
 | 1 | count n (1–13) |
 | 18 × n | entries: sender id (1), sender type (1), card (16) |
 
@@ -82,10 +82,10 @@ card (byte 12 in both cards).
 | Offset | Size | Field | Meaning |
 | --- | --- | --- | --- |
 | 0 | 2 | front version | |
-| 2 | 2 | shadow version | |
+| 2 | 2 | reserved | 0 |
 | 4 | 4 | uptime | Ticks since the node started |
 | 8 | 2 | messages sent | Ports messages; wraps |
-| 10 | 1 | canary drift | Mean total-variation distance in 1/255 (`arithmetic.md`, section 14) |
+| 10 | 1 | reserved | 0 |
 | 11 | 1 | status flags | Below |
 | 12 | 1 | heartbeat period | In tenths of a second (0 = unknown): what receivers expect until they have learnt the rhythm; the device's |
 | 13 | 1 | novelty | Health byte: 32 = the usual level (`arithmetic.md`, section 13) |
@@ -95,11 +95,10 @@ card (byte 12 in both cards).
 | Flag bit | Meaning |
 | --- | --- |
 | 0, 1, 2 | The novelty / peer deviation / cross-modal alarm is active |
-| 3 | The canary alarm is set |
-| 4 | Running on the shadow front (rolled back) |
+| 3, 4 | Reserved, 0 |
 | 5 | An alarm is still calibrating: novelty; peer deviation if the node has peers; cross-modal distance if it has a partner |
 | 6 | The input is stuck: identical, and not resting, for the policy's stuck ticks or more (`arithmetic.md`, section 12b) |
-| 7 | The front in use has failed a step: a unit outside its port's declared range, or the plug-in's error (`front.md`, 4). It stays set until the node changes front (a rollback, an installed front, a restart) |
+| 7 | The front in use has failed a step: a unit outside its port's declared range, or the plug-in's error (`front.md`, 4). It stays set until the node changes front (a new bundle, a restart) |
 
 The health-byte scale and the flags are a proposal (the brief left the quantisation open).
 
@@ -120,7 +119,7 @@ The health-byte scale and the flags are a proposal (the brief left the quantisat
 ## 6. Decision (kind 5) *(experimental)*
 
 Sent by an active reader when its decision changes and when it becomes active (`arithmetic.md`, section 16b):
-the header (sender id = the reader's, sender type 5, kind 5, confidence 0), then its reader card: **24 bytes**.
+the header (sender id = the reader's, sender type 5, kind 5), then its reader card: **24 bytes**.
 A receiver rejects a decision message of any other length.
 
 ## 7. Calibration update (kind 3) *(experimental)*

@@ -7,12 +7,12 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-05",
+  "date": "2026-12-06",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "reader": "rebase shift 8, step 128/256, from an empty readout; presses (op 6) when wrong about 'on while dim' (below 100), with a chance of 0.2 a tick",
-  "node": "a graph of the leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports messages in slot 0, the device's heartbeat of the tick before in slot 1"
+  "reader": "rebase shift 8, step 128/256, from an empty readout; presses (op 4) when wrong about 'on while dim' (below 100), with a chance of 0.2 a tick",
+  "node": "a graph of the leaky-bank light node (node_state_v1's bank) on the reader's device 40: its ports messages in slot 0, the device's heartbeat of the tick before in slot 1"
  },
  "bundles": {
   "resolver.n3b": "9b193908a554935bd514614072349693a4c7caf0bdb20ca0e97750b5c3aad920"
@@ -23,7 +23,7 @@
    "shape": [
     600
    ],
-   "sha256": "1f0a2be75436e0a618dfb2c41d4164b5c9cf209bea1824b5b050323bb5efb78e"
+   "sha256": "1dc2e7c11b66e817c73abc867b103493da1656f1bb3afc34307f8ae172df821a"
   },
   "heard": {
    "dtype": "u1",

@@ -104,7 +104,7 @@ bundles it did not build.
    has a bound in the spec, and that bound is enforced at the boundary, when a bundle is opened or a message is read.
    Where the spec says so, a value saturates or wraps on purpose.
 5. **Fail safe, and fail whole.** A refused call changes nothing: a refused tick leaves the node as it was. A
-   damaged bundle is refused, not half loaded. A failed canary check rolls back to the shadow front.
+   damaged bundle is refused, not half loaded.
 6. **Bounded resources.** The device runtime uses no dynamic memory: every buffer is the caller's or has a fixed
    size. Every loop is bounded by a size that the bundle declared and the runtime checked.
 7. **Determinism.** Devices use integer arithmetic only. Every implementation gives the same result, checked bit for
@@ -126,11 +126,11 @@ bundles it did not build.
 
 | Where | What is checked |
 | --- | --- |
-| Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, the runtime's limits (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**, so that no int32 sum can overflow (`arithmetic.md`, sections 7, 10, 12) |
+| Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, the runtime's limits (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**, so that no int32 sum can overflow (`arithmetic.md`, sections 7 and 12) |
 | Fronts (`n3_front_open`, `n3_front_run`, `n3.front`) | A plug-in the runtime offers (`N3_ERR_UNSUPPORTED` otherwise), a well-formed name, the blob's SHA-256, a header equal to what the plug-in declares for the blob, declarations within the contract (including state bytes). At every step, each unit must lie within its port's declared range. A plug-in that breaks this fails the step (`N3_ERR_FRONT`), never the runtime. The node's card then flags the front until the node changes front (`front.md`, 4) |
 | Messages (`n3_message_check`, `n3_receiver_hear`, `n3_calibration_read`) | Length, kind, port sections, unit counts against the sender's table. Anything malformed is `N3_ERR_MESSAGE`, anything unusable `N3_ERR_IGNORED`. Functions that walk a message check it first themselves |
 | The tick (`n3_node_step`, or `n3_node_sense`, `_listen` and `_finish`; `NodeRuntime`) | Arguments before anything changes; buffer sizes; the state's start mark; the three calls in their order, a tick opened once and finished once (`N3_ERR_STATE`); NULL slots in the heard list are skipped; the frame's shape and type (Python) |
-| Maintenance (`check_canaries`, `rollback`, `mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
+| Maintenance (`mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
 | Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, an exact length of 9 + 18 n bytes, no sender listed twice. A node or reader reads entries only from a checked heartbeat |
 | A device bundle (`n3_device_open`, `n3.bundle.read_device_bundle`) | Counts within the limits (`N3_ERR_UNSUPPORTED` beyond the runtime's), names of 1 to 31 bytes padded with zeros and distinct, parts in ascending sender id and none the device's, every output decided by exactly one reader, every PART a valid bundle of its kind and its sender, every node with its SAMPLER, natural readers only with kept statistics (`N3_ERR_ARGUMENT` without) |
 | The device loop (`n3_device_tick`, `DeviceLoop`) | Every input wired before a tick (`N3_ERR_STATE`); a feedback handle within range; a refused part's tick sends nothing and the rest of the tick runs |
@@ -212,8 +212,7 @@ python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project bui
              spec/fronts/),
              deployment, derive, build, node, bundle, quant, layout, front, message, calibration;
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
-             the builder's constituents: receiver, head, policy, rhythm, alarm, monitor, maintain, reader,
-             health; the command: cli (python -m n3); the harness: conformance;
+             the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3); the harness: conformance;
              host tools: recorder, sim
 python/tests/
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)

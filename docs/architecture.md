@@ -103,7 +103,7 @@ flowchart LR
 | **A plug-in author** | how bytes become a view (a sampler) or units (an encoder): a leaky bank, random features, prototypes, conv, anything | the **front contract** (5.2), registered without changing n³ | its behaviour at the boundary: declared ports and ranges, budget, determinism, its own vectors |
 | **A project** | what is sensed, decided or done, what feedback exists, how fast, within what budget, on which devices | the **deployment file** (section 3) | the file: stated, in range, within the boards' limits |
 
-The guard (versions, shadow, canaries), the clock and the protocol run under all three (7.3, section 9).
+The clock and the protocol run under all three (section 9); the guard joins them with growth (7.3).
 
 ## 3. What a project states
 
@@ -248,7 +248,6 @@ rule (`arithmetic.md`, 13) runs on any of them, unchanged.
 | stuck input | identical input for the stuck time, outside the rest range | a stuck sensor (decision 6) |
 | peer deviation | its code against its clone group's | a clone that departs (8.2) |
 | cross-modal distance | its code against another sense's, through a published projection | a sense that departs (8.2) |
-| canaries | recorded inputs against the codes they gave | how far a change moved what a node sends, not whether it hurt (`life`, `adapt`) |
 | liveness | a sender's next gap | silence |
 
 Predicting only its own future teaches only what changes slowly (`currency`); what a node alone cannot see, its
@@ -442,13 +441,13 @@ but those colonies were read by a readout refitted daily on labels, so whether g
 
 ### 7.3 Safety: the guard
 
-Every change to what a node sends (a front installed, a calibration, a growth step) makes a new version, keeps the old
-one as its shadow, stays within the canaries' drift and publishes a calibration update, or it is rolled back
-(decisions 5 and 27). A front installed in place of another keeps its unit scales, so rollback restores the node
-exactly. A front's parameters and state are opaque blobs, so the machinery is the same for every plug-in. **Settled:**
-the canaries bound how far a change moves what a node sends; telling a harmful change from a useful one is a
-separate question (`diagnosis`). With fronts fixed on the device, what the guard sees is rare: an install, a growth
-step, an update.
+Nothing changes a published front on the device, so a node carries no guard (decision 58): a new front comes in a
+new bundle. The guard comes with growth (7.2): every change to what a node sends on the device makes a new version,
+keeps the old one as its shadow, stays within the drift of canaries that record codes and publishes a calibration
+update, or it is rolled back (decisions 5 and 27). A front installed in place of another keeps its unit scales, so
+rollback restores the node exactly; a front's parameters and state are opaque blobs, so the machinery is the same for
+every plug-in. **Settled:** canaries bound how far a change moves what a node sends; telling a harmful change from a
+useful one is a separate question (`diagnosis`).
 
 ### 7.4 Open
 
@@ -533,7 +532,7 @@ every code or a reader per device and a vote serves best is open (`long-life`), 
 
 | Need | Why | Sized by |
 | --- | --- | --- |
-| a processor with integer arithmetic | fronts, codes, readers and health are integer rules, the same on every runtime | operations per tick: the board ran 1.65 million ticks over 23 hours with no missed tick, worst tick 75.6 ms with the whole canary check, 27.5 ms with a canary budget of 1 |
+| a processor with integer arithmetic | fronts, codes, readers and health are integer rules, the same on every runtime | operations per tick: 13.8 ms median for `node_v1`'s conv node on the ESP32-S3, 1.65 million ticks over 23 hours with no missed tick; the worst tick is to be measured again |
 | RAM for the nodes, the readers and the stacks | nodes and readers are fixed-size | the conformance sets ran with at least 7,472 of 16,384 bytes of stack free |
 | storage kept across nights | natural's statistics, the health baselines | classes × (units + 1)² numbers per output; without it, corrections alone |
 | feedback inputs, if the project has feedback | a button for a correction; a line sensor or a bumper for a side | the project |
@@ -924,7 +923,6 @@ firmware repeats and that carries no choice, such as placing an embedded bundle 
 6. Retiring the Python runtime: done (decision 49). The binding carries every vector set, the demo and the
    simulation; `n3.runtime` is the public face, `n3._native` the private C loading, `n3.parts` the bundle parts.
 
-A node built this way has no head, so no canaries (decision 48): nothing changes its front on the device, and health
-watches its sensor. The guard returns, its canaries recording codes, with growth (7.2).
+A node built this way decides nothing: its readers do, and health watches its sensor (decisions 48 and 58).
 
 Open: how a node type's `train` records its provenance (the data, the seed).

@@ -23,7 +23,7 @@ uint16). Two plug-ins with the same name and version are the same rule: a plug-i
 give takes a new version.
 
 A node's front is one plug-in with its **parameters**: a byte string (the blob) whose meaning is the plug-in's alone.
-n³ stores, versions, hashes and rolls back the blob without reading it. A front's identity is its plug-in's name and
+n³ stores, versions and hashes the blob without reading it. A front's identity is its plug-in's name and
 version and the SHA-256 (FIPS 180-4) of its blob: same identity, same behaviour. The digest also tells a damaged blob
 apart (section 4); it is not a signature, which the bundle's security will add.
 
@@ -93,15 +93,10 @@ the node's other state (`arithmetic.md`, 16d), in buffers of the declared size, 
 the bundle and never travels.
 
 - **A fresh state** is the plug-in's `start`, written when a front becomes the node's active front: when the node
-  starts, when a new front is installed, and when the node rolls back to its shadow. The shadow does not run beside
-  the live front (it would double the tick's front work for a switch that may never come), so a front rolled back
-  to starts fresh, as every front does after a reboot.
+  starts, and when a new bundle brings a new front.
 - **A step is committed whole.** The plug-in reads the state before and writes the state after into a second buffer;
   n³ keeps the state after only when the step's units pass (section 4). A failed step leaves the state as it was, as
   it leaves the rest of the node.
-- **Canaries do not touch it.** A canary of a stateful front is a short sequence of inputs, run in order from a fresh
-  state of its own, in the scratch; what it records is what the head gives after its last input (`arithmetic.md`, 14;
-  `bundle.md`, 12). A canary of a front with no state is a sequence of one input, as before.
 
 A front with no state declares 0 state bytes and has no `start`; nothing above applies to it.
 
@@ -113,10 +108,9 @@ Many samplers keep state (a frame difference keeps the last frame), as section 6
 
 The input kinds a deployment names (`deployment.md`: which plug-ins can serve an input), `propose` and `learn`.
 
-**Carrying a state over** instead of starting fresh, at no cost per tick: at a rollback, the live front's state given
-to the shadow when the plug-in declares that its state means the same under both parameters (a leaky bank's means
-are means of the same input; a `leaky` carry is the mean times 2^shift, so it is rescaled to the shadow's shift); at a boot, the state restored from flash within the device's `kept_bytes` when the
-front is the same. Additive: a declaration and a rule, no change to the state's layout.
+**Carrying a state over** instead of starting fresh, at no cost per tick: at a boot, the state restored from flash
+within the device's `kept_bytes` when the front is the same. Additive: a declaration and a rule, no change to the
+state's layout.
 
 ## 8. Operation plug-ins
 

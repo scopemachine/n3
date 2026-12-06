@@ -11,7 +11,7 @@
 #define UNITS 8
 #define NIGHTS 8
 #define FIELDS 6
-#define OP_NIGHT 7
+#define OP_NIGHT 5
 
 static n3_health_t health;
 static n3_health_work_t work;

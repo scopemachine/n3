@@ -18,7 +18,7 @@
 #define READERS 2
 #define NIGHTS 3
 #define SLOT 140
-#define NODE_REPORT 36
+#define NODE_REPORT 32
 #define READER_REPORT 20
 #define FIELDS 6
 #define NOTHING 255
@@ -54,15 +54,13 @@ static void act(void *context, uint8_t decision)
 static void pack_node(const n3_report_t *r, uint8_t *packed)
 {
     memset(packed, 0, NODE_REPORT);
-    packed[0] = r->cls;
-    packed[1] = r->confidence;
-    packed[2] = r->sent;
-    packed[3] = r->valid;
-    packed[4] = r->fired;
-    memcpy(packed + 8, &r->novelty, 4); /* the tests run on a little-endian machine, as the runtime requires */
-    memcpy(packed + 12, &r->peer_deviation, 4);
-    memcpy(packed + 16, &r->cross_distance, 4);
-    memcpy(packed + 20, r->card, N3_CARD_BYTES);
+    packed[0] = r->sent;
+    packed[1] = r->valid;
+    packed[2] = r->fired;
+    memcpy(packed + 4, &r->novelty, 4); /* the tests run on a little-endian machine, as the runtime requires */
+    memcpy(packed + 8, &r->peer_deviation, 4);
+    memcpy(packed + 12, &r->cross_distance, 4);
+    memcpy(packed + 16, r->card, N3_CARD_BYTES);
 }
 
 static void pack_reader(const n3_reader_report_t *r, uint8_t *packed)

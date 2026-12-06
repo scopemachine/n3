@@ -6,9 +6,9 @@ from dataclasses import astuple, dataclass
 
 from n3.message import HEADER_BYTES, KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, Header
 
-FLAG_NOVELTY, FLAG_PEER, FLAG_CROSS, FLAG_CANARY, FLAG_SHADOW, FLAG_CALIBRATING, FLAG_STUCK = 1, 2, 4, 8, 16, 32, 64
+FLAG_NOVELTY, FLAG_PEER, FLAG_CROSS, FLAG_CALIBRATING, FLAG_STUCK = 1, 2, 4, 32, 64     # bits 3 and 4 reserved
 FLAG_FRONT = 128                 # the front in use failed a step (front.md, section 4)
-_CARD, _READER_CARD, _ENTRY = struct.Struct("<HHIHBBBBBB"), struct.Struct("<BBBBIH2xB3x"), struct.Struct("<BB")
+_CARD, _READER_CARD, _ENTRY = struct.Struct("<H2xIHxBBBBB"), struct.Struct("<BBBBIH2xB3x"), struct.Struct("<BB")
 CARD_BYTES = _CARD.size
 CARD_PERIOD = 12                                    # byte of the heartbeat period, in both cards
 ENTRY_BYTES = _ENTRY.size + CARD_BYTES
@@ -24,10 +24,8 @@ def heartbeat_bytes(entries):
 @dataclass(frozen=True)
 class NodeCard:
     front_version: int
-    shadow_version: int
     uptime: int
     messages_sent: int
-    canary_drift: int
     flags: int
     heartbeat_period: int       # tenths of a second; 0 = unknown
     novelty: int                # health bytes: 32 = the usual level

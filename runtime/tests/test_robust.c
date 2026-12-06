@@ -110,9 +110,6 @@ static void test_null_arguments_are_refused_not_followed(void)
                        NULL) == N3_ERR_ARGUMENT);
     CHECK(state.counters.ticks == 0); /* every refusal left the node as it was */
     CHECK(step(inputs[0], messages, lengths, 1) == N3_OK); /* a NULL message in the list is skipped */
-    CHECK(n3_node_check_canaries(&node, &state, NULL, sizeof scratch) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_check_canaries(NULL, &state, scratch, sizeof scratch) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_rollback(&node, NULL) == N3_ERR_ARGUMENT);
     CHECK(n3_node_mute(NULL, &state, 2) == N3_ERR_ARGUMENT);
     CHECK(n3_node_unmute(&node, NULL, 2) == N3_ERR_ARGUMENT);
     CHECK(n3_node_publish(&node, &state, 0, NULL, 250, &written) == N3_ERR_ARGUMENT);
@@ -132,7 +129,6 @@ static void test_a_state_that_was_never_started_is_refused(void)
     CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
     CHECK(n3_node_step(&node, &blank, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_STATE);
-    CHECK(n3_node_check_canaries(&node, &blank, scratch, sizeof scratch) == N3_ERR_STATE);
     CHECK(n3_node_mute(&node, &blank, 2) == N3_ERR_STATE);
     n3_node_start(&node, &blank);
     CHECK(n3_node_step(&node, &blank, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
@@ -205,12 +201,12 @@ static int reader_step(const uint8_t *const *messages, const size_t *lengths, si
 
 /* A forged front: its blob changed and its digest recomputed, as anyone can, so the plug-in's own parser and kernels
  * meet it (a digest tells damage apart, not intent; spec/front.md, 1). */
-static void forge_front(uint8_t *bytes, size_t len, uint16_t tag)
+static void forge_front(uint8_t *bytes, size_t len)
 {
     const uint8_t *payload;
     size_t payload_len, at, blob_at;
 
-    if (n3_bundle_section(bytes, len, tag, &payload, &payload_len) != N3_OK || payload_len < N3_FRONT_HEADER_BYTES) {
+    if (n3_bundle_section(bytes, len, N3_TAG_FRONT, &payload, &payload_len) != N3_OK || payload_len < N3_FRONT_HEADER_BYTES) {
         return;
     }
     at = (size_t)(payload - bytes);
@@ -226,10 +222,9 @@ static void test_forged_fronts_are_refused_or_run_safely(const uint8_t *original
 {
     int k, t, opened = 0, refused = 0;
     for (k = 0; k < BUNDLE_MUTATIONS; k++) {
-        uint32_t distance = 0;
         int status;
         memcpy(mutated, original, original_len);
-        forge_front(mutated, original_len, (next() & 1) ? N3_TAG_FRONT : N3_TAG_SHADOW);
+        forge_front(mutated, original_len);
         status = n3_node_open(&node, mutated, original_len, &n3_standard_plugins);
         CHECK(status == N3_OK || is_error(status));
         if (status != N3_OK) {
@@ -237,13 +232,11 @@ static void test_forged_fronts_are_refused_or_run_safely(const uint8_t *original
             continue;
         }
         opened++;
-        n3_node_start(&node, &state); /* its first tick checks the canaries through the front, and may roll back */
+        n3_node_start(&node, &state);
         for (t = 0; t < 3; t++) {
             status = step(inputs[(k + t) % TICKS], NULL, NULL, 0);
             CHECK(status == N3_OK || is_error(status));
         }
-        status = n3_canary_measure(&node, 1, 0, 1, scratch, sizeof scratch, &distance); /* and through the shadow */
-        CHECK(status == N3_OK || is_error(status));
     }
     CHECK(opened > 0 && refused > 0); /* both the plug-in's refusals and its kernels were reached */
 }

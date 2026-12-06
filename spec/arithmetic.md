@@ -53,15 +53,14 @@ depends on which plug-in a node runs.
 ## 4. The front's units at the boundary
 
 At every step n³ checks that each unit u lies in [0, largest] for its port (section 5). A step whose front breaks it
-fails: the node's step returns an error and leaves the node's state as step 0 left it (section 16), the front's own
-state included (`front.md`, 6), and a canary measurement through that front fails the same way. A conforming plug-in
-never breaks it.
+fails: the node's step returns an error and leaves the node's state as the tick found it (section 16), the front's
+own state included (`front.md`, 6). A conforming plug-in never breaks it.
 
 ## 5. Ports
 
 A front **declares its ports** (`front.md`, 2): for each port, in ascending port id (`protocol.md`, 2), its units and
 the largest value a unit can take, at most 2³¹ − 1. Everything after the front uses the units and nothing else of it:
-the codes (6), the node's standardised message (9), the head (10), the checks (12-14) and the messages. A bundle's
+the codes (6), the node's standardised message (9), the checks (12-13) and the messages. A bundle's
 PORTS section lists the front's ports, with the same ids and units.
 
 ## 6. From a port value to its v0 code
@@ -148,46 +147,14 @@ contract with devices, but two exports of the same model must agree too).
 A node derives its own table from the calibration it publishes (section 7b) and standardises its own codes with
 the rule of section 7. Below, `z` is that vector, in 1/64 of a unit's spread.
 
-## 10. Head, probabilities and confidence
-
-The head reads the units u of one port: the port its bundle names (`bundle.md`, HEAD), or the front's first port.
-Its units d are that port's.
-
-A node without a head (`bundle.md`, 5) has no class: its class is 255 and its confidence 0 wherever they appear. Its
-send policy sends on change alone (section 11), and it keeps no canaries (section 14), whose drift is read through
-the head.
-
-```
-logit[c] = bias[c] + Σ over units j of weight[j][c] × u[j]        (int32; weights int8, bias int32)
-class    = the lowest c with the largest logit
-```
-
-A runtime rejects a bundle in which a logit could leave int32: `|bias[c]| + units × largest × 128 ≤ 2^31 − 1`, with
-`largest` the port's largest unit value (section 5).
-
-Probabilities use a fixed table `EXP[t] = floor(65535 × exp(−t / 16) + 0.5)` for t = 0…255 (the same 256 numbers in
-every implementation: `python/n3/head.py`, `runtime/n3/src/n3_exp_table.h`). With the head's `prob_mult` (uint16) and
-`prob_shift` (1–31):
-
-```
-t[c]       = min(255, ((largest logit − logit[c]) × prob_mult + 2^(prob_shift − 1)) >> prob_shift)    (64-bit)
-e[c]       = EXP[t[c]];   total = Σ e[c]
-p[c]       = (e[c] × 255 + total / 2) / total                       (integer division; a probability in 1/255)
-confidence = ((65535 − e2) × 255 + total / 2) / total               (e2: the largest e[c] apart from one largest)
-```
-
-Export: with W, b the float head on real port values and s the real value of one unit, `scale = max|W × s| / 127`,
-`weight = round(W × s / scale)`, `bias = round(b / scale)`; `prob_mult / 2^prob_shift ≈ 16 × scale` with the
-largest shift for which prob_mult fits uint16.
-
 ## 11. Send policy
 
 `T = round(θ² × units × 4096)` is exported (θ = 0.85 by default). At each tick:
 
 ```
 first tick:                               send
-D = Σ (z[j] − z_sent[j])²   (int32);     send if D > T or class ≠ class_sent (a node without a head: D > T)
-on send:                                  z_sent = z; class_sent = class
+D = Σ (z[j] − z_sent[j])²   (int32);     send if D > T
+on send:                                  z_sent = z
 ```
 
 A tick without a ports message is a silent tick; heartbeats are the device's (section 16c).
@@ -298,51 +265,6 @@ as such in the bundle (`bundle.md`, section 11: the number of preset levels).
 
 Note: the experiments let a streak begin during calibration; here it begins when calibration ends.
 
-## 14. Canaries and rollback
-
-A node keeps n canaries with the probabilities p (section 10) its head gave them when they were recorded. A canary is
-L inputs (`bundle.md`, 12): for a front with state (`front.md`, 6) they run in order from a fresh state of their own in
-the scratch, and p is what the head gives after the last; for a front with none, L = 1.
-
-```
-D     = Σ over canaries and classes of |p_now − p_recorded|
-drift = min(255, (D + n) / (2 × n))               (mean total-variation distance in 1/255)
-```
-
-The canary alarm is set when `drift > threshold` (26 = 0.103 × 255, E1c, **fitted on the float pipeline**).
-
-**A failed check rolls back:** when the alarm is set and the node has a shadow front it is not already running, it
-switches to it at once (the alarm stays set until the next check, so the node card shows what happened).
-
-**When the node checks** (each check costs L front runs per canary):
-- at the start of its first tick: a newly installed front (a new front always arrives in a new bundle, with the front
-  it replaces as its shadow) or a reboot is checked before it is used;
-- at the start of the tick after its peer-deviation or cross-modal alarm fired: the network notices a damaged front
-  before the node's own scores do (E3, step 5);
-- on request (`check`, for example a supervisor's timer, for damage that nothing else shows).
-
-The novelty alarm does not trigger a check: it watches the node's input, not its front.
-
-**Measurement and decision.** A check has two parts, so its cost can be placed where the device has time for it:
-- the **measurement**: the part of D over canaries `first` to `first + count − 1`, through a given front (the live or
-  the shadow front). It reads only the bundle and its own scratch (the front's scratch and, for a front with state,
-  two state buffers), so any task or CPU core may run it while the node keeps ticking (section 16d);
-- the **decision**: drift from the whole D, the alarm and the rollback. It changes the node's state and costs no front
-  run. It applies only if the front that was measured is still the node's active front; otherwise the check starts
-  over (the measurement no longer describes the front in use).
-
-**Spreading a check over ticks.** The device may give a node a canary budget b: canaries per tick, 0 (the default)
-meaning all of them. With b > 0, a due check runs b canaries at the start of each tick (step 0), adding to D, and
-decides in the tick that runs the last one; until then the node runs its current front. A check requested while one is
-under way continues it; `check` itself always runs every canary at once, and answers a check that was due. The cost: a new front runs ⌈n / b⌉ − 1 ticks before it is verified. A device avoids that for
-the check at start by running `check` before its first tick, outside the tick's deadline (section 16d). The budget is
-the device's choice, from its measured tick time (ESP32-S3, portable kernels: a tick 14 ms median, a canary 12 ms),
-not a bundle setting: the same bundle runs on boards of different speeds.
-
-**Rollback** switches the node to its shadow front. The real value of a node's units is fixed for its life: a front
-installed in place of another is exported with the unit scales of the front it replaces (for conv, its activation
-scales), so port units, calibration and heads keep their meaning and rollback restores the node exactly.
-
 ## 15. Liveness *(experimental)*
 
 Time is in milliseconds, uint32, wrapping; `elapsed = now − last heard` in wrapping arithmetic. Any message from a
@@ -382,19 +304,18 @@ s for a microphone between utterances) made one quiet neighbour of a dead node l
 
 ## 16. The node's tick
 
-In this order: (0) a canary check, when one is due (section 14). (1) The tick counter t (from 0) gives the trace id
-`t mod 65536`; uptime becomes t + 1.
-(2) Front (its units checked, section 4; a front's state after the step kept only when they pass, `front.md`, 6),
-codes, z; the input check (section 12b). (3) Head, if the node has one. (4) Novelty; its alarm
-takes the value **only on ticks where (6) sends a ports message** (the send decision depends only on z, the class and the policy's state, so it can
-be taken first). (5) Listening: the messages heard this tick update the kept peer messages (section 12); peer
-deviation (on ticks with a ports message) and cross-modal distance with their alarms, when they have a value. Muted
-(quarantined) senders are left out of both. (6) The send policy: a ports message or nothing; the node's sequence
-number counts its transmissions (ports messages and calibration fragments) and `messages sent` counts ports messages.
-The node card shows the state after (5); the device carries it in its heartbeat (section 16c). (7) `z_prev = z`.
+In this order: (1) The tick counter t (from 0) gives the trace id `t mod 65536`; uptime becomes t + 1. (2) Front (its
+units checked, section 4; a front's state after the step kept only when they pass, `front.md`, 6), codes, z; the input
+check (section 12b). (3) Novelty; its alarm takes the value **only on ticks where (5) sends a ports message** (the send
+decision depends only on z and the policy's state, so it can be taken first). (4) Listening: the messages heard this
+tick update the kept peer messages (section 12); peer deviation (on ticks with a ports message) and cross-modal
+distance with their alarms, when they have a value. Muted (quarantined) senders are left out of both. (5) The send
+policy: a ports message or nothing; the node's sequence number counts its transmissions (ports messages and
+calibration fragments) and `messages sent` counts ports messages. The node card shows the state after (4); the device
+carries it in its heartbeat (section 16c). (6) `z_prev = z`.
 
-A node decides only for itself (its head) and sends no heartbeat of its own: deciding for the network is a
-reader's job (section 16b), keeping time the device's (section 16c).
+A node decides nothing and sends no heartbeat of its own: deciding is a reader's job (section 16b), keeping time
+the device's (section 16c).
 
 Why novelty only on transmissions: a scene lasts several ticks, so values taken every tick are near copies of each
 other; the alarm would learn too small a spread and fire on ordinary scene changes. A ports message marks a real
@@ -467,11 +388,9 @@ heartbeat also tells listeners which senders share a device: a correlated failur
 ## 16d. Timing and ownership
 
 **The tick length is the device's, from measurement.** A tick must fit its worst case: every hosted node's and
-reader's tick, the radio's work and, where it runs inside the tick, a canary check (or the canary budget's share
-of it). The tick length is therefore set per device from the worst-case tick measured on its board with its bundles,
+reader's tick, the night's work and the radio's. The tick length is therefore set per device from the worst-case tick measured on its board with its bundles,
 with a margin, not taken as a constant; the application's reaction time then decides which fronts a board can run.
-First measurement (ESP32-S3 at 240 MHz, portable kernels, the node of `node_v1`): 13.8 ms median, 76 ms worst
-(a full canary check in the tick), so 100 ms holds one such node with 24 ms to spare and the full check in place.
+First measurement (ESP32-S3 at 240 MHz, portable kernels, the conv node of `node_v1`): 13.8 ms median per tick.
 
 **Missed ticks (firm real time).** A tick that cannot start by its deadline is skipped, not queued: a late result is
 worth nothing, and a queue would make every later tick late too. The device tells its Rhythm Machine how many ticks
@@ -489,7 +408,7 @@ separate:
   the task that calls them. Ownership may move from task to task between calls; two tasks never call into the same
   state at once. Calls on different states are independent.
 
-Other tasks reach a state through its owner: by message (the canary measurement's result, a new bundle), or by a
+Other tasks reach a state through its owner: by message (a new bundle), or by a
 copy (a node card). An application that must share a state guards it itself (a mutex); the runtime takes no locks,
 so a tick never waits for a task of lower priority. A Rust binding enforces the rule at compile time (a step takes
 the state mutably; a state may move between threads but not be shared); in C it is a contract, which a port layer
@@ -774,7 +693,7 @@ enough, a few writes a day.
 
 ## 17. Not yet specified
 
-Several heads per node, the compact projected message. Calibration updates at listening nodes and readers. A liveness rule for devices (all of a device's senders
+The compact projected message. Calibration updates at listening nodes and readers. A liveness rule for devices (all of a device's senders
 silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the trace id), so
 a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared time base
 when one is available, waits until the hardware milestone has measured real clock skew and radio delay.

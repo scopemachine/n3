@@ -60,14 +60,6 @@ static void run(const char *where, const uint8_t *bundle, size_t len, const gold
            us(cycles[n * 999 / 1000]), us(worst), worst_tick % GOLDEN_TICKS);
 }
 
-static void time_canaries(void)
-{
-    golden_restart(&node, &runner);
-    const esp_cpu_cycle_count_t started = esp_cpu_get_cycle_count();
-    const int drift = n3_node_check_canaries(&node, &runner.state, runner.scratch, sizeof runner.scratch);
-    printf("n3-bench: canary check: %lu us (drift %d)\n", us((uint32_t)(esp_cpu_get_cycle_count() - started)), drift);
-}
-
 void app_main(void)
 {
     golden_t g;
@@ -90,8 +82,6 @@ void app_main(void)
     printf("n3-bench: node state %u bytes, internal RAM free %u bytes\n", (unsigned)sizeof runner.state,
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     run("bundle in flash", mapped, g.bundle_len, &g, cycles);
-    time_canaries();
     run("bundle in RAM", (const uint8_t *)bundle_copy, g.bundle_len, &g, cycles);
-    time_canaries();
     printf("n3-bench: done\n");
 }

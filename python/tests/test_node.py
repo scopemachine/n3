@@ -35,7 +35,7 @@ def test_messages_carry_the_codes_in_138_bytes_with_running_sequence_numbers():
     codes = node_codes(node, experience[:3])
     for k, data in enumerate(messages):
         header, ports = parse_message(data)
-        assert len(data) == 138 and header == Header(4, SENDER_NODE, (65535 + k) % 65536, 0, KIND_PORTS, 7 + k)
+        assert len(data) == 138 and header == Header(4, SENDER_NODE, (65535 + k) % 65536, KIND_PORTS, 7 + k)
         assert np.array_equal(np.concatenate([ports[PORT_COLUMNAR], ports[PORT_WIDE]]), codes[k])
 
 

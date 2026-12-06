@@ -1,4 +1,4 @@
-"""The send policy: on change or surprise (spec/arithmetic.md, section 11). Default θ = 0.85 (E2b, float pipeline)."""
+"""The send policy: on change (spec/arithmetic.md, section 11). Default θ = 0.85 (E2b, float pipeline)."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -17,7 +17,6 @@ class Policy:
     period_tenths: int
     change_threshold: int
     front_version: int = 1
-    shadow_version: int = 0
     stuck_ticks: int = 0                # identical input ticks that mean stuck; 0: heartbeat_ticks (arithmetic.md, 12b)
     rest_low: int = 255                 # the input bytes at which the sensor rests; none when rest_low > rest_high
     rest_high: int = 0

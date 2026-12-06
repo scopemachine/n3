@@ -11,7 +11,7 @@ import pytest
 
 from n3 import _native, front, runtime
 from n3.conformance import check_vectors
-from n3.front import (Declarations, FrontError, FrontPort, Unsupported, make_front, open_front, port_units,
+from n3.front import (Declarations, FrontError, FrontPort, Unsupported, make_front, open_front,
                       register, run_front, start_front, step_front, write_vectors)
 
 OUTSIDE = Path(__file__).resolve().parent / "outside" / "n3_echo.c"
@@ -115,15 +115,6 @@ def test_a_unit_outside_its_declared_range_is_an_error_not_a_crash():
     with pytest.raises(FrontError, match="liar"):
         run_front(f, np.full((1, 2, 3), 200, np.uint8))                          # 201 is not
     assert issubclass(FrontError, ValueError)
-
-
-def test_port_units_picks_a_port_by_id_and_0_means_the_first():
-    f = open_front("split", 1, bytes([2, 3, 255]))
-    units = run_front(f, images(3))
-    assert port_units(f, units, 0) is units[0] and port_units(f, units, 1) is units[0]
-    assert port_units(f, units, 2) is units[1]
-    with pytest.raises(ValueError, match="port"):
-        port_units(f, units, 7)
 
 
 def test_a_front_made_from_parameters_is_the_one_its_blob_opens():

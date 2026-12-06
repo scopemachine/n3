@@ -60,7 +60,7 @@ int n3_calibration_build(const n3_calibration_t *calibration, const n3_header_t 
     out[1] = header->node_type;
     out[2] = (uint8_t)(header->sequence & 0xFF);
     out[3] = (uint8_t)(header->sequence >> 8);
-    out[4] = header->confidence;
+    out[4] = 0;
     out[5] = N3_KIND_CALIBRATION;
     out[6] = (uint8_t)(header->trace_id & 0xFF);
     out[7] = (uint8_t)(header->trace_id >> 8);

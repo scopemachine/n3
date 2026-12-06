@@ -6,13 +6,13 @@ import numpy as np
 
 from n3.quant import fixed_point_u16
 
-SENDER_NODE, SENDER_DEVICE, SENDER_READER = 1, 4, 5           # sender types (protocol.md, section 2); 2 and 3 retired
+SENDER_NODE, SENDER_DEVICE, SENDER_READER = 1, 4, 5           # sender types (protocol.md, section 2)
 KIND_PORTS, KIND_HEARTBEAT, KIND_CALIBRATION, KIND_PROJECTED, KIND_DECISION = 1, 2, 3, 4, 5
 RESERVED, EXTENSION = 0, 255
 PORT_IDS = range(1, EXTENSION)                                # a port's id is its front's (front.md, section 2)
 CODE_MAX = 15
 SECTION_BYTES = 2
-_HEADER = struct.Struct("<BBHBBH")
+_HEADER = struct.Struct("<BBHxBH")       # byte 4 reserved, 0 (protocol.md, 1)
 RADIO_FRAME_BYTES = 250          # one radio frame (ESP-NOW): the longest message a node keeps
 HEADER_BYTES = _HEADER.size
 _SPREAD_FLOOR = 0.01
@@ -103,12 +103,11 @@ class Header:
     sender_id: int
     node_type: int          # the sender type: a node, a device or a reader
     sequence: int
-    confidence: int
     kind: int
     trace_id: int
 
     def pack(self):
-        return _HEADER.pack(self.sender_id, self.node_type, self.sequence, self.confidence, self.kind, self.trace_id)
+        return _HEADER.pack(self.sender_id, self.node_type, self.sequence, self.kind, self.trace_id)
 
     @classmethod
     def unpack(cls, data):
@@ -124,8 +123,7 @@ def message_size(port_counts):
 
 def build_message(header, sections):
     """sections: [(port id, codes (d,))]; they are sent in ascending port id."""
-    out = bytearray(_HEADER.pack(header.sender_id, header.node_type, header.sequence, header.confidence,
-                                 header.kind, header.trace_id))
+    out = bytearray(header.pack())
     for port_id, codes in sorted(sections, key=lambda s: s[0]):
         codes = np.asarray(codes)
         if codes.ndim != 1 or not 1 <= len(codes) <= 255:

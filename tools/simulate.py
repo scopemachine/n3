@@ -43,10 +43,9 @@ import data
 from make_vectors import EXPERIENCE, NODE_ALARM, PAIRS, second_view, to_u8
 from n3.alarm import fit_level
 from n3.alarm import AlarmParams
-from n3.front import run_front
 from n3.plugins.conv import export_node
 from n3.message import KIND_HEARTBEAT, SENDER_NODE
-from n3.node import assemble_node, node_codes, real_values
+from n3.node import assemble_node, node_codes
 from n3.monitor import novelty, project, squared_distance
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, DEFAULT_THETA, ResolverPolicy
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table, standardise
@@ -89,12 +88,6 @@ def views(scenes_u8, rng):
     return np.stack([second_view(scenes_u8, rng, VIEW_NOISE) for _ in CAMERAS], 1)
 
 
-def sound_head(sound_node, clips, digits):
-    """A digits head for the microphone, fitted on its own real columnar values (host side, like any head)."""
-    columnar = real_values(sound_node, run_front(sound_node.front, clips))[0]
-    return fit_readout(columnar * 64, digits, 10)
-
-
 def preset(parts, which, scores):
     """The node's alarm `which` with the level a device would reach on these scores (calibrated in place)."""
     params = parts.alarms[which]
@@ -122,21 +115,19 @@ def build(img, snd, rng, tuning):
     def clips_for(digits, pool_mask):
         return clips[[rng.choice(np.flatnonzero(pool_mask & (clip_digit == d))) for d in digits]]
 
-    trunk, head = data.imagery_core()
     experience = img["digits_X"][:EXPERIENCE]
-    camera = export_node(trunk, experience)
+    camera = export_node(data.imagery_core()[0], experience)
     microphone = export_node(data.sound_core(), clips[~held_out])
     pairs, pair_digits = img["digits_X"][-PAIRS:], img["digits_y"][-PAIRS:]
     policy = dict(theta=tuning.theta, heartbeat_ticks=tuning.heartbeat_ticks, period_tenths=tuning.period_tenths)
-    first = assemble_node(camera, experience, head, CAMERAS[0], SENDER_NODE, **policy,
+    first = assemble_node(camera, experience, CAMERAS[0], SENDER_NODE, **policy,
                           peers=[(c, camera) for c in CAMERAS[1:]], peer_views=views(experience, rng)[:, 1:],
                           partner=(MICROPHONE, microphone, pairs, clips_for(pair_digits, ~held_out)), alarm=tuning.alarm,
                           preset_peer_levels=True)
     unseen = slice(EXPERIENCE + TRAIN, EXPERIENCE + TRAIN + PRESET)
     unseen_clips = clips_for(img["digits_y"][unseen], held_out)
     first = preset_in_place(first, camera, microphone, views(img["digits_X"][unseen], rng)[:, 0], unseen_clips)
-    sound = assemble_node(microphone, clips[~held_out], sound_head(microphone, clips[~held_out], clip_digit[~held_out]),
-                          MICROPHONE, SENDER_NODE, alarm=tuning.alarm, **policy)
+    sound = assemble_node(microphone, clips[~held_out], MICROPHONE, SENDER_NODE, alarm=tuning.alarm, **policy)
     sound = preset_in_place(sound, microphone, None, unseen_clips, None)
     receiver = fit_receiver(img, camera, microphone, clips_for, held_out, rng)
     members = [Member(f"câmera {c}", first if c == CAMERAS[0] else same_kind(first, c), LINK[c], POSITION[c],

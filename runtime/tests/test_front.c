@@ -103,7 +103,7 @@ static void test_conv_opens_node_v1_and_declares_its_ports(void)
     n3_front_t front;
     const n3_front_declared_t *d = &front.declared;
 
-    CHECK(n3_front_open(&front, &n3_standard_plugins, bundle, bundle_len, N3_TAG_FRONT) == N3_OK);
+    CHECK(n3_front_open(&front, &n3_standard_plugins, bundle, bundle_len) == N3_OK);
     CHECK(front.plugin == &n3_graph_plugin && front.units == 252);
     CHECK(memcmp(front.digest, bundle + DIGEST_AT, N3_DIGEST_BYTES) == 0); /* its identity, with name and version */
     CHECK(d->in_h == 14 && d->in_w == 14 && d->in_c == 1 && d->n_ports == 2);
@@ -112,7 +112,6 @@ static void test_conv_opens_node_v1_and_declares_its_ports(void)
     CHECK(d->scratch_bytes == 2964 && /* the builder's first fit, pooling and wide-field sums included in the cost */
           d->cost == 14 * 14 * 12 * 9 + 7 * 7 * 24 * 9 * 12 + 14 * 14 * 12 + 14 * 14 * 12 + 7 * 7 * 24 + 7 * 7 * 24 +
           36);
-    CHECK(n3_front_open(&front, &n3_standard_plugins, bundle, bundle_len, N3_TAG_SHADOW) == N3_OK);
 }
 
 static void test_a_plugin_the_runtime_does_not_offer_is_unsupported(void)
@@ -121,10 +120,10 @@ static void test_a_plugin_the_runtime_does_not_offer_is_unsupported(void)
     const n3_plugins_t none = {NULL, 0}, wrong = {others, 1};
     n3_front_t front;
 
-    CHECK(n3_front_open(&front, &none, bundle, bundle_len, N3_TAG_FRONT) == N3_ERR_UNSUPPORTED);
-    CHECK(n3_front_open(&front, &wrong, bundle, bundle_len, N3_TAG_FRONT) == N3_ERR_UNSUPPORTED);
-    CHECK(n3_front_open(&front, NULL, bundle, bundle_len, N3_TAG_FRONT) == N3_ERR_ARGUMENT);
-    CHECK(n3_front_open(NULL, &n3_standard_plugins, bundle, bundle_len, N3_TAG_FRONT) == N3_ERR_ARGUMENT);
+    CHECK(n3_front_open(&front, &none, bundle, bundle_len) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_front_open(&front, &wrong, bundle, bundle_len) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_front_open(&front, NULL, bundle, bundle_len) == N3_ERR_ARGUMENT);
+    CHECK(n3_front_open(NULL, &n3_standard_plugins, bundle, bundle_len) == N3_ERR_ARGUMENT);
 }
 
 static void put32(uint8_t *at, uint32_t value)
@@ -145,7 +144,7 @@ static int open_changed_in(const uint8_t *source, size_t len, size_t at, uint32_
     } else {
         copy[at] = (uint8_t)value;
     }
-    return n3_front_open(&front, &n3_standard_plugins, copy, len, N3_TAG_FRONT);
+    return n3_front_open(&front, &n3_standard_plugins, copy, len);
 }
 
 static int open_changed(size_t at, uint32_t value, int wide)
@@ -207,7 +206,7 @@ static void test_a_step_fills_every_port_within_its_range(void)
     uint16_t j;
     int ok = 1;
 
-    CHECK(n3_front_open(&front, &n3_standard_plugins, bundle, bundle_len, N3_TAG_FRONT) == N3_OK);
+    CHECK(n3_front_open(&front, &n3_standard_plugins, bundle, bundle_len) == N3_OK);
     CHECK(n3_front_run(&front, inputs[0], scratch, front.declared.scratch_bytes - 1, NULL, NULL, units) == N3_ERR_BUFFER);
     CHECK(n3_front_run(&front, inputs[0], scratch, front.declared.scratch_bytes, NULL, NULL, units) == N3_OK);
     CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, again) == N3_OK);
@@ -225,14 +224,14 @@ static void test_a_unit_outside_its_range_fails_the_step_not_the_runtime(void)
     const n3_plugins_t with_liar = {lying, 1}, with_failing = {broken, 1};
     n3_front_t front;
 
-    CHECK(n3_front_open(&front, &with_liar, bundle, bundle_len, N3_TAG_FRONT) == N3_OK);
+    CHECK(n3_front_open(&front, &with_liar, bundle, bundle_len) == N3_OK);
     lie = 255;
     CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, units) == N3_OK); /* the largest value is allowed */
     lie = 256;
     CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, units) == N3_ERR_FRONT);
     lie = -1;
     CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, units) == N3_ERR_FRONT);
-    CHECK(n3_front_open(&front, &with_failing, bundle, bundle_len, N3_TAG_FRONT) == N3_OK);
+    CHECK(n3_front_open(&front, &with_failing, bundle, bundle_len) == N3_OK);
     CHECK(n3_front_run(&front, inputs[0], scratch, sizeof scratch, NULL, NULL, units) == N3_ERR_FRONT);
 }
 
@@ -245,18 +244,15 @@ static size_t section_at(const uint8_t *bytes, uint16_t tag)
     return (size_t)(payload - bytes);
 }
 
-/* The node bundle in `copy` with its two ports renamed, in the FRONT and SHADOW headers and in PORTS. */
+/* The node bundle in `copy` with its two ports renamed, in the FRONT header and in PORTS. */
 static void rename_ports(uint8_t first, uint8_t second)
 {
-    const uint16_t fronts[] = {N3_TAG_FRONT, N3_TAG_SHADOW};
-    size_t at, k;
+    size_t at;
 
     memcpy(copy, bundle, bundle_len);
-    for (k = 0; k < 2; k++) {
-        at = section_at(copy, fronts[k]) + N3_FRONT_HEADER_BYTES;
-        copy[at] = first;
-        copy[at + N3_FRONT_PORT_BYTES] = second;
-    }
+    at = section_at(copy, N3_TAG_FRONT) + N3_FRONT_HEADER_BYTES;
+    copy[at] = first;
+    copy[at + N3_FRONT_PORT_BYTES] = second;
     at = section_at(copy, N3_TAG_PORTS) + 4; /* past the count: the first port, then its segments of 8 bytes */
     copy[at] = first;
     copy[at + 4u + 8u * copy[at + 1]] = second;
@@ -300,7 +296,7 @@ static void test_a_node_sends_the_port_ids_its_front_declares(void)
     CHECK(n3_node_open(&node, copy, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
 }
 
-/* front.md, 4: a failed step changes nothing but the flag, which stays while that front is in use. */
+/* front.md, 4: a failed step changes nothing but the flag, which stays until the node changes front. */
 static void test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_front(void)
 {
     static const n3_front_plugin_t *const set[] = {&flaky};
@@ -308,28 +304,17 @@ static void test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_fro
     uint32_t ticks;
 
     breaking = 0;
-    CHECK(n3_node_open(&node, bundle, bundle_len, &offered) == N3_OK && node.has_shadow);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &offered) == N3_OK);
     n3_node_start(&node, &state);
-    breaking = 1;
-    CHECK(n3_node_check_canaries(&node, &state, scratch, sizeof scratch) == N3_ERR_FRONT); /* on a canary */
-    CHECK((card_flags() & (N3_FLAG_FRONT | N3_FLAG_SHADOW)) == N3_FLAG_FRONT);
-    CHECK(n3_node_rollback(&node, &state) == N3_OK);
-    CHECK((card_flags() & (N3_FLAG_FRONT | N3_FLAG_SHADOW)) == N3_FLAG_SHADOW); /* another front: not flagged */
-    breaking = 0;
-    CHECK(tick(0) == N3_OK && (card_flags() & N3_FLAG_FRONT) == 0); /* the due check passes on the shadow */
+    CHECK(tick(0) == N3_OK && (card_flags() & N3_FLAG_FRONT) == 0);
     breaking = 1;
     ticks = state.counters.ticks;
     CHECK(tick(1) == N3_ERR_FRONT && state.counters.ticks == ticks); /* the tick did not happen */
     CHECK(card_flags() & N3_FLAG_FRONT);
     breaking = 0;
-    CHECK(tick(2) == N3_OK && (card_flags() & N3_FLAG_FRONT)); /* the front in use broke its contract once */
-    CHECK(n3_node_rollback(&node, &state) == N3_OK && (card_flags() & N3_FLAG_FRONT)); /* already on it: same front */
+    CHECK(tick(2) == N3_OK && (card_flags() & N3_FLAG_FRONT)); /* the front broke its contract once */
     n3_node_start(&node, &state);
-    CHECK((card_flags() & N3_FLAG_FRONT) == 0);
-    CHECK(n3_node_canary_budget(&node, &state, 1) == N3_OK);
-    breaking = 1;
-    CHECK(tick(0) == N3_ERR_FRONT && (card_flags() & N3_FLAG_FRONT)); /* in a check spread over ticks */
-    breaking = 0;
+    CHECK((card_flags() & N3_FLAG_FRONT) == 0); /* a restart */
 }
 
 /* front.md, 6: a graph that keeps a state lives in buffers its caller holds; a step reads one and writes the other. */
@@ -339,7 +324,7 @@ static void test_a_front_that_keeps_a_state_steps_from_one_buffer_into_another(v
     const uint8_t dark = 40, bright = 200;
     n3_front_t front;
 
-    CHECK(n3_front_open(&front, &n3_standard_plugins, state_bundle, state_bundle_len, N3_TAG_FRONT) == N3_OK);
+    CHECK(n3_front_open(&front, &n3_standard_plugins, state_bundle, state_bundle_len) == N3_OK);
     CHECK(front.plugin == &n3_graph_plugin && front.declared.state_bytes == 24 && front.units == 8);
     memset(before, 0xAB, sizeof before);
     CHECK(n3_front_start(&front, before, 23) == N3_ERR_BUFFER);
@@ -364,7 +349,7 @@ static void test_a_state_the_header_and_the_runtime_disagree_on_is_refused(void)
     CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 72, 0, 1) == N3_ERR_BUNDLE);
     CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 72, N3_MAX_FRONT_STATE + 1, 1) ==
           N3_ERR_UNSUPPORTED);
-    CHECK(n3_front_open(&front, &without_start, state_bundle, state_bundle_len, N3_TAG_FRONT) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_front_open(&front, &without_start, state_bundle, state_bundle_len) == N3_ERR_UNSUPPORTED);
 }
 
 int main(int argc, char **argv)

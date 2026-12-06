@@ -34,13 +34,17 @@ Small, and mostly with no output changed.
   `arithmetic.md` 16b), its RESOLVER section and the `resolver_v1` set, whose data keys keep their spelling.
   light-habit's `tools/test_build_node.py` imports `resolver_from_bundle`: rename it to `reader_from_bundle` when its
   n³ pin moves.
-- **Heads and canaries on nodes: retired with the old build path** (the owner's call). Nodes built by the engine carry
-  neither (decision 48). What goes: the HEAD, CANARIES and SHADOW parts of a node bundle, the canary check, the
-  rollback and recalibration, card flags 3 and 4, a node's own class as a reason to send, `n3.head` and
-  `n3.maintain`, and the old build path that fits them. What changes with them: `node_v1`, `node_state_v1` and
-  `slice_v1` regenerated, the simulation's scenario (its peer-deviation alarm no longer leads to a canary check and a
-  rollback), the protocol's card, the robustness rules. Spec first, with a decision that records what returns with
-  growth (architecture 7.2, 7.3: the guard, its canaries recording codes). Not started.
+- **Heads, canaries and the shadow on nodes: removed** (done, the owner's call, decision 58; a change of outputs).
+  Nodes built by the engine carried neither (decision 48); now nothing does. Gone: the HEAD, CANARIES and SHADOW
+  parts of a node bundle, a node's class and confidence, the canary check and rollback, `n3.head` and `n3.maintain`,
+  and the old build path that fitted them. `node_v1`, `node_state_v1` and `resolver_v1` regenerated, the node report
+  and the op codes of the sets changed with them. **Found on the way:** the simulation's covered camera was seen
+  only because its head's class flickered on the dark noise and made it send; on change alone it falls almost
+  silent and its peer alarm and quarantine no longer come; with fewer sends from every camera, their cross-modal
+  alarm on the wrong sound does not fire either. A node's checks see a sensor only when it sends: a sensor that goes
+  quiet is left to liveness, the stuck rule and health. Whether that is enough, or the scenario should change, is
+  open. light-habit, when its n³ pin moves: `tools/test_build_node.py` reads `parts.canaries`, `NO_CLASS` and a
+  report's `cls`, and `tools/night_report.py` names card flags 3 and 4.
 - **One design document** (done). `docs/diagrams.md` removed: it drifted from the code and repeated the spec.
   `docs/architecture.md` is the only design document, and its diagrams change in place as parts become spec.
 - **The scope of a node's own checks** (done, architecture 5.3 and 5.2): novelty and the alarms watch a node's sensor

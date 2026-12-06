@@ -100,7 +100,7 @@ static int read_header(n3_cursor_t *c, const uint8_t *f, n3_front_declared_t *he
     return declarations_hold(header) ? N3_OK : N3_ERR_BUNDLE;
 }
 
-int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len, uint16_t tag)
+int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len)
 {
     n3_cursor_t c;
     n3_front_declared_t header, declared;
@@ -114,7 +114,7 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
         return N3_ERR_ARGUMENT;
     }
     memset(front, 0, sizeof *front);
-    if ((status = n3_open_section(&c, bundle, len, tag)) != N3_OK) {
+    if ((status = n3_open_section(&c, bundle, len, N3_TAG_FRONT)) != N3_OK) {
         return status;
     }
     f = n3_take(&c, N3_FRONT_HEADER_BYTES, 4);

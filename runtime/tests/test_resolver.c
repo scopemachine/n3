@@ -12,7 +12,7 @@
 #define MAX_TICKS 600 /* a replayed set's largest sizes */
 #define MAX_SLOTS 4
 #define READOUT (N3_MAX_READER_WEIGHTS + N3_MAX_CLASSES)
-enum { OP_STEP, OP_MUTE = 3, OP_UNMUTE = 5, OP_WRONG = 6, OP_NIGHT = 7 };
+enum { OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT };
 
 static const char *const standard_sets[] = {SET, "reader_v1", "natural_v1"};
 static n3_natural_t natural;

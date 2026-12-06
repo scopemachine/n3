@@ -64,6 +64,12 @@ int n3_rhythm_tick(n3_rhythm_t *rhythm, n3_now_t *now)
     return N3_OK;
 }
 
+void n3_rhythm_resume(n3_rhythm_t *rhythm, uint32_t day, uint32_t nights)
+{
+    rhythm->day = day;
+    rhythm->nights = nights;
+}
+
 int n3_rhythm_transmitted(n3_rhythm_t *rhythm, uint8_t sender_id)
 {
     uint8_t k;

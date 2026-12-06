@@ -221,3 +221,32 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
 | `readers.bin` | uint8 | 1801 × 2 × 20 | Each reader's report of the tick, packed as in `resolver_v1` |
 | `heartbeat.bin` | uint8 | 1801 × 140 | The device's heartbeat at the tick, as a slot (length byte, bytes, zeros); length 0 when none was due |
 | `nights.bin` | int32 | 3 × 4 × 6 | Health's report each night, as in `health_v1` |
+
+## device_time_v1
+
+The device's time across skipped ticks and a restart (`arithmetic.md`, 16j and 16k): `device_v1`'s bundle, readings
+and presses for its first 1,801 ticks, then 1,799 more of new light with the lamp's sensor alive again, 3,600 ticks
+run in all. Before some ticks, in this order: the device **saves** what its readers learnt (16i) and its days (16k);
+it **restarts**, opened again from the bundle on the kept bytes it left (its natural readers' statistics, 16i), wired
+again, and given back the last saved bytes of both kinds; and
+ticks are **skipped** (`n3_device_missed`). Saves before ticks 601, 1201 and 1801 (after each night), 2000 and 3561;
+30 ticks skipped before tick 1900, within day 4; a restart before tick 2050 from the save before tick 2000, so the
+night comes 50 ticks later than it would have, then 20 ticks skipped (the time the device was off); 40 ticks skipped
+before tick 2980, across day 5's night, which runs at that tick. Six nights: the third names the lamp and mutes its
+two nodes; the fourth, its day's sums lost to the restart, scores no node yet keeps the lamp muted with its baseline;
+the fifth and sixth score it well, and the sixth hears it again. The first 1,801 ticks are `device_v1`'s.
+
+Given: `device.n3b`, `readings.bin`, `presses.bin`, `saves.bin`, `restarts.bin`, `skipped.bin`. Kind: `device_time`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `readings.bin` | int32 | 3600 × 2 | As in `device_v1` |
+| `presses.bin` | uint8 | 3600 × 2 | As in `device_v1` |
+| `saves.bin` | uint8 | 3600 | 1 when both kinds of bytes are saved before that tick |
+| `restarts.bin` | uint8 | 3600 | 1 when the device restarts before that tick, after any save, from the last saved bytes |
+| `skipped.bin` | uint32 | 3600 | The ticks skipped before that tick, after any restart |
+| `decisions.bin` | uint8 | 3600 × 2 | As in `device_v1` |
+| `acted.bin` | uint8 | 3600 × 2 | As in `device_v1`; a restarted device acts on its first decision again |
+| `readers.bin` | uint8 | 3600 × 2 × 20 | As in `device_v1`: their cards carry the device's t, counted again from the restart |
+| `nights.bin` | int32 | 6 × 4 × 6 | Health's report each night, as in `health_v1` |
+| `days.bin` | uint8 | 5 × 116 | The days saved at each save, as 16k lays them out |

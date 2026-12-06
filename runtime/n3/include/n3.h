@@ -597,6 +597,9 @@ typedef struct {
 
 /* Empty statistics for a natural reader (nothing when either is NULL or the reader is not natural). */
 void n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural);
+/* Whether kept statistics can be this reader's (arithmetic.md, 16i): N3_OK when they are of its shape and within what
+ * folds and resets give; N3_ERR_STATE otherwise, N3_ERR_MISSING for a reader that is not natural. */
+int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural);
 /* A correction to a natural reader: folds the last decision's input into class `right` and refits at once. Returns 1
  * when it changed the statistics (only a mistake does), 0 when not; N3_ERR_MISSING for a reader that is not natural,
  * N3_ERR_STATE for statistics n3_natural_start did not prepare for it, N3_ERR_ARGUMENT for a class it does not have.
@@ -733,18 +736,28 @@ typedef void (*n3_act_t)(void *context, uint8_t decision); /* an output's new de
 #define N3_DEVICE_SAVE_READER (4 * (N3_MAX_READER_WEIGHTS + N3_MAX_CLASSES + 2 * N3_MAX_READER_FEATURES) + 4)
 /* The most n3_device_save writes (arithmetic.md, 16i). */
 #define N3_DEVICE_SAVE_MAX (N3_DEVICE_SAVE_HEAD + N3_DEVICE_MAX_READERS * N3_DEVICE_SAVE_READER)
+#define N3_DEVICE_DAYS_HEAD (16 + N3_DEVICE_FINGERPRINT)
+#define N3_DEVICE_DAYS_NODE(nights) (16 + 4 * (nights)) /* a node's record, with its nights of commissioning */
+/* The most n3_device_save_days writes (arithmetic.md, 16k). */
+#define N3_DEVICE_DAYS_MAX (N3_DEVICE_DAYS_HEAD + N3_MAX_HEALTH_NODES * N3_DEVICE_DAYS_NODE(N3_MAX_COMMISSIONING))
 
-/* What a device keeps across nights (its kept bytes, decision 36): each natural reader's statistics, and a refit's work
- * area. The caller places it (PSRAM, flash-backed RAM); NULL for a device without natural readers. */
+/* What a device keeps across nights and restarts (its kept bytes, decision 36; arithmetic.md, 16i): its mark, their
+ * length and its bundle's fingerprint, set when it opens, and each natural reader's statistics; then a refit's work
+ * area. The caller places it (PSRAM, flash-backed RAM) and keeps its first N3_DEVICE_KEPT_BYTES bytes across restarts;
+ * NULL for a device without natural readers. */
 typedef struct {
-    n3_natural_work_t work;
+    uint32_t mark, size;
+    uint8_t fingerprint[N3_DEVICE_FINGERPRINT], reserved[4];
     n3_natural_t natural[N3_DEVICE_MAX_NATURAL];
+    n3_natural_work_t work; /* scratch: not kept */
 } n3_device_kept_t;
+#define N3_DEVICE_KEPT_BYTES offsetof(n3_device_kept_t, work)
 
 /* A device and its loop's state, opened from a device bundle that must outlive it. */
 typedef struct {
     uint32_t mark;
     uint8_t device_id, n_nodes, n_readers, n_inputs, n_outputs, n_feedback, commissioning, now;
+    uint8_t resumed; /* a bit per reader, in the device's order, whose kept statistics it took back when it opened */
     uint32_t tick_us, day_ticks;
     const uint8_t *names; /* the DEVICE section's inputs, outputs and feedback entries, in the bundle */
     n3_node_t nodes[N3_DEVICE_MAX_NODES];
@@ -817,6 +830,13 @@ int n3_device_save(const n3_device_t *device, uint8_t *out, size_t len, size_t *
 /* Takes saved bytes back, on a device opened from the same bundle: N3_ERR_BUNDLE for bytes of another bundle, another
  * version or another length, and then nothing changes. */
 int n3_device_restore(n3_device_t *device, const uint8_t *in, size_t len);
+/* The device's days as bytes to keep across restarts (arithmetic.md, 16k): the place in the day, the nights run and
+ * health's record; `out` and `len` as for n3_device_save (at most N3_DEVICE_DAYS_MAX). Save after each night and
+ * every so often between: what a restart loses is the time since. */
+int n3_device_save_days(const n3_device_t *device, uint8_t *out, size_t len, size_t *written);
+/* Takes them back: N3_ERR_BUNDLE for bytes of another bundle, version or shape, or with a field health cannot give,
+ * and then nothing changes. Health's mutes are taken up by the readers; the day's sums start empty. */
+int n3_device_restore_days(n3_device_t *device, const uint8_t *in, size_t len);
 /* One tick (arithmetic.md, 16h). N3_ERR_STATE while an input has no reading wired. */
 int n3_device_tick(n3_device_t *device, n3_device_report_t *report);
 /* n ticks were skipped (16d): 1 when a heartbeat is due at the next tick, else 0. */

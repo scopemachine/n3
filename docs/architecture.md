@@ -882,13 +882,18 @@ caller's:
 ```c
 static n3_device_t board;                           /* the states of every part, at fixed limits */
 static n3_device_kept_t kept;                       /* the natural readers' statistics: the device's kept bytes */
-n3_device_open(&board, board_n3b, board_n3b_len, &n3_standard_plugins, &kept);
+n3_device_open(&board, board_n3b, board_n3b_len, &n3_standard_plugins, &kept); /* takes back what `kept` holds */
+n3_device_restore(&board, learnt, learnt_len);      /* and what was saved: the readers' readouts, its days */
+n3_device_restore_days(&board, days, days_len);
 n3_device_input(&board, "light-window", read_window, NULL);      /* int32_t read(void *context) */
 n3_device_output(&board, "night-light", show_night_light, NULL); /* void act(void *context, uint8_t decision) */
 button_1 = n3_device_feedback(&board, "button-1");  /* a handle; n3_device_wrong(&board, button_1) from any task */
 n3_device_run(&board, log_tick, NULL);              /* ticks, heartbeats and nights on n³'s FreeRTOS port */
 ```
 
+Across a restart a firmware keeps the first `N3_DEVICE_KEPT_BYTES` of `kept` as they lie (memory that survives, or
+flash after a press) and the bytes `n3_device_save` and `n3_device_save_days` give (after a press, after a night and
+every so often); each is refused, or started empty, when it is not this bundle's (`spec/arithmetic.md`, 16i, 16k).
 Names are resolved once, when the firmware wires them; a tick takes the presses since the last one, runs the night
 when the day is over, reads each input once, samples it for each node, runs the parts in their order and calls each
 output on a change. `n3_device_tick(&board, &report)` runs one tick for a firmware that keeps its own loop, and the

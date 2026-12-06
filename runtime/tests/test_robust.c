@@ -395,6 +395,96 @@ static void test_damaged_device_bundles_are_refused_or_run_safely(void)
     CHECK(refused > 0 && opened > 0);
 }
 
+/* Damaged bytes of what a device keeps (arithmetic.md, 16i and 16k), as a flash could give them back: refused with
+ * nothing changed, or taken and ticked safely. */
+static void test_damaged_kept_bytes_are_refused_or_taken_safely(void)
+{
+    static const char *const names[] = {"light-window", "light-lamp"};
+    static uint8_t learnt[N3_DEVICE_SAVE_MAX], days[N3_DEVICE_DAYS_MAX], copy[N3_DEVICE_SAVE_MAX];
+    size_t learnt_len = 0, days_len = 0;
+    int k, t, taken = 0, refused = 0;
+
+    CHECK(n3_device_open(&device, device_bundle, device_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(n3_device_input(&device, names[0], read_constant, NULL) == N3_OK);
+    CHECK(n3_device_input(&device, names[1], read_constant, NULL) == N3_OK);
+    for (t = 0; t < 5; t++) {
+        (void)n3_device_wrong(&device, t & 1);
+        CHECK(n3_device_tick(&device, &device_report) == N3_OK);
+    }
+    CHECK(n3_device_save(&device, learnt, sizeof learnt, &learnt_len) == N3_OK);
+    CHECK(n3_device_save_days(&device, days, sizeof days, &days_len) == N3_OK);
+    for (k = 0; k < BUNDLE_MUTATIONS; k++) {
+        const int of_days = k & 1;
+        size_t len = of_days ? days_len : learnt_len;
+        int status;
+        memcpy(copy, of_days ? days : learnt, len);
+        mutate(copy, len);
+        if (next() % 8 == 0) {
+            len = next() % len;
+        }
+        status = of_days ? n3_device_restore_days(&device, copy, len) : n3_device_restore(&device, copy, len);
+        CHECK(status == N3_OK || is_error(status));
+        if (status != N3_OK) {
+            refused++;
+            continue;
+        }
+        taken++;
+        for (t = 0; t < 3; t++) {
+            status = n3_device_tick(&device, &device_report);
+            CHECK(status == N3_OK || is_error(status));
+        }
+    }
+    CHECK(refused > 0 && taken > 0);
+}
+
+/* A bound within [-bound, bound], or [0, bound] for a square's sum. */
+static int64_t within(int64_t bound, int square)
+{
+    const int64_t span = square ? bound + 1 : 2 * bound + 1;
+    const int64_t draw = (int64_t)((((uint64_t)next() << 32) | next()) % (uint64_t)span);
+    return square ? draw : draw - bound;
+}
+
+/* Kept statistics within the bounds 16i checks, yet the sums of no rows (arithmetic.md, 16f and 16i): taken back,
+ * then refitted at presses, safely (the sanitiser build checks every product). */
+static void test_kept_statistics_within_their_bounds_refit_safely(void)
+{
+    static const char *const names[] = {"light-window", "light-lamp"};
+    int k, t, taken = 0;
+    memset(&kept, 0, sizeof kept);
+    CHECK(n3_device_open(&device, device_bundle, device_len, &n3_standard_plugins, &kept) == N3_OK);
+    for (k = 0; k < BUNDLE_MUTATIONS / 10; k++) {
+        uint8_t r;
+        for (r = 0; r < N3_DEVICE_MAX_NATURAL; r++) {
+            n3_natural_t *s = &kept.natural[r];
+            uint8_t c;
+            uint16_t i, l;
+            s->counted = (uint8_t)(next() & 1u);
+            for (c = 0; c < s->n_classes; c++) {
+                const uint32_t n = next() % 4u == 0 ? next() % 0x80000000u : next() % 4u;
+                s->count[c] = n;
+                for (i = 0; i < s->d; i++) {
+                    s->sum[c][i] = within(512 * ((int64_t)n + 2), 0);
+                    for (l = i; l < s->d; l++) {
+                        s->gram[c][n3_pair(i, l, s->d)] = within(262144 * ((int64_t)n + 2), i == l);
+                    }
+                }
+            }
+        }
+        CHECK(n3_device_open(&device, device_bundle, device_len, &n3_standard_plugins, &kept) == N3_OK);
+        taken += device.resumed != 0;
+        (void)n3_device_input(&device, names[0], read_constant, NULL);
+        (void)n3_device_input(&device, names[1], read_constant, NULL);
+        for (t = 0; t < 3; t++) {
+            int status;
+            (void)n3_device_wrong(&device, t & 1);
+            status = n3_device_tick(&device, &device_report);
+            CHECK(status == N3_OK || is_error(status));
+        }
+    }
+    CHECK(taken > 0);
+}
+
 int main(int argc, char **argv)
 {
     const char *root = argc > 1 ? argv[1] : "../spec/vectors";
@@ -420,5 +510,7 @@ int main(int argc, char **argv)
     test_damaged_reader_bundles_are_refused_or_run_safely(natural_bundle, natural_len);
     test_any_message_is_heard_safely();
     test_damaged_device_bundles_are_refused_or_run_safely();
+    test_damaged_kept_bytes_are_refused_or_taken_safely();
+    test_kept_statistics_within_their_bounds_refit_safely();
     return report("test_robust");
 }

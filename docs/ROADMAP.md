@@ -75,6 +75,24 @@ serial-experiments 03's fold job.
 
 ## Done since the scope was set
 
+**A device takes its natural readers' statistics back after a restart** (6 Dec 2026; decision 61; `arithmetic.md`
+16i and 16f). `n3_device_open` marks the kept bytes as the device's (a mark, their length, its bundle's fingerprint)
+and takes each natural reader's statistics back when they carry them and lie within what folds and resets give
+(`n3_natural_check`); `n3_device_t.resumed` (`DeviceLoop.resumed`) says which; a firmware keeps the first
+`N3_DEVICE_KEPT_BYTES` (`DeviceLoop.kept()`, `DeviceLoop(bundle, kept=...)`). The refit refuses a solve whose z or w
+reaches 2^36, which real statistics never do. **A change of outputs:** `device_time_v1` after its restart; every
+other set unchanged, the fuzz extended to statistics within their bounds.
+
+**A device keeps its days across restarts** (6 Dec 2026; decision 60; `NEXT.md`, stage 0.5, part 2; `arithmetic.md`
+16k). `n3_device_save_days` and `n3_device_restore_days` (`DeviceLoop.save_days`, `restore_days`): the place in the
+day, the nights run and health's record (mutes, runs of good nights, last worths, baselines, the commissioning's
+worths), bytes of their own beside the readers' (16i, unchanged). Taking them back re-mutes in every reader what
+health had muted, refuses bytes of another bundle or with a field health cannot give, and starts the day's sums
+empty. New set `device_time_v1` (saves, skipped ticks within a day and across a night, a restart from a save 50
+ticks old), replayed in Python and in C; the kept bytes of both kinds are fuzzed. Every other set unchanged bit for
+bit. light-habit, when its pin moves: save the days after each night and every so often (its board restarts when the
+serial logger connects), and restore them at boot beside the readers' bytes.
+
 **The Rhythm Machine owns a device's time** (6 Dec 2026; decision 59; `NEXT.md`, stage 0.5, part 1). One now a tick
 (the tick, the night, the place in the day, whether the tick before was skipped) for every node, reader and health,
 in C and through the binding; the night comes from it in the device loop and in `n3.runtime.Device`. Skipped ticks
@@ -295,6 +313,7 @@ log is the day of light of serial-experiments `lift-your-skinny-fingers`.
 | MQTT export, the change gate | a gateway; energy measured on boards |
 | RL beyond the bandit | after the reader learns from corrections on the board |
 | The vehicle and server-watcher scenarios | after relations with a delay exist |
+| A night aligned to a real clock (an RTC, a gateway's time; `arithmetic.md` 17) | a project with a clock states when its night falls; until then a firmware that knows the time gives it as skipped ticks after a restart (16k) |
 
 ## Hardening backlog
 

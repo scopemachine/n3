@@ -538,8 +538,9 @@ Q = 20              L's fraction bits
 
    With the bias as the first pivot, every later pivot is a weighted variance plus P: at least P, at most A's
    diagonal. So |L[i][0]| ≤ 511 / 64 and |L[i][j]| ≤ √((2^26 + P) / P) < 26 for j ≥ 1. The refit is **refused**,
-   and the readout kept, if D[0] ≤ 0, any later D[j] < P / 2 or any |L| ≥ 2^25 (32 in Q20): it cannot happen within
-   these bounds, and is checked all the same.
+   and the readout kept, if D[0] ≤ 0, any later D[j] < P / 2 or any |L| ≥ 2^25 (32 in Q20), or, in the solve below,
+   any |z| or |w| reaches 2^36: it cannot happen within these bounds, and is checked all the same (statistics taken
+   back after a restart, 16i, may lie within the bounds of each sum and still not be the sums of any rows).
 4. **Solve** for each class c, the target T = 2^22 taken as 2^12 before the pivots and 2^10 at them (so every product
    stays below 2^55):
 
@@ -687,9 +688,19 @@ so a reboot does not undo the presses (decision 55). The bytes, little-endian:
 
 A device takes bytes back only when every field matches it: the magic, the version, its readers, the fingerprint of
 the bundle it was opened from and the length these give; otherwise it refuses them and nothing changes, so a firmware
-flashed with a new bundle starts from that bundle. A natural reader's statistics are not in them: they are the kept
-bytes the caller places already (decision 36). When to save is the firmware's: after a press, a forget or a reset is
-enough, a few writes a day.
+flashed with a new bundle starts from that bundle. When to save is the firmware's: after a press, a forget or a reset
+is enough, a few writes a day.
+
+**A natural reader's statistics** are not in them: they are the device's kept bytes (decision 36), which the firmware
+keeps as they lie (in memory that survives a restart, or written to flash after a change). Opening, a device marks
+its kept bytes as its own: a mark, their length and its bundle's fingerprint. It takes a natural reader's statistics
+back when the kept bytes carry its mark, their length and its fingerprint, and that reader's statistics are of its
+shape (its classes and d, a weighing even or counted) and within what folds and resets give (16f): for each class,
+n ≤ N_MAX, |s[i]| ≤ 2^9 (n + 2), |G[i][l]| ≤ 2^18 (n + 2) and G[i][i] ≥ 0. Otherwise it starts that reader's
+statistics empty. (A fold keeps |s| ≤ 511 n and |G| ≤ 511^2 n; a reset's rounding adds at most 2^9 and 2^18 a
+reset beyond them and divides what came before by m ≥ 2 (with m = 1 it changes nothing), so the margin of two rows
+holds for any number of resets.) The device
+says which readers' statistics it took back (decision 61).
 
 ## 16j. The device's time
 
@@ -724,11 +735,59 @@ means is each rule's:
 A node or reader on its own (a vector, a test) is given t by its caller, from 0 a tick. With no skipped tick, every
 part's counts are the same as when each kept its own.
 
+A restart keeps the place in the day and the nights run, with health's record of them (16k); t starts again from 0.
+
+## 16k. The device's days, kept across restarts
+
+Beside what its readers learnt (16i), a device gives its days as bytes for its firmware to keep: the place in the
+day and the nights run (16j), and what health has learnt over those nights (16g). A restart then keeps the night
+where it was and health's commissioning, baselines and mutes, instead of starting them again (decision 60). The
+bytes, little-endian:
+
+| Bytes | Field |
+| --- | --- |
+| 4 | `n3kd` |
+| 1 | version, 1 |
+| 1 | the nodes health scores (0 on a device without health) |
+| 1 | the nights of commissioning (0 without health) |
+| 1 | 0 |
+| 4 | the bundle's fingerprint (16i) |
+| 4 | the place in the day, as the Rhythm Machine has it after the last tick |
+| 4 | the nights run |
+| per node health scores, in sender-id order | muted, good nights running, the last worth known, the baseline known, the worths commissioning recorded (1 byte each), 3 bytes 0, the last worth, the baseline (4 bytes each, Q16), then one worth per night of commissioning (4 bytes each), 0 past those recorded |
+
+**Taking them back.** A device takes the bytes back only when the magic, the version, its nodes, its nights of
+commissioning, its bundle's fingerprint and the length these give all match it, and every field lies within what
+16g can give it: the four marks 0 or 1; good nights running 1 only on a muted node; worths and baselines 0 to 2^16,
+and 0 when not known; the worths recorded at most the nights run and the nights of commissioning, the rest 0; a
+baseline only once the nights run reach the nights of commissioning, and with worths recorded. Otherwise it refuses
+them and nothing changes. Taking them back:
+
+- sets the place in the day and the nights run, the Rhythm Machine's and health's;
+- sets each node's record as the bytes give it;
+- starts the day's sums empty, and the next tick pairs with nothing (as after a night): the ticks of the day before
+  the restart are not observed (16j), and a night whose fit half then holds fewer than N_MIN ticks gives no score
+  (16g);
+- mutes, in every reader that hears it, each node the bytes say is muted, and unmutes the others.
+
+What is not kept: t (a restart is a new life: t from 0, so uptime and trace ids start over), the silent counts and
+sequence numbers, and the day's sums.
+
+**What a restart loses**, then, is time: the ticks between the last save and the restart, and the time the device
+was off. The night comes later by them, unless the firmware knows how long they were (a real clock) and tells the
+device after taking the bytes back, as skipped ticks (16d). A place of D or more (skipped ticks not followed by a
+tick yet) is kept as it is: its night runs at the next tick, as 16j says. When to save is the firmware's: after each
+night (the tick's report says one ran, 16h), and every so often between, which bounds
+how far a restart moves the night.
+
 ## 17. Not yet specified
 
 The compact projected message. Calibration updates at listening nodes and readers. A liveness rule for devices (all of a device's senders
 silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the trace id), so
 a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared time base
-when one is available, waits until the hardware milestone has measured real clock skew and radio delay.
+when one is available, waits until the hardware milestone has measured real clock skew and radio delay. **A night
+aligned to a real clock** (an RTC, a gateway's time, stated in a project's deployment file): waits for a project
+that has one; until then the night comes D ticks after the last (16j), and a firmware that knows the time can move
+the place in the day forward with skipped ticks (16k).
 **Sub-rhythms**: nodes that need different tick rates on one device (an audio node at 10 ms beside a camera at
 100 ms) would tick every k device ticks; until then a device's senders share one tick rate.

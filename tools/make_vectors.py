@@ -24,6 +24,8 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
   device_v1    the demo project (tools/demo) built on a day of 600 ticks and run through its device loop for three
                days and a tick: two light sensors, the lamp's dead (reading 0) from day 1.5 to day 2.5, presses on
                both buttons
+  device_time_v1  device_v1's device and first 1,801 ticks, lived on to 3,600 with saves after the nights, skipped
+               ticks within a day and across a night, and a restart from a save 50 ticks old
 """
 import datetime
 import os
@@ -37,7 +39,7 @@ from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
 from n3.calibration import publish, table_of
 from n3.conformance import (NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG,
-                            DAMAGED, FLAGGED, MUTED, NAMED, heard_messages, liveness_events, run_device, run_health,
+                            DAMAGED, FLAGGED, MUTED, NAMED, UNMUTED_TONIGHT, heard_messages, liveness_events, run_device, run_health,
                             run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
 from n3.graph import GRAPH
@@ -568,6 +570,44 @@ def device_set():
           f"{int((out['acted'] != NO_SENDER).sum())} times; nights {len(out['nights'])}, flags "
           f"{[[int(n[5]) for n in night] for night in out['nights']]}", flush=True)
     assert len(out["nights"]) == DEVICE_DAYS and named == [[], [], [2, 3]]
+    return bundles, given, out
+
+
+# Indices of the ticks run (not the device's t): saves before them, a restart before one, skipped ticks before them.
+TIME_TICKS, TIME_SAVES, TIME_RESTART = 3600, (601, 1201, 1801, 2000, 3561), 2050
+TIME_SKIPPED = {1900: 30, 2050: 20, 2980: 40}      # within day 4; the restart's time off; day 5's end across its night
+
+
+def device_time_set(bundles, lived, done):
+    """device_v1's device lived on (arithmetic.md, 16j and 16k). The restart takes back the days saved 50 ticks before
+    it, so the night comes 50 ticks later than it would have, and health's day before it is lost: the fourth night
+    scores nothing yet keeps the lamp muted with its baseline; the fifth and the sixth score it well and hear it again."""
+    rng = np.random.default_rng(22)
+    more = readings(TIME_TICKS - len(lived["readings"]), rng)
+    every = np.arange(TIME_TICKS)
+    presses = np.stack([(every % e) == e - 1 for e in DEVICE_PRESSES], 1).astype(np.uint8)
+    saves, restarts, skipped = (np.zeros(TIME_TICKS, np.uint8), np.zeros(TIME_TICKS, np.uint8),
+                                np.zeros(TIME_TICKS, np.uint32))
+    saves[list(TIME_SAVES)] = 1
+    restarts[TIME_RESTART] = 1
+    skipped[list(TIME_SKIPPED)] = list(TIME_SKIPPED.values())
+    given = {"readings": np.concatenate([lived["readings"], more]).astype(np.int32), "presses": presses,
+             "saves": saves, "restarts": restarts, "skipped": skipped}
+    write_vectors(OUT / "device_time_v1", "device_time", given, {}, bundles, provenance(
+        data="procedural (tools/make_vectors.py, readings)",
+        device=f"device_v1's bundle and its first {len(lived['readings'])} ticks, then {len(more)} more; saves before "
+               f"ticks {list(TIME_SAVES)}, a restart before tick {TIME_RESTART} from the save before tick "
+               f"{TIME_SAVES[3]}, skipped ticks {TIME_SKIPPED}"))
+    out = run_device(bundles, given, {}, RUNTIME)
+    first = len(lived["readings"])
+    assert (out["decisions"][:first] == done["decisions"]).all() and (out["nights"][:DEVICE_DAYS] == done["nights"]).all()
+    flags = out["nights"][..., 5]
+    lamp = [bool((night[2:] & MUTED).all()) for night in flags]
+    print(f"device_time_v1: {TIME_TICKS} ticks, nights {len(flags)}, lamp muted {lamp}, flags "
+          f"{[[int(f) for f in night] for night in flags]}, days {out['days'].shape}", flush=True)
+    assert lamp == [False, False, True, True, True, False]
+    assert (out["nights"][3, :, 0] == -1).all() and (out["nights"][3, :, 3] >= 0).all()   # no score, the baseline kept
+    assert (flags[5, 2:] & UNMUTED_TONIGHT).all()
 
 
 if __name__ == "__main__":
@@ -580,4 +620,4 @@ if __name__ == "__main__":
     reader_set()
     natural_set()
     health_set()
-    device_set()
+    device_time_set(*device_set())

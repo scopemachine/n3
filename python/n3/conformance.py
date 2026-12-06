@@ -8,6 +8,7 @@ runtime that reproduces the files has matched it at every step.
   liveness  arrivals -> who is suspected, and whether it looks like the link
   health    a device's nodes' codes and its nights -> the night's report on each node
   device    a device bundle, its readings and presses -> every tick of its device loop (arithmetic.md, 16h)
+  device_time  the same, with skipped ticks, saves and restarts -> every tick and what was saved (16j, 16k)
 
 A plug-in's own set (front.md, 5) goes through the same check_vectors, case by case.
 
@@ -195,22 +196,41 @@ def _health_lines(night):
     return lines
 
 
-def run_device(bundles, given, settings, runtime=RUNTIME):
-    """readings: (ticks, inputs) int32, each input's reading; presses: (ticks, feedback sources), 1 when the source is
-    pressed before that tick. Outputs per tick: each output's decision and what was acted on (255: nothing), each
-    node's and reader's packed report, the heartbeat's slot; per night with health, its report on each node."""
-    loop, device = runtime.device_loop(bundles["device.n3b"]), read_device_bundle(bundles["device.n3b"])
-    ticks, now, acted = len(given["readings"]), [0], []
-    inputs, outputs, feedback = device.inputs, device.outputs, [name for name, _ in device.feedback]
+def _wired_loop(runtime, bundle, given, now, acted, inputs, outputs, kept=None):
+    loop = runtime.device_loop(bundle, kept=kept)
     for k, name in enumerate(inputs):
         loop.input(name, lambda k=k: int(given["readings"][now[0], k]))
     for k, name in enumerate(outputs):
         loop.output(name, lambda decision, k=k: acted[-1].__setitem__(k, decision))
+    return loop
+
+
+def run_device(bundles, given, settings, runtime=RUNTIME):
+    """readings: (ticks, inputs) int32, each input's reading; presses: (ticks, feedback sources), 1 when the source is
+    pressed before that tick. device_time also gives, before each tick and in this order: saves (1: the readers' bytes
+    and the days are saved), restarts (1: the device opens again on the kept bytes it left and takes the last saved back), skipped (the ticks
+    skipped). Outputs per tick: each output's decision and what was acted on (255: nothing), each node's and reader's
+    packed report, the heartbeat's slot; per night with health, its report on each node; per save, the days (16k)."""
+    device = read_device_bundle(bundles["device.n3b"])
+    ticks, now, acted = len(given["readings"]), [0], []
+    inputs, outputs, feedback = device.inputs, device.outputs, [name for name, _ in device.feedback]
+    never = np.zeros(ticks, np.uint32)
+    saves, restarts, skipped = (given.get(name, never) for name in ("saves", "restarts", "skipped"))
+    loop = _wired_loop(runtime, bundles["device.n3b"], given, now, acted, inputs, outputs)
     handles = [loop.feedback(name) for name in feedback]
-    decisions, nodes, readers, heartbeat, nights = [], [], [], [], []
+    decisions, nodes, readers, heartbeat, nights, days, learnt = [], [], [], [], [], [], None
     for t in range(ticks):
         now[0] = t
         acted.append([NO_SENDER] * len(outputs))
+        if saves[t]:
+            learnt = loop.save()
+            days.append(np.frombuffer(loop.save_days(), np.uint8))
+        if restarts[t]:
+            loop = _wired_loop(runtime, bundles["device.n3b"], given, now, acted, inputs, outputs, loop.kept())
+            loop.restore(learnt)
+            loop.restore_days(days[-1].tobytes())
+        if skipped[t]:
+            loop.missed(int(skipped[t]))
         for k, handle in enumerate(handles):
             if given["presses"][t, k]:
                 loop.wrong(handle)
@@ -224,7 +244,8 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     n_nodes = len(nodes[0])
     return {"decisions": np.array(decisions), "acted": np.array(acted), "nodes": np.array(nodes),
             "readers": np.array(readers), "heartbeat": slots(heartbeat),
-            "nights": np.array(nights, np.int64).reshape(len(nights), n_nodes, HEALTH_FIELDS)}
+            "nights": np.array(nights, np.int64).reshape(len(nights), n_nodes, HEALTH_FIELDS),
+            "days": np.array(days, np.uint8).reshape(len(days), -1 if days else 0)}
 
 
 # --- writing and checking ----------------------------------------------------------------------------------------
@@ -240,7 +261,10 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
          "health": (run_health, {"ops": "u1", "codes": "<i2"}, {"report": "<i4"}),
          "device": (run_device, {"readings": "<i4", "presses": "u1"},
                     {"decisions": "u1", "acted": "u1", "nodes": "u1", "readers": "u1", "heartbeat": "u1",
-                     "nights": "<i4"})}
+                     "nights": "<i4"}),
+         "device_time": (run_device, {"readings": "<i4", "presses": "u1", "saves": "u1", "restarts": "u1",
+                                      "skipped": "<u4"},
+                         {"decisions": "u1", "acted": "u1", "readers": "u1", "nights": "<i4", "days": "u1"})}
 
 
 def _as_bytes(array, dtype):

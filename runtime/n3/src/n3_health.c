@@ -436,3 +436,94 @@ int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_repor
     health->has_prev = 0;
     return N3_OK;
 }
+
+/* --- the record of its nights, kept across restarts (arithmetic.md, 16k) ----------------------------------------- */
+
+#define RECORD_WORTHS 16u
+
+static int32_t record_word(const uint8_t *at)
+{
+    return (int32_t)n3_rd32(at);
+}
+
+static void put_word(uint8_t *at, int32_t value)
+{
+    const uint32_t bits = (uint32_t)value;
+    at[0] = (uint8_t)(bits & 0xFFu);
+    at[1] = (uint8_t)((bits >> 8) & 0xFFu);
+    at[2] = (uint8_t)((bits >> 16) & 0xFFu);
+    at[3] = (uint8_t)(bits >> 24);
+}
+
+static int worth_valid(int32_t worth, uint8_t known)
+{
+    return known ? worth >= 0 && worth <= ONE : worth == 0;
+}
+
+void n3_health_record(const n3_health_t *health, uint8_t *out)
+{
+    const size_t stride = N3_DEVICE_DAYS_NODE(health->commissioning);
+    uint8_t k, i;
+    for (k = 0; k < health->n_nodes; k++) {
+        const n3_health_node_t *node = &health->nodes[k];
+        uint8_t *at = out + (size_t)k * stride;
+        memset(at, 0, stride);
+        at[0] = node->muted;
+        at[1] = node->good_nights;
+        at[2] = node->has_last;
+        at[3] = node->has_baseline;
+        at[4] = node->n_commissioned;
+        put_word(at + 8, node->last_worth);
+        put_word(at + 12, node->baseline);
+        for (i = 0; i < node->n_commissioned; i++) {
+            put_word(at + RECORD_WORTHS + 4u * i, node->commissioned[i]);
+        }
+    }
+}
+
+int n3_health_record_valid(const n3_health_t *health, const uint8_t *in, uint32_t nights)
+{
+    const size_t stride = N3_DEVICE_DAYS_NODE(health->commissioning);
+    uint8_t k;
+    uint32_t i;
+    for (k = 0; k < health->n_nodes; k++) {
+        const uint8_t *at = in + (size_t)k * stride;
+        const uint8_t muted = at[0], good = at[1], has_last = at[2], has_baseline = at[3], recorded = at[4];
+        if (muted > 1 || good > 1 || has_last > 1 || has_baseline > 1 || (good && !muted) || at[5] || at[6] || at[7] ||
+            recorded > health->commissioning || recorded > nights ||
+            (has_baseline && (nights < health->commissioning || recorded == 0)) ||
+            !worth_valid(record_word(at + 8), has_last) || !worth_valid(record_word(at + 12), has_baseline)) {
+            return 0;
+        }
+        for (i = 0; i < health->commissioning; i++) {
+            if (!worth_valid(record_word(at + RECORD_WORTHS + 4u * i), i < recorded)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+void n3_health_take_record(n3_health_t *health, const uint8_t *in, uint32_t nights)
+{
+    const size_t stride = N3_DEVICE_DAYS_NODE(health->commissioning);
+    uint8_t k, i;
+    for (k = 0; k < health->n_nodes; k++) {
+        n3_health_node_t *node = &health->nodes[k];
+        const uint8_t *at = in + (size_t)k * stride;
+        node->muted = at[0];
+        node->good_nights = at[1];
+        node->has_last = at[2];
+        node->has_baseline = at[3];
+        node->n_commissioned = at[4];
+        node->last_worth = record_word(at + 8);
+        node->baseline = record_word(at + 12);
+        memset(node->commissioned, 0, sizeof node->commissioned);
+        for (i = 0; i < node->n_commissioned; i++) {
+            node->commissioned[i] = record_word(at + RECORD_WORTHS + 4u * i);
+        }
+        memset(node->half, 0, sizeof node->half);
+    }
+    health->nights = nights;
+    health->has_prev = 0;
+}

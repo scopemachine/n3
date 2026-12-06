@@ -71,4 +71,13 @@ void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES])
 /* A reader and a state it can use: N3_OK, N3_ERR_ARGUMENT for NULL, N3_ERR_STATE for a state never started. */
 int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
 
+/* arithmetic.md, 16k: health's record of its nights, N3_DEVICE_DAYS_NODE(commissioning) bytes a node in id order;
+ * whether `in` is one 16g can give after `nights`; and taking it back, the day's sums emptied. */
+void n3_health_record(const n3_health_t *health, uint8_t *out);
+int n3_health_record_valid(const n3_health_t *health, const uint8_t *in, uint32_t nights);
+void n3_health_take_record(n3_health_t *health, const uint8_t *in, uint32_t nights);
+
+/* arithmetic.md, 16k: a restart's place in the day and nights run. */
+void n3_rhythm_resume(n3_rhythm_t *rhythm, uint32_t day, uint32_t nights);
+
 #endif /* N3_INTERNAL_H */

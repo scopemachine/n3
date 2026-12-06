@@ -86,9 +86,12 @@ and said so in the commit and the roadmap.
 
 **Part 1 done** (6 Dec 2026; decision 59; `arithmetic.md` 16j): the Rhythm Machine owns t, the place in the day and
 the nights, and hands every node, reader and health one now a tick; skipped ticks reach each part as its rule says.
-Every vector and the demo's summary are unchanged. **Left (part 2):** a restart keeps the place in the day and
-health's nights, commissioning and baseline; a night aligned to a real clock; the vector set with skipped ticks and a
-restart.
+Every vector and the demo's summary are unchanged. **Part 2 done** (6 Dec 2026; decision 60; `arithmetic.md` 16k):
+a restart keeps the place in the day, the nights run and health's record (commissioning, baselines, mutes, which the
+readers take up again), saved as bytes of their own beside the readers'; health's sums of the day are not kept, so a
+restart costs at most that night's score. `device_time_v1` lives six nights with skipped ticks and a restart. A night
+aligned to a real clock is parked until a project has a clock (the roadmap). Then (decision 61) a device
+opened again on the kept bytes it left takes its natural readers' statistics back.
 
 ## Stage 1: outputs that act
 

@@ -90,8 +90,8 @@ class Room:
         return lambda decision: self.shown.setdefault(name, []).append((self.t, decision))
 
 
-def wired(device_bundle, room):
-    loop = DeviceLoop(device_bundle)
+def wired(device_bundle, room, kept=None):
+    loop = DeviceLoop(device_bundle, kept=kept)
     for k, name in enumerate(("light-window", "light-lamp")):
         loop.input(name, room.reader(k))
     for name in ("night-light", "reading-light"):
@@ -196,6 +196,43 @@ def test_what_the_readers_learnt_comes_back_after_a_restart():
     assert restarted.tick().decisions == loop.tick().decisions
     with pytest.raises(ValueError, match="n3_device_restore"):
         restarted.restore(saved[:-1])
+
+
+def test_a_natural_readers_statistics_come_back_after_a_restart():
+    """arithmetic.md, 16i (decision 61): opened on the kept bytes it left, the device takes its natural readers'
+    statistics back, so a restart and its next refit keep what the presses folded."""
+    device, room = demo(), Room(np.full((400, 2), 2000))
+    loop = wired(device.device_bundle(), room)
+    assert loop.resumed == ()
+    _taught(loop, loop.feedback("button-1"))
+    _taught(loop, loop.feedback("button-2"))
+    kept, learnt = loop.kept(), loop.save()
+    restarted = wired(device.device_bundle(), room, kept=kept)
+    assert restarted.resumed == (6, 7) and restarted.kept() == kept
+    restarted.restore(learnt)
+    restarted.tick()
+    assert restarted.kept() == kept and restarted.save() == learnt     # nothing lost, until it learns again
+    other = demo(day_ticks=DAY + 1).device_bundle()                      # another bundle: its readers start empty
+    assert wired(other, room, kept=kept).resumed == ()
+    with pytest.raises(ValueError, match="kept"):
+        wired(device.device_bundle(), room, kept=kept[:-1])
+
+
+def test_the_days_come_back_after_a_restart():
+    """arithmetic.md, 16k: the place in the day and the nights run come back, so the night stays where it was."""
+    device, room = demo(), Room(np.full((3 * DAY, 2), 2000))
+    loop = wired(device.device_bundle(), room)
+    for _ in range(DAY + 100):
+        loop.tick()
+    days = loop.save_days()
+    assert days[:4] == b"n3kd" and int.from_bytes(days[12:16], "little") == 100
+    restarted = wired(device.device_bundle(), room)
+    restarted.restore_days(days)
+    assert restarted.save_days() == days
+    nights = [t for t in range(DAY) if restarted.tick().night is not None]
+    assert nights == [DAY - 100]
+    with pytest.raises(ValueError, match="n3_device_restore_days"):
+        restarted.restore_days(days[:-1])
 
 
 def test_a_skipped_night_runs_at_the_next_tick():

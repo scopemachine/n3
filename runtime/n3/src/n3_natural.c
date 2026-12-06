@@ -13,6 +13,8 @@
 #define ONE_Q (1LL << Q)
 #define L_LIMIT (1LL << 25)
 #define N_MAX 2147483647u
+#define SOLVE_LIMIT (1LL << 36) /* |z| and |w|: real rows stay far below; damaged sums within bounds may not */
+#define S_ROW (1LL << 9)        /* a row's entry is below it, and its products below S_ROW^2 */
 
 
 static size_t pairs(uint16_t d)
@@ -29,6 +31,41 @@ void n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural)
     natural->mark = NATURAL_MARK;
     natural->n_classes = reader->receiver.n_classes;
     natural->d = (uint16_t)(reader->receiver.n_features + 1u);
+}
+
+int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural)
+{
+    uint8_t c;
+    uint16_t i, l;
+    if (reader == NULL || natural == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!reader->learns || reader->kind != N3_LEARN_NATURAL) {
+        return N3_ERR_MISSING;
+    }
+    if (natural->mark != NATURAL_MARK || natural->n_classes != reader->receiver.n_classes ||
+        natural->d != reader->receiver.n_features + 1u || natural->counted > 1 ||
+        natural->n_classes > N3_MAX_NATURAL_CLASSES || natural->d > N3_NATURAL_D) {
+        return N3_ERR_STATE;
+    }
+    for (c = 0; c < natural->n_classes; c++) {
+        const int64_t rows = (int64_t)natural->count[c] + 2; /* two rows of margin for a reset's rounding */
+        if (natural->count[c] > N_MAX) {
+            return N3_ERR_STATE;
+        }
+        for (i = 0; i < natural->d; i++) {
+            if (natural->sum[c][i] > S_ROW * rows || natural->sum[c][i] < -S_ROW * rows) {
+                return N3_ERR_STATE;
+            }
+            for (l = i; l < natural->d; l++) {
+                const int64_t g = natural->gram[c][n3_pair(i, l, natural->d)];
+                if (g > S_ROW * S_ROW * rows || g < (i == l ? 0 : -S_ROW * S_ROW * rows)) {
+                    return N3_ERR_STATE;
+                }
+            }
+        }
+    }
+    return N3_OK;
 }
 
 /* Arguments, then the reader's kind, then the statistics: the checks every entry point makes, in this order. */
@@ -161,8 +198,8 @@ static int factor(uint16_t d, n3_natural_work_t *work)
     return 1;
 }
 
-/* Step 4 for class c, into work->w. */
-static void solve(const n3_natural_t *natural, n3_natural_work_t *work, uint8_t c)
+/* Step 4 for class c, into work->w; 0 when a z or a w reaches SOLVE_LIMIT. */
+static int solve(const n3_natural_t *natural, n3_natural_work_t *work, uint8_t c)
 {
     const uint16_t d = natural->d;
     const uint32_t n = natural->count[c];
@@ -173,6 +210,9 @@ static void solve(const n3_natural_t *natural, n3_natural_work_t *work, uint8_t 
         for (k = 0; k < i; k++) {
             z -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->z[k], ONE_Q);
         }
+        if (z >= SOLVE_LIMIT || z <= -SOLVE_LIMIT) {
+            return 0;
+        }
         work->z[i] = z;
         work->w[i] = n3_rdiv(z * 1024, work->pivot[i]);
     }
@@ -180,7 +220,11 @@ static void solve(const n3_natural_t *natural, n3_natural_work_t *work, uint8_t 
         for (k = (uint16_t)(i + 1u); k < d; k++) {
             work->w[i] -= n3_rdiv((int64_t)work->l[n3_pair(i, k, d)] * work->w[k], ONE_Q);
         }
+        if (work->w[i] >= SOLVE_LIMIT || work->w[i] <= -SOLVE_LIMIT) {
+            return 0;
+        }
     }
+    return 1;
 }
 
 /* Steps 1 to 5 over what is heard; the readout is taken only when every bound held. 1 when refitted. */
@@ -196,8 +240,7 @@ static int refit(const n3_reader_t *reader, n3_reader_state_t *state, const n3_n
         return 0;
     }
     for (c = 0; c < classes; c++) {
-        solve(natural, work, c);
-        if (work->w[0] * X_BIAS > B_MAX || work->w[0] * X_BIAS < -B_MAX) {
+        if (!solve(natural, work, c) || work->w[0] * X_BIAS > B_MAX || work->w[0] * X_BIAS < -B_MAX) {
             return 0;
         }
         work->bias[c] = (int32_t)(work->w[0] * X_BIAS);

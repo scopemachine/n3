@@ -466,3 +466,28 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     tick, the night, the place in the day, whether the tick before was skipped), and each rule says what a skipped tick
     means for it (`arithmetic.md`, 16j). Refines 21 and 22: the pacemaker still says when, the night still comes D ticks
     after the last. Restarts keep the place in the day in the stage's second part.
+60. **A device keeps its days across restarts, in bytes of their own** (6 Dec 2026, the owner's call; `NEXT.md`,
+    stage 0.5). After a restart the night came D ticks after boot, and health's nights, commissioning, baselines and
+    mutes started again, so a muted sensor was heard again by every reader; light-habit's board restarts whenever the
+    serial logger connects. Now a device gives its days (the place in the day, the nights run, and per node health's
+    mute, run of good nights, last worth, baseline and commissioning record) as bytes beside its readers' (16i), and
+    taking them back re-mutes in every reader the nodes health had muted (`arithmetic.md`, 16k). Bytes of their own,
+    since they change at another pace: the place moves every tick and is worth saving every so often and after each
+    night, while the readers' bytes (up to 6.6 KB) change with presses, and light-habit's saving of them stays as it
+    is. Health's sums of the day are not kept (up to 10 KB a node, too large to write often): the ticks before a
+    restart are not observed, as skipped ticks are not, so a restart costs at most that night's score, and a night
+    with no score neither flags nor reinstates. t is not kept: a restart is a new life to its listeners. The time
+    between the last save and the restart, and the time off, are lost unless the firmware knows them and gives them as
+    skipped ticks. A night aligned to a real clock waits for a project that has one (`arithmetic.md`, 17). Refines 55
+    and 59.
+61. **A device takes its natural readers' statistics back after a restart** (6 Dec 2026, the owner's call). Since 36
+    a natural reader's statistics were the device's kept bytes, which the caller places, yet `n3_device_open` started
+    them empty, so a restart lost every press a natural reader had folded (the readout came back with 16i's bytes, but
+    the next refit forgot it). Now opening marks the kept bytes with the device's mark, their length and its bundle's
+    fingerprint, and takes each natural reader's statistics back when they carry them and lie within what folds and
+    resets can give; otherwise that reader starts empty, as before (`arithmetic.md`, 16i). The device says which
+    readers it took back. The bounds of each sum do not make statistics the sums of real rows, so the refit's solve
+    now also refuses |z| or |w| at 2^36, which real rows never reach (16f): no output of real statistics changes, and
+    damaged ones cannot overflow. The kept bytes are what precedes the refit's work area in `n3_device_kept_t`
+    (`N3_DEVICE_KEPT_BYTES`), so a firmware keeps those alone. `device_time_v1` regenerated: after its restart the
+    natural readers keep their statistics. Refines 36 and 55.

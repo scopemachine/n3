@@ -1,5 +1,6 @@
-/* The device loop (arithmetic.md, 16h) against device_v1 (spec/vectors/README.md): the demo's device bundle, its
- * readings and presses, every tick and every night; then the wiring, and what the device refuses.
+/* The device loop (arithmetic.md, 16h) against device_v1 and device_time_v1 (spec/vectors/README.md): the demo's
+ * device bundle, its readings and presses, every tick and every night, and its days across a restart; then the
+ * wiring, and what the device refuses.
  *
  *   test_device <vectors root>
  */
@@ -17,6 +18,7 @@
 #define NODES 4
 #define READERS 2
 #define NIGHTS 3
+#define DAY 600
 #define SLOT 140
 #define NODE_REPORT 32
 #define READER_REPORT 20
@@ -40,6 +42,13 @@ static n3_device_kept_t kept;
 static n3_device_report_t tick;
 static size_t now_tick;
 static uint8_t acted[OUTPUTS];
+
+/* The device opened with kept bytes that were never its own: its natural readers start empty. */
+static int open_fresh(void)
+{
+    memset(&kept, 0, sizeof kept);
+    return n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept);
+}
 
 static int32_t read_input(void *context)
 {
@@ -84,15 +93,20 @@ static void check_night(const n3_health_report_t *health, const int32_t *want)
     }
 }
 
-static void wire(void)
+static void wire_device(n3_device_t *d)
 {
     uintptr_t k;
     for (k = 0; k < INPUTS; k++) {
-        CHECK(n3_device_input(&device, input_names[k], read_input, (void *)k) == N3_OK);
+        CHECK(n3_device_input(d, input_names[k], read_input, (void *)k) == N3_OK);
     }
     for (k = 0; k < OUTPUTS; k++) {
-        CHECK(n3_device_output(&device, output_names[k], act, (void *)k) == N3_OK);
+        CHECK(n3_device_output(d, output_names[k], act, (void *)k) == N3_OK);
     }
+}
+
+static void wire(void)
+{
+    wire_device(&device);
 }
 
 static void test_the_device_reproduces_the_golden_ticks(const char *root)
@@ -109,7 +123,7 @@ static void test_the_device_reproduces_the_golden_ticks(const char *root)
     load_file(root, SET, "readers.bin", want_readers, sizeof want_readers);
     load_file(root, SET, "heartbeat.bin", want_heartbeat, sizeof want_heartbeat);
     load_file(root, SET, "nights.bin", want_nights, sizeof want_nights);
-    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(open_fresh() == N3_OK);
     wire();
     for (k = 0; k < FEEDBACK; k++) {
         handles[k] = n3_device_feedback(&device, feedback_names[k]);
@@ -161,7 +175,7 @@ static void test_the_wiring_and_what_the_device_refuses(void)
     copy[0] ^= 0xFF;
     CHECK(n3_device_open(&device, copy, bundle_len, &n3_standard_plugins, &kept) == N3_ERR_BUNDLE);
 
-    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(open_fresh() == N3_OK);
     CHECK(n3_device_tick(&device, &tick) == N3_ERR_STATE); /* no input wired yet */
     CHECK(n3_device_input(&device, "light-window", read_input, (void *)0) == N3_OK);
     CHECK(n3_device_tick(&device, &tick) == N3_ERR_STATE); /* the lamp's is not */
@@ -188,7 +202,7 @@ static void test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed(
     static n3_device_t blank;
     int handle;
 
-    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(open_fresh() == N3_OK);
     CHECK(n3_device_reset(&blank, 0, 3) == N3_ERR_STATE);
     CHECK(n3_device_reset(&device, -1, 3) == N3_ERR_ARGUMENT);
     CHECK(n3_device_reset(&device, FEEDBACK, 3) == N3_ERR_ARGUMENT);
@@ -232,7 +246,7 @@ static void test_a_forget_goes_back_to_the_bundles_readout(void)
     uint8_t k;
     int handle;
 
-    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(open_fresh() == N3_OK);
     CHECK(n3_device_open(&fresh, bundle, bundle_len, &n3_standard_plugins, &fresh_kept) == N3_OK);
     k = device.output_reader[device.feedback_output[0]];
     CHECK(n3_device_forget(&blank, 0) == N3_ERR_STATE);
@@ -261,7 +275,7 @@ static void test_what_the_readers_learnt_is_saved_and_restored(void)
     static uint8_t saved[N3_DEVICE_SAVE_MAX], bad[N3_DEVICE_SAVE_MAX];
     size_t len = 0, probed = 0, k, differing = 0;
 
-    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(open_fresh() == N3_OK);
     wire();
     teach(n3_device_feedback(&device, feedback_names[0]), 40);
     teach(n3_device_feedback(&device, feedback_names[1]), 40);
@@ -289,6 +303,294 @@ static void test_what_the_readers_learnt_is_saved_and_restored(void)
         CHECK(memcmp(restored.reader_states[k].mean, device.reader_states[k].mean,
                      sizeof device.reader_states[k].mean) == 0);
     }
+}
+
+/* arithmetic.md, 16i (decision 61): opened again on the kept bytes it left, a device takes its natural readers'
+ * statistics back; kept bytes of another bundle, or a reader's statistics beyond what folds and resets give, start
+ * that reader empty. */
+static void test_kept_statistics_come_back_after_a_restart(void)
+{
+    static n3_device_kept_t taught, other;
+    n3_natural_t *first = &kept.natural[0], *second = &kept.natural[1];
+    uint16_t d;
+
+    CHECK(open_fresh() == N3_OK && device.resumed == 0);
+    d = first->d;
+    wire();
+    teach(n3_device_feedback(&device, feedback_names[0]), 40);
+    teach(n3_device_feedback(&device, feedback_names[1]), 40);
+    CHECK(first->count[0] + first->count[1] > 0 && second->count[0] + second->count[1] > 0);
+    memcpy(&taught, &kept, sizeof kept);
+    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(device.resumed == 3 && memcmp(&kept, &taught, N3_DEVICE_KEPT_BYTES) == 0);
+    CHECK(kept.size == N3_DEVICE_KEPT_BYTES);
+
+    kept.fingerprint[0] ^= 1u; /* another bundle's */
+    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK && device.resumed == 0);
+    CHECK(first->count[0] == 0 && second->count[0] == 0 && kept.fingerprint[0] == taught.fingerprint[0]);
+    memcpy(&kept, &taught, sizeof kept);
+    kept.size = 0; /* a layout of another build */
+    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK && device.resumed == 0);
+
+#define ONE_EMPTIED(edit)                                                                                              \
+    do {                                                                                                               \
+        memcpy(&kept, &taught, sizeof kept);                                                                           \
+        edit;                                                                                                          \
+        CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK);                      \
+        CHECK(device.resumed == 2 && first->count[0] == 0 && first->count[1] == 0);                                     \
+        CHECK(memcmp(second, &taught.natural[1], sizeof *second) == 0);                                                \
+    } while (0)
+    ONE_EMPTIED(first->mark ^= 1u);
+    ONE_EMPTIED(first->counted = 2);
+    ONE_EMPTIED(first->d = (uint16_t)(d + 1u));
+    ONE_EMPTIED(first->count[0] = 0x80000000u); /* beyond N_MAX */
+    ONE_EMPTIED(first->sum[0][1] = 512 * ((int64_t)first->count[0] + 2) + 1);
+    ONE_EMPTIED(first->gram[1][2] = -(262144 * ((int64_t)first->count[1] + 2) + 1));
+    ONE_EMPTIED(first->gram[0][0] = -1); /* a square's sum below 0 */
+#undef ONE_EMPTIED
+
+    memcpy(&kept, &taught, sizeof kept); /* at the bounds: taken back */
+    first->sum[0][1] = -512 * ((int64_t)first->count[0] + 2);
+    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) == N3_OK && device.resumed == 3);
+    memset(&other, 0, sizeof other);
+    CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &other) == N3_OK && device.resumed == 0);
+    CHECK(other.mark != 0 && memcmp(other.fingerprint, taught.fingerprint, N3_DEVICE_FINGERPRINT) == 0);
+}
+
+/* device_time_v1 (spec/vectors/README.md): device_v1's device lived on with saves, skipped ticks and a restart that
+ * opens it afresh and takes the last saved back (arithmetic.md, 16j and 16k). */
+#define TIME_SET "device_time_v1"
+#define TIME_TICKS 3600
+#define TIME_NIGHTS 6
+#define TIME_SAVES 5
+#define DAYS_BYTES (N3_DEVICE_DAYS_HEAD + NODES * N3_DEVICE_DAYS_NODE(2))
+
+static int32_t time_readings[TIME_TICKS * INPUTS];
+static uint8_t time_presses[TIME_TICKS * FEEDBACK], saves[TIME_TICKS], restarts[TIME_TICKS];
+static uint32_t skipped[TIME_TICKS];
+static uint8_t want_time_decisions[TIME_TICKS * OUTPUTS], want_time_acted[TIME_TICKS * OUTPUTS];
+static uint8_t want_time_readers[TIME_TICKS * READERS * READER_REPORT], want_days[TIME_SAVES * DAYS_BYTES];
+static int32_t want_time_nights[TIME_NIGHTS * NODES * FIELDS];
+
+static int32_t read_time_input(void *context)
+{
+    return time_readings[now_tick * INPUTS + (size_t)(uintptr_t)context];
+}
+
+/* Opened afresh, or again on the kept bytes it left (a restart). */
+static void open_wired_for_time(int restart)
+{
+    uintptr_t k;
+    CHECK((restart ? n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, &kept) : open_fresh()) == N3_OK);
+    for (k = 0; k < INPUTS; k++) {
+        CHECK(n3_device_input(&device, input_names[k], read_time_input, (void *)k) == N3_OK);
+    }
+    for (k = 0; k < OUTPUTS; k++) {
+        CHECK(n3_device_output(&device, output_names[k], act, (void *)k) == N3_OK);
+    }
+}
+
+static void test_the_device_reproduces_its_days_across_a_restart(const char *root)
+{
+    static uint8_t learnt[N3_DEVICE_SAVE_MAX], days[N3_DEVICE_DAYS_MAX];
+    uint8_t packed[READER_REPORT];
+    size_t night = 0, save = 0, learnt_len = 0, days_len = 0, k;
+
+    load_file(root, TIME_SET, "readings.bin", time_readings, sizeof time_readings);
+    load_file(root, TIME_SET, "presses.bin", time_presses, sizeof time_presses);
+    load_file(root, TIME_SET, "saves.bin", saves, sizeof saves);
+    load_file(root, TIME_SET, "restarts.bin", restarts, sizeof restarts);
+    load_file(root, TIME_SET, "skipped.bin", skipped, sizeof skipped);
+    load_file(root, TIME_SET, "decisions.bin", want_time_decisions, sizeof want_time_decisions);
+    load_file(root, TIME_SET, "acted.bin", want_time_acted, sizeof want_time_acted);
+    load_file(root, TIME_SET, "readers.bin", want_time_readers, sizeof want_time_readers);
+    load_file(root, TIME_SET, "nights.bin", want_time_nights, sizeof want_time_nights);
+    load_file(root, TIME_SET, "days.bin", want_days, sizeof want_days);
+    open_wired_for_time(0);
+    for (now_tick = 0; now_tick < TIME_TICKS; now_tick++) {
+        memset(acted, NOTHING, sizeof acted);
+        if (saves[now_tick] && save < TIME_SAVES) {
+            CHECK(n3_device_save(&device, learnt, sizeof learnt, &learnt_len) == N3_OK);
+            CHECK(n3_device_save_days(&device, days, sizeof days, &days_len) == N3_OK && days_len == DAYS_BYTES);
+            CHECK(memcmp(days, want_days + save * DAYS_BYTES, DAYS_BYTES) == 0);
+            save++;
+        }
+        if (restarts[now_tick]) {
+            open_wired_for_time(1);
+            CHECK(device.resumed == 3); /* both natural readers took their statistics back */
+            CHECK(n3_device_restore(&device, learnt, learnt_len) == N3_OK);
+            CHECK(n3_device_restore_days(&device, days, days_len) == N3_OK);
+        }
+        if (skipped[now_tick]) {
+            CHECK(n3_device_missed(&device, skipped[now_tick]) >= 0);
+        }
+        for (k = 0; k < FEEDBACK; k++) {
+            if (time_presses[now_tick * FEEDBACK + k]) {
+                CHECK(n3_device_wrong(&device, (int)k) == N3_OK);
+            }
+        }
+        CHECK(n3_device_tick(&device, &tick) == N3_OK);
+        if (tick.night && night < TIME_NIGHTS) {
+            check_night(&tick.health, want_time_nights + night * NODES * FIELDS);
+            night++;
+        }
+        CHECK(memcmp(tick.decisions, want_time_decisions + now_tick * OUTPUTS, OUTPUTS) == 0);
+        CHECK(memcmp(acted, want_time_acted + now_tick * OUTPUTS, OUTPUTS) == 0);
+        for (k = 0; k < READERS; k++) {
+            pack_reader(&tick.readers[k], packed);
+            CHECK(memcmp(packed, want_time_readers + (now_tick * READERS + k) * READER_REPORT, READER_REPORT) == 0);
+        }
+    }
+    CHECK(night == TIME_NIGHTS && save == TIME_SAVES);
+}
+
+/* The device opened afresh, lived through device_v1's first `ticks` ticks with its presses. */
+static void live(size_t ticks)
+{
+    size_t k;
+    CHECK(open_fresh() == N3_OK);
+    wire();
+    for (now_tick = 0; now_tick < ticks; now_tick++) {
+        for (k = 0; k < FEEDBACK; k++) {
+            if (presses[now_tick * FEEDBACK + k]) {
+                CHECK(n3_device_wrong(&device, (int)k) == N3_OK);
+            }
+        }
+        CHECK(n3_device_tick(&device, &tick) == N3_OK);
+    }
+}
+
+static int same_health_record(const n3_health_node_t *a, const n3_health_node_t *b)
+{
+    return a->muted == b->muted && a->good_nights == b->good_nights && a->has_last == b->has_last &&
+           a->last_worth == b->last_worth && a->has_baseline == b->has_baseline && a->baseline == b->baseline &&
+           a->n_commissioned == b->n_commissioned &&
+           memcmp(a->commissioned, b->commissioned, sizeof a->commissioned) == 0;
+}
+
+static void put32(uint8_t *at, uint32_t value)
+{
+    memcpy(at, &value, 4u);
+}
+
+/* arithmetic.md, 16k: the place in the day, the nights run and health's record go out as bytes and come back on a
+ * device of the same bundle, re-muting in its readers the nodes health had muted; the day's sums start empty. */
+static void test_the_days_come_back_after_a_restart(void)
+{
+    static n3_device_t restored, blank;
+    static n3_device_kept_t restored_kept;
+    static uint8_t saved[N3_DEVICE_DAYS_MAX];
+    size_t len = 0, probed = 0, k, ticks;
+    uint8_t muted = 0;
+
+    live(TICKS); /* the third night has just muted the lamp's two nodes */
+    CHECK(n3_device_save_days(&blank, saved, sizeof saved, &len) == N3_ERR_STATE);
+    CHECK(n3_device_save_days(&device, saved, sizeof saved, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_save_days(&device, NULL, 0, &probed) == N3_OK);
+    CHECK(probed == N3_DEVICE_DAYS_HEAD + NODES * N3_DEVICE_DAYS_NODE(2)); /* two nights of commissioning */
+    CHECK(n3_device_save_days(&device, saved, probed - 1, &len) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_save_days(&device, saved, sizeof saved, &len) == N3_OK && len == probed);
+    CHECK(memcmp(saved, "n3kd", 4) == 0 && saved[4] == 1 && saved[5] == NODES && saved[6] == 2 && saved[7] == 0);
+    CHECK(memcmp(saved + 8, device.fingerprint, N3_DEVICE_FINGERPRINT) == 0);
+    CHECK(device.rhythm.day == 1 && device.rhythm.nights == NIGHTS);
+    for (k = 0; k < NODES; k++) {
+        muted = (uint8_t)(muted + saved[N3_DEVICE_DAYS_HEAD + k * N3_DEVICE_DAYS_NODE(2)]);
+    }
+    CHECK(muted == 2);
+
+    CHECK(n3_device_open(&restored, bundle, bundle_len, &n3_standard_plugins, &restored_kept) == N3_OK);
+    CHECK(n3_device_restore_days(&blank, saved, len) == N3_ERR_STATE);
+    CHECK(n3_device_restore_days(&restored, NULL, len) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_restore_days(&restored, saved, len) == N3_OK);
+    CHECK(restored.rhythm.day == device.rhythm.day && restored.rhythm.nights == NIGHTS);
+    CHECK(restored.rhythm.ticks == 0); /* a new life */
+    wire_device(&restored);
+    CHECK(restored.health.nights == NIGHTS && restored.health.has_prev == 0);
+    for (k = 0; k < NODES; k++) {
+        CHECK(same_health_record(&restored.health.nodes[k], &device.health.nodes[k]));
+        CHECK(restored.health.nodes[k].half[0].n == 0 && restored.health.nodes[k].half[1].n == 0);
+    }
+    for (k = 0; k < READERS; k++) {
+        CHECK(restored.reader_states[k].muted == device.reader_states[k].muted && device.reader_states[k].muted != 0);
+    }
+
+    /* Both now live the same ticks: the next night falls on the same tick, with the baseline the commissioning set. */
+    for (now_tick = 0, ticks = 0; now_tick < DAY; now_tick++) {
+        n3_device_report_t other;
+        CHECK(n3_device_tick(&device, &tick) == N3_OK && n3_device_tick(&restored, &other) == N3_OK);
+        CHECK(tick.night == other.night);
+        if (other.night) {
+            ticks = now_tick;
+            for (k = 0; k < NODES; k++) {
+                CHECK(other.health.nodes[k].baseline == tick.health.nodes[k].baseline);
+                CHECK(other.health.nodes[k].baseline != N3_HEALTH_NONE);
+            }
+        }
+    }
+    CHECK(ticks == DAY - 1);
+
+    /* Taken back on a device that lived: it becomes what the bytes say, its readers unmuted. */
+    CHECK(n3_device_open(&restored, bundle, bundle_len, &n3_standard_plugins, &restored_kept) == N3_OK);
+    CHECK(n3_device_save_days(&restored, saved, sizeof saved, &len) == N3_OK);
+    CHECK(n3_device_restore_days(&device, saved, len) == N3_OK);
+    CHECK(device.rhythm.day == 0 && device.rhythm.nights == 0 && device.health.nights == 0);
+    for (k = 0; k < READERS; k++) {
+        CHECK(device.reader_states[k].muted == 0);
+    }
+}
+
+/* arithmetic.md, 16k: bytes of another bundle, version or shape, or with a field 16g cannot give, are refused and
+ * change nothing; a place of a day or more is kept, its night run at the next tick. */
+static void test_days_that_cannot_be_the_devices_are_refused(void)
+{
+    static n3_device_t restored;
+    static n3_device_kept_t restored_kept;
+    static uint8_t saved[N3_DEVICE_DAYS_MAX], bad[N3_DEVICE_DAYS_MAX];
+    /* offsets of the head, then within the first node (a window node, not muted) and the third (a muted lamp node) */
+    static const size_t head[] = {0, 4, 5, 6, 7, 8, 11};
+    const size_t first = N3_DEVICE_DAYS_HEAD, third = N3_DEVICE_DAYS_HEAD + 2 * N3_DEVICE_DAYS_NODE(2);
+    size_t len = 0, k;
+    uint32_t day;
+
+    live(TICKS);
+    CHECK(n3_device_save_days(&device, saved, sizeof saved, &len) == N3_OK);
+    CHECK(n3_device_open(&restored, bundle, bundle_len, &n3_standard_plugins, &restored_kept) == N3_OK);
+    CHECK(n3_device_restore_days(&restored, saved, len - 1) == N3_ERR_BUNDLE);
+    CHECK(n3_device_restore_days(&restored, saved, len + 1) == N3_ERR_BUNDLE);
+    for (k = 0; k < sizeof head / sizeof head[0]; k++) {
+        memcpy(bad, saved, len);
+        bad[head[k]] ^= 0x40u;
+        CHECK(n3_device_restore_days(&restored, bad, len) == N3_ERR_BUNDLE);
+    }
+#define REFUSED(edit)                                                                                                  \
+    do {                                                                                                               \
+        memcpy(bad, saved, len);                                                                                       \
+        edit;                                                                                                          \
+        CHECK(n3_device_restore_days(&restored, bad, len) == N3_ERR_BUNDLE);                                           \
+    } while (0)
+    REFUSED(bad[first] = 2);                                  /* a mark neither 0 nor 1 */
+    REFUSED(bad[first + 1] = 1);                              /* good nights on a node not muted */
+    REFUSED(bad[third + 1] = 2);                              /* two good nights reinstate: never kept */
+    REFUSED(bad[first + 2] = 0);                              /* a last worth not known, yet given */
+    REFUSED(bad[first + 3] = 0);                              /* a baseline not known, yet given */
+    REFUSED(bad[first + 4] = 3);                              /* more worths recorded than nights of commissioning */
+    REFUSED(bad[first + 5] = 1);                              /* reserved */
+    REFUSED(put32(bad + first + 8, 65537u));                  /* a last worth beyond 2^16 */
+    REFUSED(put32(bad + first + 12, 0xFFFFFFFFu));            /* a baseline below 0 */
+    REFUSED(put32(bad + first + 16, 70000u));                 /* a recorded worth beyond 2^16 */
+    REFUSED(bad[first + 4] = 1);                              /* a worth past those recorded */
+    REFUSED(put32(bad + 16, 1u));                             /* two worths recorded and a baseline after one night */
+#undef REFUSED
+    CHECK(restored.rhythm.day == 0 && restored.health.nights == 0 && restored.reader_states[0].muted == 0);
+
+    memcpy(bad, saved, len); /* a gap of skipped ticks not followed by a tick yet */
+    day = 2u * DAY + 5u;
+    put32(bad + 12, day);
+    CHECK(n3_device_restore_days(&restored, bad, len) == N3_OK && restored.rhythm.day == day);
+    wire_device(&restored);
+    now_tick = 0;
+    CHECK(n3_device_tick(&restored, &tick) == N3_OK && tick.night == 1 && restored.rhythm.nights == NIGHTS + 1);
+    CHECK(n3_device_tick(&restored, &tick) == N3_OK && tick.night == 1 && restored.rhythm.day == 7);
 }
 
 static void test_a_sampler_clamps_its_readings(void)
@@ -325,6 +627,10 @@ int main(int argc, char **argv)
     test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed();
     test_a_forget_goes_back_to_the_bundles_readout();
     test_what_the_readers_learnt_is_saved_and_restored();
+    test_kept_statistics_come_back_after_a_restart();
+    test_the_device_reproduces_its_days_across_a_restart(root);
+    test_the_days_come_back_after_a_restart();
+    test_days_that_cannot_be_the_devices_are_refused();
     test_the_wiring_and_what_the_device_refuses();
     test_a_sampler_clamps_its_readings();
     test_a_senders_counters_wrap_and_count_its_transmissions();

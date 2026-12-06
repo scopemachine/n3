@@ -604,14 +604,31 @@ class Liveness:
 class DeviceLoop:
     """n3_device_* (section 16h): readings and actions as Python callables."""
 
-    def __init__(self, bundle, plugins=None):
+    def __init__(self, bundle, plugins=None, kept=None):
+        """`kept`: the kept bytes a device left (DeviceLoop.kept), as a firmware keeps them across a restart."""
         bundle = _bundle_bytes(bundle, "DeviceLoop")
         self.bundle = read_device_bundle(bundle)
         self._bundle = _Bundle(bundle)
         self._device, self._kept = ffi.new("n3_device_t *"), ffi.new("n3_device_kept_t *")
+        if kept is not None:
+            if len(kept) != self._KEPT_BYTES:
+                raise ValueError(f"kept bytes are {self._KEPT_BYTES} long, not {len(kept)}")
+            ffi.memmove(self._kept, kept, len(kept))
         _check(lib.n3_device_open(self._device, self._bundle.data, self._bundle.length, plugins or offered(),
                                   self._kept), "n3_device_open")
         self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
+
+    _KEPT_BYTES = ffi.offsetof("n3_device_kept_t", "work")
+
+    def kept(self):
+        """The device's kept bytes (arithmetic.md, 16i): what a firmware keeps across restarts."""
+        return bytes(ffi.buffer(self._kept, self._KEPT_BYTES))
+
+    @property
+    def resumed(self):
+        """The readers, by sender id, whose kept statistics the device took back when it opened."""
+        readers = [p.sender_id for p in self.bundle.parts if p.kind == "reader"]      # in ascending sender id
+        return tuple(sender for k, sender in enumerate(readers) if self._device.resumed >> k & 1)
 
     def _wired(self, status, what, name):
         if status == C.N3_ERR_MISSING:
@@ -643,17 +660,28 @@ class DeviceLoop:
         """A forget (arithmetic.md, 16h): its reader goes back to its bundle's readout at the next tick."""
         _check(lib.n3_device_forget(self._device, feedback), "n3_device_forget")
 
+    def _saved(self, name):
+        save, written = getattr(lib, name), ffi.new("size_t *")
+        _check(save(self._device, ffi.NULL, 0, written), name)
+        out = ffi.new("uint8_t[]", written[0])
+        _check(save(self._device, out, written[0], written), name)
+        return _bytes(out, written[0])
+
     def save(self):
         """What the readers learnt, as bytes to keep across restarts (arithmetic.md, 16i)."""
-        written = ffi.new("size_t *")
-        _check(lib.n3_device_save(self._device, ffi.NULL, 0, written), "n3_device_save")
-        out = ffi.new("uint8_t[]", written[0])
-        _check(lib.n3_device_save(self._device, out, written[0], written), "n3_device_save")
-        return _bytes(out, written[0])
+        return self._saved("n3_device_save")
 
     def restore(self, saved):
         """Takes saved bytes back, on a device of the same bundle (arithmetic.md, 16i)."""
         _check(lib.n3_device_restore(self._device, saved, len(saved)), "n3_device_restore")
+
+    def save_days(self):
+        """The place in the day, the nights run and health's record, as bytes to keep (arithmetic.md, 16k)."""
+        return self._saved("n3_device_save_days")
+
+    def restore_days(self, saved):
+        """Takes the days back, on a device of the same bundle; health's mutes reach the readers (16k)."""
+        _check(lib.n3_device_restore_days(self._device, saved, len(saved)), "n3_device_restore_days")
 
     def missed(self, n):
         _check(lib.n3_device_missed(self._device, n), "n3_device_missed")

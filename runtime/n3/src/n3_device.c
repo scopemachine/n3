@@ -13,6 +13,7 @@
 #define KIND_READER 2
 #define NOT_KEPT 255
 #define SLOT_NONE 255
+#define KEPT_MARK 0x6B337464u /* "dt3k" */
 
 /* A name of the DEVICE section: 1 to 31 bytes, then zeros to 32. */
 static int name_valid(const uint8_t *name)
@@ -258,6 +259,32 @@ static int read_device_section(n3_device_t *d, const uint8_t *bundle, size_t len
     return N3_OK;
 }
 
+/* arithmetic.md, 16i: each natural reader's statistics taken back when the kept bytes are this device's and they can
+ * be that reader's, else started empty; then the kept bytes are marked as the device's. */
+static void take_kept(n3_device_t *device, n3_device_kept_t *kept)
+{
+    const int ours = kept->mark == KEPT_MARK && kept->size == (uint32_t)N3_DEVICE_KEPT_BYTES &&
+                     memcmp(kept->fingerprint, device->fingerprint, N3_DEVICE_FINGERPRINT) == 0;
+    uint8_t k;
+    device->resumed = 0;
+    for (k = 0; k < device->n_readers; k++) {
+        n3_natural_t *natural;
+        if (device->reader_kept[k] == NOT_KEPT) {
+            continue;
+        }
+        natural = &kept->natural[device->reader_kept[k]];
+        if (ours && n3_natural_check(&device->readers[k], natural) == N3_OK) {
+            device->resumed = (uint8_t)(device->resumed | (1u << k));
+        } else {
+            n3_natural_start(&device->readers[k], natural);
+        }
+    }
+    kept->mark = KEPT_MARK;
+    kept->size = (uint32_t)N3_DEVICE_KEPT_BYTES;
+    memcpy(kept->fingerprint, device->fingerprint, N3_DEVICE_FINGERPRINT);
+    memset(kept->reserved, 0, sizeof kept->reserved);
+}
+
 int n3_device_open(n3_device_t *device, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
                    n3_device_kept_t *kept)
 {
@@ -292,15 +319,13 @@ int n3_device_open(n3_device_t *device, const uint8_t *bundle, size_t len, const
         device->mark = 0;
         return status;
     }
-    for (k = 0; k < device->n_readers; k++) {
-        if (device->reader_kept[k] != NOT_KEPT) {
-            n3_natural_start(&device->readers[k], &kept->natural[device->reader_kept[k]]);
-        }
-    }
     {
         uint8_t digest[N3_DIGEST_BYTES];
         n3_sha256(bundle, len, digest);
         memcpy(device->fingerprint, digest, N3_DEVICE_FINGERPRINT);
+    }
+    if (kept != NULL) {
+        take_kept(device, kept);
     }
     device->kept = kept;
     memset(device->shown, N3_NO_DECISION, sizeof device->shown);
@@ -682,6 +707,97 @@ int n3_device_restore(n3_device_t *device, const uint8_t *in, size_t len)
         at = get_words(at, s->deviation, f);
         s->rebase_started = at[0];
         at += 4;
+    }
+    return N3_OK;
+}
+
+/* --- the device's days, kept across restarts (arithmetic.md, 16k) --------------------------------------------- */
+
+#define DAYS_MAGIC 0x646b336eu /* "n3kd" */
+#define DAYS_VERSION 1u
+
+static uint8_t health_nodes(const n3_device_t *d)
+{
+    return d->commissioning > 0 ? d->health.n_nodes : 0;
+}
+
+static size_t days_bytes(const n3_device_t *d)
+{
+    return N3_DEVICE_DAYS_HEAD + (size_t)health_nodes(d) * N3_DEVICE_DAYS_NODE(d->commissioning);
+}
+
+int n3_device_save_days(const n3_device_t *device, uint8_t *out, size_t len, size_t *written)
+{
+    const int status = usable(device);
+    const uint32_t magic = DAYS_MAGIC;
+    size_t need;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (written == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    need = days_bytes(device);
+    *written = need;
+    if (out == NULL) {
+        return N3_OK;
+    }
+    if (len < need) {
+        return N3_ERR_ARGUMENT;
+    }
+    memset(out, 0, N3_DEVICE_DAYS_HEAD);
+    memcpy(out, &magic, 4u);
+    out[4] = DAYS_VERSION;
+    out[5] = health_nodes(device);
+    out[6] = device->commissioning;
+    memcpy(out + 8, device->fingerprint, N3_DEVICE_FINGERPRINT);
+    memcpy(out + 12, &device->rhythm.day, 4u);
+    memcpy(out + 16, &device->rhythm.nights, 4u);
+    if (health_nodes(device) > 0) {
+        n3_health_record(&device->health, out + N3_DEVICE_DAYS_HEAD);
+    }
+    return N3_OK;
+}
+
+/* Every reader that hears a node health scores takes up its mute, or its unmute. */
+static void take_up_mutes(n3_device_t *d)
+{
+    uint8_t k, j;
+    for (k = 0; k < d->n_readers; k++) {
+        for (j = 0; j < health_nodes(d); j++) {
+            const uint8_t sender = d->health.nodes[j].sender;
+            (void)(d->health.nodes[j].muted ? n3_reader_mute(&d->readers[k], &d->reader_states[k], sender)
+                                            : n3_reader_unmute(&d->readers[k], &d->reader_states[k], sender));
+        }
+    }
+}
+
+int n3_device_restore_days(n3_device_t *device, const uint8_t *in, size_t len)
+{
+    const int status = usable(device);
+    uint32_t day, nights;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (in == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (len != days_bytes(device) || n3_rd32(in) != DAYS_MAGIC || in[4] != DAYS_VERSION ||
+        in[5] != health_nodes(device) || in[6] != device->commissioning || in[7] != 0 ||
+        memcmp(in + 8, device->fingerprint, N3_DEVICE_FINGERPRINT) != 0) {
+        return N3_ERR_BUNDLE;
+    }
+    day = n3_rd32(in + 12);
+    nights = n3_rd32(in + 16);
+    if (health_nodes(device) > 0 && !n3_health_record_valid(&device->health, in + N3_DEVICE_DAYS_HEAD, nights)) {
+        return N3_ERR_BUNDLE;
+    }
+    n3_rhythm_resume(&device->rhythm, day, nights);
+    if (health_nodes(device) > 0) {
+        n3_health_take_record(&device->health, in + N3_DEVICE_DAYS_HEAD, nights);
+        take_up_mutes(device);
     }
     return N3_OK;
 }

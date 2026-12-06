@@ -1,0 +1,97 @@
+{
+ "format": 2,
+ "kind": "device_time",
+ "settings": {},
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-12-06",
+  "data": "procedural (tools/make_vectors.py, readings)",
+  "arithmetic": "spec/arithmetic.md draft 3",
+  "pipeline": "int8",
+  "device": "device_v1's bundle and its first 1801 ticks, then 1799 more; saves before ticks [601, 1201, 1801, 2000, 3561], a restart before tick 2050 from the save before tick 2000, skipped ticks {1900: 30, 2050: 20, 2980: 40}"
+ },
+ "bundles": {
+  "device.n3b": "9b8a383e3ff981fa4a8e36703b06dfb31233ea3ef4f6bd7efbc0d85ea561e98b"
+ },
+ "files": {
+  "readings": {
+   "dtype": "<i4",
+   "shape": [
+    3600,
+    2
+   ],
+   "sha256": "372e709366ebbbddab21a5d2ed5bac57c6fee9ebdd57ebc2b88299ba9d8c3d91"
+  },
+  "presses": {
+   "dtype": "u1",
+   "shape": [
+    3600,
+    2
+   ],
+   "sha256": "6e1e6dbb555d7e9bb3144f362c6ab7af0c002282ff23bb9b4624b175e8b11469"
+  },
+  "saves": {
+   "dtype": "u1",
+   "shape": [
+    3600
+   ],
+   "sha256": "a22d3e293bab82b17811c09345c5c42812f433814a1db7461bdaf2e71e0f9b56"
+  },
+  "restarts": {
+   "dtype": "u1",
+   "shape": [
+    3600
+   ],
+   "sha256": "d65cb5a181b1d5df468d4dbe97af0c708cec56a9e23ededfa4ed4d91eb7461ac"
+  },
+  "skipped": {
+   "dtype": "<u4",
+   "shape": [
+    3600
+   ],
+   "sha256": "c8d87acd8211d81c266ace6643fd97fba3d6c92eb8b6976c2a02b959b2ab4b5b"
+  },
+  "decisions": {
+   "dtype": "u1",
+   "shape": [
+    3600,
+    2
+   ],
+   "sha256": "68b52a20c5a142774ac01aef79f85206bd3f4fd93d0e2c6dba38eddf5a9d58d6"
+  },
+  "acted": {
+   "dtype": "u1",
+   "shape": [
+    3600,
+    2
+   ],
+   "sha256": "848387047e247c5439b5896ebd98f53871aa780f544e403864576b5334b5ed39"
+  },
+  "readers": {
+   "dtype": "u1",
+   "shape": [
+    3600,
+    2,
+    20
+   ],
+   "sha256": "03119b8abf6099e1e28fc6f9cfa108e33ec9e897a3d66f370c4f9ce5b3c47c51"
+  },
+  "nights": {
+   "dtype": "<i4",
+   "shape": [
+    6,
+    4,
+    6
+   ],
+   "sha256": "bbf58fce8d3c1d314a410ecb32f8a058faf66efed5bc85b86ae35188a51195ae"
+  },
+  "days": {
+   "dtype": "u1",
+   "shape": [
+    5,
+    116
+   ],
+   "sha256": "d35ca9fa2907f421680b2d2ce1d69e9f39b5e8223a1c2a960883b37be7d68c1e"
+  }
+ }
+}

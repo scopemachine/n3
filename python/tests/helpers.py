@@ -1,5 +1,6 @@
 """Small complete nodes for tests: a conv node with a random front, two peers and a cross-modal partner; and a
 leaky-bank node, whose front keeps a state."""
+from dataclasses import replace
 from functools import lru_cache
 
 import numpy as np
@@ -8,6 +9,7 @@ import n3.plugins  # noqa: F401  (the standard plug-ins, registered)
 from n3.alarm import AlarmParams
 from n3.message import SENDER_NODE
 from n3.node import assemble_node, build_node, node_messages
+from n3.parts import PEER_GROUP
 from n3.plugins import leaky_bank
 from n3.plugins.conv import export_node
 from tests.test_plugin_conv import random_trunk, smooth_images
@@ -62,6 +64,16 @@ def bank_demo():
     experience = light(800)
     node = build_node(bank, segments, experience)
     return assemble_node(node, experience, SENDER, SENDER_NODE, alarm=ALARM, front_version=2), experience
+
+
+def same_kind(parts, sender_id):
+    """Another node of the kind, one of `parts`' peers: its own sender id, and it hears the original in its place."""
+    original = parts.policy.sender_id
+    tables = parts.peers.senders if parts.peers else ()
+    if sender_id not in {t.sender_id for t in tables if t.group == PEER_GROUP}:
+        raise ValueError(f"sender {sender_id} is not one of node {original}'s peers")
+    tables = tuple(replace(t, sender_id=original) if t.sender_id == sender_id else t for t in tables)
+    return replace(parts, policy=replace(parts.policy, sender_id=sender_id), peers=replace(parts.peers, senders=tables))
 
 
 def on_runtime(parts):

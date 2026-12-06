@@ -788,7 +788,7 @@ class SlowViews(ReaderV1):
 choice of learning (`standard_learning()`). In `n3.toml` an output names
 its type and arguments (`reader = "readers.light:SlowViews"`, `reader_args = {...}`). A reader type configures a reader
 whose rule the runtime has (`spec/arithmetic.md`, 16e and 16f). A new way of reading is tried first where only Python
-runs it (the simulation, the demo); once an experiment shows it pays, its rule enters the spec in integers and the
+runs it (the demo); once an experiment shows it pays, its rule enters the spec in integers and the
 runtimes, and reader types can name it.
 
 ### 14.4 Fronts and samplers: `FrontV1`, `SamplerV1`, and the operations
@@ -920,8 +920,7 @@ firmware repeats and that carries no choice, such as placing an embedded bundle 
    section carries the graph, and the C plug-ins become operations; `graph` is the one front n³ ships, and an
    operation outside the set stays possible as an operation plug-in (14.4). Done.
 5. A sampler for frames (a crop, a channel, a frame difference), from the operations.
-6. Retiring the Python runtime: done (decision 49). The binding carries every vector set, the demo and the
-   simulation; `n3.runtime` is the public face, `n3._native` the private C loading, `n3.parts` the bundle parts.
+6. Retiring the Python runtime: done (decision 49). The binding carries every vector set and the demo; `n3.runtime` is the public face, `n3._native` the private C loading, `n3.parts` the bundle parts.
 
 A node built this way decides nothing: its readers do, and health watches its sensor (decisions 48 and 58).
 

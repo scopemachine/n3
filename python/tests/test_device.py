@@ -18,8 +18,7 @@ from n3.rhythm import NodeCard, parse_heartbeat
 from n3.parts import VALID_PEER
 from n3.plugins.leaky_bank import LeakyBank, LeakyBankParams
 from n3.runtime import SENT_NOTHING, SENT_PORTS
-from n3.sim import same_kind
-from tests.helpers import PEERS, SENDER, bank_demo, demo, light, on_runtime
+from tests.helpers import PEERS, SENDER, bank_demo, demo, light, on_runtime, same_kind
 from tests.test_plugin_conv import smooth_images
 from tests.test_resolver import codes_of, reader_parts
 

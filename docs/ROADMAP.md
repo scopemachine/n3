@@ -75,6 +75,12 @@ serial-experiments 03's fold job.
 
 ## Done since the scope was set
 
+**One demonstration: the demo** (6 Dec 2026). The network simulation is gone (its scenario was a multi-device one;
+what it found is in serial-experiments' handoff, design debts). The demo's viewer now draws the one board as it works:
+the room, the sensors, each node's code and when it speaks, the readers and what they hear, the LEDs against what the
+person wants, the presses, and health's verdict each night; a timeline of the twelve days to scrub. The demo's summary
+is unchanged.
+
 **A node has no head, no canaries and no shadow** (6 Dec 2026; decision 58; `NEXT.md`, stage 0). They leave the
 format, the runtime, the builder, the tools and the firmware apps; a node sends on change alone, and the header's byte
 4 and the node card's bytes 2, 3 and 10 and flags 3 and 4 are reserved, 0. **A change of outputs:** `node_v1`,

@@ -35,7 +35,7 @@ import numpy as np
 
 from n3.runtime import Device, Node, Reader
 from n3.project import build_project
-from n3.runtime import NO_DECISION
+from n3.runtime import NO_DECISION, SENT_NOTHING
 
 HERE = Path(__file__).resolve().parent
 DEPLOYMENT = HERE / "demo" / "n3.toml"
@@ -95,7 +95,7 @@ def build_device(recording, with_health):
 
 def live(with_health, seed=1, fault="dark"):
     """The days lived once: per tick the LEDs' decisions and presses (both every tick, kept every EVERY-th), per day
-    the errors and presses, per night health's report."""
+    the errors and presses, per night health's report; per node, its code every EVERY-th tick and the ticks it sent."""
     recording = room(RECORDING_DAYS, np.random.default_rng(seed + 1000))[1]
     device, nodes = build_device(recording, with_health)
     level, readings, lamp = room(DAYS, np.random.default_rng(seed))
@@ -105,6 +105,7 @@ def live(with_health, seed=1, fault="dark"):
     readers = list(device.readers.values())
     decided = np.zeros((len(level), len(OUTPUTS)), np.int64)
     pressed, nights = [], []
+    codes, sent = {p.sender_id: [] for p in nodes}, {p.sender_id: [] for p in nodes}
     streak, today = [0] * len(OUTPUTS), [0] * len(OUTPUTS)
     for t in range(len(level)):
         if t and t % DAY == 0:
@@ -112,7 +113,12 @@ def live(with_health, seed=1, fault="dark"):
             today = [0] * len(OUTPUTS)
         frames = {p.sender_id: np.full((1, 1), p.parts.sampler.sample(readings[t, SENSORS.index(p.input)]), np.uint8)
                   for p in nodes}
-        device.step(frames)
+        tick = device.step(frames)
+        for s in codes:
+            if tick.nodes[s].sent != SENT_NOTHING:
+                sent[s].append(t)
+            if t % EVERY == 0:
+                codes[s].append(device.nodes[s].code)
         for k, reader in enumerate(readers):
             decision = reader.decision
             decided[t, k] = 0 if decision == NO_DECISION else decision
@@ -124,7 +130,7 @@ def live(with_health, seed=1, fault="dark"):
                     pressed.append((t, k))
     nights.append(night(device, DAYS - 1))
     return {"health": with_health, "fault": fault, "level": level, "readings": readings, "lamp": lamp, "wish": wish,
-            "decided": decided, "pressed": pressed, "nights": nights, "dead": dead,
+            "decided": decided, "pressed": pressed, "nights": nights, "dead": dead, "codes": codes, "sent": sent,
             "nodes": [{"sender": p.sender_id, "input": p.input, "bank": p.name.rsplit("-", 1)[1]} for p in nodes]}
 
 
@@ -219,7 +225,8 @@ def trace(lives):
     first = lives[0]
     return {"day": DAY, "days": DAYS, "every": EVERY, "death": first["dead"], "repair": REPAIR * DAY,
             "sensors": list(SENSORS), "outputs": list(OUTPUTS),
-            "nodes": first["nodes"],
+            "nodes": [{**n, "codes": np.array(first["codes"][n["sender"]]).T.tolist(), "sent": first["sent"][n["sender"]]}
+                      for n in first["nodes"]],
             "level": np.round(first["level"][keep], 3).tolist(), "readings": first["readings"][keep].T.tolist(),
             "lamp": first["lamp"][keep].astype(int).tolist(), "wish": first["wish"][keep].T.tolist(),
             "lives": [{"health": life["health"], "decided": life["decided"][keep].T.tolist(),

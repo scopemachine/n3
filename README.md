@@ -26,7 +26,7 @@ Where things stand: [docs/ROADMAP.md](docs/ROADMAP.md) (what v0 is for, now and 
 | `spec/` | the rules, the bundle, the protocol, the plug-in contract and the operations; `spec/fronts/`, the rules of the fronts n³ ships as graphs (conv, the leaky bank); `spec/vectors/`, the golden vectors every runtime must reproduce |
 | `runtime/` | the engine: the C runtime (`n3/`, with `n3.h`), the plug-in set it ships (`n3_plugins/`: `graph`), its ports (FreeRTOS), its tests and n³'s firmware for ESP chips |
 | `python/n3` | the builder (a project's file to bundles), the runtime's public face in Python (`n3.runtime`, over the private `n3._native` binding to the C runtime), the bundle parts (`n3.parts`) and the `n3` command |
-| `tools/` | the simulation, the demo, the viewer, vector generation, the image |
+| `tools/` | the demo and its viewer, vector generation, the image |
 
 ```
 n3 derive  deployment.toml                       what n³ derives from a project's file
@@ -45,7 +45,7 @@ inheriting `n3.v1.ReaderV1` ("Reader types"). In this repository the command run
 The rules are in `spec/`, the authority for everything that runs, and [docs/architecture.md](docs/architecture.md)
 says the design and draws it. Measurements and results live in serial-experiments, one series per question.
 [AGENTS.md](AGENTS.md) is for anyone working on n³, people or agents: where each kind of knowledge goes, the rules for
-the spec and the code, robustness, the layout, and how to run the tests, the simulation and the board.
+the spec and the code, robustness, the layout, and how to run the tests, the demo and the board.
 
 ## Licence
 

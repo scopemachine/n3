@@ -168,14 +168,10 @@ tools/run.sh check python -m n3 check                          # the vectors on 
 tools/run.sh derive python -m n3 derive tools/demo/n3.toml    # what n³ derives from a project's file
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
-tools/run.sh simulate python tools/simulate.py                 # a small network for one minute (seed 5; --seed N for another)
-tools/run.sh simulate python tools/simulate.py --skew          # the same, each node ticking at its own phase
-tools/run.sh simulate python tools/simulate.py --seeds 10      # seeds 1-10 in parallel: mean and spread per phase, checks passed (about 5 min)
-tools/run.sh demo python tools/demo.py                         # the demo board, seeds 1-4, both faults (about 6 min); then tools/viewer/demo.html
+tools/run.sh demo python tools/demo.py                         # the demo board, seeds 1-4, both faults (about 6 min)
 ```
 
-The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out/sim/trace.js`. Open
-`tools/viewer/index.html` in a browser to replay it, with no server needed (`#t=300&n=2` jumps to a tick and a node).
+The demo writes `out/demo/trace.js`. Open `tools/viewer/demo.html` in a browser to replay it, with no server needed.
 
 ### On the board
 
@@ -213,11 +209,11 @@ python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project bui
              deployment, derive, build, node, bundle, quant, layout, front, message, calibration;
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
              the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3); the harness: conformance;
-             host tools: recorder, sim
+             host tools: recorder
 python/tests/
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
-             make_fixtures.py, simulate.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/),
+             make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/),
              serial_log.py, soak_report.py, viewer/
 out/         logs and generated files (not versioned)
 ```

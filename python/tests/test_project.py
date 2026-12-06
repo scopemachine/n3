@@ -94,6 +94,15 @@ def test_an_input_may_name_its_recording_and_an_output_its_step():
         parse(BOUNDARY.replace("rebase_s = 0", "rebase_s = 0\nstep = 1.5"))
 
 
+def test_an_output_may_state_its_confirm_step():
+    assert parse(BOUNDARY).output("led").confirm_step == 0
+    d = parse(BOUNDARY.replace("rebase_s = 0", "rebase_s = 0\nstep = 0.5\nconfirm_step = 0.25"))
+    assert d.output("led").confirm_step == 0.25
+    for bad in ("-0.1", "1.5"):
+        with pytest.raises(ValueError, match="confirm_step"):
+            parse(BOUNDARY.replace("rebase_s = 0", f"rebase_s = 0\nconfirm_step = {bad}"))
+
+
 def test_ids_count_from_1_per_device_the_device_its_nodes_then_its_readers():
     two = BOUNDARY + NODE + NODE.replace("light-slow", "light-quick")
     assert assign_ids(parse(two)) == {"board": 1, "light-slow": 2, "light-quick": 3, "led": 4}
@@ -195,9 +204,30 @@ def test_an_input_is_fitted_on_its_recording_file(tmp_path):
     (device,) = build_project(path)
     assert (device.name, device.device_id) == ("board", 1)
     assert [(p.name, p.sender_id) for p in (*device.nodes, *device.readers)] == [("light-slow", 2), ("led", 3)]
-    assert device.readers[0].parts.learning.step == 256
+    assert (device.readers[0].parts.learning.step, device.readers[0].parts.learning.confirm) == (256, 0)
+    path.write_text(path.read_text().replace("step = 1", "step = 1\nconfirm_step = 0.25"))
+    (device,) = build_project(path)
+    assert device.readers[0].parts.learning.confirm == 64
+    path.write_text(path.read_text().replace("kept_bytes = 0", "kept_bytes = 65536"))
+    with pytest.raises(ValueError, match="confirm_step"):        # a natural reader takes no confirm step
+        build_project(path)
     assert set(device.bundles()) == {"light-slow", "led"}
     assert device.nodes[0].parts.policy.change_threshold == 0       # one device: every change of its codes is sent
+
+
+def test_two_projects_with_modules_of_one_name_each_build_their_own(tmp_path):
+    """A type is loaded from its own project's folder, though another project's module of its name was loaded."""
+    (tmp_path / "a").mkdir()
+    first = project(tmp_path / "a", LEVEL, recording_text="\n".join(map(str, recording(3, 600))) + "\n")
+    first.write_text(first.read_text().replace("rebase_s = 0", "rebase_s = 0\nstep = 1"))
+    build_project(first)
+    second = tmp_path / "b"
+    second.mkdir()
+    for name in ("light.txt", "n3.toml"):
+        (second / name).write_text((first.parent / name).read_text().replace("lights:Level", "lights:Other"))
+    (second / "lights.py").write_text(textwrap.dedent(LEVEL) + "\n\nclass Other(Level):\n    pass\n")
+    (device,) = build_project(second / "n3.toml")
+    assert [p.name for p in device.nodes] == ["light-slow"]
 
 
 def test_a_project_without_a_recording_says_what_is_missing(tmp_path):

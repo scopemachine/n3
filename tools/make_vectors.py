@@ -618,7 +618,8 @@ def device_time_set(bundles, lived, done):
 
 def device_label_set():
     """Labelled presses (arithmetic.md, 16h; decision 63): every 37 ticks the button of the scene the window's light is
-    in (a press on a right decision changes nothing); "wrong" every 97 ticks; "on" every 61 ticks while it is dark."""
+    in (a natural reader learns nothing from a press on a right decision); "wrong" every 97 ticks; "on" every 61 ticks
+    while it is dark, confirmations among them (decision 64)."""
     from n3.project import build_project
     rng = np.random.default_rng(23)
     recording = readings(2 * DEVICE_DAY, rng)
@@ -636,8 +637,8 @@ def device_label_set():
         data="procedural (tools/make_vectors.py, readings)",
         device=f"tools/demo/labels.toml built on a day of {DEVICE_DAY} ticks: two leaky-bank graph nodes; scene (dark, "
                f"dim, bright) on a natural reader, its button for the window's scene (edges {list(SCENE_EDGES)}) "
-               f"pressed every {LABEL_PRESSES[0]} ticks; night-light on a reader of corrections, \"wrong\" every "
-               f"{LABEL_PRESSES[1]} ticks and \"on\" every {LABEL_PRESSES[2]} while dark"))
+               f"pressed every {LABEL_PRESSES[0]} ticks; night-light on a reader of corrections that confirms, "
+               f"\"wrong\" every {LABEL_PRESSES[1]} ticks and \"on\" every {LABEL_PRESSES[2]} while dark"))
     out = run_device(bundles, given, {}, RUNTIME)
     decided = out["decisions"][:, 0]
     right = decided[presses[:, :3].any(1)] == scene[presses[:, :3].any(1)]

@@ -8,7 +8,7 @@ from n3.bundle import read_bundle
 from n3.calibration import table_of
 from n3.message import KIND_PORTS, SENDER_NODE, Header, build_message
 from n3.policy import ResolverPolicy
-from n3.reader import Learning
+from n3.reader import NATURAL, Learning
 from n3.receiver import Receiver, SenderTable
 from n3.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
 from n3.runtime import NO_DECISION
@@ -48,13 +48,14 @@ def run(node_parts, parts, stream, wish=None, press=lambda t: True):
 # --- the bundle -----------------------------------------------------------------------------------------------------
 
 def test_a_reader_reads_back_with_its_learning():
-    parts = reader_parts(light_node(), Learning(rebase_shift=12, step=64))
+    parts = reader_parts(light_node(), Learning(rebase_shift=12, step=64, confirm=32))
     back = from_bundle(to_bundle(parts))
-    assert back.learning == Learning(rebase_shift=12, step=64)
+    assert back.learning == Learning(rebase_shift=12, step=64, confirm=32)
     assert from_bundle(to_bundle(replace(parts, learning=None))).learning is None
 
 
-@pytest.mark.parametrize("bad", [dict(step=0), dict(step=257), dict(rebase_shift=17)])
+@pytest.mark.parametrize("bad", [dict(step=0), dict(step=257), dict(rebase_shift=17), dict(confirm=-1),
+                                 dict(confirm=257), dict(step=0, kind=NATURAL, confirm=1)])
 def test_a_learning_out_of_range_is_refused(bad):
     with pytest.raises(ValueError):
         Learning(**bad)
@@ -63,7 +64,11 @@ def test_a_learning_out_of_range_is_refused(bad):
 def test_a_damaged_learning_section_is_refused():
     parts = reader_parts(light_node())
     data = bytearray(to_bundle(parts))
-    data[-3] = 1                                                        # natural, with a step
+    data[-7] = 1                                                        # natural, with a step
+    with pytest.raises(ValueError):
+        read_bundle(bytes(data))
+    data = bytearray(to_bundle(parts))
+    data[-1] = 1                                                        # a reserved byte
     with pytest.raises(ValueError):
         read_bundle(bytes(data))
 
@@ -155,6 +160,17 @@ def test_a_partial_step_removes_its_share_of_the_error():
     reader.step([ports([0] * 4)])
     reader.correct(1)
     assert abs(logits(reader, x)[1] - T // 4) <= rounding_of(x)
+
+
+def test_a_confirmation_moves_the_moment_toward_the_class_it_already_reads():
+    """arithmetic.md, 16e (decision 64): the confirm step in place of the step, the decision kept."""
+    x = [64, -30, 200, 0]
+    reader = holding(x, learning=Learning(step=256, confirm=64))
+    assert reader.step([ports([0] * 4)]).decision == 0
+    assert reader.correct(0) == 1
+    after = logits(reader, x)
+    assert abs(after[0] - T // 4) <= rounding_of(x) and abs(after[1]) <= rounding_of(x)
+    assert reader.step([ports([0] * 4, 1)]).decision == 0
 
 
 def test_only_a_mistake_changes_the_readout():

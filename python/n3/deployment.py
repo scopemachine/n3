@@ -61,6 +61,7 @@ class Output(Stated):
     classes: tuple
     rebase_s: float = None
     step: float = None
+    confirm_step: float = 0         # decision 64; 0: a press on a right decision changes nothing
     reader: str = None              # a reader type, module:Class; None: n³'s standard reader
     reader_args: dict = None
 
@@ -233,12 +234,12 @@ def _input(table):
 def _output(table):
     name = _text(table, "name", "outputs.")
     where = f"outputs.{name}."
-    step = _positive(table, "step", where)
-    if step is not None and step > 1:
-        raise ValueError(f"{where}step must be at most 1 (the whole error), not {step!r}")
+    step = _share(table, "step", where, zero=False)
+    confirm_step = _share(table, "confirm_step", where, zero=True)
     reader = None if table.get("reader") is None else _type_reference(table, "reader", where)
     return Output(name=name, classes=_texts(table, "classes", where, at_least=2, at_most=255, required=True),
-                  rebase_s=_number(table, "rebase_s", where, zero=True), step=step, reader=reader,
+                  rebase_s=_number(table, "rebase_s", where, zero=True), step=step,
+                  confirm_step=0 if confirm_step is None else confirm_step, reader=reader,
                   reader_args=_arguments(table, "reader_args", where))
 
 
@@ -314,6 +315,14 @@ def _text(table, key, where):
     value = table.get(key)
     if not isinstance(value, str) or not value:
         raise ValueError(f"{where}{key} must be stated, as text")
+    return value
+
+
+def _share(table, key, where, zero):
+    """A share of the error, at most 1."""
+    value = _number(table, key, where, zero)
+    if value is not None and value > 1:
+        raise ValueError(f"{where}{key} must be at most 1 (the whole error), not {value!r}")
     return value
 
 

@@ -23,7 +23,7 @@ _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
 _POLICY, _SELF = struct.Struct("<BBBBIH2xHBB"), struct.Struct("<H2x")
 _NOVELTY, _COUNT, _PROJECTION = struct.Struct("<BxH"), struct.Struct("<B3x"), struct.Struct("<BbHi")
 _ALARM, _LEVEL = struct.Struct("<BBBBHBx"), struct.Struct("<II")
-_RESOLVER, _LEARNING = struct.Struct("<BBBB"), struct.Struct("<BBH")
+_RESOLVER, _LEARNING = struct.Struct("<BBBB"), struct.Struct("<BBHHH")
 
 
 @dataclass(frozen=True)
@@ -232,12 +232,14 @@ def _read_resolver(r):
 
 
 def _write_learning(learning):
-    return _LEARNING.pack(learning.rebase_shift, learning.kind, learning.step)
+    return _LEARNING.pack(learning.rebase_shift, learning.kind, learning.step, learning.confirm, 0)
 
 
 def _read_learning(r):
-    shift, kind, step = r.take(_LEARNING)
-    return Learning(shift, step, kind)
+    shift, kind, step, confirm, reserved = r.take(_LEARNING)
+    if reserved:
+        raise ValueError(f"LEARNING's reserved bytes are 0, not {reserved}")
+    return Learning(shift, step, kind, confirm)
 
 
 _SAMPLER = struct.Struct("<iI")

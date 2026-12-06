@@ -529,6 +529,7 @@ typedef struct {
     uint8_t learns, rebase_shift; /* LEARNING (bundle.md, 15): the readout learns from corrections; 0: not rebased */
     uint8_t kind;                 /* N3_LEARN_CORRECTIONS or N3_LEARN_NATURAL */
     uint16_t step;                /* in 1/256 of the error a correction removes; 0 for natural */
+    uint16_t confirm;             /* in 1/256 of the error a confirmation removes (decision 64); 0 for natural */
 } n3_reader_t;
 
 /* A reader's memory between ticks (about 4 KB, plus 254 bytes per sender it listens to). */
@@ -572,8 +573,8 @@ int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const n3
 int n3_reader_mute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
 int n3_reader_unmute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
 /* A correction (arithmetic.md, 16e): `right` is the class the last decision should have been. Returns 1 when it changed
- * the readout (only a mistake does), 0 when not; N3_ERR_MISSING for a reader that does not learn, N3_ERR_ARGUMENT
- * for a class it does not have. n3_reader_wrong is a press saying "wrong" to an output of two classes. */
+ * the readout (a mistake, or a confirmation where the reader has a confirm step), 0 when not; N3_ERR_MISSING for a
+ * reader that does not learn, N3_ERR_ARGUMENT for a class it does not have. n3_reader_wrong is a press saying "wrong" to an output of two classes. */
 int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right);
 int n3_reader_wrong(const n3_reader_t *reader, n3_reader_state_t *state);
 /* A reset (arithmetic.md, 16e): scale the readout by 1/day, so the past weighs one day of presses (decisions 45

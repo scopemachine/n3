@@ -15,7 +15,7 @@
   "node": "a graph of the leaky-bank light node (node_state_v1's bank) on the reader's device 40: its ports messages in slot 0, the device's heartbeat of the tick before in slot 1"
  },
  "bundles": {
-  "resolver.n3b": "9b193908a554935bd514614072349693a4c7caf0bdb20ca0e97750b5c3aad920"
+  "resolver.n3b": "9628543925438fcad9c95c38a47d0d4d6cac51488e79ea651b4f12ae0cb9262b"
  },
  "files": {
   "ops": {

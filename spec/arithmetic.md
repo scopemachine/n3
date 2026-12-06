@@ -444,7 +444,7 @@ rebased:               F = f[j] × 256
 int64, and the decision is the lowest c with the largest logit.
 
 **A correction** names the right class k for the reader's last decision; for a two-class output, "wrong" names the
-other class. It changes the readout only when that decision was neither k nor 255:
+other class. On a mistake, a decision neither k nor 255, it changes the readout by its step:
 
 ```
 S    = Σ over j of x[j]² + X_BIAS²                                   (int64)
@@ -455,7 +455,12 @@ B[c]    = sat(B[c]    + rdiv(step × X_BIAS² × e[c], 256 × S))     (the bias:
 
 `rdiv(n, d)` rounds half away from zero: `sign(n) × ((|n| + d / 2) / d)`. This is a normalised least-mean-squares step
 that removes `step / 256` of the error on that moment (mistake-driven, as the perceptron; the readers of
-serial-experiments `meaning`): with a step of 256 the corrected moment reads its right class at once. W_MAX keeps every
+serial-experiments `meaning`): with a step of 256 the corrected moment reads its right class at once.
+
+**A confirmation** (decision 64) is a correction naming the class the last decision already was (not 255). It takes
+the same step with the reader's confirm step (`bundle.md`, 15) in place of `step`, and with a confirm step of 0 it
+changes nothing. It moves every logit of the confirmed moment `confirm / 256` of the way to its target, so the
+decision stays and its margin to the other classes grows, up to the target's. W_MAX keeps every
 logit within ±2^41 for up to 512 features, and every product within int64 (at most 2^61).
 
 **A reset** (decisions 45 and 52) forgets with a weight, not wholly: with `m`, a whole number of presses per day
@@ -499,7 +504,7 @@ scales every class's statistics by 1/m (`n`, `s` and `G` by `rdiv(·, m)`), make
 at once; from then on every moment weighs one, so a day of presses outweighs the past as kept.
 
 **A correction** naming class k, when the last decision was neither k nor 255, folds that decision's input into k's
-statistics and refits. A class at N_MAX = 2^31 − 1 rows folds no more (its statistics stay).
+statistics and refits. A confirmation changes nothing: a natural reader has no confirm step (decision 64). A class at N_MAX = 2^31 − 1 rows folds no more (its statistics stay).
 
 ```
 n[k] += 1;  s[k][i] += u[i];  G[k][i][l] += u[i] × u[l]
@@ -660,7 +665,8 @@ table's range: `table[min(max(reading, low), low + n − 1) − low]`.
    bundle's readout (16e's forget); a reset pends with a whole-number day weight and scales its reader to one day of
    presses (16e and 16f's reset); for one source, the forget first, then the reset, then the press. Which gesture
    asks for which is the firmware's. The tick's report says, per feedback source, which presses were taken and which
-   changed the readout (a correction that was a mistake), and which forgets and resets were taken.
+   changed the readout (a mistake, or a confirmation with a confirm step, 16e), and which forgets and resets were
+   taken.
 2. **The night,** when the tick's now says it is due (16j), so a night that skipped ticks passed over runs at the
    next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
    those senders, then every natural reader's nightly refit (16f).

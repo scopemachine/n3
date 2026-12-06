@@ -23,18 +23,20 @@ static int open_learning(n3_reader_t *reader, const uint8_t *bundle, size_t len)
     if (status != N3_OK) {
         return status == N3_ERR_MISSING ? N3_OK : status;
     }
-    f = n3_take(&c, 4, 4);
-    if (f == NULL || f[0] > SHIFT_MAX || f[1] > N3_LEARN_NATURAL) {
+    f = n3_take(&c, 8, 4);
+    if (f == NULL || f[0] > SHIFT_MAX || f[1] > N3_LEARN_NATURAL || n3_rd16(f + 6) != 0) {
         return N3_ERR_BUNDLE;
     }
-    if (f[1] == N3_LEARN_CORRECTIONS ? n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL
-                                     : n3_rd16(f + 2) != 0 || reader->receiver.n_features > NATURAL_FEATURES) {
+    if (f[1] == N3_LEARN_CORRECTIONS
+            ? n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) > STEP_FULL
+            : n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > NATURAL_FEATURES) {
         return N3_ERR_BUNDLE;
     }
     reader->learns = 1;
     reader->rebase_shift = f[0];
     reader->kind = f[1];
     reader->step = n3_rd16(f + 2);
+    reader->confirm = n3_rd16(f + 4);
     if (reader->receiver.n_features > N3_MAX_READER_FEATURES ||
         (uint32_t)reader->receiver.n_features * reader->receiver.n_classes > N3_MAX_READER_WEIGHTS ||
         (reader->kind == N3_LEARN_NATURAL && reader->receiver.n_classes > N3_MAX_NATURAL_CLASSES)) {
@@ -172,7 +174,7 @@ int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8
     const int status = usable(reader, state);
     int64_t logits[N3_MAX_CLASSES] = {0}, sum = (int64_t)X_BIAS * X_BIAS, den;
     uint8_t classes, c;
-    uint16_t j;
+    uint16_t j, step;
 
     if (status != N3_OK) {
         return status;
@@ -184,7 +186,8 @@ int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8
     if (right >= classes) {
         return N3_ERR_ARGUMENT;
     }
-    if (state->decision == N3_NO_DECISION || state->decision == right) {
+    step = state->decision == right ? reader->confirm : reader->step;
+    if (state->decision == N3_NO_DECISION || step == 0) {
         return 0;
     }
     reader_logits(reader, state, logits);
@@ -196,9 +199,9 @@ int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8
         const int64_t error = (c == right ? TARGET : 0) - logits[c];
         for (j = 0; j < reader->receiver.n_features; j++) {
             int32_t *w = &state->weights[(size_t)j * classes + c];
-            *w = saturated(*w + rounded_div((int64_t)reader->step * state->input[j] * error, den));
+            *w = saturated(*w + rounded_div((int64_t)step * state->input[j] * error, den));
         }
-        state->bias[c] = saturated(state->bias[c] + rounded_div((int64_t)reader->step * X_BIAS * X_BIAS * error, den));
+        state->bias[c] = saturated(state->bias[c] + rounded_div((int64_t)step * X_BIAS * X_BIAS * error, den));
     }
     return 1;
 }

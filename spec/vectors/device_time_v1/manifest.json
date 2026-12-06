@@ -11,7 +11,7 @@
   "device": "device_v1's bundle and its first 1801 ticks, then 1799 more; saves before ticks [601, 1201, 1801, 2000, 3561], a restart before tick 2050 from the save before tick 2000, skipped ticks {1900: 30, 2050: 20, 2980: 40}"
  },
  "bundles": {
-  "device.n3b": "9b8a383e3ff981fa4a8e36703b06dfb31233ea3ef4f6bd7efbc0d85ea561e98b"
+  "device.n3b": "8690cdd9b36063c34cc18e276bf1b01e48d6f8d24a368ac26c4715f51828d1d0"
  },
  "files": {
   "readings": {
@@ -91,7 +91,7 @@
     5,
     116
    ],
-   "sha256": "d35ca9fa2907f421680b2d2ce1d69e9f39b5e8223a1c2a960883b37be7d68c1e"
+   "sha256": "3109a999b898bae9b5776c561464e485ee3f369512e838f97a7f593637a0b3f7"
   }
  }
 }

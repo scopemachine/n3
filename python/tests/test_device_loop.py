@@ -295,8 +295,9 @@ def test_a_labelled_source_and_a_wrong_one_correct_one_output():
     loop.press(handles["button-on"])
     tick = loop.tick()
     assert tick.learnt == ("button-on",) and tick.decisions[1] == 1
-    loop.press(handles["button-on"])                           # "on" while on: nothing
-    assert loop.tick().learnt == ()
+    loop.press(handles["button-on"])                           # "on" while on: a confirmation (decision 64)
+    tick = loop.tick()
+    assert tick.learnt == ("button-on",) and tick.decisions[1] == 1
     loop.press(handles["button-1"])
     tick = loop.tick()
     assert tick.learnt == ("button-1",) and tick.decisions[1] == 0

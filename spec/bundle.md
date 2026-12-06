@@ -224,9 +224,11 @@ In a reader bundle, it makes the readout learn from corrections. The readout sta
 | 1 | rebase shift r, 0-16: each feature standardised by its running statistics over about 2^r ticks; 0 = not rebased |
 | 1 | kind: 0 = corrections, a step on each mistake (`arithmetic.md`, 16e); 1 = natural, a refit from kept statistics (16f) |
 | 2 | step (uint16): for corrections 1-256, the share of its error a correction removes, in 1/256; for natural 0 |
+| 2 | confirm step (uint16): for corrections 0-256, the share of its error a confirmation removes, in 1/256; for natural 0 |
+| 2 | reserved = 0 |
 
-A bundle with a shift above 16, a kind above 1, a step outside its kind's range, or a natural reader of more than 128
-features is refused.
+A bundle with a shift above 16, a kind above 1, a step or confirm step outside its kind's range, reserved bytes not 0,
+or a natural reader of more than 128 features is refused.
 
 ## 16. SAMPLER (tag 15)
 

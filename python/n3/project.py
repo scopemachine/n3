@@ -92,10 +92,20 @@ def sample_table(node, reading_range):
     return table
 
 
+def _forget_if_elsewhere(top, folder):
+    """`folder`'s module `top` cached from elsewhere, another project's: dropped, with its submodules."""
+    loaded = getattr(sys.modules.get(top), "__file__", None)
+    ours = (folder / f"{top}.py").is_file() or (folder / top).is_dir()
+    if ours and loaded is not None and not Path(loaded).resolve().is_relative_to(folder):
+        for name in [n for n in sys.modules if n == top or n.startswith(top + ".")]:
+            del sys.modules[name]
+
+
 def _load_type(folder, reference, base, where):
     """`reference`, module:Class, imported with the project's folder first on the path; refused unless it inherits
     `base`."""
     module_name, class_name = reference.split(":")
+    _forget_if_elsewhere(module_name.split(".")[0], Path(folder).resolve())
     sys.path.insert(0, str(folder))
     try:
         module = importlib.import_module(module_name)
@@ -153,9 +163,12 @@ def _build_node(deployment, folder, node, sender_id, recordings):
 
 def _standard_learning(deployment, output):
     if derive.reader_learning(deployment, output.name) == "natural":
+        if output.confirm_step:
+            raise ValueError(f"outputs.{output.name}.confirm_step: a natural reader takes no confirm step "
+                             "(decision 64); state it only where the device keeps no bytes")
         return Natural(output.require("rebase_s", f"the rebasing of {output.name}'s reader"))
     return Corrections(output.require("step", f"the reader of {output.name}, which learns from corrections"),
-                       output.require("rebase_s", f"the rebasing of {output.name}'s reader"))
+                       output.require("rebase_s", f"the rebasing of {output.name}'s reader"), output.confirm_step)
 
 
 def _learning(chosen, tick_s, where):
@@ -164,7 +177,8 @@ def _learning(chosen, tick_s, where):
     shift = derive.rebase_shift_for(chosen.rebase_s, tick_s, f"{where}'s rebase_s")
     if isinstance(chosen, Natural):
         return Learning.natural(shift)
-    return Learning(shift, max(1, round(chosen.step * STEP_ONE)))
+    confirm = max(1, round(chosen.confirm_step * STEP_ONE)) if chosen.confirm_step else 0
+    return Learning(shift, max(1, round(chosen.step * STEP_ONE)), confirm=confirm)
 
 
 def _heard(names, nodes, where):

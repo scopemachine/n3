@@ -195,6 +195,52 @@ static void test_a_reader_learns_only_from_its_mistakes(const char *root)
     CHECK(state.bias[1] > before.bias[1] && state.bias[0] <= before.bias[0]);
 }
 
+/* arithmetic.md, 16e (decision 64): a confirmation takes the confirm step; LEARNING ends with it and 2 reserved bytes. */
+static void test_a_confirmation_takes_the_confirm_step(const char *root)
+{
+    static uint32_t words[1024];
+    static uint8_t first[MAX_SLOTS * SLOT];
+    uint8_t *data = (uint8_t *)words, *learning, out[SLOT];
+    const uint8_t *messages[MAX_SLOTS];
+    size_t len, lengths[MAX_SLOTS], written, n = 0, s;
+    n3_reader_report_t report;
+    n3_reader_state_t before;
+
+    len = load_bundle(root, "reader_v1", "resolver.n3b", words, sizeof words);
+    learning = data + len - 8; /* LEARNING is the last section */
+    CHECK(learning[4] == 0 && learning[5] == 0 && learning[6] == 0 && learning[7] == 0);
+    learning[4] = 64;
+    CHECK(n3_reader_open(&reader, data, len) == N3_OK && reader.confirm == 64);
+    n3_reader_start(&reader, &state);
+    CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, sizeof heard) % SLOT == 0);
+    memcpy(first, heard, 2 * SLOT);
+    for (s = 0; s < 2; s++) {
+        if (first[s * SLOT] != 0) {
+            messages[n] = first + s * SLOT + 1;
+            lengths[n++] = first[s * SLOT];
+        }
+    }
+    CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(report.decision == 0);
+    before = state;
+    CHECK(n3_reader_correct(&reader, &state, 0) == 1);
+    CHECK(state.bias[0] > before.bias[0] && state.bias[1] == before.bias[1]); /* toward class 0's target, 1 at its 0 */
+    CHECK(state.decision == 0);
+
+    learning[4] = 1;
+    learning[5] = 1; /* 257 */
+    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE);
+    learning[4] = 0;
+    learning[5] = 1; /* 256: a full step */
+    CHECK(n3_reader_open(&reader, data, len) == N3_OK && reader.confirm == 256);
+    learning[5] = 0;
+    learning[6] = 1;
+    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* reserved */
+    learning[6] = 0;
+    learning[7] = 1;
+    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE);
+}
+
 static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const char *root)
 {
     static uint32_t words[1024];
@@ -229,7 +275,7 @@ static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const 
     n3_natural_start(NULL, &natural);
     n3_natural_start(&reader, NULL);
 
-    learning = data + len - 4; /* LEARNING is the last section: shift, kind, step */
+    learning = data + len - 8; /* LEARNING is the last section: shift, kind, step, confirm, reserved */
     CHECK(learning[0] == 8 && learning[1] == N3_LEARN_NATURAL);
     learning[1] = 2;
     CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* no such kind */
@@ -237,6 +283,9 @@ static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const 
     learning[2] = 1;
     CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* natural takes no step */
     learning[2] = 0;
+    learning[4] = 1;
+    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* nor a confirm step (decision 64) */
+    learning[4] = 0;
     learning[1] = N3_LEARN_CORRECTIONS;
     CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* corrections take one */
 }
@@ -360,6 +409,7 @@ int main(int argc, char **argv)
     test_a_reader_refuses_misuse(argv[1]);
     test_a_reset_scales_the_past_to_one_day_of_presses(argv[1]);
     test_a_reader_learns_only_from_its_mistakes(argv[1]);
+    test_a_confirmation_takes_the_confirm_step(argv[1]);
     test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(argv[1]);
     test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(argv[1]);
     return report("test_resolver");

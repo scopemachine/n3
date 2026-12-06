@@ -40,6 +40,7 @@ the results, in its bundles.
 | `outputs.classes` | list of 2 to 255 texts, required, unique | the decisions it can take | the reader's classes, in this order |
 | `outputs.rebase_s` | number ≥ 0 | about how long a level must last for the reader to take it as the new usual: slower changes are taken away, faster ones read; 0 when the level itself is what the output answers (not rebased) | the reader's rebase shift (`arithmetic.md`, 16e) |
 | `outputs.step` | number, 0 < step ≤ 1 | the share of the error a correction removes, for a reader that learns from corrections alone | the reader's step, round(step × 256) in 1/256, at least 1 (`arithmetic.md`, 16e) |
+| `outputs.confirm_step` | number, 0 ≤ confirm_step ≤ 1; 0 when not stated | the share of the error a press removes when the decision already was the class it names, for a reader that learns from corrections alone; 0: such a press changes nothing | the reader's confirm step, round(confirm_step × 256) in 1/256, at least 1 when not 0 (`arithmetic.md`, 16e); refused on a natural reader (decision 64) |
 | `outputs.reader` | text: `module:Class` | the output's reader type (below, "Reader types"), found from the file's folder; n³'s standard reader when not stated | building its reader |
 | `outputs.reader_args` | table | the arguments the reader type takes, by name | building its reader |
 | `[[feedback]]` | table per source of corrections | what corrects which output | how its reader learns |

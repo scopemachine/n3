@@ -521,3 +521,16 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     light-habit's outputs have two classes. Open: whether a press that confirms a right decision should teach
     (55's empty natural reader never learns the class it already shows; 44's full step at once cost 9 points on what
     the reader knew), to be tried on the board before any series. Refines 31 and 55.
+64. **A press may confirm a right decision, by a step of its own** (6 Dec 2026, the owner's go; the micro:bit's
+    `held`). The owner's idea, from `held`: teach the right position, not only say "wrong". Since 63 a press names its
+    class, but on a decision that already was that class it changed nothing. A reader of corrections now takes a
+    confirmation with its own confirm step (`outputs.confirm_step`, 0 when not stated): the same normalised step as a
+    mistake's, so on the confirmed moment the decision stays and its margin grows. 0 keeps every reader as it was, and
+    every bundle built before is rebuilt (19: the LEARNING section grows by the confirm step and two reserved bytes).
+    A natural reader takes no confirm step: a confirmation folded into its statistics would weigh the class it
+    already shows, which nothing has measured. Why: 63 left it open, with evidence both ways (55's empty natural
+    reader never learns the class it already shows; 44's full step at once cost 9 points on what the reader knew). A
+    step of its own lets the board try a small one without touching the mistake's. What it tests: on `held`, whether
+    confirming presses keep a taught way of holding from flipping near its edges, and at what step (`NEXT.md` in
+    `microbit-v2`). Open: a series only if the board shows the problem and no step can be chosen from it; a natural
+    reader's confirmation. Refines 63.

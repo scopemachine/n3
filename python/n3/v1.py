@@ -93,10 +93,13 @@ class Natural:
 class Corrections:
     step: float                     # the share of the error a correction removes, 0 < step <= 1
     rebase_s: float = 0
+    confirm_step: float = 0         # the share a press on a right decision removes (decision 64); 0: none
 
     def __post_init__(self):
         if not 0 < self.step <= 1:
             raise ValueError(f"a reader of corrections takes a step of 0 < step <= 1, not {self.step!r}")
+        if not 0 <= self.confirm_step <= 1:
+            raise ValueError(f"a reader of corrections takes a confirm step of 0 to 1, not {self.confirm_step!r}")
         Natural(self.rebase_s)
 
 

@@ -79,18 +79,20 @@ LEARNS = """
     from n3.v1 import Corrections, Natural, ReaderV1
 
     class Learns(ReaderV1):
-        def __init__(self, kind, step=1.0):
-            self.kind, self.step = kind, step
+        def __init__(self, kind, step=1.0, confirm=0.0):
+            self.kind, self.step, self.confirm = kind, step, confirm
 
         def learning(self, build):
-            return Natural(rebase_s=0) if self.kind == "natural" else Corrections(self.step, rebase_s=0)
+            if self.kind == "natural":
+                return Natural(rebase_s=0)
+            return Corrections(self.step, rebase_s=0, confirm_step=self.confirm)
 """
 
 
 def test_a_reader_type_chooses_how_its_reader_learns(tmp_path):
-    line = 'reader = "readers:Learns"\nreader_args = { kind = "corrections", step = 0.5 }'
+    line = 'reader = "readers:Learns"\nreader_args = { kind = "corrections", step = 0.5, confirm = 0.25 }'
     _, reader = reader_of(project(tmp_path / "c", LEARNS, line, kept=65536))
-    assert (reader.learning.kind, reader.learning.step) == (CORRECTIONS, 128)
+    assert (reader.learning.kind, reader.learning.step, reader.learning.confirm) == (CORRECTIONS, 128, 64)
     line = 'reader = "readers:Learns"\nreader_args = { kind = "natural" }'
     _, reader = reader_of(project(tmp_path / "n", LEARNS, line, kept=65536))
     assert reader.learning.kind == NATURAL
@@ -98,6 +100,8 @@ def test_a_reader_type_chooses_how_its_reader_learns(tmp_path):
         reader_of(project(tmp_path / "z", LEARNS, line, kept=0))
     with pytest.raises(ValueError, match="step"):
         Corrections(1.5, rebase_s=0)
+    with pytest.raises(ValueError, match="confirm"):
+        Corrections(0.5, rebase_s=0, confirm_step=1.5)
 
 
 def test_a_reader_type_may_start_its_readout(tmp_path):

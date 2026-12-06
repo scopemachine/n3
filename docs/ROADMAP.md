@@ -62,9 +62,11 @@ firmware on the device loop (done: the firmware holds no n³ logic, every learni
 
 **The engine's parts and one runtime** (decision 46). Done: the parts (below, Done), the `n3` command and the C
 runtime reached from Python, which reproduces every vector set through the reference's harness, the plug-ins' own
-included, and runs the demo and the simulation (below, Done). The Python runtime is retired (below, Done; decision 49): C is the only runtime, reached in Python through `n3.runtime` over the private `n3._native` binding, with the bundle parts in `n3.parts`. Rust binds the same C (decision 49): `rust/n3-sys` builds the runtime for the target at a project's limits
-header and generates its bindings, `rust/n3-check` runs vector cases through it with no allocation, on the host and on
-a board; the micro:bit v2 is its first board, and safe wrappers come as its firmware needs them. Still open: the
+included, and runs the demo and the simulation (below, Done). The Python runtime is retired (below, Done; decision 49): C is the only runtime, reached in Python through `n3.runtime` over the private `n3._native` binding, with the bundle parts in `n3.parts`. Rust binds the same C (decision 49): `rust/n3` is its public face as `n3.runtime` is Python's (errors, bundles,
+plug-ins and fronts so far, safe and without allocation; what a part was opened from outlives it, checked by the
+compiler), over `rust/n3-sys`, which builds the runtime for the target at a project's limits header and generates its
+bindings; `rust/n3-check` runs vector cases through `n3`, on the host and on a board; the micro:bit v2 is its first board, where every plug-in set holds bit for bit and every struct is laid
+out as the binding expects (`rust/apps/microbit`), and safe wrappers come as its firmware needs them. Still open: the
 fitting helpers that stay builder-side (decision 49). The package `n3-engine`, with the `n3` command installed, when a project
 outside this repository needs it; a plug-in's own vectors in its folder, once the board's conformance firmware
 gathers sets from more than `spec/vectors`. The package ships no C plug-in sources (decision 51): conv and the leaky

@@ -196,6 +196,15 @@ idf.py -C runtime/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -D N3_APP=co
 idf.py -C runtime/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -p /dev/ttyACM0 flash
 ```
 
+The BBC micro:bit v2's firmware (`rust/apps/microbit`, Rust over the same C) runs the plug-in sets from flash, checks
+every struct's layout as the board's compiler gives it, and times each step; `probe-rs` flashes it, prints its
+`n3-conformance:` lines and returns its exit code. `N3_SETS="<set> ..."` chooses the sets (all of n³'s plug-in sets
+fit its flash):
+
+```
+cd rust/apps/microbit && cargo run --release
+```
+
 Vector paths (folder and name) must stay within the 64 characters the firmware allows SPIFFS. The image builder
 accepts a longer path, but the board cannot read it, so `test_conformance.py` checks every path. Flash only when the
 owner has connected the board for the work in hand.
@@ -217,8 +226,10 @@ python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project bui
              the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3); the harness: conformance;
              host tools: recorder
 python/tests/
-rust/        the Rust binding over the C runtime: n3-sys (the runtime built for the target at a limits header,
-             its bindings generated from n3.h), n3-check (vector cases through it, no allocation, host and boards)
+rust/        the Rust binding over the C runtime: n3 (the public face, as n3.runtime is in Python: safe, no
+             allocation), n3-sys (underneath, as n3._native: the runtime built for the target at a limits header, its
+             bindings generated from n3.h), n3-check (vector cases through n3, no allocation, host and boards),
+             apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/),

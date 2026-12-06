@@ -5,25 +5,14 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const WARNINGS: [&str; 8] = [
-    "-std=c99",
-    "-Wall",
-    "-Wextra",
-    "-Wpedantic",
-    "-Wshadow",
-    "-Wstrict-prototypes",
-    "-Wcast-qual",
-    "-Werror",
-];
+const WARNINGS: [&str; 8] =
+    ["-std=c99", "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wstrict-prototypes", "-Wcast-qual", "-Werror"];
 const INCLUDES: [&str; 4] = ["n3/include", "n3/src", "n3_plugins", "ports/n3_port"];
 const SOURCES: [&str; 3] = ["n3/src", "n3_plugins", "ports/n3_port"];
 const HEADERS: [&str; 3] = ["n3/include/n3.h", "n3_plugins/n3_plugins.h", "ports/n3_port/n3_port.h"];
 
 fn main() {
-    let runtime = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../runtime")
-        .canonicalize()
-        .unwrap();
+    let runtime = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../runtime").canonicalize().unwrap();
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let limits = limits_header();
     let limits_define = limits.as_ref().map(|header| format!("\"{}\"", header.display()));
@@ -43,12 +32,7 @@ fn main() {
     c.files(c_files(&runtime)).file(out.join("layout.c")).compile("n3");
 
     let mut bindings = bindgen::Builder::default()
-        .header_contents(
-            "n3_sys.h",
-            &HEADERS
-                .map(|h| format!("#include \"{}\"\n", runtime.join(h).display()))
-                .concat(),
-        )
+        .header_contents("n3_sys.h", &HEADERS.map(|h| format!("#include \"{}\"\n", runtime.join(h).display())).concat())
         .clang_args(INCLUDES.map(|dir| format!("-I{}", runtime.join(dir).display())))
         .clang_arg("-std=c99")
         .allowlist_item("n3_.*|N3_.*")
@@ -58,16 +42,9 @@ fn main() {
     if let Some(define) = &limits_define {
         bindings = bindings.clang_arg(format!("-DN3_LIMITS={define}"));
     }
-    bindings
-        .generate()
-        .expect("n3.h binds")
-        .write_to_file(out.join("bindings.rs"))
-        .unwrap();
+    bindings.generate().expect("n3.h binds").write_to_file(out.join("bindings.rs")).unwrap();
 
-    SOURCES
-        .iter()
-        .chain(&HEADERS)
-        .for_each(|p| println!("cargo:rerun-if-changed={}", runtime.join(p).display()));
+    SOURCES.iter().chain(&HEADERS).for_each(|p| println!("cargo:rerun-if-changed={}", runtime.join(p).display()));
 }
 
 /// The header N3_LIMITS names, also handed to the tests (N3_SYS_LIMITS, empty for n³'s defaults).
@@ -75,21 +52,13 @@ fn limits_header() -> Option<PathBuf> {
     println!("cargo:rerun-if-env-changed=N3_LIMITS");
     let header = env::var("N3_LIMITS").ok().filter(|p| !p.is_empty()).map(|p| {
         // A build script runs in its own crate's folder, so a relative path would not be the caller's.
-        assert!(
-            Path::new(&p).is_absolute(),
-            "N3_LIMITS must be an absolute path, not {p}"
-        );
-        PathBuf::from(&p)
-            .canonicalize()
-            .unwrap_or_else(|_| panic!("N3_LIMITS names {p}, which does not exist"))
+        assert!(Path::new(&p).is_absolute(), "N3_LIMITS must be an absolute path, not {p}");
+        PathBuf::from(&p).canonicalize().unwrap_or_else(|_| panic!("N3_LIMITS names {p}, which does not exist"))
     });
     if let Some(h) = &header {
         println!("cargo:rerun-if-changed={}", h.display());
     }
-    println!(
-        "cargo:rustc-env=N3_SYS_LIMITS={}",
-        header.as_ref().map_or(String::new(), |h| h.display().to_string())
-    );
+    println!("cargo:rustc-env=N3_SYS_LIMITS={}", header.as_ref().map_or(String::new(), |h| h.display().to_string()));
     header
 }
 
@@ -107,13 +76,7 @@ fn c_files(runtime: &Path) -> Vec<PathBuf> {
 fn public_structs(runtime: &Path) -> Vec<String> {
     HEADERS
         .iter()
-        .flat_map(|h| {
-            fs::read_to_string(runtime.join(h))
-                .unwrap()
-                .lines()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|h| fs::read_to_string(runtime.join(h)).unwrap().lines().map(str::to_owned).collect::<Vec<_>>())
         .filter_map(|line| Some(line.strip_prefix("} ")?.strip_suffix(';')?.to_owned()))
         .filter(|name| name.starts_with("n3_") && name.ends_with("_t"))
         .collect()

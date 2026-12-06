@@ -1,7 +1,8 @@
-//! The plug-in sets n³ ships, through the binding, case by case as test_plugins runs them (front.md, 5 and 6).
+//! The plug-in sets n³ ships, through n3, case by case as test_plugins runs them (front.md, 5 and 6).
 use std::path::{Path, PathBuf};
 
-use n3_check::{offered, plugin_case, Failure, Work};
+use n3::{Bundle, Front, Plugins, Room};
+use n3_check::{plugin_case, Failure, Timing};
 
 const SHIPPED: [&str; 3] = ["conv_v1", "leaky_bank_v1", "graph_v1"];
 
@@ -9,20 +10,18 @@ fn vectors() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors")
 }
 
-fn aligned(bytes: &[u8]) -> Vec<u32> {
-    let mut words = vec![0u32; bytes.len().div_ceil(4)];
-    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), words.as_mut_ptr().cast::<u8>(), bytes.len()) };
-    words
-}
-
-fn bytes_of(words: &[u32], len: usize) -> &[u8] {
-    unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), len) }
-}
-
 struct Case {
-    blob: Vec<u8>,
+    blob: Vec<u32>,
+    blob_len: usize,
     inputs: Vec<u8>,
     units: Vec<u8>,
+}
+
+impl Case {
+    fn blob(&self) -> Bundle<'_> {
+        let bytes = unsafe { std::slice::from_raw_parts(self.blob.as_ptr().cast::<u8>(), self.blob_len) };
+        Bundle::new(bytes).unwrap()
+    }
 }
 
 fn cases(set: &Path) -> (String, u16, Vec<(String, Case)>) {
@@ -34,44 +33,30 @@ fn cases(set: &Path) -> (String, u16, Vec<(String, Case)>) {
         .unwrap()
         .iter()
         .map(|c| {
-            let case = Case {
-                blob: read(c, "blob"),
-                inputs: read(c, "inputs"),
-                units: read(c, "units"),
-            };
+            let bytes = read(c, "blob");
+            let mut blob = vec![0u32; bytes.len().div_ceil(4)];
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), blob.as_mut_ptr().cast::<u8>(), bytes.len()) };
+            let case = Case { blob, blob_len: bytes.len(), inputs: read(c, "inputs"), units: read(c, "units") };
             (c["name"].as_str().unwrap().to_owned(), case)
         })
         .collect();
     let plugin = &manifest["plugin"];
-    (
-        plugin["name"].as_str().unwrap().to_owned(),
-        plugin["version"].as_u64().unwrap() as u16,
-        cases,
-    )
+    (plugin["name"].as_str().unwrap().to_owned(), plugin["version"].as_u64().unwrap() as u16, cases)
 }
 
-fn run(name: &str, version: u16, case: &Case) -> Result<usize, Failure> {
-    let plugin = offered(name, version).expect("the runtime offers the set's plug-in");
-    let blob = aligned(&case.blob);
-    plugin_case(
-        plugin,
-        bytes_of(&blob, case.blob.len()),
-        &case.inputs,
-        &case.units,
-        &mut Box::new(Work::new()),
-    )
+fn run(name: &str, version: u16, case: &Case, now: impl FnMut() -> u32) -> Result<Timing, Failure> {
+    let plugin = Plugins::standard().find(name, version).expect("the runtime offers the set's plug-in");
+    let front = Front::open(plugin, case.blob()).map_err(Failure::Open)?;
+    plugin_case(&front, &mut Room::new(), &case.inputs, &case.units, now)
 }
 
 #[test]
-fn every_shipped_plugin_set_holds_through_the_binding() {
+fn every_shipped_plugin_set_holds_through_the_runtime() {
     for set in SHIPPED {
         let (name, version, cases) = cases(&vectors().join(set));
         assert!(!cases.is_empty(), "{set} has no case");
         for (case_name, case) in &cases {
-            assert!(
-                matches!(run(&name, version, case), Ok(steps) if steps > 0),
-                "{set}/{case_name}"
-            );
+            assert!(matches!(run(&name, version, case, || 0), Ok(t) if t.steps > 0), "{set}/{case_name}");
         }
     }
 }
@@ -81,35 +66,26 @@ fn a_damaged_case_is_named_with_its_step() {
     let (name, version, mut cases) = cases(&vectors().join("leaky_bank_v1"));
     let (_, case) = cases.iter_mut().find(|(n, _)| n == "two-means").unwrap();
     case.units[8] ^= 1;
-    assert_eq!(run(&name, version, case), Err(Failure::Differ { step: 0 }));
+    assert_eq!(run(&name, version, case, || 0), Err(Failure::Differ { step: 0 }));
 }
 
 #[test]
-fn a_plugin_the_runtime_does_not_offer_is_not_found() {
-    assert!(offered("graph", 1).is_some());
-    assert!(offered("graph", 2).is_none());
-    assert!(offered("conv", 1).is_none());
+fn units_that_are_not_whole_steps_are_refused() {
+    let (name, version, mut cases) = cases(&vectors().join("leaky_bank_v1"));
+    let case = &mut cases[0].1;
+    case.units.truncate(case.units.len() - 4);
+    assert_eq!(run(&name, version, case, || 0), Err(Failure::Shape));
 }
 
 #[test]
-fn an_unaligned_blob_is_refused_before_the_plugin_reads_it() {
+fn a_timed_case_reads_the_clock_around_each_step_alone() {
     let (name, version, cases) = cases(&vectors().join("leaky_bank_v1"));
     let case = &cases[0].1;
-    let words = aligned(&[&[0u8][..], &case.blob].concat());
-    let shifted = &bytes_of(&words, case.blob.len() + 1)[1..];
-    let plugin = offered(&name, version).unwrap();
-    let outcome = plugin_case(plugin, shifted, &case.inputs, &case.units, &mut Box::new(Work::new()));
-    assert_eq!(outcome, Err(Failure::Unaligned));
-}
-
-#[test]
-fn inputs_that_are_not_whole_steps_are_refused() {
-    let (name, version, cases) = cases(&vectors().join("leaky_bank_v1"));
-    let case = &cases[0].1;
-    let short = Case {
-        blob: case.blob.clone(),
-        inputs: case.inputs.clone(),
-        units: case.units[..case.units.len() - 4].to_vec(),
+    let steps = run(&name, version, case, || 0).unwrap().steps;
+    let mut clock = 0u32;
+    let tick = || {
+        clock = clock.wrapping_add(1);
+        clock
     };
-    assert_eq!(run(&name, version, &short), Err(Failure::Shape));
+    assert_eq!(run(&name, version, case, tick), Ok(Timing { steps, worst: 1, total: steps as u64 }));
 }

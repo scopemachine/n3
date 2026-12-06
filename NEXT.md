@@ -180,7 +180,9 @@ nodes for sudden stress.
     any two firmwares that run it (with the header only between those compiled with the same limits).
 
   What either leaves: per-part limits (a node's units, a reader's features), and a tick's work against the tick
-  length.
+  length. The micro:bit v2 shows why per-part limits matter: at 64 reader features one natural reader's statistics
+  take 70,744 bytes, and the kept bytes at the default two 170,472, more than its 131,072 bytes of RAM; its readers
+  learn from corrections alone until a reader's features follow its bundle.
 - The `n3-engine` package.
 - A second project built from the documents alone: the test of "engine", and a list of what the documents still
   leave unsaid.

@@ -43,7 +43,9 @@ The declarations follow from the parameters alone: the same blob always declares
 
 - **open(blob) → parameters and declarations.** Reads the blob, refuses one that is malformed or that could break the
   guarantees below (for example an accumulator that could overflow), and gives the declarations of section 2. A
-  runtime that holds parameters in a fixed room (C) tells open its size, and open refuses parameters beyond it.
+  runtime that holds parameters in a fixed room (C) tells open its size, and open refuses parameters beyond it. The
+  parameters may point into the blob, which outlives the front, but never into themselves: a runtime may move an
+  opened front (Rust does).
 - **start(parameters, state)** (a front with state bytes): writes a fresh state (section 6).
 - **step(parameters, input, scratch, state before, state after) → units.** For input bytes of the declared shape,
   the units of every port, in declared order, and, for a front with state bytes, the state after the step. It must

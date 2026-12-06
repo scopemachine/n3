@@ -112,7 +112,7 @@ typedef struct {
 } n3_front_declared_t;
 
 /* A front plug-in (front.md, section 3). `open` reads a blob into `params` (params_len bytes, aligned for any type; it
- * may point into the blob, which outlives the front) and declares for it: N3_ERR_BUNDLE for a malformed blob,
+ * may point into the blob, which outlives the front, never into params: a front may be moved) and declares for it: N3_ERR_BUNDLE for a malformed blob,
  * N3_ERR_UNSUPPORTED for one beyond this target or its parameters' room. `start` writes a fresh state of state_bytes
  * into `state`; NULL for a plug-in whose fronts keep none. `step` turns in_h x in_w x in_c input bytes into the units of
  * every port, in declared order, reading the state `before` and writing the state `after` (state_bytes each, NULL when

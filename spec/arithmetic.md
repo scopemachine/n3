@@ -551,10 +551,11 @@ Q = 20              L's fraction bits
    ```
 
    |z| ≤ 2^12 × √D[i] × 2^4 < 2^30, since b^T A^-1 b ≤ 2^8 (A holds each class's second moment).
-5. **The readout**: `W[j][c] = sat(w[j + 1])` (to ±W_MAX) and `B[c] = sat31(w[0] × X_BIAS)` (to ±(2^31 − 1)). A
-   class not present reads a logit of 0. The feature weights are below 2^18 (w^T A w ≤ T^2 × 2^8 and the feature
-   pivots are at least P); the bias, which cancels the features' means when they are not rebased, is below 2^31 for up
-   to 128 features.
+5. **The readout**: `W[j][c] = sat(w[j + 1])` (to ±W_MAX) and `B[c] = w[0] × X_BIAS`; a bias beyond ±(2^31 − 1)
+   refuses the refit, and the readout is kept, as at the bounds of step 3. A class not present reads a logit of 0. The
+   feature weights are below 2^18 (w^T A w ≤ T^2 × 2^8 and the feature pivots are at least P); the bias, which cancels
+   the features' means when they are not rebased, is below 2^31 for up to 128 features, so the refusal cannot happen
+   on statistics of real rows.
 
 **Mutes are taken up** (decision 38): a muted node is not read as silence. Every refit runs over the features of the
 groups heard, those with a sender not muted (section 16b's muted set); for each feature i of a group whose every

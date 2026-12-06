@@ -1,0 +1,13 @@
+[package]
+name = "n3-check"
+version = "0.0.0"
+description = "Vector cases run through n3-sys, with no allocation: the same harness on the host and on a board"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+n3-sys = { path = "../n3-sys" }
+
+[dev-dependencies]
+serde_json = "1"

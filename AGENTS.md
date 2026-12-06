@@ -88,7 +88,7 @@ changing n³'s source. This is decision 30's split: a front is a plug-in, and n�
 ## Robustness
 
 How n³ is written so that it can be trusted. These rules apply to every implementation (the Python reference, the C
-runtime, the Rust crate to come) and to the spec. They follow the classic principles of robust programming
+runtime, the Rust binding) and to the spec. They follow the classic principles of robust programming
 (M. Bishop, "Robust Programming"), adapted to a runtime that lives on small devices, listens to a radio and runs
 bundles it did not build.
 
@@ -147,6 +147,7 @@ Every change runs these checks, all in the project's podman image without networ
 | --- | --- | --- |
 | Golden vectors | `make -C runtime test`, `pytest python/tests` (the reference, and the C runtime through the binding) | Any difference from the reference, bit for bit |
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
+| The Rust binding | `cargo test` in `rust/`, also with `N3_LIMITS=<absolute path of a limits header>` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a plug-in set that differs through the binding |
 | Limits | `make -C runtime test-limits`: every C test at the host library's limits (`runtime/lib.limits.h`) | Any vector that changes with a device's limits (decision 62) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, signed integer overflow, misaligned or NULL access |
 | Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
@@ -172,6 +173,9 @@ tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against i
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
 tools/run.sh demo python tools/demo.py                         # the demo board, seeds 1-4, both faults (about 6 min)
 ```
+
+The Rust crates build on the host, as ESP-IDF does, with the toolchain `rust/rust-toolchain.toml` pins (rustup fetches
+it), into `out/rust`: `cd rust && cargo test`.
 
 The demo writes `out/demo/trace.js`. Open `tools/viewer/demo.html` in a browser to replay it, with no server needed.
 
@@ -213,6 +217,8 @@ python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project bui
              the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3); the harness: conformance;
              host tools: recorder
 python/tests/
+rust/        the Rust binding over the C runtime: n3-sys (the runtime built for the target at a limits header,
+             its bindings generated from n3.h), n3-check (vector cases through it, no allocation, host and boards)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/),

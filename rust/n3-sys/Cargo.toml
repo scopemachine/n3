@@ -1,0 +1,12 @@
+[package]
+name = "n3-sys"
+version = "0.0.0"
+description = "n³'s C runtime and its shipped plug-ins, built for the target, with bindings generated from n3.h"
+links = "n3"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+bindgen = "0.72"
+cc = "1"

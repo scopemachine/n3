@@ -1,0 +1,9 @@
+# n³'s Rust crates: n3-sys binds the C runtime, n3-check runs vector cases through it (host and boards alike).
+[workspace]
+members = ["n3-sys", "n3-check"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+publish = false

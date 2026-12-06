@@ -11,8 +11,8 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
                unmuted at 310, canary checks and a rollback at 300-320, a recalibration at 340. The node starts on an
                adapted (perturbed) front, which its first tick's canary check rolls back to the shadow (the developed
                front).
-  resolver_v1  360 ticks of a resolver (sender 24) on a device of its own, hearing what node_v1's node hears:
-               resolver 20 of its task announces decisions at 150-159 and appears in a heartbeat at 190, so it
+  resolver_v1  360 ticks of a reader (sender 24) on a device of its own, hearing what node_v1's node hears:
+               reader 20 of its task announces decisions at 150-159 and appears in a heartbeat at 190, so it
                stands by until 40 ticks after; peer 2 is muted at 250 and unmuted at 310.
   liveness_v1  heartbeats of four senders on two links over a jittery link: one sender dies, one link has an outage
   conv_v1      the conv plug-in's own cases: blobs, inputs and units
@@ -22,7 +22,7 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
   node_state_v1  360 ticks of one light node (sender 4) whose front keeps a state (a leaky bank): its canaries are
                sequences, a check at 100 leaves the front's state alone, a rollback at 200 starts the shadow fresh,
                and a check at 250 runs through the shadow
-  reader_v1    600 ticks of a reader (a resolver that learns, sender 25) of a headless light node: rebased, half
+  reader_v1    600 ticks of a reader (a reader that learns, sender 25) of a headless light node: rebased, half
                steps, presses when it is wrong about "on while dim"
   device_v1    the demo project (tools/demo) built on a day of 600 ticks and run through its device loop for three
                days and a tick: two light sensors, the lamp's dead (reading 0) from day 1.5 to day 2.5, presses on
@@ -41,18 +41,18 @@ from n3.bundle import write_bundle
 from n3.calibration import publish, table_of
 from n3.conformance import (NO_SENDER, OP_CANARIES, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, OP_WRONG,
                             DAMAGED, FLAGGED, MUTED, NAMED, heard_messages, liveness_events, run_device, run_health,
-                            run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
+                            run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
 from n3.graph import GRAPH
 from n3.plugins import leaky_bank
 from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, export_node, quantise
 from n3 import ops
 from n3.maintain import canary_drift
-from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
+from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
 from n3.policy import ResolverPolicy
 from n3.reader import Learning
-from n3.parts import ResolverParts, resolver_to_bundle as resolver_bundle
-from n3.rhythm import Entry, NodeCard, ResolverCard, build_decision, build_heartbeat
+from n3.parts import ReaderParts, reader_to_bundle as reader_bundle
+from n3.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbeat
 from n3.node import assemble_node, build_node, node_codes, node_messages
 from n3.receiver import Receiver, SenderTable, fit_readout, pool, quantise_readout, sender_table
 from n3.parts import node_to_bundle as to_bundle
@@ -64,8 +64,8 @@ TICKS, PEERS, PARTNER, PAIRS = 360, (2, 3), 9, 3000
 STILL, FAULT_AT, MISMATCH_AT, MUTE_AT, CANARY_AT, BRIGHTER, LOST = (110, 165), 200, 225, 250, 300, 0.3, 0.1
 UNMUTE_AT, RECALIBRATE_AT = 310, 340
 NODE_ID, NODE_DEVICE, PEERS_DEVICE = 4, 40, 30    # the node and its device; the device hosting peers 2 and 3
-RESOLVER_ID, RESOLVER_DEVICE, OTHER_RESOLVER, TASK = 24, 60, 20, 1
-RESOLVER_HEARD, RESOLVER_BEAT = (150, 160), 190  # resolver 20 announces at 150-159, its device beats at 190
+TASK_READER_ID, READER_DEVICE, OTHER_READER, TASK = 24, 60, 20, 1
+TASK_READER_HEARD, TASK_READER_BEAT = (150, 160), 190  # reader 20 announces at 150-159, its device beats at 190
 NODE_ALARM = AlarmParams(window=20, hold=10, k_sd=3, calibrate=100)      # the rule on a short stream
 NOVELTY_CALIBRATE = 40     # novelty takes one value per ports message: fewer values in the short stream
 
@@ -205,32 +205,32 @@ def node_set(img, snd):
 
 
 def resolver_set(node_parts, node_heard, node_ops, rng):
-    """A resolver listening to whom node_v1's node listens to, with a random 10-class readout over their groups."""
+    """A reader listening to whom node_v1's node listens to, with a random 10-class readout over their groups."""
     readout = rng.integers(-60, 61, (node_parts.peers.weights.shape[0], 10)).astype(np.int8)
     receiver = replace(node_parts.peers, weights=readout, bias=np.zeros(10, np.int32))
-    parts = ResolverParts(receiver, ResolverPolicy(RESOLVER_ID, TASK, 20, 20))
-    other = [b""] * TICKS                                                             # resolver 20, a lower id of the task
-    for t in range(*RESOLVER_HEARD):
-        card = ResolverCard(TASK, 3, 1, 3, t + 1, t - RESOLVER_HEARD[0] + 1, 20)
-        other[t] = build_decision(Header(OTHER_RESOLVER, SENDER_RESOLVER, t, 0, KIND_DECISION, t), card)
-    card = ResolverCard(TASK, 3, 0, 3, RESOLVER_BEAT + 1, 10, 20).pack()
-    other[RESOLVER_BEAT] = build_heartbeat(Header(PEERS_DEVICE + 1, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, RESOLVER_BEAT),
-                                           [Entry(OTHER_RESOLVER, SENDER_RESOLVER, card)])
+    parts = ReaderParts(receiver, ResolverPolicy(TASK_READER_ID, TASK, 20, 20))
+    other = [b""] * TICKS                                                             # reader 20, a lower id of the task
+    for t in range(*TASK_READER_HEARD):
+        card = ReaderCard(TASK, 3, 1, 3, t + 1, t - TASK_READER_HEARD[0] + 1, 20)
+        other[t] = build_decision(Header(OTHER_READER, SENDER_READER, t, 0, KIND_DECISION, t), card)
+    card = ReaderCard(TASK, 3, 0, 3, TASK_READER_BEAT + 1, 10, 20).pack()
+    other[TASK_READER_BEAT] = build_heartbeat(Header(PEERS_DEVICE + 1, SENDER_DEVICE, 0, 0, KIND_HEARTBEAT, TASK_READER_BEAT),
+                                           [Entry(OTHER_READER, SENDER_READER, card)])
     heard, other = node_heard.copy(), slots(other)
     heard[:, 3] = np.where((other[:, 0] > 0)[:, None], other, node_heard[:, 3])    # else the peers' device heartbeats
     ops = np.where(np.isin(node_ops, (OP_MUTE, OP_UNMUTE)), node_ops, 0).astype(np.uint8)
-    bundles, given = {"resolver.n3b": resolver_bundle(parts)}, {"ops": ops, "heard": heard}
-    settings = {"mute": PEERS[0], "device": RESOLVER_DEVICE}
+    bundles, given = {"resolver.n3b": reader_bundle(parts)}, {"ops": ops, "heard": heard}
+    settings = {"mute": PEERS[0], "device": READER_DEVICE}
     write_vectors(OUT / "resolver_v1", "resolver", given, settings, bundles, provenance(
-        readout="random int8, 10 classes, seed of node_v1's generator", heard="node_v1's heard slots; slot 3: resolver 20"))
-    out = run_resolver(bundles, given, settings, RUNTIME)
+        readout="random int8, 10 classes, seed of node_v1's generator", heard="node_v1's heard slots; slot 3: reader 20"))
+    out = run_reader(bundles, given, settings, RUNTIME)
     lengths, report = out["out"][:, 0], out["report"]
     decision, role, used = report[:, 0], report[:, 1], report[:, 2]
     standby = np.flatnonzero(role == 0)
     print(f"resolver_v1: bundle {len(bundles['resolver.n3b']):,} B; {np.sum(lengths == 24)} decisions, "
           f"{np.sum(lengths == 27)} heartbeats; on standby at ticks {standby.min()}-{standby.max()}", flush=True)
-    assert (role[:RESOLVER_HEARD[0]] == 1).all() and (role[RESOLVER_HEARD[0]:RESOLVER_BEAT + 41] == 0).all()
-    assert (role[RESOLVER_BEAT + 41:] == 1).all() and len(standby) == RESOLVER_BEAT + 41 - RESOLVER_HEARD[0]
+    assert (role[:TASK_READER_HEARD[0]] == 1).all() and (role[TASK_READER_HEARD[0]:TASK_READER_BEAT + 41] == 0).all()
+    assert (role[TASK_READER_BEAT + 41:] == 1).all() and len(standby) == TASK_READER_BEAT + 41 - TASK_READER_HEARD[0]
     assert (used[MUTE_AT:UNMUTE_AT] <= 2).all() and (used[UNMUTE_AT:UNMUTE_AT + 5] == 3).any()
     assert {0, 24, 27} == set(lengths.tolist()) and (decision != 255).all()
 
@@ -416,7 +416,7 @@ def node_state_set():
     assert (flags[STATE_ROLLBACK_AT:] & 16).all()                                     # on the shadow from the rollback
 
 
-# --- a reader: a resolver that learns from corrections (arithmetic.md, 16e) ----------------------------------------
+# --- a reader: a reader that learns from corrections (arithmetic.md, 16e) ----------------------------------------
 
 READER_ID, READER_SHIFT, READER_STEP, READER_PRESS, READER_DIM, READER_TICKS = 25, 8, 128, 0.2, 100, 600
 
@@ -430,32 +430,32 @@ def reader_set():
     inputs = light(READER_TICKS, rng)
     table = SenderTable(NODE_ID, 0, *table_of(node_parts.calibration))
     units = len(table.gain)
-    parts = ResolverParts(Receiver((table,), np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+    parts = ReaderParts(Receiver((table,), np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
                           ResolverPolicy(READER_ID, TASK, 20, 20), Learning(READER_SHIFT, READER_STEP))
     # The node and its reader on one device, as a project hosts them. The user wants the LED on while the light is dim
     # and presses, with a chance a tick, when it is wrong; the set gives the reader what it heard there (the node's
     # message of the tick, the device's heartbeat of the tick before) and the presses as ops.
-    wish, resolver = (inputs[:, 0, 0] < READER_DIM).astype(int), RUNTIME.resolver(resolver_bundle(parts))
-    device = RUNTIME.Device(NODE_DEVICE, nodes=[RUNTIME.node(to_bundle(node_parts))], resolvers=[resolver])
+    wish, reader = (inputs[:, 0, 0] < READER_DIM).astype(int), RUNTIME.reader(reader_bundle(parts))
+    device = RUNTIME.Device(NODE_DEVICE, nodes=[RUNTIME.node(to_bundle(node_parts))], readers=[reader])
     ops, messages, beats, decided = np.zeros(READER_TICKS, np.uint8), [], [b""], []
     for t, x in enumerate(inputs):
-        if t and resolver.decision not in (255, wish[t - 1]) and rng.random() < READER_PRESS:
+        if t and reader.decision not in (255, wish[t - 1]) and rng.random() < READER_PRESS:
             ops[t] = OP_WRONG
-            resolver.wrong()
+            reader.wrong()
         tick = device.step({NODE_ID: x})
         messages.append(tick.nodes[NODE_ID].out)
         beats.append(tick.heartbeat)
-        decided.append(resolver.decision)
+        decided.append(reader.decision)
     heard = np.stack([slots(messages), slots(beats[:-1])], 1)
-    bundles, given = {"resolver.n3b": resolver_bundle(parts)}, {"ops": ops, "heard": heard}
-    settings = {"mute": NODE_ID, "device": RESOLVER_DEVICE}
+    bundles, given = {"resolver.n3b": reader_bundle(parts)}, {"ops": ops, "heard": heard}
+    settings = {"mute": NODE_ID, "device": READER_DEVICE}
     write_vectors(OUT / "reader_v1", "resolver", given, settings, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
         reader=f"rebase shift {READER_SHIFT}, step {READER_STEP}/256, from an empty readout; presses (op 6) when wrong "
                f"about 'on while dim' (below {READER_DIM}), with a chance of {READER_PRESS} a tick",
         node="a graph of the leaky-bank light node without a head (node_state_v1's bank) on the reader's device 40: its ports "
              "messages in slot 0, the device's heartbeat of the tick before in slot 1"))
-    decision = run_resolver(bundles, given, settings, RUNTIME)["report"][:, 0]
+    decision = run_reader(bundles, given, settings, RUNTIME)["report"][:, 0]
     assert decision.tolist() == decided                       # the replay hears what the reader heard on its device
     right, first, third = decision == wish, int(np.argmax(ops == OP_WRONG)), READER_TICKS // 3
     print(f"reader_v1: bundle {len(bundles['resolver.n3b']):,} B; {int((ops == OP_WRONG).sum())} presses, the first at "
@@ -484,31 +484,31 @@ def natural_set():
     second = np.clip(first + rng.normal(0, 6, first.shape), 0, 255).astype(first.dtype)   # the same room, its own noise
     tables = tuple(SenderTable(n.policy.sender_id, g, *table_of(n.calibration)) for g, n in enumerate(nodes))
     units = sum(len(t.gain) for t in tables)
-    parts = ResolverParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+    parts = ReaderParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
                           ResolverPolicy(READER_ID, TASK, 20, 20), Learning.natural(READER_SHIFT))
-    wish, resolver = (first[:, 0, 0] < READER_DIM).astype(int), RUNTIME.resolver(resolver_bundle(parts))
-    device = RUNTIME.Device(NODE_DEVICE, nodes=[RUNTIME.node(to_bundle(n)) for n in nodes], resolvers=[resolver])
+    wish, reader = (first[:, 0, 0] < READER_DIM).astype(int), RUNTIME.reader(reader_bundle(parts))
+    device = RUNTIME.Device(NODE_DEVICE, nodes=[RUNTIME.node(to_bundle(n)) for n in nodes], readers=[reader])
     ops, messages, beats, decided = np.zeros(READER_TICKS, np.uint8), [], [b""], []
     for t in range(READER_TICKS):
         if t in NATURAL_NIGHTS:
             ops[t] = OP_NIGHT
-            resolver.night()
+            reader.night()
         elif t == NATURAL_MUTE:
             ops[t] = OP_MUTE
-            resolver.mute(SECOND_NODE)
+            reader.mute(SECOND_NODE)
         elif t == NATURAL_UNMUTE:
             ops[t] = OP_UNMUTE
-            resolver.unmute(SECOND_NODE)
-        elif t and resolver.decision not in (255, wish[t - 1]) and rng.random() < READER_PRESS:
+            reader.unmute(SECOND_NODE)
+        elif t and reader.decision not in (255, wish[t - 1]) and rng.random() < READER_PRESS:
             ops[t] = OP_WRONG
-            resolver.wrong()
+            reader.wrong()
         tick = device.step({NODE_ID: first[t], SECOND_NODE: second[t]})
         messages.append([tick.nodes[NODE_ID].out, tick.nodes[SECOND_NODE].out])
         beats.append(tick.heartbeat)
-        decided.append(resolver.decision)
+        decided.append(reader.decision)
     heard = np.stack([slots([m[0] for m in messages]), slots([m[1] for m in messages]), slots(beats[:-1])], 1)
-    bundles, given = {"resolver.n3b": resolver_bundle(parts)}, {"ops": ops, "heard": heard}
-    settings = {"mute": SECOND_NODE, "device": RESOLVER_DEVICE}
+    bundles, given = {"resolver.n3b": reader_bundle(parts)}, {"ops": ops, "heard": heard}
+    settings = {"mute": SECOND_NODE, "device": READER_DEVICE}
     write_vectors(OUT / "natural_v1", "natural", given, settings, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
         reader=f"natural (arithmetic.md 16f) of two nodes, rebase shift {READER_SHIFT}, from an empty readout; presses "
@@ -518,7 +518,7 @@ def natural_set():
         node="two graphs of the leaky-bank light node without a head (node_state_v1's bank; senders 4 and 5, one light each, the "
              "second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, "
              "the device's heartbeat of the tick before in slot 2"))
-    replay = run_resolver(bundles, given, settings, RUNTIME)
+    replay = run_reader(bundles, given, settings, RUNTIME)
     decision, readout = replay["report"][:, 0], replay["readout"]
     assert decision.tolist() == decided
     second_weights = readout[:, units // 2 * 2:units * 2]                       # rows of the second group, both classes

@@ -5,8 +5,8 @@ cannot pass a parts object where bytes are meant by mistake. n3._native is priva
 """
 import pytest
 
-from n3.parts import (ResolverParts, node_from_bundle, node_to_bundle, resolver_from_bundle,
-                      resolver_to_bundle)
+from n3.parts import (ReaderParts, node_from_bundle, node_to_bundle, reader_from_bundle,
+                      reader_to_bundle)
 from tests.helpers import bank_demo as light_parts
 
 
@@ -26,19 +26,19 @@ def test_a_node_refuses_parts_where_bytes_are_meant():
         runtime.Node(parts)
 
 
-def test_a_resolver_opens_from_parts():
+def test_a_reader_opens_from_parts():
     from n3 import runtime
-    from tests.test_resolver import resolver_parts
-    parts = resolver_parts()
-    resolver = runtime.Resolver.from_parts(parts)
-    assert resolver.sender_id == parts.policy.sender_id
-    assert resolver_to_bundle(resolver_from_bundle(resolver_to_bundle(parts))) == resolver_to_bundle(parts)
+    from tests.test_resolver import reader_parts
+    parts = reader_parts()
+    reader = runtime.Reader.from_parts(parts)
+    assert reader.sender_id == parts.policy.sender_id
+    assert reader_to_bundle(reader_from_bundle(reader_to_bundle(parts))) == reader_to_bundle(parts)
 
 
 def test_the_public_face_names_the_runtime_parts():
     from n3 import runtime
-    for name in ("Node", "Resolver", "Device", "DeviceLoop", "Health", "Liveness", "Rhythm", "Front",
-                 "offer", "N3Error", "NodeReport", "ResolverReport", "DeviceTick", "LoopTick"):
+    for name in ("Node", "Reader", "Device", "DeviceLoop", "Health", "Liveness", "Rhythm", "Front",
+                 "offer", "N3Error", "NodeReport", "ReaderReport", "DeviceTick", "LoopTick"):
         assert hasattr(runtime, name), name
 
 

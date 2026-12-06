@@ -20,44 +20,44 @@ static size_t pairs(uint16_t d)
     return (size_t)d * (d + 1u) / 2u;
 }
 
-void n3_natural_start(const n3_resolver_t *resolver, n3_natural_t *natural)
+void n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural)
 {
-    if (resolver == NULL || natural == NULL || !resolver->learns || resolver->kind != N3_LEARN_NATURAL) {
+    if (reader == NULL || natural == NULL || !reader->learns || reader->kind != N3_LEARN_NATURAL) {
         return;
     }
     memset(natural, 0, sizeof *natural);
     natural->mark = NATURAL_MARK;
-    natural->n_classes = resolver->receiver.n_classes;
-    natural->d = (uint16_t)(resolver->receiver.n_features + 1u);
+    natural->n_classes = reader->receiver.n_classes;
+    natural->d = (uint16_t)(reader->receiver.n_features + 1u);
 }
 
 /* Arguments, then the reader's kind, then the statistics: the checks every entry point makes, in this order. */
-static int checked(const n3_resolver_t *resolver, const n3_resolver_state_t *state, const n3_natural_t *natural,
+static int checked(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_natural_t *natural,
                    const n3_natural_work_t *work)
 {
-    const int status = n3_resolver_usable(resolver, state);
+    const int status = n3_reader_usable(reader, state);
     if (status != N3_OK) {
         return status;
     }
     if (natural == NULL || work == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    if (!resolver->learns || resolver->kind != N3_LEARN_NATURAL) {
+    if (!reader->learns || reader->kind != N3_LEARN_NATURAL) {
         return N3_ERR_MISSING;
     }
-    if (natural->mark != NATURAL_MARK || natural->n_classes != resolver->receiver.n_classes ||
-        natural->d != resolver->receiver.n_features + 1u) {
+    if (natural->mark != NATURAL_MARK || natural->n_classes != reader->receiver.n_classes ||
+        natural->d != reader->receiver.n_features + 1u) {
         return N3_ERR_STATE;
     }
     return N3_OK;
 }
 
-static int64_t row_entry(const n3_resolver_state_t *state, uint16_t i)
+static int64_t row_entry(const n3_reader_state_t *state, uint16_t i)
 {
     return i == 0 ? X_BIAS : state->input[i - 1u];
 }
 
-static void fold(const n3_resolver_state_t *state, n3_natural_t *natural, uint8_t k)
+static void fold(const n3_reader_state_t *state, n3_natural_t *natural, uint8_t k)
 {
     const uint16_t d = natural->d;
     uint16_t i, l;
@@ -75,9 +75,9 @@ static void fold(const n3_resolver_state_t *state, n3_natural_t *natural, uint8_
 }
 
 /* Which row entries are heard (decision 38): the bias, and the features of groups with a sender not muted. */
-static void heard(const n3_resolver_t *resolver, const n3_resolver_state_t *state, n3_natural_work_t *work)
+static void heard(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work)
 {
-    const n3_receiver_t *r = &resolver->receiver;
+    const n3_receiver_t *r = &reader->receiver;
     uint8_t g, s;
     uint16_t u;
     memset(work->heard, 0, sizeof work->heard);
@@ -184,14 +184,14 @@ static void solve(const n3_natural_t *natural, n3_natural_work_t *work, uint8_t 
 }
 
 /* Steps 1 to 5 over what is heard; the readout is taken only when every bound held. 1 when refitted. */
-static int refit(const n3_resolver_t *resolver, n3_resolver_state_t *state, const n3_natural_t *natural,
+static int refit(const n3_reader_t *reader, n3_reader_state_t *state, const n3_natural_t *natural,
                  n3_natural_work_t *work)
 {
     const uint16_t d = natural->d;
     const uint8_t classes = natural->n_classes;
     uint16_t j;
     uint8_t c;
-    heard(resolver, state, work);
+    heard(reader, state, work);
     if (!system(natural, work) || !factor(d, work)) {
         return 0;
     }
@@ -211,50 +211,50 @@ static int refit(const n3_resolver_t *resolver, n3_resolver_state_t *state, cons
     return 1;
 }
 
-int n3_reader_correct(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+int n3_natural_correct(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
                       n3_natural_work_t *work, uint8_t right)
 {
-    const int status = checked(resolver, state, natural, work);
+    const int status = checked(reader, state, natural, work);
     if (status != N3_OK) {
         return status;
     }
-    if (right >= resolver->receiver.n_classes) {
+    if (right >= reader->receiver.n_classes) {
         return N3_ERR_ARGUMENT;
     }
     if (state->decision == N3_NO_DECISION || state->decision == right) {
         return 0;
     }
     fold(state, natural, right);
-    (void)refit(resolver, state, natural, work);
+    (void)refit(reader, state, natural, work);
     return 1;
 }
 
-int n3_reader_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+int n3_natural_wrong(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
                     n3_natural_work_t *work)
 {
-    const int status = checked(resolver, state, natural, work);
+    const int status = checked(reader, state, natural, work);
     if (status != N3_OK) {
         return status;
     }
-    if (resolver->receiver.n_classes != 2) {
+    if (reader->receiver.n_classes != 2) {
         return N3_ERR_ARGUMENT; /* "wrong" names the right class only for two classes */
     }
     return state->decision == N3_NO_DECISION ? 0
-                                              : n3_reader_correct(resolver, state, natural, work,
+                                              : n3_natural_correct(reader, state, natural, work,
                                                                   (uint8_t)(1 - state->decision));
 }
 
-int n3_reader_night(const n3_resolver_t *resolver, n3_resolver_state_t *state, const n3_natural_t *natural,
+int n3_natural_night(const n3_reader_t *reader, n3_reader_state_t *state, const n3_natural_t *natural,
                     n3_natural_work_t *work)
 {
-    const int status = checked(resolver, state, natural, work);
-    return status != N3_OK ? status : refit(resolver, state, natural, work);
+    const int status = checked(reader, state, natural, work);
+    return status != N3_OK ? status : refit(reader, state, natural, work);
 }
 
-int n3_reader_reset(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+int n3_natural_reset(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
                     n3_natural_work_t *work, uint32_t day)
 {
-    const int status = checked(resolver, state, natural, work);
+    const int status = checked(reader, state, natural, work);
     size_t pairs;
     uint8_t c;
     uint16_t k;
@@ -276,6 +276,6 @@ int n3_reader_reset(const n3_resolver_t *resolver, n3_resolver_state_t *state, n
         }
     }
     natural->counted = 1;
-    (void)refit(resolver, state, natural, work);
+    (void)refit(reader, state, natural, work);
     return 1;
 }

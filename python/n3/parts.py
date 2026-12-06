@@ -1,8 +1,8 @@
-"""The bundle parts, builder side: what a node's and a resolver's bundles hold, written and read.
+"""The bundle parts, builder side: what a node's and a reader's bundles hold, written and read.
 
-    NodeParts, ResolverParts               everything a bundle holds (bundle.md)
+    NodeParts, ReaderParts               everything a bundle holds (bundle.md)
     node_to_bundle, node_from_bundle       a node's parts <-> its bundle bytes
-    resolver_to_bundle, resolver_from_bundle
+    reader_to_bundle, reader_from_bundle
 
 The constituent dataclasses stay in their spec modules (n3.front, n3.head, n3.policy, n3.monitor,
 n3.receiver, n3.reader, n3.bundle's Sampler); this module only assembles the two top-level parts.
@@ -25,8 +25,8 @@ VALID_PEER, VALID_CROSS = 1, 2
 PEER_GROUP, PARTNER_GROUP = 0, 1
 ALARM_NOVELTY, ALARM_PEER, ALARM_CROSS = 0, 1, 2
 NODE_REPORT_BYTES = struct.Struct("<BBBBB3xIII16s").size
-MAX_KNOWN_RESOLVERS = 4             # known resolvers of the task: the first four learnt of (section 16b)
-RESOLVER_REPORT_BYTES = struct.Struct("<BBBB16s").size
+MAX_KNOWN_READERS = 4               # known readers of the task: the first four learnt of (section 16b)
+READER_REPORT_BYTES = struct.Struct("<BBBB16s").size
 
 
 @dataclass(frozen=True)
@@ -56,19 +56,19 @@ def node_from_bundle(data):
 
 
 @dataclass(frozen=True)
-class ResolverParts:
-    """Everything a resolver's bundle holds: whom it listens to and its readout, and its own settings."""
+class ReaderParts:
+    """Everything a reader's bundle holds: whom it listens to and its readout, and its own settings."""
     receiver: object                    # Receiver, with C > 0 classes
     policy: object                      # ResolverPolicy
     learning: object = None             # Learning: the readout learns from corrections (section 16e), the reader
 
 
-def resolver_to_bundle(parts):
+def reader_to_bundle(parts):
     return write_bundle(receiver=parts.receiver, resolver=parts.policy, learning=parts.learning)
 
 
-def resolver_from_bundle(data):
+def reader_from_bundle(data):
     bundle = read_bundle(data)
     if bundle.receiver is None or bundle.resolver is None:
-        raise ValueError("a resolver bundle holds RECEIVER and RESOLVER sections")
-    return ResolverParts(bundle.receiver, bundle.resolver, bundle.learning)
+        raise ValueError("a reader bundle holds RECEIVER and RESOLVER sections")
+    return ReaderParts(bundle.receiver, bundle.resolver, bundle.learning)

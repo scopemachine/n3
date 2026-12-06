@@ -1,7 +1,7 @@
 
 /* n3: runtime for local intelligent systems on edge and tiny hardware.
  *
- * C99, no dynamic memory: every buffer is the caller's. A node, a receiver or a resolver is described by a bundle
+ * C99, no dynamic memory: every buffer is the caller's. A node, a receiver or a reader is described by a bundle
  * (spec/bundle.md), a constant byte array that these functions read in place. Arithmetic follows
  * spec/arithmetic.md bit for bit; spec/vectors holds the golden vectors.
  *
@@ -9,8 +9,8 @@
  * bundles stored at a 4-byte aligned address. Both v0 targets (ESP32-S3, Cortex-M4) meet them; the open
  * functions return N3_ERR_UNSUPPORTED where they can detect that one is not met.
  *
- * Ownership (spec/arithmetic.md, section 16d): what is opened from a bundle (n3_node_t, n3_resolver_t, n3_receiver_t)
- * never changes, and any number of tasks may read it at once. A state (n3_node_state_t, n3_resolver_state_t,
+ * Ownership (spec/arithmetic.md, section 16d): what is opened from a bundle (n3_node_t, n3_reader_t, n3_receiver_t)
+ * never changes, and any number of tasks may read it at once. A state (n3_node_state_t, n3_reader_state_t,
  * n3_liveness_t, n3_rhythm_t) has one owner at a time: two tasks never call into the same state at once. The runtime
  * takes no locks; calls on different states are independent.
  */
@@ -33,7 +33,7 @@ extern "C" {
 #define N3_ERR_MESSAGE (-5)     /* malformed message: reject (spec/protocol.md, section 4) */
 #define N3_ERR_IGNORED (-6)     /* well-formed message that this receiver does not use */
 #define N3_ERR_ARGUMENT (-7)    /* a NULL pointer, or a count without its array, where the contract needs them */
-#define N3_ERR_STATE (-8)       /* a state that was never started (n3_node_start, n3_resolver_start), or was overwritten */
+#define N3_ERR_STATE (-8)       /* a state that was never started (n3_node_start, n3_reader_start), or was overwritten */
 #define N3_ERR_FRONT (-9)       /* a front's step failed, or gave a unit outside its port's range (arithmetic.md, 4) */
 
 #define N3_MAX_PORTS 4
@@ -53,7 +53,7 @@ extern "C" {
 /* Registries (spec/protocol.md, section 2). */
 #define N3_SENDER_NODE 1     /* sender types: a node, whatever its front (2 and 3 are retired) */
 #define N3_SENDER_DEVICE 4
-#define N3_SENDER_RESOLVER 5
+#define N3_SENDER_READER 5
 #define N3_KIND_PORTS 1
 #define N3_KIND_HEARTBEAT 2
 #define N3_KIND_CALIBRATION 3
@@ -358,7 +358,7 @@ int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t in
 /* --- the Rhythm Machine: a device's sense of time (arithmetic.md, section 16c) ------------------------------------ */
 
 #define N3_CARD_BYTES 16
-#define N3_CARD_PERIOD 12 /* the byte of the heartbeat period, in a node card and in a resolver card */
+#define N3_CARD_PERIOD 12 /* the byte of the heartbeat period, in a node card and in a reader card */
 #define N3_MAX_HOSTED 13  /* senders on one device: what one heartbeat in a 250-byte frame carries */
 #define N3_ENTRY_BYTES (2 + N3_CARD_BYTES)
 #define N3_HEARTBEAT_BYTES(n) (N3_HEADER_BYTES + 1 + N3_ENTRY_BYTES * (n)) /* protocol.md, section 5 */
@@ -372,9 +372,9 @@ typedef struct {
 uint16_t n3_counters_tick(n3_counters_t *counters);                     /* starts a tick; returns its trace id */
 uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted); /* returns the sequence number to use */
 
-/* A device hosts nodes and resolvers on one tick. Its pacemaker keeps a silent count per hosted sender and sends one
+/* A device hosts nodes and readers on one tick. Its pacemaker keeps a silent count per hosted sender and sends one
  * heartbeat for all of them. The application runs a device's tick as: n3_rhythm_tick; every node's n3_node_step in
- * ascending sender id; every resolver's n3_resolver_step (with what the nodes sent this tick); n3_rhythm_transmitted
+ * ascending sender id; every reader's n3_reader_step (with what the nodes sent this tick); n3_rhythm_transmitted
  * for each sender that sent something (or published between ticks); n3_rhythm_end_tick, and when it says so
  * n3_rhythm_heartbeat with every hosted sender's card. */
 typedef struct {
@@ -488,7 +488,7 @@ void n3_node_start(const n3_node_t *node, n3_node_state_t *state);
 /* One tick: `input` is the sensor frame; `heard` the messages that arrived since the last tick (any bytes: they
  * are checked). `scratch` holds node->scratch_bytes. A ports message, if the node sends one, is written to `out` (at
  * most n3_message_size bytes) and *written is its length, else 0. A node decides only for itself and sends no
- * heartbeat: deciding for the network is a resolver's job, keeping time the device's. */
+ * heartbeat: deciding for the network is a reader's job, keeping time the device's. */
 int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input, const uint8_t *const *heard,
                  const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
                  size_t out_len, size_t *written, n3_report_t *report);
@@ -531,14 +531,14 @@ void n3_node_recalibrate(const n3_node_t *node, n3_node_state_t *state);
 int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, uint8_t *out, size_t out_len,
                     size_t *written);
 
-/* --- a resolver and its tick (arithmetic.md, section 16b) --------------------------------------------------------- */
+/* --- a reader and its tick (arithmetic.md, section 16b) --------------------------------------------------------- */
 
 #define N3_DECISION_BYTES (N3_HEADER_BYTES + N3_CARD_BYTES) /* protocol.md, section 6 */
 #define N3_NO_DECISION 255
 #define N3_ROLE_ACTIVE 1
-#define N3_MAX_KNOWN_RESOLVERS 4 /* known resolvers of the task: the first four it learns of */
+#define N3_MAX_KNOWN_READERS 4 /* known readers of the task: the first four it learns of */
 #ifndef N3_MAX_READER_FEATURES
-#define N3_MAX_READER_FEATURES 64 /* features a resolver that learns reads (arithmetic.md, 16e) */
+#define N3_MAX_READER_FEATURES 64 /* features a reader that learns reads (arithmetic.md, 16e) */
 #endif
 #ifndef N3_MAX_READER_WEIGHTS
 #define N3_MAX_READER_WEIGHTS 256 /* its features x classes */
@@ -551,16 +551,16 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 #define N3_NATURAL_D (N3_MAX_READER_FEATURES + 1)                /* a row: the bias input, then the features */
 #define N3_NATURAL_PAIRS (N3_NATURAL_D * (N3_NATURAL_D + 1) / 2) /* a symmetric matrix, by its upper triangle */
 
-/* A resolver as its bundle describes it (RECEIVER with classes, RESOLVER, and LEARNING for a reader): constant. */
+/* A reader as its bundle describes it (RECEIVER with classes, RESOLVER, and LEARNING when it learns): constant. */
 typedef struct {
     n3_receiver_t receiver;
     uint8_t sender_id, task, heartbeat_ticks, period_tenths;
     uint8_t learns, rebase_shift; /* LEARNING (bundle.md, 15): the readout learns from corrections; 0: not rebased */
     uint8_t kind;                 /* N3_LEARN_CORRECTIONS or N3_LEARN_NATURAL */
     uint16_t step;                /* in 1/256 of the error a correction removes; 0 for natural */
-} n3_resolver_t;
+} n3_reader_t;
 
-/* A resolver's memory between ticks (about 4 KB, plus 254 bytes per sender it listens to). */
+/* A reader's memory between ticks (about 4 KB, plus 254 bytes per sender it listens to). */
 typedef struct {
     uint32_t mark;
     n3_counters_t counters;
@@ -568,8 +568,8 @@ typedef struct {
     uint8_t kept[N3_MAX_KEPT][N3_RADIO_FRAME_BYTES]; /* each sender's last ports message */
     uint8_t kept_len[N3_MAX_KEPT];
     uint32_t heard_at[N3_MAX_KEPT]; /* the tick counter when that sender was last heard; 0 = never */
-    uint8_t known_id[N3_MAX_KNOWN_RESOLVERS];
-    uint32_t known_at[N3_MAX_KNOWN_RESOLVERS];
+    uint8_t known_id[N3_MAX_KNOWN_READERS];
+    uint32_t known_at[N3_MAX_KNOWN_READERS];
     uint8_t n_known, active, has_announced, announced, decision, used;
     int32_t features[2 * N3_MAX_UNITS];
     /* a reader's (arithmetic.md, 16e): its readout, rebasing statistics and the input of its last decision */
@@ -577,7 +577,7 @@ typedef struct {
     int32_t mean[N3_MAX_READER_FEATURES], deviation[N3_MAX_READER_FEATURES];
     int16_t input[N3_MAX_READER_FEATURES];
     uint8_t rebase_started;
-} n3_resolver_state_t;
+} n3_reader_state_t;
 
 /* What one tick did. */
 typedef struct {
@@ -586,32 +586,32 @@ typedef struct {
     uint8_t used;     /* senders pooled in the decision */
     uint8_t sent;     /* 0 or N3_KIND_DECISION */
     uint8_t card[N3_CARD_BYTES];
-} n3_resolver_report_t;
+} n3_reader_report_t;
 
-/* As for a node: arguments are checked, a state n3_resolver_start did not prepare gives N3_ERR_STATE, and a refused call
- * changes nothing. A resolver listens to at most N3_MAX_KEPT senders (N3_ERR_UNSUPPORTED otherwise). */
-int n3_resolver_open(n3_resolver_t *resolver, const uint8_t *bundle, size_t len);
-void n3_resolver_start(const n3_resolver_t *resolver, n3_resolver_state_t *state);
+/* As for a node: arguments are checked, a state n3_reader_start did not prepare gives N3_ERR_STATE, and a refused call
+ * changes nothing. A reader listens to at most N3_MAX_KEPT senders (N3_ERR_UNSUPPORTED otherwise). */
+int n3_reader_open(n3_reader_t *reader, const uint8_t *bundle, size_t len);
+void n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state);
 
 /* One tick on the messages heard since the last one, its device's nodes' messages of this tick included. A decision
  * message, when one is due, is written to `out` (N3_DECISION_BYTES) and *written is its length, else 0. */
-int n3_resolver_step(const n3_resolver_t *resolver, n3_resolver_state_t *state, const uint8_t *const *heard,
+int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const uint8_t *const *heard,
                      const size_t *heard_len, size_t n_heard, uint8_t *out, size_t out_len, size_t *written,
-                     n3_resolver_report_t *report);
-int n3_resolver_mute(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t sender_id);
-int n3_resolver_unmute(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t sender_id);
+                     n3_reader_report_t *report);
+int n3_reader_mute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
+int n3_reader_unmute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
 /* A correction (arithmetic.md, 16e): `right` is the class the last decision should have been. Returns 1 when it changed
- * the readout (only a mistake does), 0 when not; N3_ERR_MISSING for a resolver that does not learn, N3_ERR_ARGUMENT
- * for a class it does not have. n3_resolver_wrong is a press saying "wrong" to an output of two classes. */
-int n3_resolver_correct(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint8_t right);
-int n3_resolver_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state);
+ * the readout (only a mistake does), 0 when not; N3_ERR_MISSING for a reader that does not learn, N3_ERR_ARGUMENT
+ * for a class it does not have. n3_reader_wrong is a press saying "wrong" to an output of two classes. */
+int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right);
+int n3_reader_wrong(const n3_reader_t *reader, n3_reader_state_t *state);
 /* A reset (arithmetic.md, 16e): scale the readout by 1/day, so the past weighs one day of presses (decisions 45
  * and 52). Returns 1; day must be a whole number of presses per day, at least 1. A natural reader is reset with its
- * statistics: n3_reader_reset. */
-int n3_resolver_reset(const n3_resolver_t *resolver, n3_resolver_state_t *state, uint32_t day);
+ * statistics: n3_natural_reset. */
+int n3_reader_reset(const n3_reader_t *reader, n3_reader_state_t *state, uint32_t day);
 /* A forget (arithmetic.md, 16e): the readout its bundle gave it, as at the start. Returns 1; N3_ERR_MISSING for a
- * resolver that does not learn. A natural reader's statistics are emptied apart: n3_natural_start. */
-int n3_resolver_forget(const n3_resolver_t *resolver, n3_resolver_state_t *state);
+ * reader that does not learn. A natural reader's statistics are emptied apart: n3_natural_start. */
+int n3_reader_forget(const n3_reader_t *reader, n3_reader_state_t *state);
 
 /* --- natural: a reader refitted from the statistics it keeps (arithmetic.md, 16f) ------------------------------- */
 
@@ -637,23 +637,23 @@ typedef struct {
 } n3_natural_work_t;
 
 /* Empty statistics for a natural reader (nothing when either is NULL or the reader is not natural). */
-void n3_natural_start(const n3_resolver_t *resolver, n3_natural_t *natural);
+void n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural);
 /* A correction to a natural reader: folds the last decision's input into class `right` and refits at once. Returns 1
  * when it changed the statistics (only a mistake does), 0 when not; N3_ERR_MISSING for a reader that is not natural,
  * N3_ERR_STATE for statistics n3_natural_start did not prepare for it, N3_ERR_ARGUMENT for a class it does not have.
- * n3_resolver_correct and n3_resolver_wrong refuse a natural reader (N3_ERR_MISSING): it needs its statistics. */
-int n3_reader_correct(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+ * n3_reader_correct and n3_reader_wrong refuse a natural reader (N3_ERR_MISSING): it needs its statistics. */
+int n3_natural_correct(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
                       n3_natural_work_t *work, uint8_t right);
-int n3_reader_wrong(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+int n3_natural_wrong(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
                     n3_natural_work_t *work);
 /* The night's refit: 1 when the readout was refitted, 0 when no class has rows or a bound did not hold (kept). */
-int n3_reader_night(const n3_resolver_t *resolver, n3_resolver_state_t *state, const n3_natural_t *natural,
+int n3_natural_night(const n3_reader_t *reader, n3_reader_state_t *state, const n3_natural_t *natural,
                     n3_natural_work_t *work);
 /* A reset (arithmetic.md, 16f): scale every class's statistics by 1/day, make the weighing counted and refit at
  * once (decisions 45 and 52). Returns 1; day must be a whole number of presses per day, at least 1. */
-int n3_reader_reset(const n3_resolver_t *resolver, n3_resolver_state_t *state, n3_natural_t *natural,
+int n3_natural_reset(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
                     n3_natural_work_t *work, uint32_t day);
-void n3_resolver_card(const n3_resolver_t *resolver, const n3_resolver_state_t *state, uint8_t card[N3_CARD_BYTES]);
+void n3_reader_card(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
 /* --- health on the device: the nightly score, the report and the mute (arithmetic.md, 16g) ---------------------- */
 
@@ -730,7 +730,7 @@ int n3_health_start(n3_health_t *health, uint8_t n_nodes, const uint8_t *senders
 /* One tick: codes[k], node k's z (its units); N3_ERR_ARGUMENT, with nothing changed, for a code beyond ±511. */
 int n3_health_observe(n3_health_t *health, const int16_t *const *codes);
 /* The night: scores, flags, mutes and reinstates; the next day starts. The device then mutes and unmutes the senders
- * flagged N3_HEALTH_MUTED_TONIGHT and N3_HEALTH_UNMUTED_TONIGHT in its resolvers, and refits its natural readers. */
+ * flagged N3_HEALTH_MUTED_TONIGHT and N3_HEALTH_UNMUTED_TONIGHT in its readers, and refits its natural readers. */
 int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_report_t *report);
 
 /* --- a node's sampler (bundle.md, 16; arithmetic.md, 16h) -------------------------------------------------------- */
@@ -791,8 +791,8 @@ typedef struct {
     n3_node_state_t node_states[N3_DEVICE_MAX_NODES];
     n3_sampler_t samplers[N3_DEVICE_MAX_NODES];
     uint8_t node_input[N3_DEVICE_MAX_NODES], node_part[N3_DEVICE_MAX_NODES];
-    n3_resolver_t readers[N3_DEVICE_MAX_READERS];
-    n3_resolver_state_t reader_states[N3_DEVICE_MAX_READERS];
+    n3_reader_t readers[N3_DEVICE_MAX_READERS];
+    n3_reader_state_t reader_states[N3_DEVICE_MAX_READERS];
     uint8_t reader_part[N3_DEVICE_MAX_READERS], reader_kept[N3_DEVICE_MAX_READERS]; /* 255: not natural */
     uint8_t output_reader[N3_DEVICE_MAX_NAMES], feedback_output[N3_DEVICE_MAX_NAMES], shown[N3_DEVICE_MAX_NAMES];
     n3_read_t read[N3_DEVICE_MAX_NAMES];
@@ -822,7 +822,7 @@ typedef struct {
     uint8_t n_nodes, n_readers, n_frames;
     uint8_t decisions[N3_DEVICE_MAX_NAMES]; /* per output, its reader's decision this tick (N3_NO_DECISION: none) */
     n3_report_t nodes[N3_DEVICE_MAX_NODES];             /* in ascending sender id */
-    n3_resolver_report_t readers[N3_DEVICE_MAX_READERS]; /* in ascending sender id */
+    n3_reader_report_t readers[N3_DEVICE_MAX_READERS]; /* in ascending sender id */
     int node_status[N3_DEVICE_MAX_NODES], reader_status[N3_DEVICE_MAX_READERS]; /* a refused tick's error, else 0 */
     n3_health_report_t health;
     const uint8_t *frames[N3_DEVICE_SLOTS]; /* what the device sent, in order: nodes, readers, the heartbeat */

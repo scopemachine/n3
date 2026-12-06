@@ -25,21 +25,21 @@
 #endif
 #define MAX_MESSAGE 300
 
-static uint32_t bundle_words[16384], mutated_words[16384], resolver_words[4096], reader_words[1024], natural_words[1024];
+static uint32_t bundle_words[16384], mutated_words[16384], resolver_set_words[4096], reader_words[1024], natural_words[1024];
 static n3_natural_t natural;
 static n3_natural_work_t natural_work;
 static uint32_t state_bundle_words[1024];
 static uint8_t inputs[TICKS][INPUT], heard[TICKS][SLOTS][SLOT];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
 static uint8_t *mutated = (uint8_t *)mutated_words;
-static const uint8_t *resolver_bundle = (const uint8_t *)resolver_words, *reader_bundle = (const uint8_t *)reader_words,
+static const uint8_t *resolver_set_bundle = (const uint8_t *)resolver_set_words, *reader_bundle = (const uint8_t *)reader_words,
                      *natural_bundle = (const uint8_t *)natural_words;
 static const uint8_t *state_bundle = (const uint8_t *)state_bundle_words;
-static size_t bundle_len, resolver_len, reader_len, natural_len, state_bundle_len;
+static size_t bundle_len, resolver_set_len, reader_len, natural_len, state_bundle_len;
 static n3_node_t node;
 static n3_node_state_t state;
-static n3_resolver_t resolver;
-static n3_resolver_state_t resolver_state;
+static n3_reader_t reader;
+static n3_reader_state_t reader_state;
 static uint8_t scratch[4096], out[256];
 static uint32_t device_words[8192];
 static const uint8_t *device_bundle = (const uint8_t *)device_words;
@@ -196,11 +196,11 @@ static void test_damaged_bundles_are_refused_or_run_safely(const uint8_t *origin
     CHECK(refused > 0 && opened > 0); /* the mutations reach both outcomes */
 }
 
-static int resolver_step(const uint8_t *const *messages, const size_t *lengths, size_t n)
+static int reader_step(const uint8_t *const *messages, const size_t *lengths, size_t n)
 {
-    n3_resolver_report_t report;
+    n3_reader_report_t report;
     size_t written = 0;
-    return n3_resolver_step(&resolver, &resolver_state, messages, lengths, n, out, sizeof out, &written, &report);
+    return n3_reader_step(&reader, &reader_state, messages, lengths, n, out, sizeof out, &written, &report);
 }
 
 /* A forged front: its blob changed and its digest recomputed, as anyone can, so the plug-in's own parser and kernels
@@ -249,7 +249,7 @@ static void test_forged_fronts_are_refused_or_run_safely(const uint8_t *original
 }
 
 /* A reader's corrections too (arithmetic.md, 16e): a press after each tick. */
-static void test_damaged_resolver_bundles_are_refused_or_run_safely(const uint8_t *original, size_t original_len)
+static void test_damaged_reader_bundles_are_refused_or_run_safely(const uint8_t *original, size_t original_len)
 {
     int k, t, opened = 0, refused = 0;
     for (k = 0; k < BUNDLE_MUTATIONS; k++) {
@@ -260,15 +260,15 @@ static void test_damaged_resolver_bundles_are_refused_or_run_safely(const uint8_
         if (next() % 4 == 0) {
             len = next() % original_len;
         }
-        status = n3_resolver_open(&resolver, mutated, len);
+        status = n3_reader_open(&reader, mutated, len);
         CHECK(status == N3_OK || is_error(status));
         if (status != N3_OK) {
             refused++;
             continue;
         }
         opened++;
-        n3_resolver_start(&resolver, &resolver_state);
-        n3_natural_start(&resolver, &natural);
+        n3_reader_start(&reader, &reader_state);
+        n3_natural_start(&reader, &natural);
         for (t = 0; t < 3; t++) {
             const uint8_t *messages[SLOTS];
             size_t lengths[SLOTS], s;
@@ -276,10 +276,10 @@ static void test_damaged_resolver_bundles_are_refused_or_run_safely(const uint8_
                 messages[s] = heard[(k + t) % TICKS][s] + 1;
                 lengths[s] = heard[(k + t) % TICKS][s][0];
             }
-            CHECK(resolver_step(messages, lengths, SLOTS) == N3_OK);
-            status = resolver.kind == N3_LEARN_NATURAL
-                         ? n3_reader_wrong(&resolver, &resolver_state, &natural, &natural_work)
-                         : n3_resolver_wrong(&resolver, &resolver_state);
+            CHECK(reader_step(messages, lengths, SLOTS) == N3_OK);
+            status = reader.kind == N3_LEARN_NATURAL
+                         ? n3_natural_wrong(&reader, &reader_state, &natural, &natural_work)
+                         : n3_reader_wrong(&reader, &reader_state);
             CHECK(status == 0 || status == 1 || is_error(status));
         }
     }
@@ -300,7 +300,7 @@ static size_t heartbeat_shaped(uint8_t *message)
     }
     message[5] = N3_KIND_HEARTBEAT;
     message[N3_HEADER_BYTES] = n;
-    for (j = 0; j < n; j++) { /* sender types a resolver reads cards of; ids among those it listens to */
+    for (j = 0; j < n; j++) { /* sender types a reader reads cards of; ids among those it listens to */
         message[N3_HEADER_BYTES + 1 + j * N3_ENTRY_BYTES] = (uint8_t)(1 + next() % 24);
         message[N3_HEADER_BYTES + 2 + j * N3_ENTRY_BYTES] = (uint8_t)(1 + next() % 5);
     }
@@ -322,8 +322,8 @@ static void test_any_message_is_heard_safely(void)
 
     CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
     n3_node_start(&node, &state);
-    CHECK(n3_resolver_open(&resolver, resolver_bundle, resolver_len) == N3_OK);
-    n3_resolver_start(&resolver, &resolver_state);
+    CHECK(n3_reader_open(&reader, resolver_set_bundle, resolver_set_len) == N3_OK);
+    n3_reader_start(&reader, &reader_state);
     for (k = 0; k < MESSAGE_MUTATIONS; k++) {
         const uint8_t *slot = heard[next() % TICKS][next() % SLOTS];
         size_t len = slot[0] ? slot[0] : 1 + next() % SLOT;
@@ -355,7 +355,7 @@ static void test_any_message_is_heard_safely(void)
         CHECK(status != N3_OK || (entries >= 1 && entries <= N3_MAX_HOSTED && len == N3_HEARTBEAT_BYTES((size_t)entries)));
         status = step(inputs[k % TICKS], messages, lengths, 1);
         CHECK(status == N3_OK);
-        CHECK(resolver_step(messages, lengths, 1) == N3_OK);
+        CHECK(reader_step(messages, lengths, 1) == N3_OK);
     }
 }
 
@@ -409,7 +409,7 @@ int main(int argc, char **argv)
         rng = (uint32_t)strtoul(argv[2], NULL, 10);
     }
     bundle_len = load_bundle(root, SET, "node.n3b", bundle_words, sizeof bundle_words);
-    resolver_len = load_bundle(root, "resolver_v1", "resolver.n3b", resolver_words, sizeof resolver_words);
+    resolver_set_len = load_bundle(root, "resolver_v1", "resolver.n3b", resolver_set_words, sizeof resolver_set_words);
     reader_len = load_bundle(root, "reader_v1", "resolver.n3b", reader_words, sizeof reader_words);
     natural_len = load_bundle(root, "natural_v1", "resolver.n3b", natural_words, sizeof natural_words);
     load_file(root, SET, "inputs.bin", inputs, sizeof inputs);
@@ -422,9 +422,9 @@ int main(int argc, char **argv)
     test_damaged_bundles_are_refused_or_run_safely(state_bundle, state_bundle_len);
     test_forged_fronts_are_refused_or_run_safely(bundle, bundle_len);
     test_forged_fronts_are_refused_or_run_safely(state_bundle, state_bundle_len);
-    test_damaged_resolver_bundles_are_refused_or_run_safely(resolver_bundle, resolver_len);
-    test_damaged_resolver_bundles_are_refused_or_run_safely(reader_bundle, reader_len);
-    test_damaged_resolver_bundles_are_refused_or_run_safely(natural_bundle, natural_len);
+    test_damaged_reader_bundles_are_refused_or_run_safely(resolver_set_bundle, resolver_set_len);
+    test_damaged_reader_bundles_are_refused_or_run_safely(reader_bundle, reader_len);
+    test_damaged_reader_bundles_are_refused_or_run_safely(natural_bundle, natural_len);
     test_any_message_is_heard_safely();
     test_damaged_device_bundles_are_refused_or_run_safely();
     return report("test_robust");

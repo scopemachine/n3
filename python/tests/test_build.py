@@ -13,8 +13,8 @@ from n3.plugins import leaky_bank
 from n3.policy import DEFAULT_HEARTBEAT_TICKS
 from n3.reader import Learning
 from n3.runtime import NO_DECISION
-from n3.parts import resolver_from_bundle as reader_from_bundle
-from n3.parts import resolver_to_bundle as reader_to_bundle
+from n3.parts import reader_from_bundle as reader_from_bundle
+from n3.parts import reader_to_bundle as reader_to_bundle
 from n3.parts import NO_CLASS
 from tests.helpers import light, on_runtime
 
@@ -164,7 +164,7 @@ def test_a_reader_built_so_learns_on_when_dim_from_presses_on_its_nodes_device()
     node = built_node()
     deployment = parse(READERS.replace("rebase_s = 25.6", "rebase_s = 0"))
     reader = on_runtime(reader_parts(deployment, "led", [node], sender_id=21, step=256))
-    device = Device(40, nodes=[on_runtime(node)], resolvers=[reader])
+    device = Device(40, nodes=[on_runtime(node)], readers=[reader])
     stream, rng, decisions, presses = light(1600, seed=21), np.random.default_rng(0), [], 0
     wish = (stream[:, 0, 0] < 120).astype(int)
     for t, x in enumerate(stream):

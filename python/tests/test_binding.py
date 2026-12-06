@@ -18,7 +18,7 @@ SETS = sorted(p.parent.name for p in COMMITTED.glob("*/manifest.json"))
 def test_every_struct_has_the_compilers_size_and_field_offsets(tmp_path):
     """cffi lays the structs out from the declarations alone: each size and offset must be gcc's."""
     probes = _native.layout_probes()
-    assert {"n3_node_t", "n3_node_state_t", "n3_resolver_state_t", "n3_natural_t", "n3_health_t"} <= {t for t, _ in probes}
+    assert {"n3_node_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t"} <= {t for t, _ in probes}
     program = tmp_path / "layout.c"
     program.write_text('#include <stddef.h>\n#include <stdio.h>\n#include "n3.h"\n#include "n3_plugins.h"\nint main(void) {\n'
                        + "".join(f'    printf("%zu\\n", (size_t)({_native.layout_expression(t, f)}));\n' for t, f in probes)
@@ -73,16 +73,16 @@ def test_a_wrong_frame_is_refused_before_anything_changes():
     assert device.step({node.sender_id: np.zeros((14, 14), np.uint8)}).nodes[node.sender_id].cls >= 0
 
 
-def test_a_resolver_on_the_runtime_hears_and_is_muted_by_sender_id():
-    resolver = runtime.Resolver((COMMITTED / "resolver_v1" / "resolver.n3b").read_bytes())
-    heard = sorted(resolver.senders)
-    assert heard and all(resolver.hears(s) for s in heard) and not resolver.hears(250)
-    resolver.mute(heard[0])
-    assert resolver.muted == {heard[0]}
-    resolver.unmute(heard[0])
-    assert resolver.muted == set()
+def test_a_reader_on_the_runtime_hears_and_is_muted_by_sender_id():
+    reader = runtime.Reader((COMMITTED / "resolver_v1" / "resolver.n3b").read_bytes())
+    heard = sorted(reader.senders)
+    assert heard and all(reader.hears(s) for s in heard) and not reader.hears(250)
+    reader.mute(heard[0])
+    assert reader.muted == {heard[0]}
+    reader.unmute(heard[0])
+    assert reader.muted == set()
     with pytest.raises(runtime.N3Error):
-        resolver.mute(250)
+        reader.mute(250)
 
 
 def test_a_node_tick_in_three_calls_is_the_tick_in_one():

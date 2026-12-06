@@ -62,10 +62,10 @@ message (shorter than the default, to keep the stream small).
 
 ## resolver_v1
 
-One resolver (sender 24, task 1) for 360 ticks on a device of its own (device 60: `arithmetic.md`, sections 16b and
+One reader (sender 24, task 1) for 360 ticks on a device of its own (device 60: `arithmetic.md`, sections 16b and
 16c). It listens to whom node_v1's node listens to (senders 2 and 3, the partner 9) with a random 10-class readout,
-and hears node_v1's slots 0–2. Slot 3 carries resolver 20 of the same task: its decisions at ticks 150–159 and a
-heartbeat of its device listing it at tick 190, so resolver 24 stands by from 150 to 230 (40 ticks after it last heard
+and hears node_v1's slots 0–2. Slot 3 carries reader 20 of the same task: its decisions at ticks 150–159 and a
+heartbeat of its device listing it at tick 190, so reader 24 stands by from 150 to 230 (40 ticks after it last heard
 20), and acts otherwise. Sender 2 is muted at 250 and unmuted at 310.
 
 Given: `ops.bin`, `heard.bin`. Settings: `mute` = 2, `device` = 60.
@@ -73,9 +73,9 @@ Given: `ops.bin`, `heard.bin`. Settings: `mute` = 2, `device` = 60.
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
 | `ops.bin` | uint8 | 360 | Before the tick: 0 nothing, 3 mute the sender in `mute`, 5 unmute it (6, a press, is reader_v1's) |
-| `heard.bin` | uint8 | 360 × 4 × 140 | Message slots, as in node_v1; slot 3 holds resolver 20's messages where it has one, else the peers' device heartbeat |
+| `heard.bin` | uint8 | 360 × 4 × 140 | Message slots, as in node_v1; slot 3 holds reader 20's messages where it has one, else the peers' device heartbeat |
 | `out.bin` | uint8 | 360 × 140 | The device's transmission as a slot: a decision (24), the device's heartbeat (27) or nothing |
-| `report.bin` | uint8 | 360 × 20 | decision (255: none), role (1: active), senders used, sent kind; the 16-byte resolver card |
+| `report.bin` | uint8 | 360 × 20 | decision (255: none), role (1: active), senders used, sent kind; the 16-byte reader card |
 
 ## liveness_v1
 
@@ -140,7 +140,7 @@ Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 77 (no tick mute
 
 ## reader_v1
 
-One reader (sender 25, task 1: a resolver that learns, `arithmetic.md`, 16e) of a light node, for 600 ticks. The
+One reader that learns (sender 25, task 1, `arithmetic.md`, 16e) of a light node, for 600 ticks. The
 node is node_state_v1's leaky bank without a head (sender 4), built on this set's own light. The reader starts from an
 empty two-class readout, rebases its input at shift 8 and takes half steps (128 of 256). It was run on the node's
 device (40), so it heard the node's ports messages the same tick and the device's heartbeat the tick after (16c),
@@ -155,7 +155,7 @@ Given: `ops.bin`, `heard.bin`. Settings: `mute` = 4 (no tick mutes), `device` = 
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
-| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 6 a press ("wrong" to the last decision: `n3_resolver_wrong`) |
+| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 6 a press ("wrong" to the last decision: `n3_reader_wrong`) |
 | `heard.bin` | uint8 | 600 × 2 × 140 | Message slots, as in node_v1: the node's ports message of the tick, the node's device heartbeat of the tick before |
 | `out.bin` | uint8 | 600 × 140 | The device's transmission as a slot: a decision (24), the device's heartbeat (27) or nothing |
 | `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |
@@ -172,12 +172,12 @@ without its features, whose weights come out 0, then with them again); nights (o
 where a reader that steps errs at the same ticks). The readout after every tick is part of the set, so a refit must
 agree in every weight, not only in the decisions.
 
-Given: `ops.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `natural` (a resolver's
+Given: `ops.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `natural` (a reader's
 outputs and the readout).
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
-| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 3 mute sender 5, 5 unmute it, 6 a press (`n3_reader_wrong`), 7 a night (`n3_reader_night`) |
+| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 3 mute sender 5, 5 unmute it, 6 a press (`n3_natural_wrong`), 7 a night (`n3_natural_night`) |
 | `heard.bin` | uint8 | 600 × 3 × 140 | Message slots: the two nodes' ports messages of the tick, the device's heartbeat of the tick before |
 | `out.bin` | uint8 | 600 × 140 | As in reader_v1 |
 | `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |

@@ -5,7 +5,7 @@ decision). Sections 9–16: the node's own checks and its tick (milestone 4).
 **Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
 checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
 (several nodes or devices) and anything no project uses yet; it may change or go without notice. Experimental here: peer
-deviation and cross-modal distance (section 12), mute and unmute (13), liveness (15) and the resolver (16b, until the
+deviation and cross-modal distance (section 12), mute and unmute (13), liveness (15) and the reader (16b, until the
 first project uses it); everything else is stable.
 
 Every rule here is normative: the Python reference (`python/n3`), the C runtime and the Rust crate must give the
@@ -208,7 +208,7 @@ novelty = Σ over j of clamp(c[j] − r[j], −2047, 2047)²
 **Peer deviation.** The node keeps the last ports message of each sender it listens to (its peers, group 0 of its
 listening rule, section 7, and its partner): the first one per sender in a tick that the rule accepts and that fits
 one radio frame (250 bytes), with the tick it was heard. Any other accepted message renews the tick: a device
-heartbeat (kind 2, `protocol.md` section 5) for every sender it lists, a decision (kind 5) for its resolver. A kept
+heartbeat (kind 2, `protocol.md` section 5) for every sender it lists, a decision (kind 5) for its reader. A kept
 message **expires** when its peer has not been heard for more than `2 × heartbeat_ticks` ticks (a live peer's device
 sends at least a heartbeat every `heartbeat_ticks`).
 
@@ -394,47 +394,48 @@ number counts its transmissions (ports messages and calibration fragments) and `
 The node card shows the state after (5); the device carries it in its heartbeat (section 16c). (7) `z_prev = z`.
 
 A node decides only for itself (its head) and sends no heartbeat of its own: deciding for the network is a
-resolver's job (section 16b), keeping time the device's (section 16c).
+reader's job (section 16b), keeping time the device's (section 16c).
 
 Why novelty only on transmissions: a scene lasts several ticks, so values taken every tick are near copies of each
 other; the alarm would learn too small a spread and fire on ordinary scene changes. A ports message marks a real
 change, so the values become close to independent, as the events the alarm rule was measured on (E3). Peer
 deviation follows the same rule (section 12); cross-modal distance takes a value when the partner is heard.
 
-## 16b. The resolver *(experimental)*
+## 16b. The reader *(experimental)*
 
-A **resolver** decides for the network: it listens to senders, pools their latest messages and reads them out. It is
+A **reader** decides one output: it listens to senders, pools their latest messages and reads them out. Readers of
+one task settle among themselves which of them acts: the **resolver** role, set by the RESOLVER section. A reader is
 a component of its own, with its own sender id and bundle (RECEIVER with C > 0 classes, and RESOLVER: `bundle.md`,
-section 14), hosted by a device next to its nodes, or alone (a central receiver is a resolver on a device with no
+section 14), hosted by a device next to its nodes, or alone (a central receiver is a reader on a device with no
 nodes). It does not perceive: the device's own nodes reach it as any sender does, only sooner (section 16c).
 
 **State:** the last ports message kept from every sender of its table (as a node keeps its peers', section 12: the
 first one per sender per tick that fits one radio frame and has that sender's units), the tick each sender was last
-heard (any accepted message, a heartbeat for every sender it lists), the known resolvers of its task, the muted set,
+heard (any accepted message, a heartbeat for every sender it lists), the known readers of its task, the muted set,
 the decision it last announced, whether it is active, its tick counter, sequence number and decisions sent.
 
 **Its tick**, in this order: (1) the tick counter t gives the trace id `t mod 65536`; uptime becomes t + 1. (2) The
-messages heard this tick update the kept messages and the ticks last heard. A sender becomes a **known resolver** of
-the task when a decision message from it, or a heartbeat entry of sender type 5, carries a resolver card of the same
+messages heard this tick update the kept messages and the ticks last heard. A sender becomes a **known reader** of
+the task when a decision message from it, or a heartbeat entry of sender type 5, carries a reader card of the same
 task. (3) **The decision**: the receiver rule of section 7 over the kept messages of senders that are neither muted
 nor expired (not heard for more than `2 × heartbeat_ticks` ticks); `decision` = the lowest class with the largest
-logit, or 255 (none) when no kept message qualifies. (4) **Who acts**: the resolver is **active** unless a known
-resolver with a lower sender id was heard within `2 × heartbeat_ticks` ticks; otherwise it is on standby: it still
+logit, or 255 (none) when no kept message qualifies. (4) **Who acts**: the reader is **active** unless a known
+reader with a lower sender id was heard within `2 × heartbeat_ticks` ticks; otherwise it is on standby: it still
 decides, but sends nothing. So the lowest live id acts, a standby takes over within `2 × heartbeat_ticks` of the active
-one falling silent, and two resolvers that cannot hear each other (a network split) both act until they hear each
-other again, when the higher id steps back. (5) **Announcing**: an active resolver with a decision (not 255) sends a
+one falling silent, and two readers that cannot hear each other (a network split) both act until they hear each
+other again, when the higher id steps back. (5) **Announcing**: an active reader with a decision (not 255) sends a
 decision message (`protocol.md`, section 6) when the decision differs from the one it last announced, or when it has
 just become active. It takes a sequence number and counts in `decisions sent`.
 
 Mute and unmute leave a sender out of the decision and take it back, as at a node (section 13). Calibration updates
-are not applied by resolvers yet (section 17).
+are not applied by readers yet (section 17).
 
 **In the report:** the decision (255 = none), the role (bit 0 active), the number of senders used, what was sent
-(0 or kind 5), and the resolver card after the tick.
+(0 or kind 5), and the reader card after the tick.
 
 ## 16c. The device and its Rhythm Machine
 
-A **device** is the hardware that runs n³: one radio, one clock, its actuators. It hosts nodes and resolvers (0 to
+A **device** is the hardware that runs n³: one radio, one clock, its actuators. It hosts nodes and readers (0 to
 13 together, each with its own sender id) and has a sender id of its own. Its **Rhythm Machine** is its sense of
 time, with three sides:
 
@@ -446,27 +447,27 @@ time, with three sides:
 **The device's tick**, in this order: (1) The tick counter t (from 0) gives the heartbeat's trace id `t mod 65536`.
 (2) Every node, in ascending sender id, runs its tick (section 16) on its sensor's input and on what it heard: the
 radio messages that arrived, and what the device sent the tick before: its other components' messages and its
-heartbeat (so a resolver keeps its own device's silent nodes fresh, as any listener does). (3) Every resolver, in
+heartbeat (so a reader keeps its own device's silent nodes fresh, as any listener does). (3) Every reader, in
 ascending sender id, runs its tick (section 16b) on the same, **plus what the device's nodes sent this tick** (local
-delivery: a resolver hears its own device's nodes without delay). (4) Transmissions, in this order: the nodes'
-messages, the resolvers' decision messages, then the heartbeat if one is due.
+delivery: a reader hears its own device's nodes without delay). (4) Transmissions, in this order: the nodes'
+messages, the readers' decision messages, then the heartbeat if one is due.
 
 **The heartbeat.** The Rhythm Machine keeps a silent count per hosted sender: 0 after a tick in which that sender
 transmitted (a ports message, a calibration fragment or a decision), +1 after any other tick. A heartbeat is due when
-any count reaches the device's `heartbeat ticks`, the smallest over its nodes' POLICY and its resolvers' RESOLVER
+any count reaches the device's `heartbeat ticks`, the smallest over its nodes' POLICY and its readers' RESOLVER
 sections. It carries a card for every hosted sender in ascending sender id, each with the device's heartbeat period
 (the one that goes with the smallest `heartbeat ticks`) in byte 12, and sets every silent count to 0. The device's
 sequence number counts its heartbeats. With one node, this is the rule of a node that sends its own heartbeats: a
 heartbeat after `heartbeat ticks` silent ticks.
 
-Why one heartbeat per device: the nodes and resolvers of a device live and die together (one power supply, one
+Why one heartbeat per device: the nodes and readers of a device live and die together (one power supply, one
 radio, one program), so one proof of life serves them all, and it costs one frame instead of one per sender. A
 heartbeat also tells listeners which senders share a device: a correlated failure, as senders sharing a link are.
 
 ## 16d. Timing and ownership
 
 **The tick length is the device's, from measurement.** A tick must fit its worst case: every hosted node's and
-resolver's tick, the radio's work and, where it runs inside the tick, a canary check (or the canary budget's share
+reader's tick, the radio's work and, where it runs inside the tick, a canary check (or the canary budget's share
 of it). The tick length is therefore set per device from the worst-case tick measured on its board with its bundles,
 with a margin, not taken as a constant; the application's reaction time then decides which fronts a board can run.
 First measurement (ESP32-S3 at 240 MHz, portable kernels, the node of `node_v1`): 13.8 ms median, 76 ms worst
@@ -482,9 +483,9 @@ then it is local (logs, the recorder). A watchdog that resets a hung device belo
 
 **Ownership.** The runtime has no global state and allocates nothing; what it reads and what it changes are
 separate:
-- a **bundle**, and what is opened from it (node, resolver, receiver), never changes after it is opened: any number
+- a **bundle**, and what is opened from it (node, reader, receiver), never changes after it is opened: any number
   of tasks or CPU cores may read it at once;
-- a **state** (node, resolver, liveness, Rhythm Machine) is changed by its functions and has **one owner at a time**,
+- a **state** (node, reader, liveness, Rhythm Machine) is changed by its functions and has **one owner at a time**,
   the task that calls them. Ownership may move from task to task between calls; two tasks never call into the same
   state at once. Calls on different states are independent.
 
@@ -494,11 +495,10 @@ so a tick never waits for a task of lower priority. A Rust binding enforces the 
 the state mutably; a state may move between threads but not be shared); in C it is a contract, which a port layer
 may check (the owner task recorded, compared at each call, in debug builds).
 
-## 16e. A resolver that learns from corrections *(experimental)*
+## 16e. A reader that learns from corrections *(experimental)*
 
-A resolver whose bundle has a LEARNING section (`bundle.md`, 15) is the **reader** of an output: its readout learns
-from corrections on its mistakes (decision 26; corrections alone, decision 36, until natural is specified). Everything
-else is section 16b's.
+A reader whose bundle has a LEARNING section (`bundle.md`, 15) **learns**: its readout learns from corrections on its
+mistakes (decision 26; corrections alone, decision 36, until natural is specified). Everything else is section 16b's.
 
 **State**, besides 16b's: the weights W[j][c] and biases B[c] (int32), which start as the RECEIVER readout's
 `weight × 2^14` and `bias × 2^14`, saturated to ±W_MAX; when rebased, a running mean m[j] and deviation d[j] per
@@ -520,12 +520,12 @@ rebased:               F = f[j] × 256
                        x[j] = clamp(div((F − m[j]) × 64, max(d[j], D_MIN)), −511, 511)
 ```
 
-`div` truncates toward zero, as C does. A resolver with no qualifying kept message (decision 255) updates nothing.
+`div` truncates toward zero, as C does. A reader with no qualifying kept message (decision 255) updates nothing.
 
 **Its decision** replaces 16b's step (3) readout: `logit[c] = B[c] + Σ over j of W[j][c] × x[j]` in
 int64, and the decision is the lowest c with the largest logit.
 
-**A correction** names the right class k for the resolver's last decision; for a two-class output, "wrong" names the
+**A correction** names the right class k for the reader's last decision; for a two-class output, "wrong" names the
 other class. It changes the readout only when that decision was neither k nor 255:
 
 ```
@@ -710,7 +710,7 @@ no score tonight is neither flagged nor reinstated, and its last scored night st
   after two good nights running it is heard again;
 - **commissioning**: the nights within the first `health.commissioning_s` record each node's worth; on the last of
   them its **baseline** becomes their lower median (the report of that night carries it);
-- every resolver the device hosts mutes and unmutes those of the senders it hears (16b), and then each natural reader
+- every reader the device hosts mutes and unmutes those of the senders it hears (16b), and then each natural reader
   refits (16f), taking the night's mutes up.
 
 **The report**, each night, per node: sender id, worth, r2(p → y), r2(o → y) (Q16), flagged, damaged, muted, and
@@ -774,7 +774,7 @@ enough, a few writes a day.
 
 ## 17. Not yet specified
 
-Several heads per node, the compact projected message. Calibration updates at listening nodes and resolvers. A liveness rule for devices (all of a device's senders
+Several heads per node, the compact projected message. Calibration updates at listening nodes and readers. A liveness rule for devices (all of a device's senders
 silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the trace id), so
 a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared time base
 when one is available, waits until the hardware milestone has measured real clock skew and radio delay.

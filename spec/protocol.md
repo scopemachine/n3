@@ -1,7 +1,7 @@
 # n³ wire protocol (v0, message part)
 
-Status: draft 5 (28 Nov 2026). Covers the v0 ports message, the device heartbeat with its cards, the resolver's
-decision and the calibration update. Who sends what: nodes send ports messages and calibration updates, resolvers
+Status: draft 5 (28 Nov 2026). Covers the v0 ports message, the device heartbeat with its cards, the reader's
+decision and the calibration update. Who sends what: nodes send ports messages and calibration updates, readers
 decisions, devices heartbeats (`arithmetic.md`, sections 16 to 16c).
 
 **Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
@@ -15,11 +15,11 @@ All multi-byte fields are **little-endian**. There is no CRC (E2c); lost message
 | Offset | Size | Field | Meaning |
 | --- | --- | --- | --- |
 | 0 | 1 | sender id | Unique within a network |
-| 1 | 1 | sender type | Registry below: a node, a device or a resolver |
+| 1 | 1 | sender type | Registry below: a node, a device or a reader |
 | 2 | 2 | sequence number | Counts the sender's messages; wraps at 65,536 |
 | 4 | 1 | confidence | The node's own head margin (top-1 minus top-2 probability) in 1/255 (`arithmetic.md`, section 10); 0 if the node has no head |
 | 5 | 1 | kind | Registry below |
-| 6 | 2 | trace id | One per event at the sender: its tick counter mod 65,536 (a node's, a resolver's, or the device's for a heartbeat) |
+| 6 | 2 | trace id | One per event at the sender: its tick counter mod 65,536 (a node's, a reader's, or the device's for a heartbeat) |
 
 ## 2. Registries
 
@@ -30,8 +30,8 @@ In every registry 0 is reserved (never sent) and 255 means "unknown / extension"
 | node | 1 | | ports (v0) | 1 |
 | retired, never sent | 2, 3 | | heartbeat (device) | 2 |
 | device | 4 | | calibration update | 3 |
-| resolver | 5 | | projected (candidate) | 4 |
-| | | | decision (resolver) | 5 |
+| reader | 5 | | projected (candidate) | 4 |
+| | | | decision (reader) | 5 |
 
 **Port ids** are not a registry: a port's id is the one its node's front declares (`front.md`, 2), 1 to 254, and 255
 marks an extension section. The wire names no kind of front, and a node's sender type says only that it is a node:
@@ -63,7 +63,7 @@ and skips sections of port id 0 or 255 and kinds it does not know, using the cou
 ## 5. Heartbeat (kind 2) and cards
 
 One heartbeat per **device**, for everything it hosts: its Rhythm Machine sends one when any hosted sender has been
-silent for `heartbeat ticks` ticks (`arithmetic.md`, section 16c), with a card for every node and resolver on the
+silent for `heartbeat ticks` ticks (`arithmetic.md`, section 16c), with a card for every node and reader on the
 device, in ascending sender id.
 
 | Size | Field |
@@ -103,15 +103,15 @@ card (byte 12 in both cards).
 
 The health-byte scale and the flags are a proposal (the brief left the quantisation open).
 
-**Resolver card** (sender type 5):
+**Reader card** (sender type 5):
 
 | Offset | Size | Field | Meaning |
 | --- | --- | --- | --- |
-| 0 | 1 | task | The decision it serves; resolvers of one task succeed each other (`arithmetic.md`, section 16b) |
+| 0 | 1 | task | The decision it serves; readers of one task succeed each other (`arithmetic.md`, section 16b) |
 | 1 | 1 | decision | The class it decided; 255 = none |
 | 2 | 1 | role flags | bit 0: active; bits 1–7 reserved (0) |
 | 3 | 1 | senders used | How many senders' messages the decision pooled |
-| 4 | 4 | uptime | Ticks since the resolver started |
+| 4 | 4 | uptime | Ticks since the reader started |
 | 8 | 2 | decisions sent | Decision messages; wraps |
 | 10 | 2 | reserved | 0 |
 | 12 | 1 | heartbeat period | As in a node card |
@@ -119,8 +119,8 @@ The health-byte scale and the flags are a proposal (the brief left the quantisat
 
 ## 6. Decision (kind 5) *(experimental)*
 
-Sent by an active resolver when its decision changes and when it becomes active (`arithmetic.md`, section 16b):
-the header (sender id = the resolver's, sender type 5, kind 5, confidence 0), then its resolver card: **24 bytes**.
+Sent by an active reader when its decision changes and when it becomes active (`arithmetic.md`, section 16b):
+the header (sender id = the reader's, sender type 5, kind 5, confidence 0), then its reader card: **24 bytes**.
 A receiver rejects a decision message of any other length.
 
 ## 7. Calibration update (kind 3) *(experimental)*

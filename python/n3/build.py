@@ -23,7 +23,7 @@ from n3.node import assemble_node
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, ResolverPolicy
 from n3.reader import NATURAL, Learning
 from n3.receiver import Receiver, SenderTable
-from n3.parts import ResolverParts
+from n3.parts import ReaderParts
 from n3.parts import node_to_bundle as to_bundle
 from n3.runtime import SENT_PORTS
 
@@ -80,7 +80,7 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
     receiver = Receiver(senders, weights.astype(np.int8), bias.astype(np.int32))
     task = deployment.outputs.index(output) + 1
     policy = ResolverPolicy(sender_id, task, DEFAULT_HEARTBEAT_TICKS, _period_tenths(derive.tick_s(deployment)))
-    return ResolverParts(receiver, policy, learning)
+    return ReaderParts(receiver, policy, learning)
 
 
 def health_settings(deployment, nodes, *, day_ticks=None):

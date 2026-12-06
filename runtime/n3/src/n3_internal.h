@@ -68,7 +68,7 @@ int n3_bias_fits(int32_t bias, uint32_t terms, uint64_t largest_term);
 
 void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES]);
 
-/* A resolver and a state it can use: N3_OK, N3_ERR_ARGUMENT for NULL, N3_ERR_STATE for a state never started. */
-int n3_resolver_usable(const n3_resolver_t *resolver, const n3_resolver_state_t *state);
+/* A reader and a state it can use: N3_OK, N3_ERR_ARGUMENT for NULL, N3_ERR_STATE for a state never started. */
+int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
 
 #endif /* N3_INTERNAL_H */

@@ -1,4 +1,4 @@
-"""arithmetic.md section 16c: a device hosts nodes and resolvers on one tick, delivers between them locally, and
+"""arithmetic.md section 16c: a device hosts nodes and readers on one tick, delivers between them locally, and
 sends one heartbeat for all of them."""
 from dataclasses import replace
 
@@ -8,11 +8,11 @@ import pytest
 from n3.calibration import table_of
 from n3.runtime import Device
 from n3.health import HealthSettings
-from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_RESOLVER, Header
+from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
 from n3.policy import ResolverPolicy
 from n3.reader import Learning
 from n3.receiver import Receiver, SenderTable, decide, pool
-from n3.parts import ResolverParts
+from n3.parts import ReaderParts
 from n3.runtime import NO_DECISION
 from n3.rhythm import NodeCard, parse_heartbeat
 from n3.parts import VALID_PEER
@@ -20,7 +20,7 @@ from n3.runtime import SENT_NOTHING, SENT_PORTS
 from n3.sim import same_kind
 from tests.helpers import PEERS, SENDER, bank_demo, light, steady, on_runtime
 from tests.test_plugin_conv import smooth_images
-from tests.test_resolver import codes_of, resolver_parts
+from tests.test_resolver import codes_of, reader_parts
 
 DEVICE = 50
 
@@ -62,24 +62,24 @@ def test_a_node_hears_its_siblings_one_tick_later():
     assert second.nodes[SENDER].valid & VALID_PEER and second.nodes[PEERS[1]].valid & VALID_PEER
 
 
-def test_a_resolver_hears_its_own_devices_node_in_the_same_tick():
-    parts = resolver_parts()
-    device = Device(DEVICE, nodes=[on_runtime(steady())], resolvers=[on_runtime(parts)])
+def test_a_reader_hears_its_own_devices_node_in_the_same_tick():
+    parts = reader_parts()
+    device = Device(DEVICE, nodes=[on_runtime(steady())], readers=[on_runtime(parts)])
     tick = device.step({SENDER: smooth_images(1, seed=84)[0]})
     expected = int(decide(parts.receiver, pool(parts.receiver, codes_of(tick.frames[:1])))[0][0])
     assert kinds(tick.frames) == [KIND_PORTS, KIND_DECISION]
-    assert (tick.resolvers[parts.policy.sender_id].decision, tick.resolvers[parts.policy.sender_id].used) == (expected, 1)
+    assert (tick.readers[parts.policy.sender_id].decision, tick.readers[parts.policy.sender_id].used) == (expected, 1)
 
 
 def test_the_device_beats_at_the_quickest_rhythm_it_hosts():
-    quick = replace(resolver_parts(), policy=ResolverPolicy(21, 1, 10, 7))
-    device = Device(DEVICE, nodes=[on_runtime(steady())], resolvers=[on_runtime(quick)])
+    quick = replace(reader_parts(), policy=ResolverPolicy(21, 1, 10, 7))
+    device = Device(DEVICE, nodes=[on_runtime(steady())], readers=[on_runtime(quick)])
     scene = smooth_images(1, seed=85)[0]
     ticks = [device.step({SENDER: scene}) for _ in range(12)]
     beats = [k for k, t in enumerate(ticks) if KIND_HEARTBEAT in kinds(t.frames)]
     assert beats == [10]                                                     # ten ticks after the decision went out
     entries = parse_heartbeat(ticks[10].frames[-1])[1]
-    assert [(e.sender_id, e.sender_type, e.card[12]) for e in entries] == [(SENDER, SENDER_NODE, 7), (21, SENDER_RESOLVER, 7)]
+    assert [(e.sender_id, e.sender_type, e.card[12]) for e in entries] == [(SENDER, SENDER_NODE, 7), (21, SENDER_READER, 7)]
 
 
 def test_a_calibration_update_counts_as_its_node_speaking():
@@ -123,7 +123,7 @@ def light_device(day_ticks, commissioning_nights=1):
     nodes = [on_runtime(p) for p in parts]
     tables = tuple(SenderTable(p.policy.sender_id, g, *table_of(p.calibration)) for g, p in enumerate(parts))
     units = sum(len(t.gain) for t in tables)
-    reader = on_runtime(ResolverParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+    reader = on_runtime(ReaderParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
                                     ResolverPolicy(READER, 1, 20, 20), Learning.natural()))
     inputs = {**dict.fromkeys(LEFT, "left"), **dict.fromkeys(RIGHT, "right")}
     return Device(DEVICE, nodes, [reader], HealthSettings(inputs, day_ticks, commissioning_nights)), reader

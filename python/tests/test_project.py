@@ -15,7 +15,7 @@ from n3.deployment import NotStated, load, parse
 from n3.front import run_front
 from n3.node import build_node
 from n3.project import assign_ids, build_project, sample_table
-from n3.parts import resolver_to_bundle as reader_bundle
+from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
 from n3.v1 import FrontV1, NodeV1, Reading
 from n3.plugins.leaky_bank import LEVEL_TOP, LeakyBank

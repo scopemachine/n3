@@ -1,7 +1,7 @@
-/* A resolver's ticks on a device of its own against the resolver vector sets (spec/vectors/README.md), a reader's
- * learning (arithmetic.md, 16e and 16f), and what a resolver refuses.
+/* A reader's ticks on a device of its own against the reader vector sets (spec/vectors/README.md), a reader's
+ * learning (arithmetic.md, 16e and 16f), and what a reader refuses.
  *
- *   test_resolver <vectors root> [resolver set ...]     (with no set named, resolver_v1, reader_v1 and natural_v1)
+ *   test_resolver <vectors root> [reader set ...]     (with no set named, resolver_v1, reader_v1 and natural_v1)
  */
 #include "check.h"
 #include "n3.h"
@@ -24,10 +24,10 @@ static uint8_t expected_report[MAX_TICKS * REPORT];
 static char manifest[4096];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
 static size_t bundle_len;
-static n3_resolver_t resolver;
-static n3_resolver_state_t state;
+static n3_reader_t reader;
+static n3_reader_state_t state;
 
-static void pack_report(const n3_resolver_report_t *r, uint8_t *packed)
+static void pack_report(const n3_reader_report_t *r, uint8_t *packed)
 {
     packed[0] = r->decision;
     packed[1] = r->role;
@@ -39,35 +39,35 @@ static void pack_report(const n3_resolver_report_t *r, uint8_t *packed)
 static void apply_op(uint8_t op, long muted)
 {
     if (op == OP_MUTE) {
-        CHECK(n3_resolver_mute(&resolver, &state, (uint8_t)muted) == N3_OK);
+        CHECK(n3_reader_mute(&reader, &state, (uint8_t)muted) == N3_OK);
     } else if (op == OP_UNMUTE) {
-        CHECK(n3_resolver_unmute(&resolver, &state, (uint8_t)muted) == N3_OK);
-    } else if (op == OP_WRONG && resolver.kind == N3_LEARN_NATURAL) {
-        CHECK(n3_reader_wrong(&resolver, &state, &natural, &work) >= 0);
+        CHECK(n3_reader_unmute(&reader, &state, (uint8_t)muted) == N3_OK);
+    } else if (op == OP_WRONG && reader.kind == N3_LEARN_NATURAL) {
+        CHECK(n3_natural_wrong(&reader, &state, &natural, &work) >= 0);
     } else if (op == OP_WRONG) {
-        CHECK(n3_resolver_wrong(&resolver, &state) >= 0);
+        CHECK(n3_reader_wrong(&reader, &state) >= 0);
     } else if (op == OP_NIGHT) {
-        CHECK(n3_reader_night(&resolver, &state, &natural, &work) >= 0);
+        CHECK(n3_natural_night(&reader, &state, &natural, &work) >= 0);
     }
 }
 
 /* A natural reader's readout after the tick against the set's: its weights (features x classes), then its biases. */
 static void check_readout(size_t t)
 {
-    const size_t weights = (size_t)resolver.receiver.n_features * resolver.receiver.n_classes;
-    const int32_t *expected = expected_readout + t * (weights + resolver.receiver.n_classes);
+    const size_t weights = (size_t)reader.receiver.n_features * reader.receiver.n_classes;
+    const int32_t *expected = expected_readout + t * (weights + reader.receiver.n_classes);
     CHECK(memcmp(state.weights, expected, weights * sizeof(int32_t)) == 0);
-    CHECK(memcmp(state.bias, expected + weights, resolver.receiver.n_classes * sizeof(int32_t)) == 0);
+    CHECK(memcmp(state.bias, expected + weights, reader.receiver.n_classes * sizeof(int32_t)) == 0);
 }
 
-static void test_the_resolver_reproduces_a_golden_stream(const char *root, const char *set)
+static void test_the_reader_reproduces_a_golden_stream(const char *root, const char *set)
 {
-    const uint8_t sender_type = N3_SENDER_RESOLVER;
+    const uint8_t sender_type = N3_SENDER_READER;
     const uint8_t *replay = (const uint8_t *)replay_words, *messages[MAX_SLOTS];
     uint8_t out[SLOT], packed[REPORT];
     size_t replay_len, lengths[MAX_SLOTS], written = 0, n, ticks, slots, t, s;
     long muted, device;
-    n3_resolver_report_t report;
+    n3_reader_report_t report;
     n3_rhythm_t rhythm;
 
     load_manifest(root, set, manifest, sizeof manifest);
@@ -75,22 +75,22 @@ static void test_the_resolver_reproduces_a_golden_stream(const char *root, const
     device = manifest_number(manifest, "device");
     CHECK(muted >= 0 && muted <= 255 && device >= 0 && device <= 255);
     replay_len = load_bundle(root, set, "resolver.n3b", replay_words, sizeof replay_words);
-    CHECK(n3_resolver_open(&resolver, replay, replay_len) == N3_OK);
+    CHECK(n3_reader_open(&reader, replay, replay_len) == N3_OK);
     ticks = load_bundle(root, set, "ops.bin", ops, sizeof ops);
     slots = load_bundle(root, set, "heard.bin", heard, sizeof heard) / (ticks * SLOT);
     CHECK(slots <= MAX_SLOTS);
     CHECK(load_bundle(root, set, "out.bin", expected_out, sizeof expected_out) == ticks * SLOT);
     CHECK(load_bundle(root, set, "report.bin", expected_report, sizeof expected_report) == ticks * REPORT);
-    if (resolver.kind == N3_LEARN_NATURAL) {
+    if (reader.kind == N3_LEARN_NATURAL) {
         CHECK(load_bundle(root, set, "readout.bin", expected_readout, sizeof expected_readout) ==
-              ticks * ((size_t)resolver.receiver.n_features + 1) * resolver.receiver.n_classes * sizeof(int32_t));
+              ticks * ((size_t)reader.receiver.n_features + 1) * reader.receiver.n_classes * sizeof(int32_t));
     }
-    n3_resolver_start(&resolver, &state);
-    n3_natural_start(&resolver, &natural);
-    CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, resolver.heartbeat_ticks, resolver.period_tenths,
-                          &resolver.sender_id, &sender_type, 1) == N3_OK);
-    CHECK(n3_resolver_step(&resolver, &state, messages, lengths, 0, out, 20, &written, &report) == N3_ERR_BUFFER);
-    CHECK(state.counters.ticks == 0); /* a refused tick leaves the resolver as it was */
+    n3_reader_start(&reader, &state);
+    n3_natural_start(&reader, &natural);
+    CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, reader.heartbeat_ticks, reader.period_tenths,
+                          &reader.sender_id, &sender_type, 1) == N3_OK);
+    CHECK(n3_reader_step(&reader, &state, messages, lengths, 0, out, 20, &written, &report) == N3_ERR_BUFFER);
+    CHECK(state.counters.ticks == 0); /* a refused tick leaves the reader as it was */
     for (t = 0; t < ticks; t++) {
         apply_op(ops[t], muted);
         for (n = 0, s = 0; s < slots; s++) {
@@ -101,9 +101,9 @@ static void test_the_resolver_reproduces_a_golden_stream(const char *root, const
             }
         }
         (void)n3_rhythm_tick(&rhythm);
-        CHECK(n3_resolver_step(&resolver, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+        CHECK(n3_reader_step(&reader, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
         if (written != 0) {
-            CHECK(n3_rhythm_transmitted(&rhythm, resolver.sender_id) == N3_OK);
+            CHECK(n3_rhythm_transmitted(&rhythm, reader.sender_id) == N3_OK);
         }
         if (n3_rhythm_end_tick(&rhythm) == 1) {
             CHECK(written == 0);
@@ -112,68 +112,68 @@ static void test_the_resolver_reproduces_a_golden_stream(const char *root, const
         pack_report(&report, packed);
         CHECK(memcmp(packed, expected_report + t * REPORT, REPORT) == 0);
         CHECK(written == expected_out[t * SLOT] && memcmp(out, expected_out + t * SLOT + 1, written) == 0);
-        if (resolver.kind == N3_LEARN_NATURAL) {
+        if (reader.kind == N3_LEARN_NATURAL) {
             check_readout(t);
         }
     }
-    CHECK(n3_resolver_mute(&resolver, &state, 77) == N3_ERR_MISSING);
+    CHECK(n3_reader_mute(&reader, &state, 77) == N3_ERR_MISSING);
 }
 
-static void test_a_resolver_refuses_misuse(const char *root)
+static void test_a_reader_refuses_misuse(const char *root)
 {
     static uint32_t words[2048];
     const uint8_t *none[1] = {NULL};
     size_t lengths[1] = {10}, written = 0;
     uint8_t out[64], card[N3_CARD_BYTES];
-    n3_resolver_state_t blank;
-    n3_resolver_report_t report;
-    n3_resolver_t other;
+    n3_reader_state_t blank;
+    n3_reader_report_t report;
+    n3_reader_t other;
     size_t len;
 
-    CHECK(n3_resolver_open(NULL, bundle, bundle_len) == N3_ERR_ARGUMENT);
-    CHECK(n3_resolver_open(&other, NULL, bundle_len) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_open(NULL, bundle, bundle_len) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_open(&other, NULL, bundle_len) == N3_ERR_ARGUMENT);
     len = load_bundle(root, "slice_v1", "receiver.n3b", words, sizeof words); /* a receiver without RESOLVER */
-    CHECK(n3_resolver_open(&other, (const uint8_t *)words, len) == N3_ERR_MISSING);
-    CHECK(n3_resolver_open(&other, bundle, bundle_len) == N3_OK);
+    CHECK(n3_reader_open(&other, (const uint8_t *)words, len) == N3_ERR_MISSING);
+    CHECK(n3_reader_open(&other, bundle, bundle_len) == N3_OK);
     memset(&blank, 0, sizeof blank);
-    CHECK(n3_resolver_step(&other, &blank, NULL, NULL, 0, out, sizeof out, &written, &report) == N3_ERR_STATE);
-    CHECK(n3_resolver_mute(&other, &blank, 2) == N3_ERR_STATE);
-    n3_resolver_start(&other, &blank);
-    CHECK(n3_resolver_step(&other, &blank, NULL, NULL, 1, out, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_resolver_step(&other, &blank, NULL, NULL, 0, NULL, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_resolver_step(&other, &blank, NULL, NULL, 0, out, sizeof out, NULL, &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_resolver_step(&other, &blank, NULL, NULL, 0, out, sizeof out, &written, NULL) == N3_ERR_ARGUMENT);
-    CHECK(n3_resolver_step(NULL, &blank, NULL, NULL, 0, out, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 0, out, sizeof out, &written, &report) == N3_ERR_STATE);
+    CHECK(n3_reader_mute(&other, &blank, 2) == N3_ERR_STATE);
+    n3_reader_start(&other, &blank);
+    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 1, out, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 0, NULL, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 0, out, sizeof out, NULL, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 0, out, sizeof out, &written, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(NULL, &blank, NULL, NULL, 0, out, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
     CHECK(blank.counters.ticks == 0);
-    CHECK(n3_resolver_step(&other, &blank, none, lengths, 1, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(n3_reader_step(&other, &blank, none, lengths, 1, out, sizeof out, &written, &report) == N3_OK);
     CHECK(report.decision == N3_NO_DECISION && report.used == 0 && written == 0); /* nobody heard: nothing to say */
-    CHECK(n3_resolver_unmute(NULL, &blank, 2) == N3_ERR_ARGUMENT);
-    n3_resolver_card(&other, NULL, card);
-    n3_resolver_card(NULL, &blank, card);
+    CHECK(n3_reader_unmute(NULL, &blank, 2) == N3_ERR_ARGUMENT);
+    n3_reader_card(&other, NULL, card);
+    n3_reader_card(NULL, &blank, card);
 }
 
 static void test_a_reader_learns_only_from_its_mistakes(const char *root)
 {
     static uint8_t first[MAX_SLOTS * SLOT];
-    const uint8_t *reader = (const uint8_t *)replay_words, *messages[MAX_SLOTS];
+    const uint8_t *reader_bytes = (const uint8_t *)replay_words, *messages[MAX_SLOTS];
     size_t len, lengths[MAX_SLOTS], written, n = 0, s;
     uint8_t out[SLOT];
-    n3_resolver_report_t report;
-    n3_resolver_state_t blank, before;
+    n3_reader_report_t report;
+    n3_reader_state_t blank, before;
 
-    CHECK(n3_resolver_open(&resolver, bundle, bundle_len) == N3_OK); /* resolver_v1 does not learn */
-    n3_resolver_start(&resolver, &state);
-    CHECK(n3_resolver_wrong(&resolver, &state) == N3_ERR_MISSING);
-    CHECK(n3_resolver_correct(&resolver, &state, 1) == N3_ERR_MISSING);
+    CHECK(n3_reader_open(&reader, bundle, bundle_len) == N3_OK); /* resolver_v1 does not learn */
+    n3_reader_start(&reader, &state);
+    CHECK(n3_reader_wrong(&reader, &state) == N3_ERR_MISSING);
+    CHECK(n3_reader_correct(&reader, &state, 1) == N3_ERR_MISSING);
 
     len = load_bundle(root, "reader_v1", "resolver.n3b", replay_words, sizeof replay_words);
-    CHECK(n3_resolver_open(&resolver, reader, len) == N3_OK);
-    CHECK(resolver.learns && resolver.rebase_shift == 8 && resolver.step == 128);
+    CHECK(n3_reader_open(&reader, reader_bytes, len) == N3_OK);
+    CHECK(reader.learns && reader.rebase_shift == 8 && reader.step == 128);
     memset(&blank, 0, sizeof blank);
-    CHECK(n3_resolver_wrong(&resolver, &blank) == N3_ERR_STATE);
-    CHECK(n3_resolver_wrong(NULL, &blank) == N3_ERR_ARGUMENT);
-    n3_resolver_start(&resolver, &state);
-    CHECK(n3_resolver_wrong(&resolver, &state) == 0); /* no decision yet: nothing to correct */
+    CHECK(n3_reader_wrong(&reader, &blank) == N3_ERR_STATE);
+    CHECK(n3_reader_wrong(NULL, &blank) == N3_ERR_ARGUMENT);
+    n3_reader_start(&reader, &state);
+    CHECK(n3_reader_wrong(&reader, &state) == 0); /* no decision yet: nothing to correct */
 
     CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, sizeof heard) % SLOT == 0);
     memcpy(first, heard, 2 * SLOT); /* the set's first tick: the node's message and no heartbeat yet */
@@ -183,13 +183,13 @@ static void test_a_reader_learns_only_from_its_mistakes(const char *root)
             lengths[n++] = first[s * SLOT];
         }
     }
-    CHECK(n3_resolver_step(&resolver, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(n3_reader_step(&reader, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
     CHECK(report.decision == 0); /* the empty readout reads its first class */
     before = state;
-    CHECK(n3_resolver_correct(&resolver, &state, 2) == N3_ERR_ARGUMENT);
-    CHECK(n3_resolver_correct(&resolver, &state, 0) == 0);
+    CHECK(n3_reader_correct(&reader, &state, 2) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_correct(&reader, &state, 0) == 0);
     CHECK(memcmp(&before, &state, sizeof state) == 0); /* only a mistake changes the readout */
-    CHECK(n3_resolver_wrong(&resolver, &state) == 1);
+    CHECK(n3_reader_wrong(&reader, &state) == 1);
     CHECK(memcmp(before.weights, state.weights, sizeof state.weights) != 0 ||
           memcmp(before.bias, state.bias, sizeof state.bias) != 0);
     CHECK(state.bias[1] > before.bias[1] && state.bias[0] <= before.bias[0]);
@@ -201,44 +201,44 @@ static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const 
     static n3_natural_t blank_natural;
     uint8_t *data = (uint8_t *)words, *learning;
     size_t len;
-    n3_resolver_t corrections;
+    n3_reader_t corrections;
 
     len = load_bundle(root, "reader_v1", "resolver.n3b", words, sizeof words);
-    CHECK(n3_resolver_open(&corrections, data, len) == N3_OK && corrections.kind == N3_LEARN_CORRECTIONS);
-    n3_resolver_start(&corrections, &state);
+    CHECK(n3_reader_open(&corrections, data, len) == N3_OK && corrections.kind == N3_LEARN_CORRECTIONS);
+    n3_reader_start(&corrections, &state);
     n3_natural_start(&corrections, &natural);
-    CHECK(n3_reader_correct(&corrections, &state, &natural, &work, 1) == N3_ERR_MISSING); /* it steps, keeps nothing */
-    CHECK(n3_reader_night(&corrections, &state, &natural, &work) == N3_ERR_MISSING);
+    CHECK(n3_natural_correct(&corrections, &state, &natural, &work, 1) == N3_ERR_MISSING); /* it steps, keeps nothing */
+    CHECK(n3_natural_night(&corrections, &state, &natural, &work) == N3_ERR_MISSING);
 
     len = load_bundle(root, "natural_v1", "resolver.n3b", words, sizeof words);
-    CHECK(n3_resolver_open(&resolver, data, len) == N3_OK);
-    CHECK(resolver.learns && resolver.kind == N3_LEARN_NATURAL && resolver.step == 0 && resolver.rebase_shift == 8);
-    n3_resolver_start(&resolver, &state);
-    CHECK(n3_resolver_wrong(&resolver, &state) == N3_ERR_MISSING); /* natural needs its statistics */
-    CHECK(n3_resolver_correct(&resolver, &state, 1) == N3_ERR_MISSING);
+    CHECK(n3_reader_open(&reader, data, len) == N3_OK);
+    CHECK(reader.learns && reader.kind == N3_LEARN_NATURAL && reader.step == 0 && reader.rebase_shift == 8);
+    n3_reader_start(&reader, &state);
+    CHECK(n3_reader_wrong(&reader, &state) == N3_ERR_MISSING); /* natural needs its statistics */
+    CHECK(n3_reader_correct(&reader, &state, 1) == N3_ERR_MISSING);
     memset(&blank_natural, 0, sizeof blank_natural);
-    CHECK(n3_reader_wrong(&resolver, &state, &blank_natural, &work) == N3_ERR_STATE);
-    CHECK(n3_reader_night(&resolver, &state, &blank_natural, &work) == N3_ERR_STATE);
-    CHECK(n3_reader_wrong(&resolver, &state, NULL, &work) == N3_ERR_ARGUMENT);
-    CHECK(n3_reader_wrong(&resolver, &state, &natural, NULL) == N3_ERR_ARGUMENT);
-    n3_natural_start(&resolver, &natural);
-    CHECK(n3_reader_correct(&resolver, &state, &natural, &work, 2) == N3_ERR_ARGUMENT);
-    CHECK(n3_reader_wrong(&resolver, &state, &natural, &work) == 0); /* no decision yet */
-    CHECK(n3_reader_night(&resolver, &state, &natural, &work) == 0);  /* nothing kept: no refit */
+    CHECK(n3_natural_wrong(&reader, &state, &blank_natural, &work) == N3_ERR_STATE);
+    CHECK(n3_natural_night(&reader, &state, &blank_natural, &work) == N3_ERR_STATE);
+    CHECK(n3_natural_wrong(&reader, &state, NULL, &work) == N3_ERR_ARGUMENT);
+    CHECK(n3_natural_wrong(&reader, &state, &natural, NULL) == N3_ERR_ARGUMENT);
+    n3_natural_start(&reader, &natural);
+    CHECK(n3_natural_correct(&reader, &state, &natural, &work, 2) == N3_ERR_ARGUMENT);
+    CHECK(n3_natural_wrong(&reader, &state, &natural, &work) == 0); /* no decision yet */
+    CHECK(n3_natural_night(&reader, &state, &natural, &work) == 0);   /* nothing kept: no refit */
     CHECK(natural.count[0] == 0 && natural.count[1] == 0);
     n3_natural_start(NULL, &natural);
-    n3_natural_start(&resolver, NULL);
+    n3_natural_start(&reader, NULL);
 
     learning = data + len - 4; /* LEARNING is the last section: shift, kind, step */
     CHECK(learning[0] == 8 && learning[1] == N3_LEARN_NATURAL);
     learning[1] = 2;
-    CHECK(n3_resolver_open(&resolver, data, len) == N3_ERR_BUNDLE); /* no such kind */
+    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* no such kind */
     learning[1] = N3_LEARN_NATURAL;
     learning[2] = 1;
-    CHECK(n3_resolver_open(&resolver, data, len) == N3_ERR_BUNDLE); /* natural takes no step */
+    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* natural takes no step */
     learning[2] = 0;
     learning[1] = N3_LEARN_CORRECTIONS;
-    CHECK(n3_resolver_open(&resolver, data, len) == N3_ERR_BUNDLE); /* corrections take one */
+    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* corrections take one */
 }
 
 /* arithmetic.md, 16e and 16f (decisions 45 and 52): a reset scales the past to weigh one day of presses; for the
@@ -246,23 +246,23 @@ static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const 
 static void test_a_reset_scales_the_past_to_one_day_of_presses(const char *root)
 {
     static uint32_t words[1024];
-    const uint8_t *reader = (const uint8_t *)replay_words, *messages[MAX_SLOTS];
+    const uint8_t *reader_bytes = (const uint8_t *)replay_words, *messages[MAX_SLOTS];
     static uint8_t first[MAX_SLOTS * SLOT];
     size_t len, lengths[MAX_SLOTS], written, n = 0, s, k, sets;
     uint8_t out[SLOT];
-    n3_resolver_report_t report;
-    n3_resolver_state_t before;
+    n3_reader_report_t report;
+    n3_reader_state_t before;
     int32_t after[N3_MAX_READER_WEIGHTS + N3_MAX_CLASSES];
 
     len = load_bundle(root, "reader_v1", "resolver.n3b", replay_words, sizeof replay_words);
-    CHECK(n3_resolver_open(&resolver, reader, len) == N3_OK);
+    CHECK(n3_reader_open(&reader, reader_bytes, len) == N3_OK);
     memset(&state, 0, sizeof state);
-    CHECK(n3_resolver_reset(&resolver, &state, 2) == N3_ERR_STATE);
-    CHECK(n3_resolver_reset(NULL, &state, 2) == N3_ERR_ARGUMENT);
-    n3_resolver_start(&resolver, &state);
-    CHECK(n3_resolver_reset(&resolver, &state, 0) == N3_ERR_ARGUMENT);
-    n3_natural_start(&resolver, &natural);
-    CHECK(n3_reader_reset(&resolver, &state, &natural, &work, 2) == N3_ERR_MISSING); /* it steps, keeps nothing */
+    CHECK(n3_reader_reset(&reader, &state, 2) == N3_ERR_STATE);
+    CHECK(n3_reader_reset(NULL, &state, 2) == N3_ERR_ARGUMENT);
+    n3_reader_start(&reader, &state);
+    CHECK(n3_reader_reset(&reader, &state, 0) == N3_ERR_ARGUMENT);
+    n3_natural_start(&reader, &natural);
+    CHECK(n3_natural_reset(&reader, &state, &natural, &work, 2) == N3_ERR_MISSING); /* it steps, keeps nothing */
 
     CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, sizeof heard) % SLOT == 0);
     memcpy(first, heard, 2 * SLOT);
@@ -272,28 +272,28 @@ static void test_a_reset_scales_the_past_to_one_day_of_presses(const char *root)
             lengths[n++] = first[s * SLOT];
         }
     }
-    CHECK(n3_resolver_step(&resolver, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
-    CHECK(n3_resolver_wrong(&resolver, &state) == 1); /* the readout has moved from even */
+    CHECK(n3_reader_step(&reader, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(n3_reader_wrong(&reader, &state) == 1); /* the readout has moved from even */
     before = state;
-    CHECK(n3_resolver_reset(&resolver, &state, 2) == 1);
-    sets = (size_t)resolver.receiver.n_features * resolver.receiver.n_classes;
+    CHECK(n3_reader_reset(&reader, &state, 2) == 1);
+    sets = (size_t)reader.receiver.n_features * reader.receiver.n_classes;
     CHECK(state.bias[0] == (before.bias[0] >= 0 ? (before.bias[0] + 1) / 2 : -((-before.bias[0] + 1) / 2)));
     for (k = 0; k < sets; k++) {
         const int32_t w = before.weights[k];
         after[k] = w >= 0 ? (w + 1) / 2 : -((-w + 1) / 2);
     }
     CHECK(memcmp(state.weights, after, sets * sizeof(int32_t)) == 0);
-    CHECK(n3_resolver_reset(&resolver, &state, 1) == 1);
+    CHECK(n3_reader_reset(&reader, &state, 1) == 1);
     CHECK(memcmp(state.weights, after, sets * sizeof(int32_t)) == 0); /* a day of one keeps it */
 
     len = load_bundle(root, "natural_v1", "resolver.n3b", words, sizeof words);
-    CHECK(n3_resolver_open(&resolver, (const uint8_t *)words, len) == N3_OK);
-    n3_resolver_start(&resolver, &state);
-    CHECK(n3_resolver_reset(&resolver, &state, 2) == N3_ERR_MISSING); /* natural needs its statistics */
-    n3_natural_start(&resolver, &natural);
-    CHECK(n3_reader_reset(&resolver, &state, &natural, &work, 0) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_open(&reader, (const uint8_t *)words, len) == N3_OK);
+    n3_reader_start(&reader, &state);
+    CHECK(n3_reader_reset(&reader, &state, 2) == N3_ERR_MISSING); /* natural needs its statistics */
+    n3_natural_start(&reader, &natural);
+    CHECK(n3_natural_reset(&reader, &state, &natural, &work, 0) == N3_ERR_ARGUMENT);
     CHECK(natural.counted == 0);
-    CHECK(n3_reader_reset(&resolver, &state, &natural, &work, 4) == 1);
+    CHECK(n3_natural_reset(&reader, &state, &natural, &work, 4) == 1);
     CHECK(natural.counted == 1); /* from now on every moment weighs one */
 }
 
@@ -309,9 +309,9 @@ static void test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(c
     uint16_t d, i, l;
     size_t k;
     int64_t lowest = INT64_MAX, widest = 0;
-    CHECK(n3_resolver_open(&resolver, (const uint8_t *)words, len) == N3_OK);
-    n3_resolver_start(&resolver, &state);
-    n3_natural_start(&resolver, &natural);
+    CHECK(n3_reader_open(&reader, (const uint8_t *)words, len) == N3_OK);
+    n3_reader_start(&reader, &state);
+    n3_natural_start(&reader, &natural);
     d = natural.d;
     CHECK(d >= 4);
     for (row = 0; row < 400; row++) {
@@ -331,7 +331,7 @@ static void test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(c
             }
         }
     }
-    CHECK(n3_reader_night(&resolver, &state, &natural, &work) == 1);
+    CHECK(n3_natural_night(&reader, &state, &natural, &work) == 1);
     CHECK(work.pivot[0] > 0);
     for (i = 1; i < d; i++) {
         lowest = work.pivot[i] < lowest ? work.pivot[i] : lowest;
@@ -347,17 +347,17 @@ int main(int argc, char **argv)
 {
     int k;
     if (argc < 2) {
-        fprintf(stderr, "usage: %s <vectors root> [resolver set ...]\n", argv[0]);
+        fprintf(stderr, "usage: %s <vectors root> [reader set ...]\n", argv[0]);
         return 2;
     }
     bundle_len = load_bundle(argv[1], SET, "resolver.n3b", bundle_words, sizeof bundle_words);
     for (k = 0; argc == 2 && k < (int)(sizeof standard_sets / sizeof standard_sets[0]); k++) {
-        test_the_resolver_reproduces_a_golden_stream(argv[1], standard_sets[k]);
+        test_the_reader_reproduces_a_golden_stream(argv[1], standard_sets[k]);
     }
     for (k = 2; k < argc; k++) {
-        test_the_resolver_reproduces_a_golden_stream(argv[1], argv[k]);
+        test_the_reader_reproduces_a_golden_stream(argv[1], argv[k]);
     }
-    test_a_resolver_refuses_misuse(argv[1]);
+    test_a_reader_refuses_misuse(argv[1]);
     test_a_reset_scales_the_past_to_one_day_of_presses(argv[1]);
     test_a_reader_learns_only_from_its_mistakes(argv[1]);
     test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(argv[1]);

@@ -1,5 +1,5 @@
-"""What a device's Rhythm Machine carries (spec/arithmetic.md, section 16c): the node card and the resolver card,
-the heartbeat that carries them (protocol.md, section 5) and the resolver's decision message (section 6). The
+"""What a device's Rhythm Machine carries (spec/arithmetic.md, section 16c): the node card and the reader card,
+the heartbeat that carries them (protocol.md, section 5) and the reader's decision message (section 6). The
 Rhythm Machine itself runs in the C runtime (n3.runtime.Rhythm)."""
 import struct
 from dataclasses import astuple, dataclass
@@ -8,13 +8,13 @@ from n3.message import HEADER_BYTES, KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVIC
 
 FLAG_NOVELTY, FLAG_PEER, FLAG_CROSS, FLAG_CANARY, FLAG_SHADOW, FLAG_CALIBRATING, FLAG_STUCK = 1, 2, 4, 8, 16, 32, 64
 FLAG_FRONT = 128                 # the front in use failed a step (front.md, section 4)
-_CARD, _RESOLVER_CARD, _ENTRY = struct.Struct("<HHIHBBBBBB"), struct.Struct("<BBBBIH2xB3x"), struct.Struct("<BB")
+_CARD, _READER_CARD, _ENTRY = struct.Struct("<HHIHBBBBBB"), struct.Struct("<BBBBIH2xB3x"), struct.Struct("<BB")
 CARD_BYTES = _CARD.size
 CARD_PERIOD = 12                                    # byte of the heartbeat period, in both cards
 ENTRY_BYTES = _ENTRY.size + CARD_BYTES
 MAX_ENTRIES = 13                                    # what one 250-byte radio frame carries
 DECISION_BYTES = HEADER_BYTES + CARD_BYTES
-assert _RESOLVER_CARD.size == CARD_BYTES
+assert _READER_CARD.size == CARD_BYTES
 
 
 def heartbeat_bytes(entries):
@@ -45,7 +45,7 @@ class NodeCard:
 
 
 @dataclass(frozen=True)
-class ResolverCard:
+class ReaderCard:
     task: int
     decision: int               # 255 = none
     role: int                   # bit 0: active
@@ -55,13 +55,13 @@ class ResolverCard:
     heartbeat_period: int
 
     def pack(self):
-        return _RESOLVER_CARD.pack(*astuple(self))
+        return _READER_CARD.pack(*astuple(self))
 
     @classmethod
     def unpack(cls, data):
         if len(data) != CARD_BYTES:
-            raise ValueError(f"a resolver card is {CARD_BYTES} bytes")
-        return cls(*_RESOLVER_CARD.unpack(data))
+            raise ValueError(f"a reader card is {CARD_BYTES} bytes")
+        return cls(*_READER_CARD.unpack(data))
 
 
 @dataclass(frozen=True)
@@ -97,17 +97,17 @@ def build_decision(header, card):
 
 
 def parse_decision(data):
-    """(header, ResolverCard) of a decision message (protocol.md, section 6)."""
+    """(header, ReaderCard) of a decision message (protocol.md, section 6)."""
     if len(data) != DECISION_BYTES:
         raise ValueError(f"a decision message is {DECISION_BYTES} bytes")
     header = Header.unpack(data)
     if header.kind != KIND_DECISION:
         raise ValueError("not a decision message")
-    return header, ResolverCard.unpack(data[HEADER_BYTES:])
+    return header, ReaderCard.unpack(data[HEADER_BYTES:])
 
 
 def senders_alive(data):
-    """The senders a message other than a ports message proves alive: every sender a heartbeat lists, the resolver of
+    """The senders a message other than a ports message proves alive: every sender a heartbeat lists, the reader of
     a decision message; nothing for anything else, malformed messages included."""
     if len(data) == DECISION_BYTES and data[5] == KIND_DECISION:
         return (data[0],)

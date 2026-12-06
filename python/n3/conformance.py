@@ -4,7 +4,7 @@ runtime that reproduces the files has matched it at every step.
 
   slice     input bytes -> ports -> message bytes -> receiver decision
   node      a node's ticks on a device of its own: what it sends, what its checks say, its node card
-  resolver  a resolver's ticks on a device of its own: its decisions, its role, its card
+  resolver  a reader's ticks on a device of its own: its decisions, its role, its card
   liveness  arrivals -> who is suspected, and whether it looks like the link
   health    a device's nodes' codes and its nights -> the night's report on each node
   device    a device bundle, its readings and presses -> every tick of its device loop (arithmetic.md, 16h)
@@ -12,7 +12,7 @@ runtime that reproduces the files has matched it at every step.
 A plug-in's own set (front.md, 5) goes through the same check_vectors, case by case.
 
 The harness replays a set on the C runtime, reached through n3.runtime; `runtime` is that binding's RUNTIME, which
-offers front, slice, node, resolver, device_loop, Device, Health and Liveness.
+offers front, slice, node, reader, device_loop, Device, Health and Liveness.
 """
 import hashlib
 import json
@@ -120,32 +120,32 @@ def run_node(bundles, given, settings, runtime=RUNTIME):
     return {"out": slots(out), "report": np.stack(report)}
 
 
-# --- resolver ----------------------------------------------------------------------------------------------------
+# --- reader ----------------------------------------------------------------------------------------------------
 
-def run_resolver(bundles, given, settings, runtime=RUNTIME):
-    """One resolver on a device of its own (device id in settings). ops: (events,) before the tick, OP_MUTE or
+def run_reader(bundles, given, settings, runtime=RUNTIME):
+    """One reader on a device of its own (device id in settings). ops: (events,) before the tick, OP_MUTE or
     OP_UNMUTE of the sender in `mute`, OP_WRONG (a press: the last decision was wrong, arithmetic.md 16e), OP_NIGHT
     (a natural reader's nightly refit, 16f), else 0; heard: (events, k, SLOT_BYTES). Outputs: the device's
-    transmission slot (a decision or a heartbeat) and the resolver's packed report of each tick; for a natural reader
+    transmission slot (a decision or a heartbeat) and the reader's packed report of each tick; for a natural reader
     also its readout after each tick (the weights, features x classes, then the biases, int32)."""
-    resolver = runtime.resolver(bundles["resolver.n3b"])
-    device = runtime.Device(settings["device"], resolvers=[resolver])
-    sender, natural = next(iter(device.resolvers)), resolver.learns_naturally
+    reader = runtime.reader(bundles["resolver.n3b"])
+    device = runtime.Device(settings["device"], readers=[reader])
+    sender, natural = next(iter(device.readers)), reader.learns_naturally
     out, report, readout = [], [], []
     for op, arrived in zip(given["ops"], given["heard"]):
         if op == OP_MUTE:
-            resolver.mute(settings["mute"])
+            reader.mute(settings["mute"])
         elif op == OP_UNMUTE:
-            resolver.unmute(settings["mute"])
+            reader.unmute(settings["mute"])
         elif op == OP_WRONG:
-            resolver.wrong()
+            reader.wrong()
         elif op == OP_NIGHT:
-            resolver.night()
+            reader.night()
         tick = device.step({}, heard_messages(arrived))
         out.append(only_frame(tick))
-        report.append(np.frombuffer(tick.resolvers[sender].pack(), np.uint8))
+        report.append(np.frombuffer(tick.readers[sender].pack(), np.uint8))
         if natural:
-            readout.append(np.concatenate([resolver.readout.weights.ravel(), resolver.readout.bias]).astype(np.int32))
+            readout.append(np.concatenate([reader.readout.weights.ravel(), reader.readout.bias]).astype(np.int32))
     outputs = {"out": slots(out), "report": np.stack(report)}
     return outputs | ({"readout": np.stack(readout)} if natural else {})
 
@@ -223,7 +223,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
             nights.append(_health_lines(tick.night.health))
         decisions.append(tick.decisions)
         nodes.append([np.frombuffer(r.pack(), np.uint8) for r in tick.nodes.values()])
-        readers.append([np.frombuffer(r.pack(), np.uint8) for r in tick.resolvers.values()])
+        readers.append([np.frombuffer(r.pack(), np.uint8) for r in tick.readers.values()])
         heartbeat.append(tick.heartbeat)
     n_nodes = len(nodes[0])
     return {"decisions": np.array(decisions), "acted": np.array(acted), "nodes": np.array(nodes),
@@ -238,8 +238,8 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
                    {"columnar": "u1", "wide": "<i4", "messages": "u1", "features": "<i2", "logits": "<i4", "decisions": "u1",
                     "calibration": "u1", "gain": "<u2", "offset": "<i2"}),
          "node": (run_node, {"inputs": "u1", "ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
-         "resolver": (run_resolver, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
-         "natural": (run_resolver, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1", "readout": "<i4"}),
+         "resolver": (run_reader, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
+         "natural": (run_reader, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1", "readout": "<i4"}),
          "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"}),
          "health": (run_health, {"ops": "u1", "codes": "<i2"}, {"report": "<i4"}),
          "device": (run_device, {"readings": "<i4", "presses": "u1"},

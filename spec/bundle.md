@@ -1,6 +1,6 @@
 # n³ bundle format (v0, front, ports and receiver sections)
 
-Status: draft 3 (27 Nov 2026). A bundle describes a node, a receiver or a resolver as data. C compiles it into `const`
+Status: draft 3 (27 Nov 2026). A bundle describes a node, a receiver or a reader as data. C compiles it into `const`
 arrays; Rust embeds the same bytes. Everything is little-endian; every section starts on a 4-byte boundary.
 
 **Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
@@ -202,7 +202,7 @@ What the node publishes (`arithmetic.md`, section 7b); it derives its own table 
 ## 10. PEERS (tag 9) *(experimental)*
 
 Whom the node listens to: the RECEIVER layout with **0 classes** (a runtime rejects PEERS with classes: deciding
-for the network is a resolver's job, section 14). Group 0: peers of its own kind; group 1 (optional): its
+for the network is a reader's job, section 14). Group 0: peers of its own kind; group 1 (optional): its
 cross-modal partner.
 
 ## 11. ALARMS (tag 10)
@@ -242,20 +242,19 @@ the same units.
 
 ## 14. RESOLVER (tag 13) *(experimental)*
 
-A **resolver bundle** holds a RECEIVER section with C > 0 classes (whom it listens to, and the readout) and this
-section (`arithmetic.md`, section 16b):
+A **reader bundle** holds a RECEIVER section with C > 0 classes (whom it listens to, and the readout) and this
+section, the reader's own settings and its task for the resolver role (`arithmetic.md`, section 16b):
 
 | Size | Field |
 | --- | --- |
 | 1 | sender id |
-| 1 | task: resolvers of the same task succeed each other |
+| 1 | task: readers of the same task succeed each other |
 | 1 | heartbeat ticks: a sender counts as fresh while heard within twice this many ticks |
 | 1 | heartbeat period, tenths of a second |
 
 ## 15. LEARNING (tag 14) *(experimental)*
 
-In a resolver bundle, it makes the readout learn from corrections: the reader of an output. The readout starts from
-the RECEIVER section's.
+In a reader bundle, it makes the readout learn from corrections. The readout starts from the RECEIVER section's.
 
 | Size | Field |
 | --- | --- |
@@ -284,7 +283,7 @@ shape is not 1 × 1 × 1.
 ## 17. A device bundle: DEVICE (tag 16) and PART (tags 32 to 44)
 
 A **device bundle** holds everything one device runs (`arithmetic.md`, 16h): a DEVICE section, and a PART section
-per part, its payload a whole node or resolver bundle, opened in place. PART k has tag 32 + k, for the k-th entry of
+per part, its payload a whole node or reader bundle, opened in place. PART k has tag 32 + k, for the k-th entry of
 the parts table. Names are 1 to 31 bytes of text, then zero bytes to 32: the firmware finds inputs, outputs and
 feedback by them.
 

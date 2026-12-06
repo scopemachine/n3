@@ -1,7 +1,7 @@
 # n³ roadmap
 
 One page: what v0 is for, what is being done, what waits. The direction: `docs/architecture.md`; why things are as
-they are: `docs/decisions.md`; the rules themselves: `spec/`.
+they are: `docs/decisions.md`; the rules themselves: `spec/`; the stages from here to the aim: `NEXT.md`.
 
 ## v0 is ready when the architecture works on a board
 
@@ -151,7 +151,7 @@ same ids, and its twelve days come out as before (open: 8.63 against 8.36 % wron
 firmware), `plugins/` (conv and the leaky bank, each a folder with its rule, its Python package and its C component,
 `n3_conv` and `n3_leaky_bank`; `n3_plugins` the set n³ ships), `python/n3` (the builder, the reference runtime, the
 binding, the command). `n3._native` declares `n3.h` to cffi from the header the compiler reads (`make -C runtime
-lib`), every struct's size and offsets checked against gcc's, and offers Node, Resolver, Device, Health and Liveness;
+lib`), every struct's size and offsets checked against gcc's, and offers Node, Reader, Device, Health and Liveness;
 `n3.conformance` replays a set on either runtime through one harness, and the C runtime reproduces `node_v1`,
 `node_state_v1`, `resolver_v1`, `reader_v1`, `natural_v1`, `liveness_v1` and `health_v1`. `n3 derive`, `inspect`,
 `check` (`--runtime c`) and `build`. Every output unchanged bit for bit (the vectors regenerated equal).
@@ -176,7 +176,7 @@ night a device scores every node it hosts on the codes it published that day, fr
 halves: how well its code follows on from itself (inward) times how much of it its mates and two relations cannot say
 (between), each a held-out ridge R² in integers. A node is flagged at worth 0, or below 0.05 two nights running, and
 damaged when its inward score is low too; a sensor with two damaged nodes is named and its nodes muted in every
-resolver the device hosts, unless nobody would be heard; a muted node is heard again after two good nights (half its
+reader the device hosts, unless nobody would be heard; a muted node is heard again after two good nights (half its
 commissioning baseline). The night then refits the device's natural readers, which take the mute up. Python
 (`health.py`, `Device.night`) and C (`n3_health_*`, the caller's state and scratch, about 10 KB a node at the default
 limits) bit for bit on `health_v1`: two light sensors, two nodes each, one sensor dead and back, both dead (named, not
@@ -197,7 +197,7 @@ the demo's shape, two sensors' nodes and one reader, with a mute and an unmute. 
 vector set is the same bit for bit.
 
 **The reader, learning from corrections on its mistakes** (30 Nov 2026, Architecture 6; `arithmetic.md`, 16e;
-`bundle.md`, 15): a resolver whose bundle has LEARNING reads its features through running statistics (the rebase
+`bundle.md`, 15): a reader whose bundle has LEARNING reads its features through running statistics (the rebase
 shift, 0 for none) and corrects its readout on a mistake only, by a normalised step of the error toward the right
 class, in integers, Python and C bit for bit (`reader_v1`). A press says "wrong" to an output of two classes.
 `build.reader_parts` builds a reader per output from the deployment: its classes, its rebasing from `outputs.rebase_s`

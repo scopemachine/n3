@@ -8,14 +8,14 @@ import pytest
 from n3.bundle import read_bundle, write_bundle
 from n3.calibration import publish
 from n3.conformance import (KINDS, NO_SENDER, OP_CANARIES, OP_MUTE, OP_RECALIBRATE, OP_ROLLBACK, OP_UNMUTE, check_vectors,
-                            liveness_events, run_liveness, run_node, run_resolver, run_slice, slots, write_vectors)
+                            liveness_events, run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
 from n3.plugins.conv import export_node
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
 from n3.node import node_codes
-from n3.parts import resolver_to_bundle as resolver_bundle
+from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as to_bundle
 from tests.helpers import PEERS, demo, heard_for
-from tests.test_resolver import CAMERAS, announcement, resolver_parts
+from tests.test_resolver import CAMERAS, announcement, reader_parts
 from tests.test_plugin_conv import random_trunk, smooth_images
 
 COMMITTED = Path(__file__).resolve().parents[2] / "spec" / "vectors"
@@ -88,23 +88,23 @@ def test_the_node_set_records_every_tick(tmp_path):
     assert check_vectors(tmp_path) == []
 
 
-def resolver_case(n=40):
+def reader_case(n=40):
     scenes = np.repeat(smooth_images(n // 4, seed=31), 4, 0)
     messages = [m + [announcement(20) if 5 <= k < 8 else b""] for k, m in enumerate(heard_for(scenes, peers=CAMERAS))]
     heard = np.stack([slots(m) for m in messages])
     heard[20:23, 1, 0] = 0                                               # camera 2 drops out for three ticks
     ops = np.zeros(n, np.uint8)
     ops[25], ops[30] = OP_MUTE, OP_UNMUTE
-    return {"resolver.n3b": resolver_bundle(resolver_parts(heartbeat_ticks=5))}, {"ops": ops, "heard": heard}, {"mute": 2, "device": 60}
+    return {"resolver.n3b": reader_bundle(reader_parts(heartbeat_ticks=5))}, {"ops": ops, "heard": heard}, {"mute": 2, "device": 60}
 
 
 def test_the_resolver_set_records_every_tick(tmp_path):
-    bundles, given, settings = resolver_case()
-    out = run_resolver(bundles, given, settings)
+    bundles, given, settings = reader_case()
+    out = run_reader(bundles, given, settings)
     assert out["out"].shape == (40, 140) and out["report"].shape == (40, 20)
     assert set(out["out"][:, 0]) <= {0, 24, 27} and out["out"][0, 0] == 24       # decisions, the device's heartbeats
     role, used = out["report"][:, 1], out["report"][:, 2]
-    assert role[0] == 1 and (role[5:18] == 0).all() and role[18] == 1          # stands by while resolver 20 is heard
+    assert role[0] == 1 and (role[5:18] == 0).all() and role[18] == 1          # stands by while reader 20 is heard
     assert used[25] == 3 and used[31] == 4                                      # camera 2 muted, then back
     write_vectors(tmp_path, "resolver", given, settings, bundles)
     assert check_vectors(tmp_path) == []

@@ -12,7 +12,7 @@
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "readout": "random int8, 10 classes, seed of node_v1's generator",
-  "heard": "node_v1's heard slots; slot 3: resolver 20"
+  "heard": "node_v1's heard slots; slot 3: reader 20"
  },
  "bundles": {
   "resolver.n3b": "658f9f5f63d790438d9385d1dc3fee2c655fefcb0f9cc8262c04a74ee5829976"

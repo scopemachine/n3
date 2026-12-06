@@ -25,7 +25,7 @@ float models with v0 messages; it is used as is and still has to be re-measured 
 | Stuck input | identical for `heartbeat_ticks` ticks; no rest range. A deployment sets its own stuck time and rest range per input | design, 18 Nov 2026; parameters 21 Nov 2026 (decision 21) | – |
 | Canary checks | at the first tick, at the tick after a peer-deviation or cross-modal alarm fired, on request; a failed check rolls back | design, 19 Nov 2026 (E1c, E3 step 5) | – |
 | Release from quarantine (probation) | own peer-deviation level at or below its threshold for `hold` values in a row; decided above the node | design, 19 Nov 2026 | **float**, provisional |
-| Resolver succession | per task, the lowest sender id acts; steps back while a lower-id resolver of its task was heard within 2 × heartbeat_ticks | design, 19 Nov 2026 | – |
+| Reader succession | per task, the lowest sender id acts; steps back while a lower-id reader of its task was heard within 2 × heartbeat_ticks | design, 19 Nov 2026 | – |
 | Quarantine | leave the blamed sender out, move to the level without it, restart the window | E7b (2 of 5 seeds) | **float**, provisional |
 | Node-card health byte | level × 32 / usual level | proposed with the spec | – |
 
@@ -63,7 +63,7 @@ another domain or on other hardware, it should be known what it depends on. Four
 | Canary checks (when) | derived | the canary check's cost against the tick budget (61 ms on the ESP32-S3) | not inside a tick where it does not fit: a check spread over ticks (`arithmetic.md`, 14) |
 | Stuck input (identical for stuck ticks, outside the rest range) | derived | the sensor's noise and resolution; where it rests (a photoresistor in the dark) | from the deployment: `inputs.stuck_after_s` and `inputs.rest` (`deployment.md`, `derive.stuck_for_input`); unset, identical for heartbeat_ticks with no rest range, a safe test only where the sensor has noise at every level |
 | Release from quarantine, quarantine | exact (rule) | the alarm rule's parameters | follows the alarm rule |
-| Resolver succession | exact | – | – |
+| Reader succession | exact | – | – |
 | Node-card health byte | self-scaling | the usual level | – |
 | Limits (N3_MAX_*, N3_MAX_KEPT) | derived | the board's RAM | per target (ESP32-S3: a node is 8.5 KB with 8 kept senders) |
 

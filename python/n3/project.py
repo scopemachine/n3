@@ -17,7 +17,7 @@ from n3 import build, derive
 from n3.bundle import DeviceBundle, DevicePart, Sampler, write_device_bundle
 from n3.deployment import NotStated, load
 from n3.node import build_node
-from n3.parts import resolver_to_bundle as reader_bundle
+from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
 from n3.reader import Learning
 from n3.v1 import Build, Corrections, FrontV1, Natural, NodeV1, Reading, ReaderBuild, ReaderV1
@@ -31,7 +31,7 @@ SAMPLES_MAX = 1 << 16               # the readings a scalar input's table covers
 class Part:
     name: str
     sender_id: int
-    parts: object                   # NodeParts or ResolverParts
+    parts: object                   # NodeParts or ReaderParts
     input: str = None               # a node's: the input it reads
 
 

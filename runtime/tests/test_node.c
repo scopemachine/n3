@@ -244,7 +244,7 @@ static void test_a_senders_counters(void)
 /* As python/tests/test_rhythm.py. */
 static void test_the_devices_rhythm_machine(void)
 {
-    static const uint8_t ids[3] = {1, 3, 21}, types[3] = {N3_SENDER_NODE, N3_SENDER_NODE, N3_SENDER_RESOLVER};
+    static const uint8_t ids[3] = {1, 3, 21}, types[3] = {N3_SENDER_NODE, N3_SENDER_NODE, N3_SENDER_READER};
     uint8_t cards[3][N3_CARD_BYTES], out[N3_HEARTBEAT_BYTES(N3_MAX_HOSTED)], count = 0;
     n3_rhythm_t rhythm;
     n3_header_t header;
@@ -280,7 +280,7 @@ static void test_the_devices_rhythm_machine(void)
     CHECK(n_beats == 2 && beats[0] == 2 && beats[1] == 5 && written == N3_HEARTBEAT_BYTES(3));
     CHECK(n3_heartbeat_check(out, written, &header, &count) == N3_OK && count == 3);
     CHECK(header.sender_id == 50 && header.node_type == N3_SENDER_DEVICE && header.sequence == 1 && header.trace_id == 5);
-    CHECK(out[9] == 1 && out[27] == 3 && out[45] == 21 && out[46] == N3_SENDER_RESOLVER);
+    CHECK(out[9] == 1 && out[27] == 3 && out[45] == 21 && out[46] == N3_SENDER_READER);
     CHECK(out[11 + N3_CARD_PERIOD] == 15 && out[11] == 7); /* every card gets the device's period, nothing else changes */
     CHECK(n3_rhythm_transmitted(&rhythm, 9) == N3_ERR_MISSING);
     CHECK(n3_rhythm_heartbeat(&rhythm, cards[0], out, 40, &written) == N3_ERR_BUFFER);

@@ -8,9 +8,10 @@ into bundles; one runtime, in portable C99, that runs them on any board and is r
 bindings (Python's today). N³ reads as "n cubed"; in code the name is `n3`.
 
 Three kinds of part: a **node** perceives (one sensor stream in, one small message out, its own checks); a
-**resolver** decides for the network from the messages it hears; a **device** is the hardware that hosts them, with
-one radio and one clock, and its **Rhythm Machine** gives them one tick and one heartbeat. A device with one node is
-a complete system; the network is an extension (`docs/diagrams.md`, section 2).
+**reader** decides one output from the messages it hears and learns from feedback (readers of one task settle which
+of them acts: the resolver role); a **device** is the hardware that hosts them, with one radio and one clock, and its
+**Rhythm Machine** gives them one tick and one heartbeat. A device with one node is a complete system; the network is
+an extension (`docs/architecture.md`, section 8).
 
 Where it is going: [docs/architecture.md](docs/architecture.md) (the direction, in three layers: perceive, fixed
 and different views of each sensor through fronts that are plug-ins under one contract; adapt, a reader per output
@@ -41,10 +42,10 @@ inheriting `n3.v1.ReaderV1` ("Reader types"). In this repository the command run
 
 ## Documentation
 
-The rules are in `spec/`, the authority for everything that runs, and [docs/diagrams.md](docs/diagrams.md) draws
-them. Measurements and results live in serial-experiments, one series per question. [AGENTS.md](AGENTS.md) is for
-anyone working on n³, people or agents: where each kind of knowledge goes, the rules for the spec and the code,
-robustness, the layout, and how to run the tests, the simulation and the board.
+The rules are in `spec/`, the authority for everything that runs, and [docs/architecture.md](docs/architecture.md)
+says the design and draws it. Measurements and results live in serial-experiments, one series per question.
+[AGENTS.md](AGENTS.md) is for anyone working on n³, people or agents: where each kind of knowledge goes, the rules for
+the spec and the code, robustness, the layout, and how to run the tests, the simulation and the board.
 
 ## Licence
 

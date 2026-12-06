@@ -16,10 +16,10 @@ link 0; cameras 3-4 and the microphone share link 1. Every node is the integer p
     tick 460  the microphone hears something else   -> cross-modal distance at the cameras
     (a TV in the room: other spoken digits)
     630-710   link 0 is down                        -> link alarm, not two dead cameras; camera 3 takes over as
-                                                       resolver while it cannot hear camera 1, and steps back after
+                                                       reader while it cannot hear camera 1, and steps back after
 
 Every member is a device (arithmetic.md, section 16c) with its node. The devices of cameras 1 and 3 also host a
-resolver each (ids 21 and 23, section 16b): it carries the receiver's readout, decides for the network from what it
+reader each (ids 21 and 23, section 16b): it carries the receiver's readout, decides for the network from what it
 hears (its own camera's messages at once), and the lower id acts.
 
 The novelty and cross-modal alarms are preset, as if calibrated in place: on digits no node was fitted on, spoken by
@@ -50,7 +50,7 @@ from n3.node import assemble_node, node_codes, real_values
 from n3.monitor import novelty, project, squared_distance
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, DEFAULT_THETA, ResolverPolicy
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table, standardise
-from n3.parts import ResolverParts
+from n3.parts import ReaderParts
 from n3.runtime import NO_DECISION, ROLE_ACTIVE
 from n3.sim import TICK_MS, Member, Network, Trace, same_kind, summarise_runs
 
@@ -64,8 +64,8 @@ RECEIVER_POSITION, VIEW_NOISE = (0.5, 0.88), 0.05
 COVERED, DEAD_CAMERA, STILL, WRONG_SOUND, OUTAGE = (150, 2), (260, 4), (405, 445), 460, (630, 710)
 UNCOVERED = 330
 FROZEN = (3, 405, 460)                                      # camera, first and last tick of its frozen driver
-RESOLVERS = (1, 3)                                          # cameras whose device hosts a resolver; the lower id acts
-RESOLVER_ID, TASK = {1: 21, 3: 23}, 1                        # the resolvers' sender ids; the task they serve
+READERS = (1, 3)                                            # cameras whose device hosts a reader; the lower id acts
+READER_ID, TASK = {1: 21, 3: 23}, 1                          # the readers' sender ids; the task they serve
 SKEW_JITTER = 0.02                                          # mean radio delay with --skew: 2 ms
 
 
@@ -140,16 +140,16 @@ def build(img, snd, rng, tuning):
     sound = preset_in_place(sound, microphone, None, unseen_clips, None)
     receiver = fit_receiver(img, camera, microphone, clips_for, held_out, rng)
     members = [Member(f"câmera {c}", first if c == CAMERAS[0] else same_kind(first, c), LINK[c], POSITION[c],
-                      resolver=resolver_for(c, receiver, tuning)) for c in CAMERAS]
+                      reader=reader_for(c, receiver, tuning)) for c in CAMERAS]
     members.append(Member("microfone", sound, LINK[MICROPHONE], POSITION[MICROPHONE]))
     return members, receiver, clips_for, held_out
 
 
-def resolver_for(camera, receiver, tuning):
-    """The resolver on the camera's device, if it has one: the receiver's tables and readout, its own settings."""
-    if camera not in RESOLVERS:
+def reader_for(camera, receiver, tuning):
+    """The reader on the camera's device, if it has one: the receiver's tables and readout, its own settings."""
+    if camera not in READERS:
         return None
-    return ResolverParts(receiver, ResolverPolicy(RESOLVER_ID[camera], TASK, tuning.heartbeat_ticks, tuning.period_tenths))
+    return ReaderParts(receiver, ResolverPolicy(READER_ID[camera], TASK, tuning.heartbeat_ticks, tuning.period_tenths))
 
 
 def fit_receiver(img, camera, microphone, clips_for, held_out, rng):
@@ -207,12 +207,12 @@ def run(net, trace, img, digits, index, clips, rng, quiet=False):
             print(f"  tick {tick}", flush=True)
 
 
-def resolver_decision(tick):
-    """The decision that reaches the network: the lowest-id active resolver on a link that is up."""
-    for camera in RESOLVERS:
-        resolver = tick["resolvers"][RESOLVER_ID[camera]]
-        if resolver and resolver["role"] & ROLE_ACTIVE and LINK[camera] not in tick["links_down"]:
-            return None if resolver["decision"] == NO_DECISION else resolver["decision"]
+def reader_decision(tick):
+    """The decision that reaches the network: the lowest-id active reader on a link that is up."""
+    for camera in READERS:
+        reader = tick["resolvers"][READER_ID[camera]]
+        if reader and reader["role"] & ROLE_ACTIVE and LINK[camera] not in tick["links_down"]:
+            return None if reader["decision"] == NO_DECISION else reader["decision"]
     return None
 
 
@@ -227,14 +227,14 @@ def measure(trace, tuning=Tuning()):
     """A run's numbers (accuracy in % per phase, event ticks) and checks, under names that stay the same across seeds."""
     ticks = trace.ticks
     actions = [a for t in ticks for a in t["actions"]]
-    acting = [resolver_decision(t) for t in ticks]
+    acting = [reader_decision(t) for t in ticks]
     numbers = {}
     for a, b in PHASES:
         numbers[f"receiver accuracy, ticks {a}-{b}"] = 100 * float(np.mean([t["receiver"]["decision"] == t["truth"] for t in ticks[a:b]]))
     for a, b in PHASES:
         decided = [d == t["truth"] for d, t in zip(acting[a:b], ticks[a:b]) if d is not None]
-        numbers[f"acting resolver's accuracy, ticks {a}-{b}"] = 100 * float(np.mean(decided)) if decided else None
-    standby = RESOLVER_ID[RESOLVERS[1]]
+        numbers[f"acting reader's accuracy, ticks {a}-{b}"] = 100 * float(np.mean(decided)) if decided else None
+    standby = READER_ID[READERS[1]]
     takeover = next((t["tick"] for t in ticks[OUTAGE[0]:OUTAGE[1]] if t["resolvers"][standby]["role"] & ROLE_ACTIVE), None)
     step_back = next((t["tick"] for t in ticks[OUTAGE[1]:]
                       if not any(u["resolvers"][standby]["role"] & ROLE_ACTIVE for u in ticks[t["tick"]:])), None)
@@ -260,7 +260,7 @@ def measure(trace, tuning=Tuning()):
         "heartbeats while the scene stays still": any(t["nodes"][c]["sent"] == KIND_HEARTBEAT
                                                        for t in ticks[STILL[0]:STILL[1]] for c in (1, 2)),
         "cross-modal alarm after the microphone hears something else": any(k >= WRONG_SOUND for k in cross),
-        "camera 3 takes over as resolver during the link outage, and steps back within a heartbeat period after "
+        "camera 3 takes over as reader during the link outage, and steps back within a heartbeat period after "
         "(when the run lasts that long)":
             takeover is not None and (step_back <= OUTAGE[1] + tuning.heartbeat_ticks if step_back is not None
                                       else len(ticks) <= OUTAGE[1] + tuning.heartbeat_ticks),
@@ -277,13 +277,13 @@ def summary(trace, index):
           + ", ".join(f"camera {c} {n / scenes:.1f}" for c, n in sends.items()))
     early = {s: [name for t in ticks[:COVERED[0]] for name in t["nodes"][s]["fired"]] for s in CAMERAS + (MICROPHONE,)}
     print("alarms before the first fault (none expected): " + ", ".join(f"node {s} {v or '-'}" for s, v in early.items()))
-    for who in ("receiver", "acting resolver's"):
+    for who in ("receiver", "acting reader's"):
         print(f"{who} accuracy: " + ", ".join(f"ticks {a}-{b} " + ("-" if numbers[f'{who} accuracy, ticks {a}-{b}'] is None else
                                                                   f"{numbers[f'{who} accuracy, ticks {a}-{b}']:.0f}%")
                                               for a, b in PHASES))
-    changes = [(t["tick"], r, t["resolvers"][r]["role"]) for k, t in enumerate(ticks) for r in RESOLVER_ID.values()
+    changes = [(t["tick"], r, t["resolvers"][r]["role"]) for k, t in enumerate(ticks) for r in READER_ID.values()
                if t["resolvers"][r] and k and ticks[k - 1]["resolvers"][r] and t["resolvers"][r]["role"] != ticks[k - 1]["resolvers"][r]["role"]]
-    print("resolver role changes: " + "; ".join(f"{tick} resolver {r} {'active' if role & ROLE_ACTIVE else 'standby'}" for tick, r, role in changes))
+    print("reader role changes: " + "; ".join(f"{tick} reader {r} {'active' if role & ROLE_ACTIVE else 'standby'}" for tick, r, role in changes))
     print("actions: " + "; ".join(f"{a['tick']} {a['action']} {a['sender']}" for t in ticks for a in t["actions"]))
     for s in CAMERAS + (MICROPHONE,):
         fired = {name: [t["tick"] for t in ticks if t["nodes"][s] and name in t["nodes"][s]["fired"]]

@@ -57,7 +57,7 @@ def standardise(table, codes):
 
 def pool(receiver, codes, present=None, muted=(), own=None):
     """codes: sender id -> (n, d) codes of the senders heard; present: sender id -> (n,) bool (default: always);
-    muted: ids of quarantined senders, left out; own: a resolver's own z (d,), counted in group 0 as one more sender
+    muted: ids of quarantined senders, left out; own: a reader's own z (d,), counted in group 0 as one more sender
     (arithmetic.md, section 16b). Returns the features (n, F): per group the mean over the senders present, 0 where
     nobody is."""
     n = len(next(iter(codes.values()))) if codes else 1

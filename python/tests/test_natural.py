@@ -10,7 +10,7 @@ from n3.policy import ResolverPolicy
 from n3.runtime import C, ffi
 from n3.reader import NATURAL, Learning
 from n3.receiver import Receiver, SenderTable
-from n3.parts import ResolverParts, resolver_from_bundle as from_bundle, resolver_to_bundle as to_bundle
+from n3.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
 from n3.runtime import NO_DECISION
 from tests.helpers import light, on_runtime
 from tests.test_reader import T, fed_parts, holding, light_node, ports, reader_parts, run
@@ -255,7 +255,7 @@ def test_a_refit_without_a_muted_group_gives_its_features_zero_and_the_rest_exac
     x, y = rows(400, 9, 2, np.random.default_rng(8))
     tables = (SenderTable(4, 0, np.zeros(6, np.uint16), np.zeros(6, np.int16)),
               SenderTable(5, 1, np.zeros(3, np.uint16), np.zeros(3, np.int16)))
-    both = ResolverParts(Receiver(tables, np.zeros((9, 2), np.int8), np.zeros(2, np.int32)),
+    both = ReaderParts(Receiver(tables, np.zeros((9, 2), np.int8), np.zeros(2, np.int32)),
                          ResolverPolicy(21, 1, 20, 20), natural())
     reader = kept(x, y, 2, senders=both)
     reader.mute(5)
@@ -271,7 +271,7 @@ def two_node_reader():
     second = replace(first, policy=replace(first.policy, sender_id=5))
     tables = tuple(SenderTable(n.policy.sender_id, g, *table_of(n.calibration)) for g, n in enumerate((first, second)))
     units = sum(len(t.gain) for t in tables)
-    parts = ResolverParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
+    parts = ReaderParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
                           ResolverPolicy(21, 1, 20, 20), natural())
     return first, second, parts
 

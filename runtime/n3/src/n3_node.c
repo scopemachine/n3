@@ -307,7 +307,7 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_pl
         return status;
     }
     if (node->has_peers && node->peers.n_classes != 0) {
-        return N3_ERR_BUNDLE; /* deciding for the network is a resolver's job (bundle.md, section 10) */
+        return N3_ERR_BUNDLE; /* deciding for the network is a reader's job (bundle.md, section 10) */
     }
     n3_calibration_table(node->calibration.mean, node->calibration.spread, node->units, node->gain, node->offset);
     return scratch_for(node);
@@ -787,7 +787,7 @@ static void heard_alive(const n3_node_t *node, n3_node_state_t *state, uint8_t s
     }
 }
 
-/* A message other than a ports message: a heartbeat proves every sender it lists alive, a decision its resolver. */
+/* A message other than a ports message: a heartbeat proves every sender it lists alive, a decision its reader. */
 static void hear_other(const n3_node_t *node, n3_node_state_t *state, const uint8_t *message, size_t len)
 {
     uint8_t count = 0, k;

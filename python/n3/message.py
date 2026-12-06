@@ -6,7 +6,7 @@ import numpy as np
 
 from n3.quant import fixed_point_u16
 
-SENDER_NODE, SENDER_DEVICE, SENDER_RESOLVER = 1, 4, 5         # sender types (protocol.md, section 2); 2 and 3 retired
+SENDER_NODE, SENDER_DEVICE, SENDER_READER = 1, 4, 5           # sender types (protocol.md, section 2); 2 and 3 retired
 KIND_PORTS, KIND_HEARTBEAT, KIND_CALIBRATION, KIND_PROJECTED, KIND_DECISION = 1, 2, 3, 4, 5
 RESERVED, EXTENSION = 0, 255
 PORT_IDS = range(1, EXTENSION)                                # a port's id is its front's (front.md, section 2)
@@ -101,7 +101,7 @@ def unpack_codes(packed, d):
 @dataclass(frozen=True)
 class Header:
     sender_id: int
-    node_type: int          # the sender type: a node, a device or a resolver
+    node_type: int          # the sender type: a node, a device or a reader
     sequence: int
     confidence: int
     kind: int

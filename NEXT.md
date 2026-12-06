@@ -1,0 +1,138 @@
+# NEXT: towards an engine for local adaptive and intelligent systems
+
+The plan across the roadmap, in stages. `docs/ROADMAP.md` keeps what is being done now and what is parked; this file
+says in which order n³ moves from what it is to what it is for. Every stage keeps `AGENTS.md`'s rules: experiments
+decide, spec before implementation, tests first, bit for bit.
+
+## Where n³ stands
+
+Read from the code, n³ today is a spec-first, bit-exact integer runtime and builder for small classifiers on a device
+that people correct and that look after their own sensors: up to 4 fixed views and 4 decided outputs a device,
+readers that learn from presses at once and at night, health that names a dead sensor and stops listening to it.
+Underneath sits the network built first (the protocol, heartbeats, liveness, resolvers that settle who acts), idle
+until a second board. The network stays a goal: today's focus on one device is an order of work, not a scope.
+
+What each word of the aim has to earn:
+
+| Word | Earned when | Today |
+| --- | --- | --- |
+| engine | a second project, outside these repositories, is built from n³'s documents and files alone, its firmware holding no n³ logic | one project (light-habit); no `n3-engine` package yet |
+| local | every limit follows from the budget a project states, not from a constant fixed at compile time | the device's limits are compile-time constants (4 nodes, 4 readers, 2 natural readers); FatigueSet's 9 streams met them |
+| adaptive | decisions and actions keep improving, or hold, on real streams, from little feedback | decisions in simulation and on one board; actions in simulation only |
+| intelligent | it acts in a closed loop, tells its own motion from a shift of the world and from a fault, works over time (sequences), and takes up what is new to its senses | open (`docs/architecture.md`, 5.4 and 11) |
+
+Until the closed loop and self-motion hold, "adaptive and self-maintaining" is the honest description.
+
+## Stage 0: the current state, said accurately
+
+Small, and mostly with no output changed.
+
+- **The reader and the resolver, two concepts** (done, a refactor: every vector, the demo and the simulation
+  unchanged bit for bit). The part is a reader everywhere: `n3_reader_t` and `n3_reader_*` in C, `Reader`,
+  `ReaderParts`, `reader_to_bundle` in Python, sender type 5 a reader on the wire. A natural reader's calls on its
+  statistics are `n3_natural_*`. "Resolver" now names only the role (readers of one task settle which of them acts,
+  `arithmetic.md` 16b), its RESOLVER section and the `resolver_v1` set, whose data keys keep their spelling.
+  light-habit's `tools/test_build_node.py` imports `resolver_from_bundle`: rename it to `reader_from_bundle` when its
+  n³ pin moves.
+- **Heads and canaries on nodes: retired with the old build path** (the owner's call). Nodes built by the engine carry
+  neither (decision 48). What goes: the HEAD, CANARIES and SHADOW parts of a node bundle, the canary check, the
+  rollback and recalibration, card flags 3 and 4, a node's own class as a reason to send, `n3.head` and
+  `n3.maintain`, and the old build path that fits them. What changes with them: `node_v1`, `node_state_v1` and
+  `slice_v1` regenerated, the simulation's scenario (its peer-deviation alarm no longer leads to a canary check and a
+  rollback), the protocol's card, the robustness rules. Spec first, with a decision that records what returns with
+  growth (architecture 7.2, 7.3: the guard, its canaries recording codes). Not started.
+- **One design document** (done). `docs/diagrams.md` removed: it drifted from the code and repeated the spec.
+  `docs/architecture.md` is the only design document, and its diagrams change in place as parts become spec.
+- **The scope of a node's own checks** (done, architecture 5.3 and 5.2): novelty and the alarms watch a node's sensor
+  and its input, not changes in the world; the open front's cost includes fronts that describe nothing (FatigueSet,
+  serial-experiments 07: raw-waveform fronts, while heart and breathing rates went unused).
+- **Stale instructions** (done): `AGENTS.md` ran `n3 check`, the simulation and the demo with `--runtime c`, a flag
+  that left with the Python runtime.
+
+## Stage 0.5: the device's time
+
+Before acting outputs, since an actuator ticking every 100 ms under load is where missed ticks stop being rare.
+
+**Found.** The pacemaker in the port says when a tick happens in real time, and the runtime what a tick means: that
+split is right (decision 22) and stays. Inside the runtime, logical time has no single owner. The device counts ticks
+and nights, the Rhythm Machine its own ticks, missed ticks and silences, health its own tick and nights, every node and
+reader its own counters, and liveness milliseconds of wall time. Two consequences:
+
+1. **Missed ticks reach some clocks only.** `n3_device_missed` advances the device and the Rhythm Machine, not health
+   nor the nodes' and readers' counters. The night still comes by the device's count, so health's day holds fewer
+   ticks than D and its score half shrinks (under 250 ticks, no score that night); nodes judge a peer's message fresh
+   in ticks that stopped; their trace ids and the device's drift apart.
+2. **A restart moves the night.** The night is D ticks after boot, and what a restart keeps (`arithmetic.md` 16i) is
+   the readers only: the night, health's day, its nights and its commissioning and baseline all start again.
+   light-habit's board restarts whenever the serial logger connects.
+
+**To do.** The Rhythm Machine becomes the one owner of a device's logical time, and hands every part one "now" a
+tick: the tick and the ticks missed, the place in the day and whether the night is due, the windows within the day,
+whether a heartbeat is due. Parts read time from it and keep no clock of their own. Each rule says in the spec what a
+missed tick means for it (health: those ticks did not happen and the day still ends; freshness: the time did pass).
+The rhythm's place in the day is kept across restarts with the readers' bytes, and health's nights, commissioning and
+baseline with it. A project may align the night to a real clock it has (an RTC, a gateway's time); unstated, the night
+stays D ticks after the last (decision 21). Liveness stays in milliseconds, the only clock two devices share, with the
+rhythm owning how its ticks relate to them. Sub-rhythms, entrainment between devices and native time get their home
+here.
+
+Spec first: a section on the device's time, a decision, and a vector set that lives a day with missed ticks and a
+restart. With no missed tick and no restart every vector stays the same bit for bit; with them the change is meant,
+and said so in the commit and the roadmap.
+
+## Stage 1: outputs that act
+
+The largest gap, where the evidence is strongest: decisions 39 and 40 stand on layer 05 (`route`, `reroute`,
+`detour`: -85 % on new seeds, the gate -82 % on dim days, the whole robot 0.6 worse events a lap against the fixed
+driver's 8.7), and the runtime has no output that acts (an output gets a `uint8_t` decision). Acting is also where
+"adaptive" becomes "intelligent".
+
+1. **Spec.** An output kind that acts in `deployment.md`: a range, a value every tick, a slew limit, a safe value.
+   In `arithmetic.md`: the step at once in integers (decision 39), a source that gives only the side of a mistake
+   (a device call such as `n3_device_side`), the gate (decision 40), and what an acting output does when health mutes
+   its sensors (hold, the safe value, or go on with what is still heard). The output callback takes an `int32_t`.
+2. **Vectors** (`act_v1`), then C, through the binding.
+3. **`route` and `reroute` again, on n³'s own runtime** through `DeviceLoop` instead of the lab's model of it: the
+   05 evidence moved onto the product, and the integer step's stability over long lives measured with the real rule
+   (architecture 11).
+4. **Two questions before a robot acts in the world**, jobs first: whether the night's refit keeps learning at once
+   safe (a hint so far: 6 of 34 lives drifted, 0 of 7 with the night), and self-motion (the output as an input to
+   health's relations).
+
+Stability at a border belongs here too: the board's flicker is the decision's form of an actuator's chatter, and a
+dead band on a node's code (hysteresis in its quantiser) is a candidate rule for both.
+
+## Stage 2: real streams, chosen for what n³ claims
+
+- light-habit's days and presses recorded as a result (layer 06).
+- A second real kind of sensor, chosen for a claim: real sensor faults with a known truth for health; a process
+  people really correct for the readers.
+- The fronts derived from what a project states (decision 53), so that fronts which describe nothing are caught at
+  the build, not found in a series.
+
+## Stage 3: the network, with actuators
+
+The second board is a robot. One board first (sensors and motors on one device: stage 1 on hardware), then split
+into a sensing device and a driving device over ESP-NOW. One test bed then answers, in order: relations across
+devices, health's two far relations, where the reader sits (`long-life`), and the resolver role as failover for one
+actuator. The protocol, heartbeats, liveness and the election exist; security leaves the backlog here, since
+messages travel over the air. Needs the owner's approval (a board, motors).
+
+## Stage 4: the intelligent part
+
+Research through the evidence ladder (serial-experiments first, nothing in the engine until it pays): native time
+(sequences, sub-rhythms), a code that takes up what its first day never showed (architecture 5.4, the box), spare
+nodes for sudden stress.
+
+## Throughout: the engine
+
+- Device limits derived from the budget at build time: `n3 build` writes what a bundle needs, the runtime checks it,
+  in place of fixed constants.
+- The `n3-engine` package.
+- A second project built from the documents alone: the test of "engine", and a list of what the documents still
+  leave unsaid.
+
+## Order
+
+Stage 0, then 0.5, then stage 1's spec and `route` on n³'s runtime while light-habit keeps recording real days, then
+the one-board robot. Stages 0 to 1 need nothing new; stage 3 needs the owner's approval.

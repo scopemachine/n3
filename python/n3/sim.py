@@ -1,6 +1,6 @@
 """A small simulated network of n³ devices, for demos and the viewer (tools/viewer/index.html).
 
-Each member is a device with one node and maybe a resolver, built from their bundles on the C runtime
+Each member is a device with one node and maybe a reader, built from their bundles on the C runtime
 (n3.runtime); the receiver pools the last ports message of every sender it does not
 suspect (liveness) or quarantine, and reads it out. Assumptions of the simulation, not of the spec:
 
@@ -24,10 +24,10 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from n3.runtime import Device, Liveness, Node, Resolver
+from n3.runtime import Device, Liveness, Node, Reader
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, PORT_IDS, Header, parse_message
 from n3.receiver import decide, pool
-from n3.parts import resolver_to_bundle as resolver_bundle
+from n3.parts import reader_to_bundle as reader_bundle
 from n3.rhythm import (CARD_PERIOD, FLAG_CALIBRATING, FLAG_CANARY, FLAG_CROSS, FLAG_FRONT, FLAG_NOVELTY, FLAG_PEER,
                        FLAG_SHADOW, FLAG_STUCK, NodeCard, parse_heartbeat)
 from n3.parts import ALARM_CROSS, ALARM_NOVELTY, ALARM_PEER, PARTNER_GROUP, PEER_GROUP, VALID_PEER
@@ -43,12 +43,12 @@ _ALARMS = ("novelty", "peer", "cross")
 
 @dataclass(frozen=True)
 class Member:
-    """A device with one node, and maybe a resolver next to it."""
+    """A device with one node, and maybe a reader next to it."""
     name: str
     parts: object           # NodeParts
     link: int
     position: tuple         # (x, y) in 0..1, for the viewer
-    resolver: object = None  # ResolverParts
+    reader: object = None    # ReaderParts
     device_id: int = None
 
     @property
@@ -117,7 +117,7 @@ class Network:
     def __init__(self, members, receiver, tick_ms=TICK_MS, phases=None, jitter=0.0, rng=None, liveness=None):
         """phases: sender id -> its tick's phase in [0, 1); jitter: mean radio delay in ticks; liveness: the
         receiver's Liveness settings (expected_period_ms), default the spec's. Each device is built from its node's and
-        resolver's bundles."""
+        reader's bundles."""
         self.members = tuple(members)
         self.receiver = receiver
         self.tick_ms = tick_ms
@@ -125,14 +125,14 @@ class Network:
         self.quarantined, self.partner_out = [], []
         self._calm = {}                                     # quarantined sender -> values in a row at or below threshold
         self._devices = {m.id: Device(m.device, nodes=[Node(to_bundle(m.parts))],
-                                              resolvers=[] if m.resolver is None
-                                              else [Resolver(resolver_bundle(m.resolver))])
+                                              readers=[] if m.reader is None
+                                              else [Reader(reader_bundle(m.reader))])
                          for m in self.members}
         self._parts = {m.id: m.parts for m in self.members}
-        self._resolver_parts = {m.resolver.policy.sender_id: m.resolver for m in self.members if m.resolver is not None}
+        self._reader_parts = {m.reader.policy.sender_id: m.reader for m in self.members if m.reader is not None}
         self._runtimes = {m.id: self._devices[m.id].nodes[m.id] for m in self.members}
-        self._resolvers = {r: (m.id, d.resolvers[r]) for m, d in ((m, self._devices[m.id]) for m in self.members)
-                           for r in d.resolvers}
+        self._readers = {r: (m.id, d.readers[r]) for m, d in ((m, self._devices[m.id]) for m in self.members)
+                           for r in d.readers}
         self._index = {m.id: k for k, m in enumerate(self.members)}
         self._link = {m.id: m.link for m in self.members}
         self._liveness = Liveness([m.link for m in self.members], **(liveness or {}))
@@ -145,8 +145,8 @@ class Network:
     # --- interventions -------------------------------------------------------------------------------------------
 
     def device_of(self, sender_id):
-        """The device id of the member whose node or resolver has this sender id."""
-        host = self._resolvers[sender_id][0] if sender_id in self._resolvers else sender_id
+        """The device id of the member whose node or reader has this sender id."""
+        host = self._readers[sender_id][0] if sender_id in self._readers else sender_id
         return self._devices[host].device_id if host in self._devices else None
 
     def _runtime(self, sender_id):
@@ -173,11 +173,11 @@ class Network:
             listener.unmute(sender_id)
 
     def _listeners_of(self, sender_id):
-        """Every node and resolver that listens to the sender."""
+        """Every node and reader that listens to the sender."""
         nodes = [self._runtimes[s] for s, p in self._parts.items()
                  if p.peers and sender_id in {t.sender_id for t in p.peers.senders}]
-        return nodes + [r for k, (_, r) in self._resolvers.items()
-                        if sender_id in {t.sender_id for t in self._resolver_parts[k].receiver.senders}]
+        return nodes + [r for k, (_, r) in self._readers.items()
+                        if sender_id in {t.sender_id for t in self._reader_parts[k].receiver.senders}]
 
     def _probation(self, reports):
         """Releases a quarantined camera whose own peer-deviation level has stayed at or below its threshold for
@@ -256,15 +256,15 @@ class Network:
                     delivered.setdefault(s, []).append(ports)
         due = self._pending.pop(self.tick, {})
         nodes, reports, devices = {s: None for s in self._runtimes}, {}, {}
-        resolvers = {r: None for r in self._resolvers}
+        readers = {r: None for r in self._readers}
         for s in alive:
             got = [] if self._link[s] in links_down else due.get(s, [])
             tick = self._devices[s].finish([data for _, data in got])
             report = reports[s] = tick.nodes[s]
             nodes[s] = self._node_record(self._runtimes[s], report, [sender for sender, _ in got], tick.heartbeat)
             devices[self._devices[s].device_id] = {"host": s, "heartbeat": bool(tick.heartbeat)}
-            for r, rep in tick.resolvers.items():
-                resolvers[r] = {"device": self._devices[s].device_id, "host": s, "decision": int(rep.decision),
+            for r, rep in tick.readers.items():
+                readers[r] = {"device": self._devices[s].device_id, "host": s, "decision": int(rep.decision),
                                 "role": int(rep.role), "used": int(rep.used), "sent": int(rep.sent), "bytes": rep.out.hex()}
             if self._link[s] not in links_down:
                 for data in tick.frames[sum(1 for _ in delivered.get(s, ())):]:     # decisions, heartbeat: after listening
@@ -272,7 +272,7 @@ class Network:
                     delivered.setdefault(s, []).append(data)
         actions = self._probation(reports) + self._blame(reports) + self._partners(alive)
         receiver = self._receive(delivered)
-        record = {"tick": self.tick, "nodes": nodes, "resolvers": resolvers, "devices": devices, "receiver": receiver,
+        record = {"tick": self.tick, "nodes": nodes, "resolvers": readers, "devices": devices, "receiver": receiver,
                   "actions": actions, "quarantined": list(self.quarantined), "down": sorted(down),
                   "links_down": sorted(links_down)}
         self.tick += 1
@@ -328,7 +328,7 @@ class Trace:
                      "receiver": {"position": list(receiver_position)}, "events": [],
                      "nodes": [{"id": m.id, "name": m.name, "type": m.parts.policy.node_type, "link": m.link,
                                 "position": list(m.position), "device": m.device,
-                                "resolver": None if m.resolver is None else m.resolver.policy.sender_id}
+                                "resolver": None if m.reader is None else m.reader.policy.sender_id}
                                for m in network.members]}
         self.ticks = []
         self._last_inputs = {}

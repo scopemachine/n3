@@ -1,4 +1,4 @@
-"""The bundle (spec/bundle.md): a node, a receiver or a resolver as bytes."""
+"""The bundle (spec/bundle.md): a node, a receiver or a reader as bytes."""
 import hashlib
 import struct
 from dataclasses import dataclass, fields
@@ -498,7 +498,7 @@ def _check_part(part):
         sender = bundle.policy.sender_id
     else:
         if bundle.resolver is None or bundle.receiver is None:
-            raise ValueError(f"device bundle: part {part.sender_id} is not a resolver bundle")
+            raise ValueError(f"device bundle: part {part.sender_id} is not a reader bundle")
         sender = bundle.resolver.sender_id
     if sender != part.sender_id:
         raise ValueError(f"device bundle: part {part.sender_id}'s bundle is sender {sender}'s")

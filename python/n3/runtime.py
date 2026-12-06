@@ -1,9 +1,9 @@
 """The public face of n3's one runtime (the C runtime, reached through n3._native).
 
-    Node, Resolver, Device, DeviceLoop, Health, Liveness, Rhythm, Front, Slice
+    Node, Reader, Device, DeviceLoop, Health, Liveness, Rhythm, Front, Slice
     offer            offer an outside front plug-in beside n3's
     N3Error          a call the runtime refused; .code is its N3_ERR_*
-    NodeReport, ResolverReport, Readout, AlarmState, HealthLine, HealthNight, DeviceTick, Night, LoopTick
+    NodeReport, ReaderReport, Readout, AlarmState, HealthLine, HealthNight, DeviceTick, Night, LoopTick
     C                the header's N3_* constants as a namespace; each is also a module-level name
     RUNTIME          the runtime as n3.conformance takes it
 
@@ -22,7 +22,7 @@ from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bytes, _check,
 from n3.bundle import read_device_bundle
 
 globals().update(DEFINES)
-_NODE_REPORT, _RESOLVER_REPORT = struct.Struct("<BBBBB3xIII16s"), struct.Struct("<BBBB16s")
+_NODE_REPORT, _READER_REPORT = struct.Struct("<BBBBB3xIII16s"), struct.Struct("<BBBB16s")
 SENT_NOTHING, SENT_PORTS = 0, N3_KIND_PORTS
 SENT_DECISION = N3_KIND_DECISION
 NO_DECISION, ROLE_ACTIVE = 255, 1
@@ -205,10 +205,10 @@ class Node:
         return None if drift == C.N3_ERR_IGNORED else _check(drift, "n3_node_decide_canaries")
 
 
-# --- a resolver ---------------------------------------------------------------------------------------------------
+# --- a reader ---------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class ResolverReport:
+class ReaderReport:
     decision: int
     role: int
     used: int
@@ -217,7 +217,7 @@ class ResolverReport:
     out: bytes
 
     def pack(self):
-        return _RESOLVER_REPORT.pack(self.decision, self.role, self.used, self.sent, self.card)
+        return _READER_REPORT.pack(self.decision, self.role, self.used, self.sent, self.card)
 
 
 @dataclass(frozen=True)
@@ -226,31 +226,31 @@ class Readout:
     bias: np.ndarray
 
 
-class Resolver:
+class Reader:
     def __init__(self, bundle):
-        self._bundle = _Bundle(_bundle_bytes(bundle, "Resolver"))
-        self._resolver = ffi.new("n3_resolver_t *")
-        _check(lib.n3_resolver_open(self._resolver, self._bundle.data, self._bundle.length), "n3_resolver_open")
-        self._state = ffi.new("n3_resolver_state_t *")
-        lib.n3_resolver_start(self._resolver, self._state)
-        receiver = self._resolver.receiver
+        self._bundle = _Bundle(_bundle_bytes(bundle, "Reader"))
+        self._reader = ffi.new("n3_reader_t *")
+        _check(lib.n3_reader_open(self._reader, self._bundle.data, self._bundle.length), "n3_reader_open")
+        self._state = ffi.new("n3_reader_state_t *")
+        lib.n3_reader_start(self._reader, self._state)
+        receiver = self._reader.receiver
         self.senders = [receiver.senders[k].id for k in range(receiver.n_senders)]
-        self.learns_naturally = bool(self._resolver.learns) and self._resolver.kind == C.N3_LEARN_NATURAL
+        self.learns_naturally = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_NATURAL
         self._natural = self._work = None
         if self.learns_naturally:
             self._natural, self._work = ffi.new("n3_natural_t *"), ffi.new("n3_natural_work_t *")
-            lib.n3_natural_start(self._resolver, self._natural)
+            lib.n3_natural_start(self._reader, self._natural)
         self._out = ffi.new("uint8_t[]", C.N3_DECISION_BYTES)
 
     @classmethod
     def from_parts(cls, parts):
-        from n3.parts import resolver_to_bundle
-        return cls(resolver_to_bundle(parts))
+        from n3.parts import reader_to_bundle
+        return cls(reader_to_bundle(parts))
 
-    sender_id = property(lambda self: self._resolver.sender_id)
-    node_type = property(lambda self: C.N3_SENDER_RESOLVER)
-    heartbeat_ticks = property(lambda self: self._resolver.heartbeat_ticks)
-    period_tenths = property(lambda self: self._resolver.period_tenths)
+    sender_id = property(lambda self: self._reader.sender_id)
+    node_type = property(lambda self: C.N3_SENDER_READER)
+    heartbeat_ticks = property(lambda self: self._reader.heartbeat_ticks)
+    period_tenths = property(lambda self: self._reader.period_tenths)
     muted = property(lambda self: _ids(self.senders, self._state.muted))
     decision = property(lambda self: self._state.decision)
 
@@ -259,7 +259,7 @@ class Resolver:
 
     @property
     def readout(self):
-        receiver = self._resolver.receiver
+        receiver = self._reader.receiver
         n = receiver.n_features * receiver.n_classes
         weights = np.frombuffer(ffi.buffer(self._state.weights, 4 * n), np.int32).reshape(receiver.n_features, -1)
         bias = np.frombuffer(ffi.buffer(self._state.bias, 4 * receiver.n_classes), np.int32)
@@ -267,44 +267,44 @@ class Resolver:
 
     def step(self, heard=()):
         messages = _Messages(heard)
-        written, report = ffi.new("size_t *"), ffi.new("n3_resolver_report_t *")
-        _check(lib.n3_resolver_step(self._resolver, self._state, messages.pointers, messages.lengths, messages.count,
-                                    self._out, len(self._out), written, report), "n3_resolver_step")
-        return ResolverReport(report.decision, report.role, report.used, report.sent,
+        written, report = ffi.new("size_t *"), ffi.new("n3_reader_report_t *")
+        _check(lib.n3_reader_step(self._reader, self._state, messages.pointers, messages.lengths, messages.count,
+                                    self._out, len(self._out), written, report), "n3_reader_step")
+        return ReaderReport(report.decision, report.role, report.used, report.sent,
                               _bytes(report.card, C.N3_CARD_BYTES), _bytes(self._out, written[0]))
 
     def mute(self, sender_id):
-        _check(lib.n3_resolver_mute(self._resolver, self._state, sender_id), "n3_resolver_mute")
+        _check(lib.n3_reader_mute(self._reader, self._state, sender_id), "n3_reader_mute")
 
     def unmute(self, sender_id):
-        _check(lib.n3_resolver_unmute(self._resolver, self._state, sender_id), "n3_resolver_unmute")
+        _check(lib.n3_reader_unmute(self._reader, self._state, sender_id), "n3_reader_unmute")
 
     def correct(self, right):
         if self.learns_naturally:
-            return _check(lib.n3_reader_correct(self._resolver, self._state, self._natural, self._work, right),
-                          "n3_reader_correct")
-        return _check(lib.n3_resolver_correct(self._resolver, self._state, right), "n3_resolver_correct")
+            return _check(lib.n3_natural_correct(self._reader, self._state, self._natural, self._work, right),
+                          "n3_natural_correct")
+        return _check(lib.n3_reader_correct(self._reader, self._state, right), "n3_reader_correct")
 
     def wrong(self):
         if self.learns_naturally:
-            return _check(lib.n3_reader_wrong(self._resolver, self._state, self._natural, self._work), "n3_reader_wrong")
-        return _check(lib.n3_resolver_wrong(self._resolver, self._state), "n3_resolver_wrong")
+            return _check(lib.n3_natural_wrong(self._reader, self._state, self._natural, self._work), "n3_natural_wrong")
+        return _check(lib.n3_reader_wrong(self._reader, self._state), "n3_reader_wrong")
 
     def reset(self, day):
         """A reset (arithmetic.md, 16e; decisions 45 and 52): the past weighs one day of `day` presses."""
         if self.learns_naturally:
-            return _check(lib.n3_reader_reset(self._resolver, self._state, self._natural, self._work, int(day)),
-                          "n3_reader_reset")
-        return _check(lib.n3_resolver_reset(self._resolver, self._state, int(day)), "n3_resolver_reset")
+            return _check(lib.n3_natural_reset(self._reader, self._state, self._natural, self._work, int(day)),
+                          "n3_natural_reset")
+        return _check(lib.n3_reader_reset(self._reader, self._state, int(day)), "n3_reader_reset")
 
     def night(self):
-        return _check(lib.n3_reader_night(self._resolver, self._state, self._natural or ffi.NULL,
-                                          self._work or ffi.NULL), "n3_reader_night")
+        return _check(lib.n3_natural_night(self._reader, self._state, self._natural or ffi.NULL,
+                                          self._work or ffi.NULL), "n3_natural_night")
 
     @property
     def input(self):
         """The input of its last decision, as a reader learns from it (arithmetic.md, 16e)."""
-        n = self._resolver.receiver.n_features
+        n = self._reader.receiver.n_features
         return np.frombuffer(ffi.buffer(self._state.input, 2 * n), np.int16).copy()
 
     @property
@@ -365,7 +365,7 @@ class DeviceTick:
     """What one tick of a device did."""
     frames: tuple           # the transmissions, in order: nodes' messages, decisions, the heartbeat
     nodes: dict             # sender id -> the node's report
-    resolvers: dict         # sender id -> the resolver's report
+    readers: dict           # sender id -> the reader's report
     heartbeat: bytes        # b"" when none was due
 
 
@@ -385,23 +385,23 @@ class LoopTick:
     decisions: tuple        # per output, its reader's decision this tick
     frames: tuple
     nodes: dict
-    resolvers: dict
+    readers: dict
     heartbeat: bytes
 
 
 class Device:
     """A device's tick as the application runs it (n3.h, the Rhythm Machine), with the reference's interface
-    (spec/arithmetic.md, section 16c): sense, its nodes in ascending sender id; finish, their listening, then its resolvers on what
-    they heard and what the nodes sent, then the heartbeat when one is due. A resolver hears its device's nodes the
+    (spec/arithmetic.md, section 16c): sense, its nodes in ascending sender id; finish, their listening, then its readers on what
+    they heard and what the nodes sent, then the heartbeat when one is due. A reader hears its device's nodes the
     same tick, everything else the next. `health`, an n3.health.HealthSettings, or None for none."""
-    def __init__(self, device_id, nodes=(), resolvers=(), health=None):
+    def __init__(self, device_id, nodes=(), readers=(), health=None):
         self.nodes = {n.sender_id: n for n in sorted(nodes, key=lambda n: n.sender_id)}
-        self.resolvers = {r.sender_id: r for r in sorted(resolvers, key=lambda r: r.sender_id)}
-        hosted = sorted({**self.nodes, **self.resolvers}.items())
-        if len(hosted) != len(nodes) + len(resolvers):
+        self.readers = {r.sender_id: r for r in sorted(readers, key=lambda r: r.sender_id)}
+        hosted = sorted({**self.nodes, **self.readers}.items())
+        if len(hosted) != len(nodes) + len(readers):
             raise ValueError("every sender on a device has its own sender id")
         if not hosted:
-            raise ValueError("a device hosts at least one node or resolver")
+            raise ValueError("a device hosts at least one node or reader")
         heartbeat_ticks, _, period = min((c.heartbeat_ticks, s, c.period_tenths) for s, c in hosted)
         self.device_id = device_id
         self.rhythm = Rhythm(device_id, heartbeat_ticks, period, {s: c.node_type for s, c in hosted})
@@ -426,7 +426,7 @@ class Device:
         return [p for p in self._ports.values() if p]
 
     def finish(self, heard=()):
-        """The rest of the tick, on the radio messages (bytes) that arrived: listening, the resolvers, the heartbeat."""
+        """The rest of the tick, on the radio messages (bytes) that arrived: listening, the readers, the heartbeat."""
         if self._ports is None:
             raise RuntimeError("no tick in progress: call sense first")
         heard, before = list(heard), self._local
@@ -435,20 +435,20 @@ class Device:
             node.listen(heard + [d for sender, d in before if sender != s])
             nodes[s] = node.finish()
         sent_now = [(s, r.out) for s, r in nodes.items() if r.out]
-        resolvers = {}
-        for s, resolver in self.resolvers.items():
+        readers = {}
+        for s, reader in self.readers.items():
             local = [d for _, d in sent_now] + [d for sender, d in before
-                                                if sender in (*self.resolvers, self.device_id) and sender != s]
-            resolvers[s] = resolver.step(heard + local)
-        sent_now += [(s, r.out) for s, r in resolvers.items() if r.out]
+                                                if sender in (*self.readers, self.device_id) and sender != s]
+            readers[s] = reader.step(heard + local)
+        sent_now += [(s, r.out) for s, r in readers.items() if r.out]
         for s, _ in sent_now:
             self.rhythm.transmitted(s)
         heartbeat = b""
         if self.rhythm.end_tick():
             heartbeat = self.rhythm.heartbeat({**{s: r.card for s, r in nodes.items()},
-                                               **{s: r.card for s, r in resolvers.items()}})
+                                               **{s: r.card for s, r in readers.items()}})
         self._local, self._ports = sent_now + ([(self.device_id, heartbeat)] if heartbeat else []), None
-        return DeviceTick(tuple(d for _, d in sent_now) + ((heartbeat,) if heartbeat else ()), nodes, resolvers,
+        return DeviceTick(tuple(d for _, d in sent_now) + ((heartbeat,) if heartbeat else ()), nodes, readers,
                           heartbeat)
 
     def step(self, inputs, heard=()):
@@ -466,17 +466,17 @@ class Device:
         return fragments
 
     def night(self):
-        """Health's night, its mutes and unmutes in every resolver that hears those senders, then each natural reader's
+        """Health's night, its mutes and unmutes in every reader that hears those senders, then each natural reader's
         refit (arithmetic.md, 16g). Returns health's report, or None without health."""
         report = None if self.health is None else self.health.night()
-        for resolver in self.resolvers.values():
+        for reader in self.readers.values():
             if report is not None:
-                for s in (s for s in report.muted if resolver.hears(s)):
-                    resolver.mute(s)
-                for s in (s for s in report.unmuted if resolver.hears(s)):
-                    resolver.unmute(s)
-            if resolver.learns_naturally:
-                resolver.night()
+                for s in (s for s in report.muted if reader.hears(s)):
+                    reader.mute(s)
+                for s in (s for s in report.unmuted if reader.hears(s)):
+                    reader.unmute(s)
+            if reader.learns_naturally:
+                reader.night()
         return report
 
 
@@ -672,7 +672,7 @@ class DeviceLoop:
                                                   n.peer_deviation, n.cross_distance, _bytes(n.card, C.N3_CARD_BYTES),
                                                   sent(k))
                  for k, n in ((k, r.nodes[k]) for k in range(r.n_nodes))}
-        readers = {d.readers[k].sender_id: ResolverReport(n.decision, n.role, n.used, n.sent,
+        readers = {d.readers[k].sender_id: ReaderReport(n.decision, n.role, n.used, n.sent,
                                                           _bytes(n.card, C.N3_CARD_BYTES), sent(r.n_nodes + k))
                    for k, n in ((k, r.readers[k]) for k in range(r.n_readers))}
         night = None
@@ -684,7 +684,7 @@ class DeviceLoop:
                         forgets=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.forgets >> k & 1),
                         night=night, decisions=tuple(r.decisions[k] for k in range(len(self.bundle.outputs))),
                         frames=tuple(_bytes(r.frames[k], r.frame_len[k]) for k in range(r.n_frames)),
-                        nodes=nodes, resolvers=readers,
+                        nodes=nodes, readers=readers,
                         heartbeat=_bytes(r.heartbeat, r.heartbeat_len) if r.heartbeat_len else b"")
 
 
@@ -829,7 +829,7 @@ class Slice:
 
 class _Runtime:
     """The C runtime as n3.conformance replays a set on it."""
-    node, resolver, device_loop = staticmethod(Node), staticmethod(Resolver), staticmethod(DeviceLoop)
+    node, reader, device_loop = staticmethod(Node), staticmethod(Reader), staticmethod(DeviceLoop)
     front, slice = staticmethod(Front), staticmethod(Slice)
     Device, Health, Liveness = Device, Health, Liveness
 

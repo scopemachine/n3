@@ -35,7 +35,7 @@ class Policy:
 
 @dataclass(frozen=True)
 class ResolverPolicy:
-    """A resolver's own settings (bundle.md, section 14)."""
+    """A reader's own settings (bundle.md, section 14)."""
     sender_id: int
     task: int
     heartbeat_ticks: int

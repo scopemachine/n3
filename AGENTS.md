@@ -19,10 +19,9 @@ Each kind of knowledge has one home.
 | What | Where |
 | --- | --- |
 | The rules, the authority for everything that runs | `spec/` |
-| The direction and the design, current only | `docs/architecture.md` |
+| The design and the direction, with their diagrams, current only | `docs/architecture.md` |
 | What was decided and why, each record complete in itself | `docs/decisions.md` |
 | What is being done, what waits | `docs/ROADMAP.md` |
-| Views of the spec as it is | `docs/diagrams.md` |
 | How to work on n³: these rules, robustness, running | `AGENTS.md` |
 | Measurements, runs, failed and null results | serial-experiments, one series README per question |
 | History | git |
@@ -31,7 +30,8 @@ Each kind of knowledge has one home.
   names the experiment job it rests on. Nothing in n³ cites a notebook.
 - No notebooks in n³: a measurement goes to a series, a rule to the spec, a choice to the decisions.
 - Documents describe the current state. Git keeps the history, so they carry no version notes.
-- When part of the direction becomes spec, its diagram moves into `docs/diagrams.md`.
+- `docs/architecture.md` is the one design document: there are no separate views of the spec, and its diagrams
+  change in place when part of the direction becomes spec.
 
 ## Open to parts from outside
 
@@ -131,10 +131,10 @@ bundles it did not build.
 | Messages (`n3_message_check`, `n3_receiver_hear`, `n3_calibration_read`) | Length, kind, port sections, unit counts against the sender's table. Anything malformed is `N3_ERR_MESSAGE`, anything unusable `N3_ERR_IGNORED`. Functions that walk a message check it first themselves |
 | The tick (`n3_node_step`, or `n3_node_sense`, `_listen` and `_finish`; `NodeRuntime`) | Arguments before anything changes; buffer sizes; the state's start mark; the three calls in their order, a tick opened once and finished once (`N3_ERR_STATE`); NULL slots in the heard list are skipped; the frame's shape and type (Python) |
 | Maintenance (`check_canaries`, `rollback`, `mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
-| Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, an exact length of 9 + 18 n bytes, no sender listed twice. A node or resolver reads entries only from a checked heartbeat |
+| Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, an exact length of 9 + 18 n bytes, no sender listed twice. A node or reader reads entries only from a checked heartbeat |
 | A device bundle (`n3_device_open`, `n3.bundle.read_device_bundle`) | Counts within the limits (`N3_ERR_UNSUPPORTED` beyond the runtime's), names of 1 to 31 bytes padded with zeros and distinct, parts in ascending sender id and none the device's, every output decided by exactly one reader, every PART a valid bundle of its kind and its sender, every node with its SAMPLER, natural readers only with kept statistics (`N3_ERR_ARGUMENT` without) |
 | The device loop (`n3_device_tick`, `DeviceLoop`) | Every input wired before a tick (`N3_ERR_STATE`); a feedback handle within range; a refused part's tick sends nothing and the rest of the tick runs |
-| The resolver (`n3_resolver_open`, `n3_resolver_step`, `Resolver`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; at most `N3_MAX_KEPT` senders; arguments and the state's start mark, as for a node; at most 4 known resolvers, kept in a fixed array |
+| The reader (`n3_reader_open`, `n3_reader_step`, `Reader`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; at most `N3_MAX_KEPT` senders; arguments and the state's start mark, as for a node; at most 4 known readers, kept in a fixed array |
 | The device's Rhythm Machine (`n3_rhythm_start`, `RhythmMachine`, `Device`) | 1 to 13 hosted senders in ascending order, none with the device's id, and heartbeat ticks ≥ 1. A sender it does not host is refused. A heartbeat gets one card per hosted sender |
 | Errors (`n3.h`) | `N3_ERR_BUNDLE`, `UNSUPPORTED`, `MISSING`, `BUFFER`, `MESSAGE`, `IGNORED`, `ARGUMENT` (a NULL pointer or a count without its array), `STATE` (a state never started, or overwritten), `FRONT` (a front's step failed or broke its ranges). A function that returns nothing does nothing when given NULL |
 
@@ -148,7 +148,7 @@ Every change runs these checks, all in the project's podman image without networ
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, signed integer overflow, misaligned or NULL access |
 | Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
-| Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged resolver bundles, 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a resolver |
+| Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged reader bundles, 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
 | Fuzzing, long | `make -C runtime fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
 | Static analysis | `make -C runtime analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, uninitialised values, on every path |
 | Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Werror` | Questionable code does not build |
@@ -164,16 +164,14 @@ on the Python path; `n3._native` builds the shared library it loads (`make -C ru
 podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only step that downloads
 tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
 tools/run.sh c_tests make -C runtime test                      # also: make -C runtime analyze, make -C runtime fuzz
-tools/run.sh check python -m n3 check --runtime c              # the vectors on the C runtime, through the binding
+tools/run.sh check python -m n3 check                          # the vectors on the C runtime, through the binding
 tools/run.sh derive python -m n3 derive tools/demo/n3.toml    # what n³ derives from a project's file
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
 tools/run.sh simulate python tools/simulate.py                 # a small network for one minute (seed 5; --seed N for another)
 tools/run.sh simulate python tools/simulate.py --skew          # the same, each node ticking at its own phase
 tools/run.sh simulate python tools/simulate.py --seeds 10      # seeds 1-10 in parallel: mean and spread per phase, checks passed (about 5 min)
-tools/run.sh simulate python tools/simulate.py --runtime c     # the same run on the C runtime, through the binding
 tools/run.sh demo python tools/demo.py                         # the demo board, seeds 1-4, both faults (about 6 min); then tools/viewer/demo.html
-tools/run.sh demo python tools/demo.py --runtime c             # the same days on the C runtime, through the binding
 ```
 
 The simulation (`python/n3/sim.py`, scenario in `tools/simulate.py`) writes `out/sim/trace.js`. Open

@@ -215,12 +215,12 @@ def test_the_trace_is_json_and_keeps_an_input_only_when_it_changes():
     assert first["truth"] == 1 and first["nodes"][str(SENDER)]["sent"] == KIND_PORTS
 
 
-# --- the resolver role ------------------------------------------------------------------------------------------------
+# --- the resolver role ----------------------------------------------------------------------------------------------
 
-def test_the_lowest_live_resolver_acts_and_a_standby_takes_over_across_a_link_outage():
-    from tests.test_resolver import resolver_parts
+def test_the_lowest_live_reader_acts_and_a_standby_takes_over_across_a_link_outage():
+    from tests.test_resolver import reader_parts
     low, high = 20 + SENDER, 20 + PEERS[1]                                       # hosted by cameras 1 and 3
-    cameras = [replace(m, resolver=resolver_parts(sender_id=20 + m.id)) if m.id in (SENDER, PEERS[1]) else m for m in members()]
+    cameras = [replace(m, reader=reader_parts(sender_id=20 + m.id)) if m.id in (SENDER, PEERS[1]) else m for m in members()]
     net, scenes = Network(cameras, receiver()), smooth_images(140, seed=66)
     before = run(net, scenes[:20])
     assert before[-1]["resolvers"][low]["role"] == 1 and before[-1]["resolvers"][high]["role"] == 0

@@ -65,7 +65,7 @@ static void pack_node(const n3_report_t *r, uint8_t *packed)
     memcpy(packed + 20, r->card, N3_CARD_BYTES);
 }
 
-static void pack_reader(const n3_resolver_report_t *r, uint8_t *packed)
+static void pack_reader(const n3_reader_report_t *r, uint8_t *packed)
 {
     packed[0] = r->decision;
     packed[1] = r->role;

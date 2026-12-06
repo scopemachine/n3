@@ -87,10 +87,10 @@ def bank_demo():
 
 
 def on_runtime(parts):
-    """A node or a resolver on the runtime (n3.runtime), opened from the bundle of its parts."""
+    """A node or a reader on the runtime (n3.runtime), opened from the bundle of its parts."""
     from n3 import runtime
-    from n3.parts import ResolverParts, resolver_to_bundle as resolver_bundle
+    from n3.parts import ReaderParts, reader_to_bundle as reader_bundle
     from n3.parts import node_to_bundle as node_bundle
-    if isinstance(parts, ResolverParts):
-        return runtime.Resolver(resolver_bundle(parts))
+    if isinstance(parts, ReaderParts):
+        return runtime.Reader(reader_bundle(parts))
     return runtime.Node(node_bundle(parts))

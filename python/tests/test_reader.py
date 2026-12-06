@@ -1,4 +1,4 @@
-"""arithmetic.md section 16e: a resolver that learns from corrections, the reader of an output (bundle.md, 15)."""
+"""arithmetic.md section 16e: a reader that learns from corrections (bundle.md, 15)."""
 from dataclasses import replace
 
 import numpy as np
@@ -10,7 +10,7 @@ from n3.message import KIND_PORTS, SENDER_NODE, Header, build_message
 from n3.policy import ResolverPolicy
 from n3.reader import Learning
 from n3.receiver import Receiver, SenderTable
-from n3.parts import ResolverParts, resolver_from_bundle as from_bundle, resolver_to_bundle as to_bundle
+from n3.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
 from n3.runtime import NO_DECISION
 from tests.helpers import bank_demo, light, on_runtime
 
@@ -26,7 +26,7 @@ def light_node():
 def reader_parts(node_parts, learning=Learning(), classes=2):
     table = SenderTable(node_parts.policy.sender_id, 0, *table_of(node_parts.calibration))
     units = len(table.gain)
-    return ResolverParts(Receiver((table,), np.zeros((units, classes), np.int8), np.zeros(classes, np.int32)),
+    return ReaderParts(Receiver((table,), np.zeros((units, classes), np.int8), np.zeros(classes, np.int32)),
                          ResolverPolicy(READER, 1, 20, 20), learning)
 
 
@@ -95,7 +95,7 @@ def fed_parts(gains, offsets, learning=Learning(), classes=2, weights=None, bias
     table = SenderTable(SENDER, 0, np.asarray(gains, np.uint16), np.asarray(offsets, np.int16))
     weights = np.zeros((units, classes), np.int8) if weights is None else np.asarray(weights, np.int8)
     bias = np.zeros(classes, np.int32) if bias is None else np.asarray(bias, np.int32)
-    return ResolverParts(Receiver((table,), weights, bias), ResolverPolicy(READER, 1, 20, 20), learning)
+    return ReaderParts(Receiver((table,), weights, bias), ResolverPolicy(READER, 1, 20, 20), learning)
 
 
 def holding(x, **kwargs):
@@ -242,7 +242,7 @@ def test_a_reader_on_its_nodes_device_keeps_a_silent_node_fresh_through_the_devi
     from n3.runtime import Device
     node_parts = light_node()
     node, reader = on_runtime(node_parts), on_runtime(reader_parts(node_parts))
-    device = Device(40, nodes=[node], resolvers=[reader])
+    device = Device(40, nodes=[node], readers=[reader])
     steady = np.full((300, 1, 1), 120, np.uint8)
-    decisions = [device.step({node_parts.policy.sender_id: x}).resolvers[READER].decision for x in steady]
+    decisions = [device.step({node_parts.policy.sender_id: x}).readers[READER].decision for x in steady]
     assert NO_DECISION not in decisions

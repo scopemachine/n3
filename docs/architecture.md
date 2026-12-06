@@ -1,8 +1,8 @@
 # n³'s architecture: perceive, adapt, keep itself
 
-The direction, written from what the serial-experiments runs and the first board have shown. `spec/` stays the
-authority for what runs, and each part becomes spec through its experiment, spec first and tests before code.
-Decisions 24 to 45 (`docs/decisions.md`) record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every
+n³'s one design document: the design and the direction, written from what the serial-experiments runs and the first
+board have shown. `spec/` stays the authority for what runs, and each part becomes spec through its experiment, spec
+first and tests before code. Decisions 24 to 45 (`docs/decisions.md`) record it in short; the roadmap (`docs/ROADMAP.md`) orders the work. Every
 part is marked by how it stands: **settled** (runs agree, read as a device would read them), **open** (with the job
 that decides it) or **parked** (with what would bring it back).
 
@@ -230,8 +230,11 @@ covering; light-habit now reads its light through two such nodes.
 
 **What the split costs.** n³ promises bit-exact runtimes and robustness for its own side, and for a plug-in only what
 the boundary enforces: declared ranges, n³'s buffers, a measured budget, the plug-in's own vectors. A careless plug-in
-can still overrun a tick; the watchdog and the measured worst tick catch it, nothing prevents it outright. That is the
-price of an open front, and the reason the standard set ships with n³.
+can still overrun a tick; the watchdog and the measured worst tick catch it, nothing prevents it outright. Nor does
+the boundary see whether a front describes what matters: on people's wearables, fronts of raw-waveform statistics gave
+the readers nothing that held to the next day, while the heart and breathing rates went unused (`reports`). Fronts
+derived from what a project states (decision 53) are the remedy. That is the price of an open front, and the reason
+the standard set ships with n³.
 
 ### 5.3 A node's own checks
 
@@ -250,6 +253,11 @@ rule (`arithmetic.md`, 13) runs on any of them, unchanged.
 
 Predicting only its own future teaches only what changes slowly (`currency`); what a node alone cannot see, its
 neighbours' scores do (7.1).
+
+**What the checks are for.** They watch a node's sensor and its input, not the world: an alarm says a view went
+wrong, came back, stuck or went quiet. A change in the world is the readers' to learn (section 6) and a front's to
+describe; a novelty that stays quiet while the world changes is doing its job. On people's wearables it fired once in
+24 sessions of 8 nodes, following a sensor put back on, not the person's state (`notice`).
 
 ### 5.4 What perception cannot do yet
 

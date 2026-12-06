@@ -63,7 +63,7 @@ def _describe(bundle):
         learning = bundle.learning
         learns = "learns nothing" if learning is None else ("learns natural" if learning.kind == NATURAL else
                                                              f"learns from corrections, step {learning.step}")
-        return (f"resolver, sender {r.sender_id}, task {r.task}, {receiver.weights.shape[1]} classes over "
+        return (f"reader, sender {r.sender_id}, task {r.task}, {receiver.weights.shape[1]} classes over "
                 f"{len(receiver.senders)} senders, {learns}")
     if bundle.policy is not None:
         p, front = bundle.policy, bundle.front
@@ -73,7 +73,7 @@ def _describe(bundle):
                 f"heartbeat every {p.heartbeat_ticks} ticks")
     if bundle.receiver is not None:
         return f"receiver, {bundle.receiver.weights.shape[1]} classes over {len(bundle.receiver.senders)} senders"
-    raise ValueError("neither a node, a resolver nor a receiver")
+    raise ValueError("neither a node, a reader nor a receiver")
 
 
 def _describe_device(device):

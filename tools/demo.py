@@ -33,7 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
-from n3.runtime import Device, Node, Resolver
+from n3.runtime import Device, Node, Reader
 from n3.project import build_project
 from n3.runtime import NO_DECISION
 
@@ -87,7 +87,7 @@ def build_device(recording, with_health):
     (built,) = build_project(DEPLOYMENT, recordings={s: recording[:, k] for k, s in enumerate(SENSORS)}, day_ticks=DAY)
     bundles = built.bundles()
     device = Device(built.device_id, [Node(bundles[p.name]) for p in built.nodes],
-                    [Resolver(bundles[p.name]) for p in built.readers], built.health if with_health else None)
+                    [Reader(bundles[p.name]) for p in built.readers], built.health if with_health else None)
     return device, built.nodes
 
 
@@ -102,7 +102,7 @@ def live(with_health, seed=1, fault="dark"):
     dead = DEATH * DAY + int(DEATH_AT * DAY)
     readings[dead:REPAIR * DAY, SENSORS.index("light-lamp")] = FAULTS[fault]
     wish = wishes(level)
-    readers = list(device.resolvers.values())
+    readers = list(device.readers.values())
     decided = np.zeros((len(level), len(OUTPUTS)), np.int64)
     pressed, nights = [], []
     streak, today = [0] * len(OUTPUTS), [0] * len(OUTPUTS)

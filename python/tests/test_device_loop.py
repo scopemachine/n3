@@ -124,11 +124,11 @@ def test_the_loop_is_the_device_the_demo_steps_by_hand():
             by_hand.night()
         if t % 97 == 96:
             loop.wrong(press)
-            by_hand.resolvers[6].wrong()
+            by_hand.readers[6].wrong()
         frames = {p.sender_id: np.full((1, 1), p.parts.sampler.sample(readings[t, 0 if p.input == "light-window" else 1]),
                                        np.uint8) for p in device.nodes}
         expected, got = by_hand.step(frames), loop.tick()
-        assert got.frames == expected.frames and got.decisions == tuple(r.decision for r in expected.resolvers.values())
+        assert got.frames == expected.frames and got.decisions == tuple(r.decision for r in expected.readers.values())
         nights.append(got.night is not None)
     assert [t for t, ran in enumerate(nights) if ran] == [DAY, 2 * DAY]
     acted = room.shown["night-light"]

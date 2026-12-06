@@ -1,0 +1,130 @@
+//! A device's loop through n3, as Python's DeviceLoop (arithmetic.md, 16h): device_v1's ticks replayed.
+use std::path::PathBuf;
+
+use n3::{Bundle, Device, DeviceRoom, Error, Kept, Plugins};
+
+const INPUTS: [&str; 2] = ["light-window", "light-lamp"];
+const OUTPUTS: [&str; 2] = ["night-light", "reading-light"];
+const FEEDBACK: [&str; 2] = ["button-1", "button-2"];
+const NO_DECISION: u8 = 255;
+
+fn vector(name: &str) -> Vec<u8> {
+    std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors/device_v1").join(name)).unwrap()
+}
+
+/// The device bundle at a 4-byte aligned address.
+struct Words(Vec<u32>, usize);
+
+impl Words {
+    fn bundle() -> Self {
+        let bytes = vector("device.n3b");
+        let mut words = vec![0u32; bytes.len().div_ceil(4)];
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), words.as_mut_ptr().cast::<u8>(), bytes.len()) };
+        Words(words, bytes.len())
+    }
+
+    fn get(&self) -> Bundle<'_> {
+        Bundle::new(unsafe { std::slice::from_raw_parts(self.0.as_ptr().cast::<u8>(), self.1) }).unwrap()
+    }
+}
+
+fn readings() -> Vec<[i32; 2]> {
+    let values: Vec<i32> = vector("readings.bin").as_chunks::<4>().0.iter().map(|&b| i32::from_le_bytes(b)).collect();
+    values.as_chunks::<2>().0.to_vec()
+}
+
+#[test]
+fn every_tick_decides_and_acts_as_the_vectors() {
+    let bundle = Words::bundle();
+    let (mut room, mut kept) = (Box::new(DeviceRoom::new()), Box::new(Kept::new()));
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let inputs = INPUTS.map(|name| device.input(name).unwrap());
+    let outputs = OUTPUTS.map(|name| device.output(name).unwrap());
+    let feedback = FEEDBACK.map(|name| device.feedback(name).unwrap());
+    let (presses, decisions, acted) = (vector("presses.bin"), vector("decisions.bin"), vector("acted.bin"));
+    for (t, reading) in readings().iter().enumerate() {
+        for (input, value) in inputs.iter().zip(reading) {
+            device.set(*input, *value);
+        }
+        for (k, source) in feedback.iter().enumerate() {
+            if presses[2 * t + k] != 0 {
+                device.wrong(*source).unwrap();
+            }
+        }
+        let tick = device.tick().unwrap();
+        for (k, output) in outputs.iter().enumerate() {
+            let want = |v: u8| (v != NO_DECISION).then_some(v);
+            assert_eq!(tick.decision(*output), want(decisions[2 * t + k]), "tick {t}, {}", OUTPUTS[k]);
+            assert_eq!(tick.acted(*output), want(acted[2 * t + k]), "tick {t}, {}", OUTPUTS[k]);
+        }
+    }
+}
+
+#[test]
+fn a_press_is_reported_on_the_next_tick() {
+    let bundle = Words::bundle();
+    let (mut room, mut kept) = (Box::new(DeviceRoom::new()), Box::new(Kept::new()));
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    for name in INPUTS {
+        device.input(name).unwrap();
+    }
+    let button = device.feedback("button-2").unwrap();
+    assert!(!device.tick().unwrap().pressed(button));
+    device.wrong(button).unwrap();
+    assert!(device.tick().unwrap().pressed(button));
+    assert!(!device.tick().unwrap().pressed(button));
+}
+
+#[test]
+fn names_the_device_does_not_have_are_missing() {
+    let bundle = Words::bundle();
+    let (mut room, mut kept) = (Box::new(DeviceRoom::new()), Box::new(Kept::new()));
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    assert_eq!(device.input("light-door").err(), Some(Error::Missing));
+    assert_eq!(device.input("night-light").err(), Some(Error::Missing));
+    assert_eq!(device.output("light-lamp").err(), Some(Error::Missing));
+    assert_eq!(device.feedback("button-3").err(), Some(Error::Missing));
+    assert_eq!(device.input("light-window\0").err(), Some(Error::Missing));
+    assert_eq!(device.input(&"x".repeat(40)).err(), Some(Error::Missing));
+}
+
+#[test]
+fn a_tick_waits_for_every_input_to_be_wired() {
+    let bundle = Words::bundle();
+    let (mut room, mut kept) = (Box::new(DeviceRoom::new()), Box::new(Kept::new()));
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    device.input("light-lamp").unwrap();
+    assert_eq!(device.tick().err(), Some(Error::State));
+    device.input("light-window").unwrap();
+    assert!(device.tick().is_ok());
+}
+
+#[test]
+fn a_device_ticks_at_its_bundles_pace() {
+    let bundle = Words::bundle();
+    let (mut room, mut kept) = (Box::new(DeviceRoom::new()), Box::new(Kept::new()));
+    let device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    assert_eq!(device.tick_us(), 100_000);
+}
+
+#[test]
+fn natural_readers_need_kept_bytes() {
+    let bundle = Words::bundle();
+    let mut room = Box::new(DeviceRoom::new());
+    assert_eq!(Device::open(bundle.get(), Plugins::standard(), &mut room, None).err(), Some(Error::Argument));
+}
+
+#[test]
+fn a_room_opens_again_with_nothing_wired() {
+    let bundle = Words::bundle();
+    let (mut room, mut kept) = (Box::new(DeviceRoom::new()), Box::new(Kept::new()));
+    {
+        let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+        for name in INPUTS {
+            device.input(name).unwrap();
+        }
+        device.tick().unwrap();
+    }
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    assert_eq!(device.tick().err(), Some(Error::State));
+}

@@ -50,6 +50,10 @@ impl Plugins {
         })
     }
 
+    pub(crate) fn raw(self) -> *const n3_plugins_t {
+        self.0
+    }
+
     /// `Error::Unsupported` when the set does not offer it.
     pub fn find(self, name: &str, version: u16) -> Result<Plugin> {
         self.iter().find(|p| p.name() == name && p.version() == version).ok_or(Error::Unsupported)

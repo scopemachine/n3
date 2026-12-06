@@ -14,11 +14,13 @@
 #![no_std]
 
 mod bundle;
+mod device;
 mod error;
 mod front;
 mod plugin;
 
 pub use bundle::{Aligned, Bundle};
+pub use device::{Device, DeviceRoom, Feedback, Input, Kept, Output, Tick};
 pub use error::{Error, Result};
 pub use front::{Front, Port, Room, Run};
 pub use plugin::{Plugin, Plugins};

@@ -37,6 +37,19 @@ def _bundle_bytes(bundle, what):
 # --- a node -------------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
+class Now:
+    """A tick's now (arithmetic.md, 16j): the tick t, its place in the day, whether the night is due before the
+    tick's parts and whether the tick before was skipped."""
+    tick: int
+    day: int = 0
+    night: int = 0
+    skipped: int = 0
+
+    def c(self):
+        return ffi.new("n3_now_t *", (self.tick, self.day, self.night, self.skipped))
+
+
+@dataclass(frozen=True)
 class NodeReport:
     sent: int
     valid: int
@@ -109,18 +122,19 @@ class Node:
             raise ValueError(f"node {self.sender_id} reads frames of {self.frame_bytes} uint8 bytes, not {x!r:.40}")
         return np.ascontiguousarray(x).tobytes()
 
-    def step(self, x, heard=()):
+    def step(self, x, heard=(), now=None):
+        """One tick at `now`, a Now (the tick after its last when None)."""
         frame, messages = self.frame(x), _Messages(heard)
         written, report = ffi.new("size_t *"), ffi.new("n3_report_t *")
-        _check(lib.n3_node_step(self._node, self._state, frame, messages.pointers, messages.lengths, messages.count,
+        _check(lib.n3_node_step(self._node, self._state, self._now(now), frame, messages.pointers, messages.lengths, messages.count,
                                 self._scratch, len(self._scratch), self._out, len(self._out), written, report),
                "n3_node_step")
         return self._report(report, _bytes(self._out, written[0]))
 
-    def sense(self, x):
+    def sense(self, x, now=None):
         """Steps 1 to 3: the ports message the node sends this tick (b"" if none)."""
         frame, written, report = self.frame(x), ffi.new("size_t *"), ffi.new("n3_report_t *")
-        _check(lib.n3_node_sense(self._node, self._state, frame, self._scratch, len(self._scratch), self._out,
+        _check(lib.n3_node_sense(self._node, self._state, self._now(now), frame, self._scratch, len(self._scratch), self._out,
                                  len(self._out), written, report), "n3_node_sense")
         self._tick = (report, _bytes(self._out, written[0]))
         return self._tick[1]
@@ -165,6 +179,9 @@ class Node:
         return parts
 
     ticks = property(lambda self: self._state.counters.ticks)
+
+    def _now(self, now):
+        return (now or Now(self.ticks)).c()
 
     @property
     def front_state(self):
@@ -232,10 +249,12 @@ class Reader:
         bias = np.frombuffer(ffi.buffer(self._state.bias, 4 * receiver.n_classes), np.int32)
         return Readout(weights.copy(), bias.copy())
 
-    def step(self, heard=()):
+    def step(self, heard=(), now=None):
+        """One tick at `now`, a Now (the tick after its last when None)."""
         messages = _Messages(heard)
         written, report = ffi.new("size_t *"), ffi.new("n3_reader_report_t *")
-        _check(lib.n3_reader_step(self._reader, self._state, messages.pointers, messages.lengths, messages.count,
+        now = (now or Now(self._state.counters.ticks)).c()
+        _check(lib.n3_reader_step(self._reader, self._state, now, messages.pointers, messages.lengths, messages.count,
                                     self._out, len(self._out), written, report), "n3_reader_step")
         return ReaderReport(report.decision, report.role, report.used, report.sent,
                               _bytes(report.card, C.N3_CARD_BYTES), _bytes(self._out, written[0]))
@@ -287,26 +306,30 @@ class Reader:
 # --- a device -----------------------------------------------------------------------------------------------------
 
 class Rhythm:
-    """A device's pacemaker (n3_rhythm_*, arithmetic.md, 16c): its tick, a silent count per hosted sender, and one
-    heartbeat for all of them. hosted: sender id -> sender type."""
+    """A device's pacemaker and time (n3_rhythm_*, arithmetic.md, 16c and 16j): its tick and day, a silent count per
+    hosted sender, and one heartbeat for all of them. hosted: sender id -> sender type; day_ticks 0 for no day."""
 
-    def __init__(self, device_id, heartbeat_ticks, period_tenths, hosted):
+    def __init__(self, device_id, heartbeat_ticks, period_tenths, hosted, day_ticks=0):
         if not 1 <= len(hosted) <= C.N3_MAX_HOSTED or not 1 <= heartbeat_ticks <= 255:
             raise ValueError(f"a device hosts 1 to {C.N3_MAX_HOSTED} senders and beats every 1 to 255 ticks")
         self.hosted = sorted(hosted)
         self._rhythm = ffi.new("n3_rhythm_t *")
         _check(lib.n3_rhythm_start(self._rhythm, device_id, heartbeat_ticks, period_tenths,
                                    ffi.new("uint8_t[]", self.hosted), ffi.new("uint8_t[]", [hosted[s] for s in self.hosted]),
-                                   len(self.hosted)), "n3_rhythm_start")
+                                   len(self.hosted), day_ticks), "n3_rhythm_start")
         self._out = ffi.new("uint8_t[]", C.N3_RADIO_FRAME_BYTES)
 
     device_id = property(lambda self: self._rhythm.device_id)
     ticks = property(lambda self: self._rhythm.ticks)
     missed_ticks = property(lambda self: self._rhythm.missed)
+    nights = property(lambda self: self._rhythm.nights)
+    trace = property(lambda self: self._rhythm.trace)
 
     def tick(self):
-        """Starts a device tick; its trace id."""
-        return lib.n3_rhythm_tick(self._rhythm)
+        """Starts a device tick: its Now."""
+        now = ffi.new("n3_now_t *")
+        _check(lib.n3_rhythm_tick(self._rhythm, now), "n3_rhythm_tick")
+        return Now(now.tick, now.day, now.night, now.skipped)
 
     def transmitted(self, sender_id):
         _check(lib.n3_rhythm_transmitted(self._rhythm, sender_id), f"n3_rhythm_transmitted ({sender_id})")
@@ -334,6 +357,7 @@ class DeviceTick:
     nodes: dict             # sender id -> the node's report
     readers: dict           # sender id -> the reader's report
     heartbeat: bytes        # b"" when none was due
+    night: object = None    # a Night when one ran before the tick's parts
 
 
 @dataclass(frozen=True)
@@ -360,8 +384,9 @@ class Device:
     """A device's tick as the application runs it (n3.h, the Rhythm Machine), with the reference's interface
     (spec/arithmetic.md, section 16c): sense, its nodes in ascending sender id; finish, their listening, then its readers on what
     they heard and what the nodes sent, then the heartbeat when one is due. A reader hears its device's nodes the
-    same tick, everything else the next. `health`, an n3.health.HealthSettings, or None for none."""
-    def __init__(self, device_id, nodes=(), readers=(), health=None):
+    same tick, everything else the next. `health`, an n3.health.HealthSettings, or None for none; the day is its
+    day_ticks, or `day_ticks` without health (none when 0). The night runs when the device's time says (16j)."""
+    def __init__(self, device_id, nodes=(), readers=(), health=None, day_ticks=0):
         self.nodes = {n.sender_id: n for n in sorted(nodes, key=lambda n: n.sender_id)}
         self.readers = {r.sender_id: r for r in sorted(readers, key=lambda r: r.sender_id)}
         hosted = sorted({**self.nodes, **self.readers}.items())
@@ -371,8 +396,9 @@ class Device:
             raise ValueError("a device hosts at least one node or reader")
         heartbeat_ticks, _, period = min((c.heartbeat_ticks, s, c.period_tenths) for s, c in hosted)
         self.device_id = device_id
-        self.rhythm = Rhythm(device_id, heartbeat_ticks, period, {s: c.node_type for s, c in hosted})
-        self._local, self._ports = [], None             # (sender, bytes) sent the tick before; this tick's ports
+        self.rhythm = Rhythm(device_id, heartbeat_ticks, period, {s: c.node_type for s, c in hosted},
+                             health.day_ticks if health is not None else day_ticks)
+        self._local, self._ports, self._night = [], None, None  # sent the tick before; this tick's ports and night
         self.health = None if health is None else self._health(health)
 
     def _health(self, settings):
@@ -386,10 +412,11 @@ class Device:
         if set(inputs) != set(self.nodes):
             raise ValueError(f"one input per node: {sorted(self.nodes)}")
         frames = {s: node.frame(inputs[s]) for s, node in self.nodes.items()}     # refused before anything changes
-        self.rhythm.tick()
-        self._ports = {s: node.sense(np.frombuffer(frames[s], np.uint8)) for s, node in self.nodes.items()}
+        now = self._now = self.rhythm.tick()
+        self._night = Night(self._run_night()) if now.night else None
+        self._ports = {s: node.sense(np.frombuffer(frames[s], np.uint8), now) for s, node in self.nodes.items()}
         if self.health is not None:
-            self.health.observe({s: node.code for s, node in self.nodes.items()})
+            self.health.observe({s: node.code for s, node in self.nodes.items()}, now)
         return [p for p in self._ports.values() if p]
 
     def finish(self, heard=()):
@@ -406,7 +433,7 @@ class Device:
         for s, reader in self.readers.items():
             local = [d for _, d in sent_now] + [d for sender, d in before
                                                 if sender in (*self.readers, self.device_id) and sender != s]
-            readers[s] = reader.step(heard + local)
+            readers[s] = reader.step(heard + local, self._now)
         sent_now += [(s, r.out) for s, r in readers.items() if r.out]
         for s, _ in sent_now:
             self.rhythm.transmitted(s)
@@ -416,13 +443,17 @@ class Device:
                                                **{s: r.card for s, r in readers.items()}})
         self._local, self._ports = sent_now + ([(self.device_id, heartbeat)] if heartbeat else []), None
         return DeviceTick(tuple(d for _, d in sent_now) + ((heartbeat,) if heartbeat else ()), nodes, readers,
-                          heartbeat)
+                          heartbeat, self._night)
 
     def step(self, inputs, heard=()):
         self.sense(inputs)
         return self.finish(heard)
 
     ticks = property(lambda self: self.rhythm.ticks)
+
+    def missed(self, n):
+        """n ticks were skipped (16d): True when a heartbeat is due at the next tick."""
+        return self.rhythm.missed(n)
 
     def publish_calibration(self, node_id):
         """A node's calibration update (protocol.md, section 7): its fragments, which count as the node speaking."""
@@ -432,7 +463,7 @@ class Device:
         self.rhythm.transmitted(node_id)
         return fragments
 
-    def night(self):
+    def _run_night(self):
         """Health's night, its mutes and unmutes in every reader that hears those senders, then each natural reader's
         refit (arithmetic.md, 16g). Returns health's report, or None without health."""
         report = None if self.health is None else self.health.night()
@@ -498,26 +529,29 @@ class Health:
         self._inputs = list(dict.fromkeys(i for _, i, _ in nodes))
         self._senders = [s for s, _, _ in nodes]
         self._health, self._work = ffi.new("n3_health_t *"), ffi.new("n3_health_work_t *")
+        self._observed, self._day = 0, 0                 # the caller's time when it gives none (16j)
         _check(lib.n3_health_start(self._health, len(nodes), ffi.new("uint8_t[]", self._senders),
                                    ffi.new("uint8_t[]", [self._inputs.index(i) for _, i, _ in nodes]),
                                    ffi.new("uint8_t[]", [u for _, _, u in nodes]), day_ticks, commissioning_nights),
                "n3_health_start")
 
-    def observe(self, z):
-        """z: sender id -> the node's codes this tick; refused with nothing changed unless one row of its units for
+    def observe(self, z, now=None):
+        """z: sender id -> the node's codes this tick, at `now` (a Now; when None, the tick after the last observed,
+        its place in the day counted from the last night); refused with nothing changed unless one row of its units for
         every node, each within the clamp of z."""
         nodes = self._health.nodes
         if set(z) != set(self._senders) or any(len(z[s]) != nodes[k].units for k, s in enumerate(self._senders)):
             raise ValueError(f"health observes the codes of {self._senders}, each of its units")
         rows = [ffi.from_buffer("int16_t[]", np.ascontiguousarray(z[s], np.int16)) for s in self._senders]
-        _check(lib.n3_health_observe(self._health, ffi.new("const int16_t *[]", rows)), "n3_health_observe")
+        now = now or Now(self._observed, self._day)
+        _check(lib.n3_health_observe(self._health, ffi.new("const int16_t *[]", rows), now.c()), "n3_health_observe")
+        self._observed, self._day = now.tick + 1, now.day + 1
 
     def night(self):
         report = ffi.new("n3_health_report_t *")
         _check(lib.n3_health_night(self._health, self._work, report), "n3_health_night")
+        self._day = 0
         return _health_night(report, self._inputs)
-
-    tick = property(lambda self: self._health.tick)
 
     def _node(self, sender):
         return self._health.nodes[self._senders.index(sender)]

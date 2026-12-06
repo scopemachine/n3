@@ -75,6 +75,13 @@ serial-experiments 03's fold job.
 
 ## Done since the scope was set
 
+**The Rhythm Machine owns a device's time** (6 Dec 2026; decision 59; `NEXT.md`, stage 0.5, part 1). One now a tick
+(the tick, the night, the place in the day, whether the tick before was skipped) for every node, reader and health,
+in C and through the binding; the night comes from it in the device loop and in `n3.runtime.Device`. Skipped ticks
+now reach every part: freshness, uptime and trace ids count them, health neither observes them nor pairs across them,
+and its halves follow the place in the day. The soak app checks trace ids against the device's tick. Every vector set
+and the demo's summary unchanged.
+
 **One demonstration: the demo** (6 Dec 2026). The network simulation is gone (its scenario was a multi-device one;
 what it found is in serial-experiments' handoff, design debts). The demo's viewer now draws the one board as it works:
 the room, the sensors, each node's code and when it speaks, the readers and what they hear, the LEDs against what the

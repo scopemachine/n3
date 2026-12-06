@@ -53,7 +53,7 @@ void golden_restart(const n3_node_t *node, golden_runner_t *r)
 {
     n3_node_start(node, &r->state);
     (void)n3_rhythm_start(&r->rhythm, DEVICE, node->heartbeat_ticks, node->period_tenths, &node->sender_id,
-                          &node->node_type, 1);
+                          &node->node_type, 1, 0);
 }
 
 void golden_feed(golden_runner_t *r, const golden_t *g, int t)
@@ -87,9 +87,10 @@ int golden_tick(const n3_node_t *node, golden_runner_t *r, const golden_t *g, in
     n3_report_t report;
     golden_feed(r, g, t);
     apply_op(node, r, g->ops[t]);
-    (void)n3_rhythm_tick(&r->rhythm);
+    n3_now_t at;
+    (void)n3_rhythm_tick(&r->rhythm, &at);
     const esp_cpu_cycle_count_t started = esp_cpu_get_cycle_count();
-    const int rc = n3_node_step(node, &r->state, r->input, r->messages, r->lengths, r->n_heard, r->scratch,
+    const int rc = n3_node_step(node, &r->state, &at, r->input, r->messages, r->lengths, r->n_heard, r->scratch,
                                 sizeof r->scratch, r->out, sizeof r->out, &written, &report);
     *cycles = (uint32_t)(esp_cpu_get_cycle_count() - started);
     if (written != 0) {

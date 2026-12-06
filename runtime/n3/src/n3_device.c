@@ -193,7 +193,8 @@ static int start_rhythm(n3_device_t *d, const uint8_t *rows, uint8_t n_parts)
             quickest = k;
         }
     }
-    return n3_rhythm_start(&d->rhythm, d->device_id, ticks[quickest], tenths[quickest], ids, types, n_parts);
+    return n3_rhythm_start(&d->rhythm, d->device_id, ticks[quickest], tenths[quickest], ids, types, n_parts,
+                           d->day_ticks);
 }
 
 static int start_health(n3_device_t *d)
@@ -458,7 +459,6 @@ static void run_night(n3_device_t *d, n3_device_report_t *report)
                                   &d->kept->work);
         }
     }
-    d->nights++;
     report->night = 1;
 }
 
@@ -476,7 +476,7 @@ static size_t gather(const n3_device_t *d, uint8_t side, uint8_t first, uint8_t 
     return n;
 }
 
-static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t *readings)
+static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t *readings, const n3_now_t *at)
 {
     const uint8_t now = d->now, before = (uint8_t)(now ^ 1u), beat = (uint8_t)(d->n_nodes + d->n_readers);
     const uint8_t *heard[N3_DEVICE_SLOTS];
@@ -484,11 +484,10 @@ static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t
     size_t lengths[N3_DEVICE_SLOTS], n;
     uint8_t cards[N3_MAX_HOSTED * N3_CARD_BYTES], k;
 
-    (void)n3_rhythm_tick(&d->rhythm);
     for (k = 0; k < d->n_nodes; k++) {
         const uint8_t input = n3_sample(&d->samplers[k], readings[d->node_input[k]]);
         n = gather(d, before, 0, beat, k, heard, lengths, 0);
-        report->node_status[k] = n3_node_step(&d->nodes[k], &d->node_states[k], &input, heard, lengths, n, d->scratch,
+        report->node_status[k] = n3_node_step(&d->nodes[k], &d->node_states[k], at, &input, heard, lengths, n, d->scratch,
                                               sizeof d->scratch, d->sent[now][k], N3_RADIO_FRAME_BYTES,
                                               &d->sent_len[now][k], &report->nodes[k]);
         if (report->node_status[k] != N3_OK) {
@@ -499,13 +498,13 @@ static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t
         codes[k] = d->node_states[k].z;
     }
     if (d->commissioning > 0) {
-        (void)n3_health_observe(&d->health, codes);
+        (void)n3_health_observe(&d->health, codes, at);
     }
     for (k = 0; k < d->n_readers; k++) {
         const uint8_t slot = (uint8_t)(d->n_nodes + k);
         n = d->n_nodes == 0 ? 0 : gather(d, now, 0, (uint8_t)(d->n_nodes - 1), SLOT_NONE, heard, lengths, 0);
         n = gather(d, before, d->n_nodes, beat, slot, heard, lengths, n);
-        report->reader_status[k] = n3_reader_step(&d->readers[k], &d->reader_states[k], heard, lengths, n,
+        report->reader_status[k] = n3_reader_step(&d->readers[k], &d->reader_states[k], at, heard, lengths, n,
                                                     d->sent[now][slot], N3_RADIO_FRAME_BYTES, &d->sent_len[now][slot],
                                                     &report->readers[k]);
         if (report->reader_status[k] != N3_OK) {
@@ -537,6 +536,7 @@ static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t
 int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
 {
     int32_t readings[N3_DEVICE_MAX_NAMES];
+    n3_now_t at;
     int status = usable(device);
     uint8_t k;
 
@@ -552,7 +552,8 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
     report->n_nodes = device->n_nodes;
     report->n_readers = device->n_readers;
     take_presses(device, report);
-    if ((uint64_t)device->ticks >= ((uint64_t)device->nights + 1u) * device->day_ticks) {
+    (void)n3_rhythm_tick(&device->rhythm, &at);
+    if (at.night) {
         run_night(device, report);
     }
     for (k = 0; k < device->n_inputs; k++) {
@@ -561,7 +562,7 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
     for (k = 0; k < device->n_inputs; k++) {
         report->readings[k] = readings[k];
     }
-    step_parts(device, report, readings);
+    step_parts(device, report, readings, &at);
     for (k = 0; k < device->n_outputs; k++) {
         const uint8_t decision = report->readers[device->output_reader[k]].decision;
         report->decisions[k] = decision;
@@ -572,7 +573,6 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
             }
         }
     }
-    device->ticks++;
     device->now ^= 1u;
     return N3_OK;
 }
@@ -692,6 +692,5 @@ int n3_device_missed(n3_device_t *device, uint32_t n)
     if (status != N3_OK) {
         return status;
     }
-    device->ticks += n;
     return n3_rhythm_missed(&device->rhythm, n);
 }

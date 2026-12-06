@@ -6,11 +6,10 @@
 
 #define SILENT_MAX 255
 
-uint16_t n3_counters_tick(n3_counters_t *counters)
+uint16_t n3_counters_at(n3_counters_t *counters, const n3_now_t *now)
 {
-    const uint16_t trace = (uint16_t)(counters->ticks & 0xFFFF);
-    counters->ticks++;
-    return trace;
+    counters->ticks = now->tick + 1u;
+    return (uint16_t)(now->tick & 0xFFFF);
 }
 
 uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted)
@@ -23,7 +22,7 @@ uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted)
 }
 
 int n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t device_id, uint8_t heartbeat_ticks, uint8_t period_tenths,
-                    const uint8_t *ids, const uint8_t *types, size_t count)
+                    const uint8_t *ids, const uint8_t *types, size_t count, uint32_t day_ticks)
 {
     size_t k;
     if (rhythm == NULL || ids == NULL || types == NULL || count == 0 || count > N3_MAX_HOSTED || heartbeat_ticks == 0) {
@@ -38,20 +37,31 @@ int n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t device_id, uint8_t heartbeat_ti
     rhythm->device_id = device_id;
     rhythm->heartbeat_ticks = heartbeat_ticks;
     rhythm->period_tenths = period_tenths;
+    rhythm->day_ticks = day_ticks;
     rhythm->count = (uint8_t)count;
     memcpy(rhythm->ids, ids, count);
     memcpy(rhythm->types, types, count);
     return N3_OK;
 }
 
-uint16_t n3_rhythm_tick(n3_rhythm_t *rhythm)
+int n3_rhythm_tick(n3_rhythm_t *rhythm, n3_now_t *now)
 {
-    if (rhythm == NULL) {
-        return 0;
+    if (rhythm == NULL || now == NULL) {
+        return N3_ERR_ARGUMENT;
     }
+    now->night = rhythm->day_ticks != 0 && rhythm->day >= rhythm->day_ticks;
+    if (now->night) {
+        rhythm->day -= rhythm->day_ticks;
+        rhythm->nights++;
+    }
+    now->tick = rhythm->ticks;
+    now->day = rhythm->day;
+    now->skipped = rhythm->skipped;
     rhythm->trace = (uint16_t)(rhythm->ticks & 0xFFFF);
     rhythm->ticks++;
-    return rhythm->trace;
+    rhythm->day++;
+    rhythm->skipped = 0;
+    return N3_OK;
 }
 
 int n3_rhythm_transmitted(n3_rhythm_t *rhythm, uint8_t sender_id)
@@ -97,6 +107,8 @@ int n3_rhythm_missed(n3_rhythm_t *rhythm, uint32_t n)
     }
     rhythm->ticks += n; /* both wrap, as the tick counter does */
     rhythm->missed += n;
+    rhythm->day += n;
+    rhythm->skipped = 1;
     for (k = 0; k < rhythm->count && k < N3_MAX_HOSTED; k++) {
         rhythm->silent[k] = (uint8_t)(n >= (uint32_t)(SILENT_MAX - rhythm->silent[k]) ? SILENT_MAX : rhythm->silent[k] + n);
         due |= rhythm->silent[k] >= rhythm->heartbeat_ticks;

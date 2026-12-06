@@ -116,12 +116,10 @@ def test_the_loop_is_the_device_the_demo_steps_by_hand():
     loop = wired(device.device_bundle(), room)
     press = loop.feedback("button-1")
     by_hand = Device(device.device_id, [on_runtime(p.parts) for p in device.nodes],
-                     [on_runtime(p.parts) for p in device.readers], device.health)
+                     [on_runtime(p.parts) for p in device.readers], device.health, DAY)
     nights = []
     for t in range(n):
         room.t = t
-        if t and t % DAY == 0:
-            by_hand.night()
         if t % 97 == 96:
             loop.wrong(press)
             by_hand.readers[6].wrong()
@@ -129,6 +127,7 @@ def test_the_loop_is_the_device_the_demo_steps_by_hand():
                                        np.uint8) for p in device.nodes}
         expected, got = by_hand.step(frames), loop.tick()
         assert got.frames == expected.frames and got.decisions == tuple(r.decision for r in expected.readers.values())
+        assert (got.night is None) == (expected.night is None)
         nights.append(got.night is not None)
     assert [t for t, ran in enumerate(nights) if ran] == [DAY, 2 * DAY]
     acted = room.shown["night-light"]

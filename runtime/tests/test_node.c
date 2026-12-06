@@ -62,10 +62,10 @@ static int tick(int phased, const uint8_t *input, const uint8_t *const *messages
 {
     int status;
     if (!phased) {
-        return n3_node_step(&node, &state, input, messages, lengths, n, scratch, scratch_len, out, out_len, written,
+        return n3_node_step(&node, &state, NEXT(&state), input, messages, lengths, n, scratch, scratch_len, out, out_len, written,
                             report);
     }
-    status = n3_node_sense(&node, &state, input, scratch, scratch_len, out, out_len, written, report);
+    status = n3_node_sense(&node, &state, NEXT(&state), input, scratch, scratch_len, out, out_len, written, report);
     if (status == N3_OK) {
         status = n3_node_listen(&node, &state, messages, lengths, n, report);
     }
@@ -99,11 +99,11 @@ static void test_the_node_reproduces_a_golden_stream(const char *root, const cha
     CHECK(load_bundle(root, set, "report.bin", expected_report, sizeof expected_report) == ticks * REPORT);
     n3_node_start(&node, &state);
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, node.heartbeat_ticks, node.period_tenths, &node.sender_id,
-                          &node.node_type, 1) == N3_OK);
-    CHECK(node.scratch_bytes == 0 || n3_node_step(&node, &state, given, messages, lengths, 0, scratch,
+                          &node.node_type, 1, 0) == N3_OK);
+    CHECK(node.scratch_bytes == 0 || n3_node_step(&node, &state, NEXT(&state), given, messages, lengths, 0, scratch,
                                                   node.scratch_bytes - 1, out, sizeof out, &written,
                                                   &report) == N3_ERR_BUFFER);
-    CHECK(n3_node_step(&node, &state, given, messages, lengths, 0, scratch, sizeof scratch, out,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), given, messages, lengths, 0, scratch, sizeof scratch, out,
                        n3_message_size(&node.ports) - 1, &written, &report) == N3_ERR_BUFFER);
     CHECK(state.counters.ticks == 0); /* a refused tick leaves the node as it was */
     for (t = 0; t < ticks; t++) {
@@ -121,7 +121,7 @@ static void test_the_node_reproduces_a_golden_stream(const char *root, const cha
                 lengths[n++] = slot[0];
             }
         }
-        (void)n3_rhythm_tick(&rhythm);
+        (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
         CHECK(tick(phased, given + t * input_bytes, messages, lengths, n, scratch, sizeof scratch, out, sizeof out,
                    &written, &report) == N3_OK);
         device_tick_ends(&rhythm, node.sender_id, report.card, out, sizeof out, &written);
@@ -144,14 +144,14 @@ static void test_a_tick_in_three_calls_is_refused_out_of_order(void)
     n3_node_start(&node, &state);
     CHECK(n3_node_listen(&node, &state, NULL, NULL, 0, &report) == N3_ERR_STATE);
     CHECK(n3_node_finish(&node, &state, &report) == N3_ERR_STATE);
-    CHECK(n3_node_sense(&node, &state, inputs[0], scratch, node.scratch_bytes - 1, out, sizeof out, &written,
+    CHECK(n3_node_sense(&node, &state, NEXT(&state), inputs[0], scratch, node.scratch_bytes - 1, out, sizeof out, &written,
                         &report) == N3_ERR_BUFFER);
     CHECK(n3_node_listen(&node, &state, NULL, NULL, 0, &report) == N3_ERR_STATE);
-    CHECK(n3_node_sense(&node, &state, inputs[0], scratch, sizeof scratch, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(n3_node_sense(&node, &state, NEXT(&state), inputs[0], scratch, sizeof scratch, out, sizeof out, &written, &report) == N3_OK);
     ticks = state.counters.ticks;
-    CHECK(n3_node_sense(&node, &state, inputs[1], scratch, sizeof scratch, out, sizeof out, &written, &report) ==
+    CHECK(n3_node_sense(&node, &state, NEXT(&state), inputs[1], scratch, sizeof scratch, out, sizeof out, &written, &report) ==
           N3_ERR_STATE);
-    CHECK(n3_node_step(&node, &state, inputs[1], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[1], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_STATE);
     CHECK(state.counters.ticks == ticks);
     CHECK(n3_node_listen(&node, &state, NULL, NULL, 1, &report) == N3_ERR_ARGUMENT);
@@ -159,7 +159,7 @@ static void test_a_tick_in_three_calls_is_refused_out_of_order(void)
     CHECK(n3_node_finish(&node, NULL, &report) == N3_ERR_ARGUMENT);
     CHECK(n3_node_finish(&node, &state, &report) == N3_OK);
     CHECK(n3_node_finish(&node, &state, &report) == N3_ERR_STATE);
-    CHECK(n3_node_step(&node, &state, inputs[1], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[1], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_OK);
 }
 
@@ -230,7 +230,10 @@ static void test_the_node_publishes_its_calibration(void)
 static void test_a_senders_counters(void)
 {
     n3_counters_t counters = {65535, 65535, 0};
-    CHECK(n3_counters_tick(&counters) == 65535 && n3_counters_tick(&counters) == 0 && counters.ticks == 65537);
+    n3_now_t at = {65535, 0, 0, 0};
+    CHECK(n3_counters_at(&counters, &at) == 65535);
+    at.tick = 65536;
+    CHECK(n3_counters_at(&counters, &at) == 0 && counters.ticks == 65537);
     CHECK(n3_counters_transmitted(&counters, 1) == 65535 && n3_counters_transmitted(&counters, 0) == 0);
     CHECK(n3_counters_transmitted(&counters, 1) == 1 && counters.sent == 2 && counters.sequence == 2);
 }
@@ -246,9 +249,9 @@ static void test_the_devices_rhythm_machine(void)
     int k, due = 0, beats[2] = {-1, -1}, n_beats = 0;
 
     memset(cards, 7, sizeof cards);
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 1) == N3_OK);
+    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 1, 0) == N3_OK);
     for (k = 0; k < 7; k++) { /* one sender: due after 3 silent ticks; a transmission resets the count */
-        (void)n3_rhythm_tick(&rhythm);
+        (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
         if (k == 3) {
             CHECK(n3_rhythm_transmitted(&rhythm, 1) == N3_OK);
         }
@@ -258,9 +261,9 @@ static void test_the_devices_rhythm_machine(void)
         }
     }
     CHECK(due == 0x11 && written == 27);
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 15, ids, types, 3) == N3_OK);
+    CHECK(n3_rhythm_start(&rhythm, 50, 3, 15, ids, types, 3, 0) == N3_OK);
     for (k = 0; k < 8; k++) { /* sender 1 speaks every tick, 3 twice, 21 never: one heartbeat serves them all */
-        const uint16_t trace = n3_rhythm_tick(&rhythm);
+        const uint16_t trace = (n3_rhythm_tick(&rhythm, &(n3_now_t){0}), rhythm.trace);
         CHECK(n3_rhythm_transmitted(&rhythm, 1) == N3_OK);
         if (k < 2) {
             CHECK(n3_rhythm_transmitted(&rhythm, 3) == N3_OK);
@@ -285,12 +288,12 @@ static void test_the_rhythm_machine_refuses_what_it_cannot_carry(void)
     static const uint8_t ids[14] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}, types[14] = {1};
     static const uint8_t unordered[2] = {3, 1};
     n3_rhythm_t rhythm;
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 14) == N3_ERR_ARGUMENT); /* no frame holds 14 */
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 0) == N3_ERR_ARGUMENT);
-    CHECK(n3_rhythm_start(&rhythm, 50, 0, 20, ids, types, 1) == N3_ERR_ARGUMENT);
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, unordered, types, 2) == N3_ERR_ARGUMENT); /* ascending, no repeats */
-    CHECK(n3_rhythm_start(&rhythm, 2, 3, 20, ids, types, 3) == N3_ERR_ARGUMENT);         /* the device's id is taken */
-    CHECK(n3_rhythm_start(NULL, 50, 3, 20, ids, types, 1) == N3_ERR_ARGUMENT);
+    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 14, 0) == N3_ERR_ARGUMENT); /* no frame holds 14 */
+    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 0, 0) == N3_ERR_ARGUMENT);
+    CHECK(n3_rhythm_start(&rhythm, 50, 0, 20, ids, types, 1, 0) == N3_ERR_ARGUMENT);
+    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, unordered, types, 2, 0) == N3_ERR_ARGUMENT); /* ascending, no repeats */
+    CHECK(n3_rhythm_start(&rhythm, 2, 3, 20, ids, types, 3, 0) == N3_ERR_ARGUMENT);         /* the device's id is taken */
+    CHECK(n3_rhythm_start(NULL, 50, 3, 20, ids, types, 1, 0) == N3_ERR_ARGUMENT);
 }
 
 static void test_a_malformed_heartbeat_is_rejected(void)
@@ -337,7 +340,7 @@ static uint32_t stuck_flags(uint8_t value, uint8_t odd, int ticks)
     frame[0] = odd;
     n3_node_start(&node, &state);
     for (t = 0; t < ticks; t++) {
-        CHECK(n3_node_step(&node, &state, frame, messages, lengths, 0, scratch, sizeof scratch, out, sizeof out,
+        CHECK(n3_node_step(&node, &state, NEXT(&state), frame, messages, lengths, 0, scratch, sizeof scratch, out, sizeof out,
                            &written, &report) == N3_OK);
         flags |= (report.card[11] & N3_FLAG_STUCK) ? (1u << t) : 0;
     }
@@ -360,13 +363,35 @@ static void test_missed_ticks_count_as_silence_and_advance_the_devices_time(void
 {
     static const uint8_t ids[1] = {1}, types[1] = {N3_SENDER_NODE};
     n3_rhythm_t rhythm;
-    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1) == N3_OK);
-    (void)n3_rhythm_tick(&rhythm);
+    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 0) == N3_OK);
+    (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
     CHECK(n3_rhythm_transmitted(&rhythm, 1) == N3_OK);
     CHECK(n3_rhythm_end_tick(&rhythm) == 0);
     CHECK(n3_rhythm_missed(&rhythm, 2) == 0 && rhythm.ticks == 3 && rhythm.missed == 2);
     CHECK(n3_rhythm_missed(&rhythm, 1) == 1 && rhythm.ticks == 4 && rhythm.missed == 3); /* 3 silent: a heartbeat */
     CHECK(n3_rhythm_missed(&rhythm, 0) == N3_ERR_ARGUMENT && n3_rhythm_missed(NULL, 1) == N3_ERR_ARGUMENT);
+}
+
+/* arithmetic.md, 16j: the Rhythm Machine hands every tick its now; a gap is counted, and the night it passed over is
+ * due at the next tick. */
+static void test_the_rhythm_hands_every_tick_its_now(void)
+{
+    static const uint8_t ids[1] = {1}, types[1] = {N3_SENDER_NODE};
+    n3_rhythm_t rhythm;
+    n3_now_t now;
+    uint32_t k;
+    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 4) == N3_OK);
+    for (k = 0; k < 4; k++) {
+        CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == k && now.day == k && !now.night && !now.skipped);
+    }
+    CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == 4 && now.day == 0 && now.night && rhythm.nights == 1);
+    CHECK(n3_rhythm_missed(&rhythm, 5) >= 0);
+    CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == 10 && now.skipped && now.night && now.day == 2);
+    CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == 11 && !now.skipped && !now.night && now.day == 3);
+    CHECK(rhythm.nights == 2 && n3_rhythm_tick(NULL, &now) == N3_ERR_ARGUMENT && n3_rhythm_tick(&rhythm, NULL) == N3_ERR_ARGUMENT);
+
+    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 0) == N3_OK); /* no day: no night */
+    CHECK(n3_rhythm_missed(&rhythm, 100) >= 0 && n3_rhythm_tick(&rhythm, &now) == N3_OK && !now.night && now.tick == 100);
 }
 
 /* --- a graph front that keeps a state (front.md, 6) -------------------------------------------------------------- */
@@ -403,7 +428,7 @@ static int light_tick(const n3_node_t *n, n3_node_state_t *s, uint8_t value, n3_
     static uint8_t scratch[256], out[SLOT];
     size_t written;
     memset(report, 0, sizeof *report);
-    return n3_node_step(n, s, &value, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
+    return n3_node_step(n, s, NEXT(s), &value, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
 }
 
 static void test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass(void)
@@ -466,7 +491,7 @@ static void test_a_nodes_reserved_bytes_are_0(void)
     CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
     n3_node_start(&node, &state);
     for (t = 0; t < 40; t++) {
-        CHECK(n3_node_step(&node, &state, inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+        CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                            &report) == N3_OK);
         zero &= (written == 0 || out[4] == 0) && report.card[2] == 0 && report.card[3] == 0 && report.card[10] == 0;
         zero &= (report.card[11] & 0x18) == 0;
@@ -501,6 +526,7 @@ int main(int argc, char **argv)
     test_a_malformed_heartbeat_is_rejected();
     test_a_bundle_without_a_nodes_parts_is_not_a_node(argv[1]);
     test_missed_ticks_count_as_silence_and_advance_the_devices_time();
+    test_the_rhythm_hands_every_tick_its_now();
     test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone();
     test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass();
     test_a_front_starts_fresh_when_the_node_starts();

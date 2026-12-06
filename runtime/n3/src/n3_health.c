@@ -145,12 +145,12 @@ static void add(const n3_health_t *health, n3_health_node_t *node, n3_health_hal
     }
 }
 
-int n3_health_observe(n3_health_t *health, const int16_t *const *codes)
+int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *now)
 {
     const int status = usable(health);
     uint8_t k;
     uint16_t u;
-    if (status != N3_OK || codes == NULL) {
+    if (status != N3_OK || codes == NULL || now == NULL) {
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }
     for (k = 0; k < health->n_nodes; k++) { /* refused before anything changes */
@@ -163,15 +163,14 @@ int n3_health_observe(n3_health_t *health, const int16_t *const *codes)
             }
         }
     }
-    for (k = 0; k < health->n_nodes && health->has_prev; k++) {
+    for (k = 0; k < health->n_nodes && health->has_prev && !now->skipped; k++) {
         n3_health_node_t *node = &health->nodes[k];
-        add(health, node, &node->half[2u * health->tick < health->day_ticks ? 0 : 1], codes, k);
+        add(health, node, &node->half[(uint64_t)now->day * 2u < health->day_ticks ? 0 : 1], codes, k);
     }
     for (k = 0; k < health->n_nodes; k++) {
         memcpy(health->nodes[k].prev, codes[k], health->nodes[k].units * sizeof(int16_t));
     }
     health->has_prev = 1;
-    health->tick += health->tick < UINT32_MAX;
     return N3_OK;
 }
 
@@ -434,7 +433,6 @@ int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_repor
         memset(node->half, 0, sizeof node->half);
     }
     health->nights += health->nights < UINT32_MAX;
-    health->tick = 0;
     health->has_prev = 0;
     return N3_OK;
 }

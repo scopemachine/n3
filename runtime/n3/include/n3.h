@@ -342,13 +342,22 @@ int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t in
 #define N3_ENTRY_BYTES (2 + N3_CARD_BYTES)
 #define N3_HEARTBEAT_BYTES(n) (N3_HEADER_BYTES + 1 + N3_ENTRY_BYTES * (n)) /* protocol.md, section 5 */
 
-/* A sender's own counts: its ticks (uptime, trace ids), its sequence number, and the messages its card counts. */
+/* A tick's now, from the device's Rhythm Machine (arithmetic.md, 16j): the tick t, the place in the day (after the
+ * night), 1 when the night is due before this tick's parts, 1 when the tick before was skipped. A part on its own is
+ * given one by its caller, t from 0 a tick. */
+typedef struct {
+    uint32_t tick, day;
+    uint8_t night, skipped;
+} n3_now_t;
+
+/* A sender's own counts: the ticks lived (t + 1 of its last tick: uptime), its sequence number, and the messages its
+ * card counts. */
 typedef struct {
     uint32_t ticks;
     uint16_t sequence, sent;
 } n3_counters_t;
 
-uint16_t n3_counters_tick(n3_counters_t *counters);                     /* starts a tick; returns its trace id */
+uint16_t n3_counters_at(n3_counters_t *counters, const n3_now_t *now); /* starts a tick; returns its trace id */
 uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted); /* returns the sequence number to use */
 
 /* A device hosts nodes and readers on one tick. Its pacemaker keeps a silent count per hosted sender and sends one
@@ -358,20 +367,23 @@ uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted); /* retur
  * n3_rhythm_heartbeat with every hosted sender's card. */
 typedef struct {
     uint32_t ticks, missed; /* the device's ticks, skipped ones included; the ticks it skipped */
+    uint32_t day_ticks, day, nights; /* the day's length (0: no day), the place in it, the nights run */
     uint16_t sequence, trace;
+    uint8_t skipped;
     uint8_t device_id, heartbeat_ticks, period_tenths, count;
     uint8_t ids[N3_MAX_HOSTED], types[N3_MAX_HOSTED], silent[N3_MAX_HOSTED], spoke[N3_MAX_HOSTED];
 } n3_rhythm_t;
 
 /* ids: the hosted senders in ascending order, none equal to the device's; types: their sender types. heartbeat_ticks and
- * period_tenths: the device's, from the quickest sender it hosts. N3_ERR_ARGUMENT when any of that does not hold. */
+ * period_tenths: the device's, from the quickest sender it hosts; day_ticks: the day's length, 0 for none.
+ * N3_ERR_ARGUMENT when any of that does not hold. */
 int n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t device_id, uint8_t heartbeat_ticks, uint8_t period_tenths,
-                    const uint8_t *ids, const uint8_t *types, size_t count);
-uint16_t n3_rhythm_tick(n3_rhythm_t *rhythm); /* starts a device tick; returns its trace id */
+                    const uint8_t *ids, const uint8_t *types, size_t count, uint32_t day_ticks);
+int n3_rhythm_tick(n3_rhythm_t *rhythm, n3_now_t *now); /* starts a device tick: its now (16j) */
 int n3_rhythm_transmitted(n3_rhythm_t *rhythm, uint8_t sender_id); /* N3_ERR_MISSING if the device does not host it */
 int n3_rhythm_end_tick(n3_rhythm_t *rhythm); /* 1 when a heartbeat is due, else 0 */
-/* n ticks were skipped (arithmetic.md, section 16d): the device's time, every silent count and the count of missed
- * ticks advance by n; no sender ticks. 1 when a heartbeat is due (send it at the next tick), else 0. */
+/* n ticks were skipped (arithmetic.md, 16d and 16j): t, the place in the day, every silent count and the count of
+ * missed ticks advance by n; no sender ticks. 1 when a heartbeat is due (send it at the next tick), else 0. */
 int n3_rhythm_missed(n3_rhythm_t *rhythm, uint32_t n);
 /* The heartbeat: `cards` holds the hosted senders' cards one after the other (N3_CARD_BYTES each, in the order of
  * n3_rhythm_start). */
@@ -451,7 +463,7 @@ void n3_node_start(const n3_node_t *node, n3_node_state_t *state);
  * are checked). `scratch` holds node->scratch_bytes. A ports message, if the node sends one, is written to `out` (at
  * most n3_message_size bytes) and *written is its length, else 0. A node decides nothing and sends no heartbeat:
  * deciding is a reader's job, keeping time the device's. */
-int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input, const uint8_t *const *heard,
+int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *now, const uint8_t *input, const uint8_t *const *heard,
                  const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
                  size_t out_len, size_t *written, n3_report_t *report);
 
@@ -459,7 +471,7 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
  * 3, and the ports message it sends), n3_node_listen (step 4, on what was heard, which may include its neighbours'
  * messages of this tick), n3_node_finish (step 6: the card in the report). Each, out of that order, is refused with
  * N3_ERR_STATE and changes nothing; so is n3_node_step while a tick is open. */
-int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input, uint8_t *scratch,
+int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *now, const uint8_t *input, uint8_t *scratch,
                   size_t scratch_len, uint8_t *out, size_t out_len, size_t *written, n3_report_t *report);
 int n3_node_listen(const n3_node_t *node, n3_node_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
                    size_t n_heard, n3_report_t *report);
@@ -542,7 +554,7 @@ void n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state);
 
 /* One tick on the messages heard since the last one, its device's nodes' messages of this tick included. A decision
  * message, when one is due, is written to `out` (N3_DECISION_BYTES) and *written is its length, else 0. */
-int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const uint8_t *const *heard,
+int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const n3_now_t *now, const uint8_t *const *heard,
                      const size_t *heard_len, size_t n_heard, uint8_t *out, size_t out_len, size_t *written,
                      n3_reader_report_t *report);
 int n3_reader_mute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
@@ -645,7 +657,7 @@ typedef struct {
 
 /* A device's health between ticks and across nights (about 10 KB a node at the default limits). */
 typedef struct {
-    uint32_t mark, day_ticks, tick, nights, commissioning;
+    uint32_t mark, day_ticks, nights, commissioning;
     uint8_t n_nodes, has_prev;
     n3_health_node_t nodes[N3_MAX_HEALTH_NODES];
 } n3_health_t;
@@ -674,8 +686,9 @@ typedef struct {
  * node of no units or a day under 2 ticks; N3_ERR_UNSUPPORTED beyond the limits above. */
 int n3_health_start(n3_health_t *health, uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs,
                     const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights);
-/* One tick: codes[k], node k's z (its units); N3_ERR_ARGUMENT, with nothing changed, for a code beyond ±511. */
-int n3_health_observe(n3_health_t *health, const int16_t *const *codes);
+/* One tick: codes[k], node k's z (its units), at `now` (its place in the day, whether the tick before was skipped);
+ * N3_ERR_ARGUMENT, with nothing changed, for a code beyond ±511. */
+int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *now);
 /* The night: scores, flags, mutes and reinstates; the next day starts. The device then mutes and unmutes the senders
  * flagged N3_HEALTH_MUTED_TONIGHT and N3_HEALTH_UNMUTED_TONIGHT in its readers, and refits its natural readers. */
 int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_report_t *report);
@@ -732,7 +745,7 @@ typedef struct {
 typedef struct {
     uint32_t mark;
     uint8_t device_id, n_nodes, n_readers, n_inputs, n_outputs, n_feedback, commissioning, now;
-    uint32_t tick_us, day_ticks, ticks, nights;
+    uint32_t tick_us, day_ticks;
     const uint8_t *names; /* the DEVICE section's inputs, outputs and feedback entries, in the bundle */
     n3_node_t nodes[N3_DEVICE_MAX_NODES];
     n3_node_state_t node_states[N3_DEVICE_MAX_NODES];

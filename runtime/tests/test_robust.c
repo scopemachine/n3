@@ -72,7 +72,7 @@ static int step(const uint8_t *input, const uint8_t *const *messages, const size
 {
     n3_report_t report;
     size_t written = 0;
-    return n3_node_step(&node, &state, input, messages, lengths, n, scratch, sizeof scratch, out, sizeof out, &written,
+    return n3_node_step(&node, &state, NEXT(&state), input, messages, lengths, n, scratch, sizeof scratch, out, sizeof out, &written,
                         &report);
 }
 
@@ -92,21 +92,21 @@ static void test_null_arguments_are_refused_not_followed(void)
     n3_node_start(&node, NULL); /* nothing to start: no crash */
     n3_node_start(NULL, &state);
     n3_node_start(&node, &state);
-    CHECK(n3_node_step(NULL, &state, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(NULL, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, NULL, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, NULL, &(n3_now_t){0}, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, NULL, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), NULL, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, inputs[0], NULL, NULL, 1, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 1, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT); /* one message announced, none given */
-    CHECK(n3_node_step(&node, &state, inputs[0], NULL, NULL, 0, NULL, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, NULL, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, NULL, sizeof out, &written,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, NULL, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, NULL,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, NULL,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        NULL) == N3_ERR_ARGUMENT);
     CHECK(state.counters.ticks == 0); /* every refusal left the node as it was */
     CHECK(step(inputs[0], messages, lengths, 1) == N3_OK); /* a NULL message in the list is skipped */
@@ -127,11 +127,11 @@ static void test_a_state_that_was_never_started_is_refused(void)
     size_t written = 0;
     memset(&blank, 0, sizeof blank);
     CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
-    CHECK(n3_node_step(&node, &blank, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, &blank, NEXT(&blank), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_STATE);
     CHECK(n3_node_mute(&node, &blank, 2) == N3_ERR_STATE);
     n3_node_start(&node, &blank);
-    CHECK(n3_node_step(&node, &blank, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, &blank, NEXT(&blank), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_OK);
 }
 
@@ -196,7 +196,7 @@ static int reader_step(const uint8_t *const *messages, const size_t *lengths, si
 {
     n3_reader_report_t report;
     size_t written = 0;
-    return n3_reader_step(&reader, &reader_state, messages, lengths, n, out, sizeof out, &written, &report);
+    return n3_reader_step(&reader, &reader_state, NEXT(&reader_state), messages, lengths, n, out, sizeof out, &written, &report);
 }
 
 /* A forged front: its blob changed and its digest recomputed, as anyone can, so the plug-in's own parser and kernels

@@ -177,7 +177,7 @@ static void test_the_wiring_and_what_the_device_refuses(void)
     now_tick = 0;
     CHECK(n3_device_tick(&device, NULL) == N3_ERR_ARGUMENT);
     CHECK(n3_device_tick(&device, &tick) == N3_OK);       /* outputs need no action wired */
-    CHECK(n3_device_missed(&device, 5) >= 0 && device.ticks == 6);
+    CHECK(n3_device_missed(&device, 5) >= 0 && device.rhythm.ticks == 6);
     CHECK(n3_device_missed(NULL, 5) == N3_ERR_ARGUMENT);
 }
 
@@ -307,7 +307,10 @@ static void test_a_sampler_clamps_its_readings(void)
 static void test_a_senders_counters_wrap_and_count_its_transmissions(void)
 {
     n3_counters_t counters = {65535u, 65535u, 0u};
-    CHECK(n3_counters_tick(&counters) == 65535u && n3_counters_tick(&counters) == 0u && counters.ticks == 65537u);
+    n3_now_t at = {65535u, 0u, 0u, 0u};
+    CHECK(n3_counters_at(&counters, &at) == 65535u);
+    at.tick = 65536u;
+    CHECK(n3_counters_at(&counters, &at) == 0u && counters.ticks == 65537u);
     CHECK(n3_counters_transmitted(&counters, 1) == 65535u);
     CHECK(n3_counters_transmitted(&counters, 0) == 0u);
     CHECK(n3_counters_transmitted(&counters, 1) == 1u);

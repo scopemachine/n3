@@ -449,7 +449,7 @@ static uint8_t is_active(const n3_reader_t *reader, const n3_reader_state_t *sta
     return 1;
 }
 
-int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const uint8_t *const *heard,
+int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const n3_now_t *now, const uint8_t *const *heard,
                      const size_t *heard_len, size_t n_heard, uint8_t *out, size_t out_len, size_t *written,
                      n3_reader_report_t *report)
 {
@@ -460,14 +460,14 @@ int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const ui
     if (status != N3_OK && reader != NULL && state != NULL) {
         return status;
     }
-    if (status != N3_OK || out == NULL || written == NULL || report == NULL ||
+    if (status != N3_OK || now == NULL || out == NULL || written == NULL || report == NULL ||
         (n_heard != 0 && (heard == NULL || heard_len == NULL))) {
         return N3_ERR_ARGUMENT;
     }
     if (out_len < N3_DECISION_BYTES) {
         return N3_ERR_BUFFER;
     }
-    trace = n3_counters_tick(&state->counters);
+    trace = n3_counters_at(&state->counters, now);
     hear(reader, state, heard, heard_len, n_heard);
     decide(reader, state);
     active = is_active(reader, state);

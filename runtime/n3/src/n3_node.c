@@ -657,7 +657,7 @@ static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trac
     return n3_message_build(&node->ports, &header, state->codes, out, out_len, written);
 }
 
-int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input, uint8_t *scratch,
+int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *now, const uint8_t *input, uint8_t *scratch,
                   size_t scratch_len, uint8_t *out, size_t out_len, size_t *written, n3_report_t *report)
 {
     const n3_front_t *front = node != NULL ? &node->front : NULL;
@@ -670,7 +670,8 @@ int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const uint8_t *
     if (status != N3_OK && node != NULL && state != NULL) {
         return status;
     }
-    if (status != N3_OK || input == NULL || scratch == NULL || out == NULL || written == NULL || report == NULL) {
+    if (status != N3_OK || now == NULL || input == NULL || scratch == NULL || out == NULL || written == NULL ||
+        report == NULL) {
         return N3_ERR_ARGUMENT;
     }
     if (state->in_tick) {
@@ -688,7 +689,7 @@ int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const uint8_t *
         return status;
     }
     memcpy(state->front_state, scratch, front->declared.state_bytes);
-    trace = n3_counters_tick(&state->counters);
+    trace = n3_counters_at(&state->counters, now);
     check_input(node, state, input);
     for (j = 0; j < node->units; j++) {
         state->z[j] = (int16_t)n3_standardise(state->codes[j], node->gain[j], node->offset[j]);
@@ -740,7 +741,8 @@ int n3_node_finish(const n3_node_t *node, n3_node_state_t *state, n3_report_t *r
     return N3_OK;
 }
 
-int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input, const uint8_t *const *heard,
+int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *now, const uint8_t *input,
+                 const uint8_t *const *heard,
                  const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
                  size_t out_len, size_t *written, n3_report_t *report)
 {
@@ -754,7 +756,7 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const uint8_t *i
             return N3_ERR_ARGUMENT; /* refused before the tick opens */
         }
     }
-    status = n3_node_sense(node, state, input, scratch, scratch_len, out, out_len, written, report);
+    status = n3_node_sense(node, state, now, input, scratch, scratch_len, out, out_len, written, report);
     if (status != N3_OK && (state == NULL || !state->in_tick)) {
         return status; /* refused before the front ran: nothing changed */
     }

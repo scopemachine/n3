@@ -394,9 +394,8 @@ First measurement (ESP32-S3 at 240 MHz, portable kernels, the conv node of `node
 
 **Missed ticks (firm real time).** A tick that cannot start by its deadline is skipped, not queued: a late result is
 worth nothing, and a queue would make every later tick late too. The device tells its Rhythm Machine how many ticks
-it skipped (`missed`): the tick counter advances by that many (trace ids keep counting the device's time), every
-silent count too (so heartbeats stay on time and listeners do not suspect the device), and so does the device's
-count of missed ticks. No sender ticks in a skipped tick. When a heartbeat becomes due this way, the device sends
+it skipped (`missed`): the device's time advances by that many (16j), and every silent count too (so heartbeats stay
+on time and listeners do not suspect the device). No sender ticks in a skipped tick. When a heartbeat becomes due this way, the device sends
 it at its next tick. The count of missed ticks is to go on the wire with the format of the security step; until
 then it is local (logs, the recorder). A watchdog that resets a hung device belongs to the device, not to this spec.
 
@@ -583,8 +582,9 @@ are the two nodes of other inputs with the lowest sender ids on the device (fewe
 **others** are its mates and relations, their codes concatenated in sender-id order: K units, at most 64.
 
 **The day and its halves.** The day runs from one night to the next; it is D ticks long, a deployment's day (86,400 s)
-over its tick unless set otherwise. A tick of the day is in the **fit** half while fewer than D / 2 ticks of the day
-have passed, and in the **score** half after. The day's first tick has no previous code and is not counted.
+over its tick unless set otherwise. A tick is in the **fit** half while its place in the day (16j) is below D / 2,
+and in the **score** half after. A tick whose previous tick was skipped, and the device's first, have no previous
+code and are not counted; skipped ticks are not observed, and the day still ends at D.
 
 **Running sums**, per node and half (int64; n at most 2^24 a half): the count n; for its own code y (U units) the sums
 Σ y and Σ ‖y‖²; for the previous tick's own code p: Σ p, Σ p p^T and Σ p y^T; for the others' codes o: Σ o, Σ o o^T
@@ -658,8 +658,8 @@ table's range: `table[min(max(reading, low), low + n − 1) − low]`.
    presses (16e and 16f's reset); for one source, the forget first, then the reset, then the press. Which gesture
    asks for which is the firmware's. The tick's report says, per feedback source, which presses were taken and which
    changed the readout (a correction that was a mistake), and which forgets and resets were taken.
-2. **The night,** once t has reached (nights run + 1) × the day, so a night that skipped ticks passed over runs at
-   the next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
+2. **The night,** when the tick's now says it is due (16j), so a night that skipped ticks passed over runs at the
+   next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
    those senders, then every natural reader's nightly refit (16f).
 3. **The parts,** as 16c: the Rhythm Machine's tick; every input read once; every node, in ascending sender id, on its
    sampled reading; health observes each node's code (16g); every reader on what the device sent the tick before
@@ -690,6 +690,39 @@ the bundle it was opened from and the length these give; otherwise it refuses th
 flashed with a new bundle starts from that bundle. A natural reader's statistics are not in them: they are the kept
 bytes the caller places already (decision 36). When to save is the firmware's: after a press, a forget or a reset is
 enough, a few writes a day.
+
+## 16j. The device's time
+
+The Rhythm Machine owns a device's logical time; no other part keeps a clock. The pacemaker in the port says when a
+tick happens in real time (decision 22); the Rhythm Machine says what it is. It keeps the tick counter t (from 0,
+skipped ticks included, wrapping at 2^32), the count of ticks skipped, the **place in the day** (from 0) with the
+day's length D (none on a device without a day), and the nights run.
+
+**A tick's now.** At each tick the Rhythm Machine hands every part one now, before anything runs:
+
+- **the tick**: t;
+- **the night**: due when the place in the day has reached D; the place then goes back by D and the nights run go up
+  by one (a gap longer than a day gives one night a tick until the place is back below D);
+- **the day**: the tick's place in the day, after the night;
+- **whether the tick before was skipped**.
+
+After the tick, t and the place advance by one. **Skipped ticks** (16d) advance t and the place by their number, and
+the count skipped.
+
+**The parts read the now.** A node's and a reader's tick (16, 16b) take t from it: the trace id is t mod 65536, the
+card's uptime t + 1, and a sender heard at tick t is fresh while the tick is at most t + 2 × heartbeat ticks.
+Health (16g) takes the place in the day for the halves and whether the tick before was skipped. What a skipped tick
+means is each rule's:
+
+| Rule | Skipped ticks |
+| --- | --- |
+| freshness (16, 16b), uptime, trace ids | the time passed: they count |
+| silent counts and heartbeats (16c) | they count, so a heartbeat due in the gap goes at the next tick |
+| health's day (16g) | they did not happen: not observed, and the tick after them pairs with nothing; the day still ends at D |
+| a node's stuck count (12b), alarm windows (12) | they did not happen: the counts are of ticks run |
+
+A node or reader on its own (a vector, a test) is given t by its caller, from 0 a tick. With no skipped tick, every
+part's counts are the same as when each kept its own.
 
 ## 17. Not yet specified
 

@@ -87,7 +87,7 @@ def build_device(recording, with_health):
     (built,) = build_project(DEPLOYMENT, recordings={s: recording[:, k] for k, s in enumerate(SENSORS)}, day_ticks=DAY)
     bundles = built.bundles()
     device = Device(built.device_id, [Node(bundles[p.name]) for p in built.nodes],
-                    [Reader(bundles[p.name]) for p in built.readers], built.health if with_health else None)
+                    [Reader(bundles[p.name]) for p in built.readers], built.health if with_health else None, DAY)
     return device, built.nodes
 
 
@@ -108,12 +108,12 @@ def live(with_health, seed=1, fault="dark"):
     codes, sent = {p.sender_id: [] for p in nodes}, {p.sender_id: [] for p in nodes}
     streak, today = [0] * len(OUTPUTS), [0] * len(OUTPUTS)
     for t in range(len(level)):
-        if t and t % DAY == 0:
-            nights.append(night(device, t // DAY - 1))
-            today = [0] * len(OUTPUTS)
         frames = {p.sender_id: np.full((1, 1), p.parts.sampler.sample(readings[t, SENSORS.index(p.input)]), np.uint8)
                   for p in nodes}
         tick = device.step(frames)
+        if tick.night:
+            nights.append(night(tick.night.health, t // DAY - 1))
+            today = [0] * len(OUTPUTS)
         for s in codes:
             if tick.nodes[s].sent != SENT_NOTHING:
                 sent[s].append(t)
@@ -128,14 +128,13 @@ def live(with_health, seed=1, fault="dark"):
                 if reader.wrong():
                     today[k] += 1
                     pressed.append((t, k))
-    nights.append(night(device, DAYS - 1))
+    nights.append(night(device.step(frames).night.health, DAYS - 1))     # the last night, at the next dawn
     return {"health": with_health, "fault": fault, "level": level, "readings": readings, "lamp": lamp, "wish": wish,
             "decided": decided, "pressed": pressed, "nights": nights, "dead": dead, "codes": codes, "sent": sent,
             "nodes": [{"sender": p.sender_id, "input": p.input, "bank": p.name.rsplit("-", 1)[1]} for p in nodes]}
 
 
-def night(device, day):
-    report = device.night()
+def night(report, day):
     if report is None:
         return {"day": day, "nodes": [], "named": [], "muted": [], "unmuted": []}
     return {"day": day, "named": list(report.named), "muted": list(report.muted), "unmuted": list(report.unmuted),

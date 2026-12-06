@@ -88,8 +88,8 @@ static void test_the_reader_reproduces_a_golden_stream(const char *root, const c
     n3_reader_start(&reader, &state);
     n3_natural_start(&reader, &natural);
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, reader.heartbeat_ticks, reader.period_tenths,
-                          &reader.sender_id, &sender_type, 1) == N3_OK);
-    CHECK(n3_reader_step(&reader, &state, messages, lengths, 0, out, 20, &written, &report) == N3_ERR_BUFFER);
+                          &reader.sender_id, &sender_type, 1, 0) == N3_OK);
+    CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, 0, out, 20, &written, &report) == N3_ERR_BUFFER);
     CHECK(state.counters.ticks == 0); /* a refused tick leaves the reader as it was */
     for (t = 0; t < ticks; t++) {
         apply_op(ops[t], muted);
@@ -100,8 +100,8 @@ static void test_the_reader_reproduces_a_golden_stream(const char *root, const c
                 lengths[n++] = slot[0];
             }
         }
-        (void)n3_rhythm_tick(&rhythm);
-        CHECK(n3_reader_step(&reader, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+        (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
+        CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
         if (written != 0) {
             CHECK(n3_rhythm_transmitted(&rhythm, reader.sender_id) == N3_OK);
         }
@@ -136,16 +136,16 @@ static void test_a_reader_refuses_misuse(const char *root)
     CHECK(n3_reader_open(&other, (const uint8_t *)words, len) == N3_ERR_MISSING);
     CHECK(n3_reader_open(&other, bundle, bundle_len) == N3_OK);
     memset(&blank, 0, sizeof blank);
-    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 0, out, sizeof out, &written, &report) == N3_ERR_STATE);
+    CHECK(n3_reader_step(&other, &blank, NEXT(&blank), NULL, NULL, 0, out, sizeof out, &written, &report) == N3_ERR_STATE);
     CHECK(n3_reader_mute(&other, &blank, 2) == N3_ERR_STATE);
     n3_reader_start(&other, &blank);
-    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 1, out, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 0, NULL, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 0, out, sizeof out, NULL, &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_reader_step(&other, &blank, NULL, NULL, 0, out, sizeof out, &written, NULL) == N3_ERR_ARGUMENT);
-    CHECK(n3_reader_step(NULL, &blank, NULL, NULL, 0, out, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(&other, &blank, NEXT(&blank), NULL, NULL, 1, out, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(&other, &blank, NEXT(&blank), NULL, NULL, 0, NULL, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(&other, &blank, NEXT(&blank), NULL, NULL, 0, out, sizeof out, NULL, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(&other, &blank, NEXT(&blank), NULL, NULL, 0, out, sizeof out, &written, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_reader_step(NULL, &blank, NEXT(&blank), NULL, NULL, 0, out, sizeof out, &written, &report) == N3_ERR_ARGUMENT);
     CHECK(blank.counters.ticks == 0);
-    CHECK(n3_reader_step(&other, &blank, none, lengths, 1, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(n3_reader_step(&other, &blank, NEXT(&blank), none, lengths, 1, out, sizeof out, &written, &report) == N3_OK);
     CHECK(report.decision == N3_NO_DECISION && report.used == 0 && written == 0); /* nobody heard: nothing to say */
     CHECK(n3_reader_unmute(NULL, &blank, 2) == N3_ERR_ARGUMENT);
     n3_reader_card(&other, NULL, card);
@@ -183,7 +183,7 @@ static void test_a_reader_learns_only_from_its_mistakes(const char *root)
             lengths[n++] = first[s * SLOT];
         }
     }
-    CHECK(n3_reader_step(&reader, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
     CHECK(report.decision == 0); /* the empty readout reads its first class */
     before = state;
     CHECK(n3_reader_correct(&reader, &state, 2) == N3_ERR_ARGUMENT);
@@ -272,7 +272,7 @@ static void test_a_reset_scales_the_past_to_one_day_of_presses(const char *root)
             lengths[n++] = first[s * SLOT];
         }
     }
-    CHECK(n3_reader_step(&reader, &state, messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
     CHECK(n3_reader_wrong(&reader, &state) == 1); /* the readout has moved from even */
     before = state;
     CHECK(n3_reader_reset(&reader, &state, 2) == 1);

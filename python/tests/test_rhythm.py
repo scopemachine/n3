@@ -82,7 +82,7 @@ def test_one_heartbeat_serves_every_hosted_sender_when_any_of_them_falls_silent(
     rm = RhythmMachine(DEVICE, 3, 20, hosted={3: SENDER_NODE, 1: SENDER_NODE, 21: SENDER_READER})
     beats = []
     for k in range(8):
-        trace = rm.tick()
+        trace = rm.tick().tick & 0xFFFF
         rm.transmitted(1)                                               # sender 1 speaks every tick
         if k < 2:
             rm.transmitted(3)
@@ -123,6 +123,15 @@ def test_the_rhythm_machine_refuses_what_it_does_not_host_or_cannot_carry():
 def test_the_change_threshold_is_theta_in_summed_squares():
     assert change_threshold(0.85, 252) == int(0.85 ** 2 * 252 * 4096 + 0.5)
     assert squared_change([64, -64, 0], [0, 0, 0]) == 8192      # one standard deviation on two of three units
+
+
+def test_the_rhythm_hands_every_tick_its_now():
+    rhythm = RhythmMachine(40, 3, 20, {1: SENDER_NODE}, day_ticks=4)
+    nows = [rhythm.tick() for _ in range(5)]
+    assert [(n.tick, n.day, n.night, n.skipped) for n in nows] == [(k, k, 0, 0) for k in range(4)] + [(4, 0, 1, 0)]
+    rhythm.missed(5)
+    assert (lambda n: (n.tick, n.day, n.night, n.skipped))(rhythm.tick()) == (10, 2, 1, 1)
+    assert rhythm.nights == 2
 
 
 def test_missed_ticks_count_as_silence_and_advance_the_devices_time():

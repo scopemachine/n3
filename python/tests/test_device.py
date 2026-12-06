@@ -82,6 +82,14 @@ def test_the_device_beats_at_the_quickest_rhythm_it_hosts():
     assert [(e.sender_id, e.sender_type, e.card[12]) for e in entries] == [(SENDER, SENDER_NODE, 7), (21, SENDER_READER, 7)]
 
 
+def test_skipped_ticks_reach_every_part_as_the_devices_time():
+    device, scene = Device(DEVICE, nodes=[on_runtime(demo()[0])]), smooth_images(1, seed=87)[0]
+    device.step({SENDER: scene})
+    device.missed(30)
+    tick = device.step({SENDER: scene})
+    assert NodeCard.unpack(tick.nodes[SENDER].card).uptime == device.ticks == 32
+
+
 def test_a_calibration_update_counts_as_its_node_speaking():
     device, scene = Device(DEVICE, nodes=[on_runtime(demo()[0])]), smooth_images(1, seed=86)[0]
     beats = []
@@ -131,21 +139,21 @@ def light_device(day_ticks, commissioning_nights=1):
 
 def live_day(device, reader, day, ticks, dead=()):
     """One day of both sensors (the right one 20 ticks behind); the LED on when the left is dim, a press on every
-    seventh tick the reader is wrong. A dead sensor reads one value."""
-    left, right = light(ticks, seed=day), light(ticks + 20, seed=100 + day)[20:]
+    seventh tick the reader is wrong. A dead sensor reads one value. The nights that ran, health's reports."""
+    left, right, nights = light(ticks, seed=day), light(ticks + 20, seed=100 + day)[20:], []
     for t in range(ticks):
         frames = {"left": left[t], "right": np.full((1, 1), 120, np.uint8) if "right" in dead else right[t]}
-        device.step({s: frames["left" if s in LEFT else "right"] for s in LEFT + RIGHT})
+        tick = device.step({s: frames["left" if s in LEFT else "right"] for s in LEFT + RIGHT})
+        nights += [tick.night.health] if tick.night else []
         if reader.decision not in (NO_DECISION, int(left[t, 0, 0] < 120)) and t % 7 == 0:
             reader.wrong()
+    return nights
 
 
 def test_at_night_a_device_names_a_dead_sensor_mutes_its_nodes_in_its_readers_and_refits_them():
     device, reader = light_device(600)
-    reports = []
-    for day in range(3):
-        live_day(device, reader, day, 600, dead=("right",) if day == 2 else ())
-        reports.append(device.night())
+    reports = [r for day in range(3) for r in live_day(device, reader, day, 600, dead=("right",) if day == 2 else ())]
+    reports += live_day(device, reader, 3, 1)                                 # the third night, at the next dawn
     assert [r.named for r in reports] == [[], [], ["right"]] and reports[2].muted == list(RIGHT)
     assert reader.muted == set(RIGHT)
     right = slice(reader.readout.weights.shape[0] // 2, None)
@@ -155,9 +163,17 @@ def test_at_night_a_device_names_a_dead_sensor_mutes_its_nodes_in_its_readers_an
 def test_without_health_the_night_refits_the_natural_readers_alone():
     device, reader = light_device(600)
     device.health = None
-    live_day(device, reader, 0, 300)
+    live_day(device, reader, 0, 600)
     before = reader.readout.weights.copy()
-    assert device.night() is None and np.array_equal(reader.readout.weights, before)
+    tick = device.step({s: light(1)[0] for s in LEFT + RIGHT})
+    assert tick.night.health is None and np.array_equal(reader.readout.weights, before)
+
+
+def test_the_night_comes_from_the_devices_time_skipped_ticks_included():
+    device, reader = light_device(600)
+    live_day(device, reader, 0, 590)
+    device.missed(10)
+    assert len(live_day(device, reader, 1, 1)) == 1 and device.rhythm.nights == 1 and device.ticks == 601
 
 
 def test_health_settings_name_an_input_for_each_node_and_nothing_else():

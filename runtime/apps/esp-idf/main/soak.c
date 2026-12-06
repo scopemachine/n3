@@ -107,23 +107,23 @@ static void long_task(void *arg)
         const int t = (int)(k % GOLDEN_TICKS);
         n3_pacemaker_begin(&pm);
         N3_OWNED(&long_owner);
-        const uint32_t before = r->state.counters.ticks;
         golden_feed(r, &golden, t);
-        (void)n3_rhythm_tick(&r->rhythm);
+        n3_now_t at;
+        (void)n3_rhythm_tick(&r->rhythm, &at);
         written = 0;
-        if (n3_node_step(&node, &r->state, r->input, r->messages, r->lengths, r->n_heard, r->scratch,
+        if (n3_node_step(&node, &r->state, &at, r->input, r->messages, r->lengths, r->n_heard, r->scratch,
                          sizeof r->scratch, r->out, sizeof r->out, &written, &report) != N3_OK) {
             long_stats.errors++;
             report_error("long-lived node refused a tick", long_stats.passes, t);
         } else if (written != 0) {
             const uint16_t trace = (uint16_t)(r->out[6] | (r->out[7] << 8));
-            if (trace != (uint16_t)(before & 0xFFFF)) {
+            if (trace != (uint16_t)(at.tick & 0xFFFF)) {
                 long_stats.errors++;
-                report_error("long-lived node's trace id is not its tick count", long_stats.passes, t);
+                report_error("long-lived node's trace id is not the device's tick", long_stats.passes, t);
             }
             (void)n3_rhythm_transmitted(&r->rhythm, node.sender_id);
         }
-        if ((before & 0xFFFF) == 0xFFFF) {
+        if ((at.tick & 0xFFFF) == 0xFFFF) {
             long_stats.wraps++;
         }
         if (n3_rhythm_end_tick(&r->rhythm) == 1) {

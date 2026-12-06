@@ -161,4 +161,4 @@ def test_codes_beyond_their_clamp_or_for_too_few_nodes_are_refused_with_nothing_
                 {**good, 12: np.zeros(3, np.int64)}):
         with pytest.raises(ValueError):
             health.observe(bad)
-    assert health.tick == 1
+    assert health._observed == 1 and health._health.has_prev == 1

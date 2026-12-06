@@ -93,4 +93,7 @@ static inline int report(const char *name)
     return n3_failures == 0 ? 0 : 1;
 }
 
+/* The now of a part ticking on its own (arithmetic.md, 16j): the tick after its last. */
+#define NEXT(state) (&(n3_now_t){(state)->counters.ticks, 0u, 0u, 0u})
+
 #endif /* N3_TEST_CHECK_H */

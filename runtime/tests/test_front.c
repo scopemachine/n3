@@ -263,7 +263,7 @@ static int tick(int t)
     uint8_t out[N3_RADIO_FRAME_BYTES];
     n3_report_t report;
     size_t written;
-    return n3_node_step(&node, &state, inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    return n3_node_step(&node, &state, NEXT(&state), inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                         &report);
 }
 
@@ -286,7 +286,7 @@ static void test_a_node_sends_the_port_ids_its_front_declares(void)
     rename_ports(3, 254);
     CHECK(n3_node_open(&node, copy, bundle_len, &offered) == N3_OK);
     n3_node_start(&node, &state);
-    CHECK(n3_node_step(&node, &state, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_OK);
     CHECK(report.sent == N3_KIND_PORTS && written == 138 && out[8] == 3 && out[118] == 254); /* each port's section */
     rename_ports(3, 255);

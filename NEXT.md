@@ -84,6 +84,12 @@ Spec first: a section on the device's time, a decision, and a vector set that li
 restart. With no missed tick and no restart every vector stays the same bit for bit; with them the change is meant,
 and said so in the commit and the roadmap.
 
+**Part 1 done** (6 Dec 2026; decision 59; `arithmetic.md` 16j): the Rhythm Machine owns t, the place in the day and
+the nights, and hands every node, reader and health one now a tick; skipped ticks reach each part as its rule says.
+Every vector and the demo's summary are unchanged. **Left (part 2):** a restart keeps the place in the day and
+health's nights, commissioning and baseline; a night aligned to a real clock; the vector set with skipped ticks and a
+restart.
+
 ## Stage 1: outputs that act
 
 The largest gap, where the evidence is strongest: decisions 39 and 40 stand on layer 05 (`route`, `reroute`,

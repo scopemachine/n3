@@ -459,3 +459,10 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     (34); kept beside them, heads and canaries were a second way to decide and a guard for what cannot happen,
     carried by every reader of the code. The guard comes with growth, its canaries recording codes
     (`docs/architecture.md`, 7.3).
+
+59. **The Rhythm Machine owns a device's time** (6 Dec 2026; `NEXT.md`, stage 0.5). Every part read its own clock:
+    the device and the Rhythm Machine counted skipped ticks, health and the nodes and readers did not, so health's day
+    shrank, freshness stopped in a gap and trace ids drifted. Now the Rhythm Machine hands each part one now a tick (the
+    tick, the night, the place in the day, whether the tick before was skipped), and each rule says what a skipped tick
+    means for it (`arithmetic.md`, 16j). Refines 21 and 22: the pacemaker still says when, the night still comes D ticks
+    after the last. Restarts keep the place in the day in the stage's second part.

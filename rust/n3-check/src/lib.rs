@@ -39,7 +39,10 @@ pub fn plugin_case(
     mut now: impl FnMut() -> u32,
 ) -> Result<Timing, Failure> {
     let (input_bytes, unit_bytes) = (front.input_bytes(), 4 * front.units());
-    if input_bytes == 0 || inputs.len() % input_bytes != 0 || units.len() != inputs.len() / input_bytes * unit_bytes {
+    if input_bytes == 0
+        || !inputs.len().is_multiple_of(input_bytes)
+        || units.len() != inputs.len() / input_bytes * unit_bytes
+    {
         return Err(Failure::Shape);
     }
     let mut run = Run::new(front, room).map_err(Failure::Open)?;
@@ -51,7 +54,7 @@ pub fn plugin_case(
         timing.worst = timing.worst.max(took);
         timing.total += u64::from(took);
         let got = result.map_err(|error| Failure::Run { step, error })?;
-        if !expected.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).eq(got.iter().copied()) {
+        if !expected.as_chunks::<4>().0.iter().map(|&b| i32::from_le_bytes(b)).eq(got.iter().copied()) {
             return Err(Failure::Differ { step });
         }
     }

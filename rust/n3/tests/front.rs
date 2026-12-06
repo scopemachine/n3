@@ -73,7 +73,7 @@ fn a_run_gives_the_vectors_units_from_a_fresh_state() {
     let mut room = Room::new();
     let mut run = Run::new(&front, &mut room).unwrap();
     for (input, want) in inputs.chunks_exact(front.input_bytes()).zip(expected.chunks_exact(4 * front.units())) {
-        let want: Vec<i32> = want.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
+        let want: Vec<i32> = want.as_chunks::<4>().0.iter().map(|&b| i32::from_le_bytes(b)).collect();
         assert_eq!(run.step(input).unwrap(), &want[..]);
     }
 }

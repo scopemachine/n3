@@ -7,7 +7,7 @@ pub struct Bundle<'a>(&'a [u8]);
 impl<'a> Bundle<'a> {
     /// `Error::Unsupported` for bytes that are not 4-byte aligned, as the runtime refuses them.
     pub fn new(bytes: &'a [u8]) -> Result<Self> {
-        if bytes.as_ptr() as usize % 4 != 0 {
+        if !(bytes.as_ptr() as usize).is_multiple_of(4) {
             return Err(Error::Unsupported);
         }
         Ok(Self(bytes))

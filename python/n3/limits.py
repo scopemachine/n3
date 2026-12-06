@@ -37,7 +37,7 @@ class Limits:
     def header(self, device):
         guard = "N3_LIMITS_" + "".join(c if c.isalnum() else "_" for c in device.upper()) + "_H"
         lines = [f"/* {device}: n3's limits for its bundle, written by n3 build (deployment.md, \"A device's limits\").",
-                 f" * A firmware compiles n3 with it: -DN3_LIMITS='\"{device}.limits.h\"'. */",
+                 f" * A firmware compiles n3 with it, named by its absolute path: -DN3_LIMITS=<path>. */",
                  f"#ifndef {guard}", f"#define {guard}"]
         lines += [f"#define {name} {max(1, value)}" for name, value in self.defines().items()]
         return "\n".join(lines + [f"#endif /* {guard} */", ""])

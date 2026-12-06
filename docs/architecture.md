@@ -880,7 +880,7 @@ the Rhythm Machine, delivery between parts, nights) is n³'s (`spec/arithmetic.m
 caller's:
 
 ```c
-static n3_device_t board;                           /* the states of every part, at fixed limits */
+static n3_device_t board;                           /* the states of every part, at its limits header's */
 static n3_device_kept_t kept;                       /* the natural readers' statistics: the device's kept bytes */
 n3_device_open(&board, board_n3b, board_n3b_len, &n3_standard_plugins, &kept); /* takes back what `kept` holds */
 n3_device_restore(&board, learnt, learnt_len);      /* and what was saved: the readers' readouts, its days */

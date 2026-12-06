@@ -142,7 +142,9 @@ def layout_value(type_name, field):
 
 
 def include_flags():
-    return [f"-I{ROOT / 'runtime' / 'n3' / 'include'}", f"-I{ROOT / 'runtime' / 'n3_plugins'}"]
+    """What a C compiler needs to read n3.h as the library was built: its folders and its limits (lib.limits.h)."""
+    return [f"-I{ROOT / 'runtime' / 'n3' / 'include'}", f"-I{ROOT / 'runtime' / 'n3_plugins'}",
+            f"-DN3_LIMITS=\"{ROOT / 'runtime' / 'lib.limits.h'}\""]
 
 
 # --- buffers ----------------------------------------------------------------------------------------------------

@@ -147,6 +147,7 @@ Every change runs these checks, all in the project's podman image without networ
 | --- | --- | --- |
 | Golden vectors | `make -C runtime test`, `pytest python/tests` (the reference, and the C runtime through the binding) | Any difference from the reference, bit for bit |
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
+| Limits | `make -C runtime test-limits`: every C test at the host library's limits (`runtime/lib.limits.h`) | Any vector that changes with a device's limits (decision 62) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, signed integer overflow, misaligned or NULL access |
 | Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
 | Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged reader bundles, 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged kept bytes (the readers' and the days) taken back and ticked, 300 sets of natural statistics within their bounds but of no rows taken back and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |

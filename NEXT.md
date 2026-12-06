@@ -140,7 +140,32 @@ nodes for sudden stress.
 ## Throughout: the engine
 
 - Device limits derived from the budget at build time: `n3 build` writes what a bundle needs, the runtime checks it,
-  in place of fixed constants.
+  in place of fixed constants. Today about 25 compile-time constants in `n3.h` (4 nodes and 4 readers a device, 2
+  natural readers, 64 reader features, 32 commissioning nights...) set every project's limits from n³'s source: a
+  9-stream wearable was refused (serial-experiments 07, `notice`), and an S3 with 8 MB of PSRAM gets the caps of a
+  small chip. A cap per device read at run time does not fix it alone: without a heap the arrays still need a size
+  when the firmware compiles. Agreed with the owner (6 Dec 2026), three layers:
+  1. **The project states each device's budget** in the deployment file: memory for n³, bytes kept across restarts,
+     the tick. A budget, not counts of nodes.
+  2. **`n3 build` derives what each device needs** from its bundle (nodes, readers, features, statistics, kept
+     bytes) and refuses, with the reason, a project that does not fit: found on the host, not on the board.
+  3. **The firmware gives n³ its memory**: the build writes the size needed, the firmware declares one static buffer
+     of it and hands it to `n3_device_open`, which lays the device out in it from the bundle and refuses one too
+     small. Still no heap; the size is the project's.
+
+  What stays fixed in n³ is what the formats fix (ids to 254, a bundle's field widths, a heartbeat per 250-byte
+  frame). The kept bytes' size follows from the bundle too, so a copy moves between units of one bundle (stage 1's
+  `clone`). The build can also check a tick's work against the tick length from the board's benchmarks. Due before
+  stage 3, when a second board with another budget arrives.
+
+  **Done in part** (6 Dec 2026, decision 62; `deployment.md`, "A device's limits"): layers 1 and 2, and layer 3 as a
+  limits header instead of a buffer (the owner's call: an upper limit stays, set by the project in parts rather than
+  in bytes). `n3 build` writes `<device>.limits.h` sized to the bundle, measures n³'s memory at it and refuses a
+  device beyond its `bytes`; a firmware compiles n³ with it (`N3_LIMITS`), unnamed the defaults stand; the host
+  library holds any device a bundle can describe (`runtime/lib.limits.h`), and every C test also runs at its limits
+  (`make -C runtime test-limits`). Next: light-habit's firmware names its header when its pin moves; then the buffer,
+  when a project changes its bundle's shape without rebuilding firmware; per-part limits; a tick's work against the
+  tick length.
 - The `n3-engine` package.
 - A second project built from the documents alone: the test of "engine", and a list of what the documents still
   leave unsaid.

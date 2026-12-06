@@ -47,6 +47,7 @@ class DeviceBuild:
     inputs: tuple                   # the device's inputs, outputs and feedback sources (name, output index)
     outputs: tuple
     feedback: tuple
+    bytes: int = None               # devices.bytes: the memory for n³ on it, when stated
 
     def bundles(self):
         """Each part's bundle, by its name: the nodes', then the readers'."""
@@ -211,5 +212,5 @@ def build_project(path, recordings=None, day_ticks=None):
         feedback = tuple((fb.source, outputs.index(fb.output)) for fb in deployment.feedback if fb.output in outputs)
         devices.append(DeviceBuild(device.name, ids[device.name], nodes, readers, health,
                                    round(derive.tick_s(deployment) * 1_000_000), day, tuple(device.inputs), outputs,
-                                   feedback))
+                                   feedback, device.bytes))
     return tuple(devices)

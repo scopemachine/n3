@@ -12,11 +12,11 @@ SANITIZE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 
 PLUGINS := n3_plugins
 SOURCES := $(wildcard n3/src/*.c) $(wildcard ports/n3_port/*.c) $(foreach p,$(PLUGINS),$(wildcard $(p)/*.c))
-HEADERS := $(wildcard n3/include/*.h n3/src/*.h ports/n3_port/*.h tests/*.h) $(foreach p,$(PLUGINS),$(wildcard $(p)/*.h))
+HEADERS := lib.limits.h $(wildcard n3/include/*.h n3/src/*.h ports/n3_port/*.h tests/*.h) $(foreach p,$(PLUGINS),$(wildcard $(p)/*.h))
 INCLUDES := -In3/include -In3/src -Iports/n3_port $(addprefix -I,$(PLUGINS))
 TESTS := $(patsubst tests/%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: test lib analyze fuzz size clean
+.PHONY: test test-limits lib analyze fuzz size clean
 test: $(foreach t,$(TESTS),$(BUILD)/$(t) $(BUILD)/$(t)_san)
 	@for t in $(TESTS); do $(BUILD)/$$t $(VECTORS) && $(BUILD)/$${t}_san $(VECTORS) || exit 1; done
 
@@ -29,22 +29,35 @@ $(BUILD)/%_san: tests/%.c $(SOURCES) $(HEADERS)
 	$(CC) $(WARNINGS) $(SANITIZE) $(INCLUDES) -o $@ $< $(SOURCES)
 
 # The runtime and the plug-ins n³ ships as one shared library (no port: the caller keeps time), with what n3.c_runtime
-# reads to declare it: the public headers preprocessed without the C library's, and their constants.
+# reads to declare it: the public headers preprocessed without the C library's, and their constants. Its device limits
+# hold any device a bundle can describe (bundle.md, 17), so the host runs every project (deployment.md, "A device's
+# limits").
 LIB := $(BUILD)/lib
+LIB_LIMITS := -DN3_LIMITS='"$(CURDIR)/lib.limits.h"'
 API := printf '\#include "n3.h"\n\#include "n3_plugins.h"\n'
 lib: $(LIB)/libn3.so $(LIB)/n3_api.h $(LIB)/n3_defines.h
 
 $(LIB)/libn3.so: $(SOURCES) $(HEADERS)
 	@mkdir -p $(LIB)
-	$(CC) $(WARNINGS) $(CFLAGS) -fPIC -shared $(INCLUDES) -o $@ $(filter-out ports/%,$(SOURCES))
+	$(CC) $(WARNINGS) $(CFLAGS) $(LIB_LIMITS) -fPIC -shared $(INCLUDES) -o $@ $(filter-out ports/%,$(SOURCES))
 
 $(LIB)/n3_api.h: $(HEADERS)
 	@mkdir -p $(LIB)/std && touch $(LIB)/std/stddef.h $(LIB)/std/stdint.h
-	$(API) | $(CC) -E -P -nostdinc -I$(LIB)/std $(INCLUDES) -x c - > $@
+	$(API) | $(CC) -E -P -nostdinc -I$(LIB)/std $(LIB_LIMITS) $(INCLUDES) -x c - > $@
 
 $(LIB)/n3_defines.h: $(HEADERS)
 	@mkdir -p $(LIB)
-	$(API) | $(CC) -dM -E $(INCLUDES) -x c - | grep '^#define N3_' > $@
+	$(API) | $(CC) -dM -E $(LIB_LIMITS) $(INCLUDES) -x c - | grep '^#define N3_' > $@
+
+# The tests again at the library's limits: the limits change how much a device holds, never what it computes, so every
+# vector holds at both (decision 62).
+LIMITS_BUILD := $(BUILD)/limits
+test-limits: $(foreach t,$(TESTS),$(LIMITS_BUILD)/$(t))
+	@for t in $(TESTS); do $(LIMITS_BUILD)/$$t $(VECTORS) || exit 1; done
+
+$(LIMITS_BUILD)/%: tests/%.c $(SOURCES) $(HEADERS)
+	@mkdir -p $(LIMITS_BUILD)
+	$(CC) $(WARNINGS) $(CFLAGS) $(LIB_LIMITS) $(INCLUDES) -o $@ $< $(SOURCES)
 
 # GCC's static analyser over the runtime: any finding fails the target.
 analyze:

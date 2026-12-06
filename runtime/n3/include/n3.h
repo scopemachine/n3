@@ -20,6 +20,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* A project's limits for one device, written by n3 build beside its bundle (spec/deployment.md, "A device's limits"):
+ * a firmware names the header, e.g. -DN3_LIMITS='"board.limits.h"'. Unnamed, the defaults below stand. */
+#ifdef N3_LIMITS
+#include N3_LIMITS
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -724,7 +730,9 @@ uint8_t n3_sample(const n3_sampler_t *sampler, int32_t reading);
 #ifndef N3_DEVICE_SCRATCH
 #define N3_DEVICE_SCRATCH 4096 /* the largest scratch a node of the device may need */
 #endif
+#ifndef N3_DEVICE_MAX_NAMES
 #define N3_DEVICE_MAX_NAMES 16 /* inputs, outputs and feedback sources, each */
+#endif
 #define N3_DEVICE_NAME_BYTES 32
 #define N3_DEVICE_SLOTS (N3_DEVICE_MAX_NODES + N3_DEVICE_MAX_READERS + 1) /* what a tick sends: nodes, readers, beat */
 

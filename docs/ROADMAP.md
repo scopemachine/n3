@@ -75,6 +75,14 @@ serial-experiments 03's fold job.
 
 ## Done since the scope was set
 
+**A device's limits are its project's** (6 Dec 2026; decision 62; `deployment.md`, "A device's limits"). `n3 build`
+writes `<device>.limits.h` beside each bundle, sized to what it holds (`n3.limits.of`, read from the opened device),
+measures n³'s memory there (`n3.limits.memory`, the host compiler's layout) and refuses a device beyond its
+`devices.bytes`; `n3.h` includes the header a firmware names (`N3_LIMITS`), the defaults otherwise. The host
+library holds any device a bundle can describe (`runtime/lib.limits.h`: 13 parts, 255 nights), and every C test
+also runs at those limits (`make -C runtime test-limits`). No output changes. The layout in a firmware's buffer is
+the later step.
+
 **A device takes its natural readers' statistics back after a restart** (6 Dec 2026; decision 61; `arithmetic.md`
 16i and 16f). `n3_device_open` marks the kept bytes as the device's (a mark, their length, its bundle's fingerprint)
 and takes each natural reader's statistics back when they carry them and lie within what folds and resets give

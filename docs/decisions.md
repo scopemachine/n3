@@ -491,3 +491,17 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     damaged ones cannot overflow. The kept bytes are what precedes the refit's work area in `n3_device_kept_t`
     (`N3_DEVICE_KEPT_BYTES`), so a firmware keeps those alone. `device_time_v1` regenerated: after its restart the
     natural readers keep their statistics. Refines 36 and 55.
+62. **A device's limits are its project's, written by the build** (6 Dec 2026, the owner's call; `NEXT.md`,
+    "Throughout: the engine"). n³ holds a device in fixed memory with no heap, in arrays sized when the firmware
+    compiles, and those sizes were n³'s own constants (4 nodes, 4 readers and 2 natural readers a device): every
+    project got the same, a 9-stream wearable was refused (serial-experiments 07, `notice`) and an S3 with 8 MB of
+    PSRAM got a small chip's caps. Now a project states each device's budget (`devices.bytes`, `devices.kept_bytes`),
+    `n3 build` writes beside each device bundle a limits header sized exactly to it and refuses a device whose state
+    does not fit its bytes, and a firmware compiles n³ with that header (`deployment.md`, "A device's limits"). Unnamed,
+    n³'s defaults stand. The limits stay upper limits counted in parts: a bundle beyond those a firmware was compiled
+    with is refused when it opens, as before, so a firmware that flashes bundles apart from itself is rebuilt when its
+    bundle grows. They change how much memory a device holds, never what it computes: every vector is the same at any
+    limits that hold its bundle. A device laid out at run time in memory the firmware gives it (one firmware for any
+    bundle that fits, a budget in bytes rather than in parts) is the later step, for a project that changes its
+    bundle's shape without rebuilding firmware; the deployment file and the build's checks stay as they are for it.
+    Per-part limits (a node's units, a reader's features and classes) are not yet derived. Refines 36 and 53.

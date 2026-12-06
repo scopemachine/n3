@@ -74,11 +74,26 @@ def test_build_writes_each_devices_bundles(tmp_path, capsys):
                     .replace("rebase_s = 0", "rebase_s = 0\nstep = 1") + NODE)
     sys.modules.pop("lights", None)
     assert main(["build", str(toml), "--out", str(tmp_path / "out")]) == 0
-    assert [p.name for p in (tmp_path / "out").iterdir()] == ["board.n3b"]
-    assert "board.n3b" in capsys.readouterr().out
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["board.limits.h", "board.n3b"]
+    out = capsys.readouterr().out
+    assert "board.n3b" in out and "board.limits.h" in out and "bytes of memory" in out
+    assert "#define N3_DEVICE_MAX_NODES 1" in (tmp_path / "out" / "board.limits.h").read_text()
     assert main(["inspect", str(tmp_path / "out" / "board.n3b")]) == 0
     out = capsys.readouterr().out
     assert out.startswith("device 1, 2 parts") and "node light-slow" not in out and "node 2 reads light" in out
+
+
+def test_build_refuses_a_device_whose_state_exceeds_its_bytes(tmp_path, capsys):
+    (tmp_path / "lights.py").write_text(textwrap.dedent(LEVEL))
+    (tmp_path / "light.txt").write_text("\n".join(str(r) for r in range(0, 4096, 4)))
+    toml = tmp_path / "n3.toml"
+    toml.write_text(BOUNDARY.replace("stuck_after_s = 300", 'stuck_after_s = 300\nrecording = "light.txt"')
+                    .replace("rebase_s = 0", "rebase_s = 0\nstep = 1").replace("kept_bytes = 0", "kept_bytes = 0\nbytes = 1000")
+                    + NODE)
+    sys.modules.pop("lights", None)
+    assert main(["build", str(toml), "--out", str(tmp_path / "out")]) == 1
+    out = capsys.readouterr().out
+    assert "nothing written" in out and "devices.board.bytes" in out and not (tmp_path / "out").exists()
 
 
 def test_build_names_what_is_not_stated_and_writes_nothing(tmp_path, capsys):

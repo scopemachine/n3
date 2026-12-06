@@ -129,7 +129,8 @@ The second board is a robot. One board first (sensors and motors on one device: 
 into a sensing device and a driving device over ESP-NOW. One test bed then answers, in order: relations across
 devices, health's two far relations, where the reader sits (`long-life`), and the resolver role as failover for one
 actuator. The protocol, heartbeats, liveness and the election exist; security leaves the backlog here, since
-messages travel over the air. Needs the owner's approval (a board, motors).
+messages travel over the air. Needs the owner's approval (a board, motors). A device's limits reach its firmware as a
+generated header ("Throughout: the engine"), so the robot compiles n³ to a budget of its own.
 
 ## Stage 4: the intelligent part
 
@@ -142,30 +143,44 @@ nodes for sudden stress.
 - Device limits derived from the budget at build time: `n3 build` writes what a bundle needs, the runtime checks it,
   in place of fixed constants. Today about 25 compile-time constants in `n3.h` (4 nodes and 4 readers a device, 2
   natural readers, 64 reader features, 32 commissioning nights...) set every project's limits from n³'s source: a
-  9-stream wearable was refused (serial-experiments 07, `notice`), and an S3 with 8 MB of PSRAM gets the caps of a
-  small chip. A cap per device read at run time does not fix it alone: without a heap the arrays still need a size
-  when the firmware compiles. Agreed with the owner (6 Dec 2026), three layers:
-  1. **The project states each device's budget** in the deployment file: memory for n³, bytes kept across restarts,
-     the tick. A budget, not counts of nodes.
-  2. **`n3 build` derives what each device needs** from its bundle (nodes, readers, features, statistics, kept
-     bytes) and refuses, with the reason, a project that does not fit: found on the host, not on the board.
-  3. **The firmware gives n³ its memory**: the build writes the size needed, the firmware declares one static buffer
-     of it and hands it to `n3_device_open`, which lays the device out in it from the bundle and refuses one too
-     small. Still no heap; the size is the project's.
+  9-stream wearable was refused (serial-experiments 07, `notice`), and an S3 with 8 MB of PSRAM gets a small chip's
+  caps. Agreed with the owner (6 Dec 2026): **the project states each device's budget** in the deployment file
+  (memory for n³, bytes kept across restarts, the tick), and **`n3 build` derives what each device needs** from its
+  bundle and refuses, with the reason, a project that does not fit. Still no heap, and always an upper limit.
 
-  What stays fixed in n³ is what the formats fix (ids to 254, a bundle's field widths, a heartbeat per 250-byte
-  frame). The kept bytes' size follows from the bundle too, so a copy moves between units of one bundle (stage 1's
-  `clone`). The build can also check a tick's work against the tick length from the board's benchmarks. Due before
-  stage 3, when a second board with another budget arrives.
+  **Settled: a generated header** (6 Dec 2026, the owner's call; decision 62; `deployment.md`, "A device's limits").
+  `n3 build` writes `<device>.limits.h` sized to the bundle, measures n³'s memory there and refuses a device beyond
+  its `bytes`; a firmware compiles n³ with it (`N3_LIMITS`), unnamed the defaults stand; the host library holds any
+  device a bundle can describe (`runtime/lib.limits.h`), and every C test also runs at those limits
+  (`make -C runtime test-limits`). The limit is in parts, and a bundle that grows past them needs the firmware
+  rebuilt. The micro:bit v2 is the first board that needs it: at the defaults one `n3_device_t` takes 118,776 of its
+  131,072 bytes of RAM (a 32-bit layout). Next: light-habit's firmware names its header when its pin moves.
 
-  **Done in part** (6 Dec 2026, decision 62; `deployment.md`, "A device's limits"): layers 1 and 2, and layer 3 as a
-  limits header instead of a buffer (the owner's call: an upper limit stays, set by the project in parts rather than
-  in bytes). `n3 build` writes `<device>.limits.h` sized to the bundle, measures n³'s memory at it and refuses a
-  device beyond its `bytes`; a firmware compiles n³ with it (`N3_LIMITS`), unnamed the defaults stand; the host
-  library holds any device a bundle can describe (`runtime/lib.limits.h`), and every C test also runs at its limits
-  (`make -C runtime test-limits`). Next: light-habit's firmware names its header when its pin moves; then the buffer,
-  when a project changes its bundle's shape without rebuilding firmware; per-part limits; a tick's work against the
-  tick length.
+  **Later: a buffer sized from the bundle's bytes**, when a project changes its bundle's shape without rebuilding
+  firmware. The firmware gives `n3_device_open` one static buffer, which the runtime lays the device out in from the
+  bundle: a limit in bytes, the budget itself, and one firmware for any bundle that fits. It keeps the deployment
+  keys, the needs and the check, and replaces the header. What it costs besides that work, and what it gains:
+  - *Speed*: about nothing. The layout is made once, when the device opens; in a tick an array is reached through a
+    pointer, one load beside a node's work or a refit's solve, and loops already run to the bundle's counts. The
+    board's `bench` before and after would confirm it.
+  - *Testing*, the real cost: one buffer hides an overflow from one part's region into the next, since that memory
+    is still valid; AddressSanitizer and the compiler's bounds no longer see it. A test build would place each region
+    apart, or leave guard bytes between them and check them.
+  - *Robustness*: opening computes sizes from a bundle's counts, so that arithmetic must refuse overflow, and the
+    fuzzing of `n3_device_open` covers the layout. The counts stay bounded by the format (13 parts, 16 names, 255
+    nights), but a layout bug corrupts a neighbouring part instead of failing visibly.
+  - *A C rule*: treating a declared byte array as typed parts is, strictly read, undefined in C99 (strict aliasing);
+    embedded libraries do it widely (FreeRTOS's static allocation, lwIP's pools). n³ would state its rule: a
+    declaration macro that aligns the buffer, and a layout within what the rule allows, or `-fno-strict-aliasing`.
+    MISRA allows it, nothing being allocated after start, though reviewers look at it closer.
+  - *One number at compile time*: a static buffer still needs its size when the firmware compiles; the build writes
+    the bytes the bundle needs, or the firmware takes its stated budget. The header shrinks to one optional number.
+  - *Gains beyond one firmware for any bundle that fits*: each part sized to its own bundle once per-part limits come
+    (with a header every part gets the largest's), and kept bytes laid out by the bundle alone, so they move between
+    any two firmwares that run it (with the header only between those compiled with the same limits).
+
+  What either leaves: per-part limits (a node's units, a reader's features), and a tick's work against the tick
+  length.
 - The `n3-engine` package.
 - A second project built from the documents alone: the test of "engine", and a list of what the documents still
   leave unsaid.

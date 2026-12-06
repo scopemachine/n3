@@ -1,0 +1,213 @@
+# n³'s runtimes
+
+n³ has **one runtime, written in C**, and reaches it from other languages through **bindings**. Python and Rust bind
+it today; the ESP32-S3 and the BBC micro:bit v2 run it on a board. Whatever runs a bundle, the golden vectors in
+`spec/vectors` say what it must produce, bit for bit (decisions 46 and 49).
+
+This page is the map: what exists, how each piece works, how it is checked, and what to read before changing one or
+adding another.
+
+## What exists
+
+| Piece | Where | What it is | Runs on |
+| --- | --- | --- | --- |
+| The C runtime | `runtime/n3` | Every rule after the units: fronts, nodes, readers, health, liveness, the Rhythm Machine, the device loop | Anything with a C99 compiler and integer arithmetic |
+| The standard plug-in set | `runtime/n3_plugins` | `graph`, the one front plug-in n³ ships: conv and the leaky bank are graphs it runs (decisions 51 and 57) | With the runtime |
+| The port layer | `runtime/ports/n3_port` | What every OS shares: the pacemaker's deadlines and missed ticks, the ownership check | With the runtime |
+| The FreeRTOS port | `runtime/ports/n3_freertos` | FreeRTOS's clock and waiting, and its watchdog, over `n3_port` | ESP-IDF |
+| The Python binding | `python/n3/runtime.py` over `python/n3/_native.py` | `n3.runtime`, the public face; `n3._native` loads the C library through cffi | The host |
+| The Rust binding | `rust/n3` over `rust/n3-sys` | `n3`, the public face, safe and without allocation; `n3-sys` builds the C for the target and generates its bindings | The host and boards (`no_std`) |
+| ESP firmware | `runtime/apps/esp-idf` | n³'s own firmware for any ESP chip: `conformance`, `bench`, `soak` | ESP32-S3 (checked), ESP32-C3 (builds) |
+| micro:bit firmware | `rust/apps/microbit` | n³'s conformance firmware: the plug-in sets, every struct's layout, each step timed | BBC micro:bit v2 (nRF52833) |
+
+**Retired:** the Python runtime (decision 49). Python is now n³'s builder and one binding. It is no longer a second
+implementation, because two implementations by the same hands mostly agree on the same misreadings.
+
+**Projects on them:**
+- light-habit runs the C runtime on an ESP32-S3 through ESP-IDF.
+- `microbit-v2/held` runs it on the micro:bit through Rust.
+
+## The C runtime
+
+Its rules come from the spec (`arithmetic.md`, `protocol.md`, `bundle.md`, `front.md`), and its code cites the
+sections it implements. About 5,000 lines of C99.
+
+**How it holds memory.** The runtime has no heap and calls no OS. Every state is a struct the caller places (a
+static, PSRAM, the stack) and hands in. Arrays are sized when the firmware compiles, from a limits header:
+- A project's build writes `<device>.limits.h` sized to its bundle, and the firmware compiles n³ with it, named by its
+  absolute path (`-DN3_LIMITS=<path>`; decision 62, `deployment.md`, "A device's limits").
+- Unnamed, n³'s defaults stand.
+- The host library is built at `runtime/lib.limits.h` (13 parts), so the host opens any bundle up to that size.
+
+**How it reads a bundle.** In place, at a 4-byte aligned address, without copying. Whatever opened from a bundle
+points into it, so the bundle must outlive it. Every reader of a bundle or a message checks what it reads itself,
+since it trusts nothing it did not produce (AGENTS.md, "Robustness").
+
+**Its parts**, by file in `runtime/n3/src`:
+
+| Part | Files | Spec |
+| --- | --- | --- |
+| Fronts and plug-ins | `n3_front.c`, `n3_graph.c` | `front.md`, `ops.md` |
+| A node: sampler, front, codes, calibration, send policy, novelty, stuck input, alarm | `n3_node.c`, `n3_sampler.c`, `n3_quant.c`, `n3_calibration.c`, `n3_monitor.c`, `n3_alarm.c` | `arithmetic.md` 1 to 13, 16 |
+| Messages and bundles | `n3_message.c`, `n3_bundle.c`, `n3_sha256.c` | `protocol.md`, `bundle.md` |
+| Readers | `n3_receiver.c`, `n3_reader.c`, `n3_natural.c` | `arithmetic.md` 7, 7b, 16b, 16e, 16f |
+| Health and liveness | `n3_health.c`, `n3_liveness.c` | `arithmetic.md` 16g, 15 |
+| Time | `n3_rhythm.c` | `arithmetic.md` 16c, 16d, 16j |
+| The device loop | `n3_device.c` | `arithmetic.md` 16h to 16k, `bundle.md` 17 |
+
+**The device loop** is what a firmware calls (`n3.h`, `n3_device_*`):
+1. It opens a device bundle into a `n3_device_t`.
+2. The firmware wires inputs and outputs by name, as callbacks with a context, and takes a handle per feedback source.
+3. Each tick it reads every input, takes the presses that came since the last tick, steps every node and reader, and
+   acts on new decisions.
+4. What the readers learnt and the device's days come out as bytes the firmware keeps across restarts.
+
+**A plug-in** is a record of functions (`n3_front_plugin_t`: open, start, step) that the runtime is offered in a set
+(`n3_plugins_t`). An outside plug-in is compiled against `n3.h` alone and offered beside n³'s set, with no change to
+n³ (`front.md`, 3).
+
+**Sizes are checked at the boundary,** after Linux's sized structs:
+- `n3_device_open` passes the caller's sizes of `n3_device_t` and `n3_device_kept_t`. A device compiled at other
+  limits is refused before anything is written.
+- A plug-in record starts with its own size and its declarations' size, and the runtime offers only records of its
+  own sizes.
+
+**Errors** are `N3_ERR_*` codes. A function that returns nothing does nothing when given NULL.
+
+## Ports
+
+The runtime never waits and never reads a clock. A port does both, around the runtime's calls:
+- **`n3_port`**, plain C shared by every OS: the pacemaker (`n3_pace_start` and `n3_pace_end`) turns a tick's end
+  time into the ticks to skip (skipped, not queued, `arithmetic.md` 16d), which the firmware passes to the device
+  (`n3_device_missed`). It also holds the ownership check for debug builds.
+- **`n3_freertos`** supplies FreeRTOS's clock and its waiting, and puts the ticking task under the watchdog.
+- **On the micro:bit** there is no port yet. The firmware paces itself with a periodic hardware timer, and an overrun
+  tick is logged but not yet passed to the device as missed. The next step is `n3_pace_*` through `n3-sys`, which
+  leaves a port of about 20 lines (the timer as a clock, and the wait).
+
+## Bindings
+
+A binding replaces `n3._native`, never `n3.runtime`'s API (decision 49). Its public face reads like its language
+and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
+
+**Python** (`n3.runtime` over `n3._native`):
+- `make -C runtime lib` builds `libn3.so` at the host's limits. `n3._native` declares `n3.h` to cffi in ABI mode, as
+  the compiler reads it (the preprocessor's output, its constants evaluated), and loads the library.
+- `n3.runtime` gives the classes: `Node`, `Reader`, `DeviceLoop`, `Front`, `Health`, `Liveness`, `Rhythm`, `offer`
+  (an outside plug-in's shared library), `N3Error`.
+- `test_binding.py` checks that every struct cffi lays out is gcc's, and every constant the header's.
+
+**Rust** (`n3` over `n3-sys`):
+- `n3-sys`'s build script compiles the runtime, the plug-in set and `n3_port` with the `cc` crate, at the header
+  `N3_LIMITS` names (absolute, or n³'s defaults when unset). bindgen then generates the bindings from `n3.h` at the
+  same limits.
+- It also generates a layout probe per struct, so a test (or a board's firmware) checks that the C compiler and
+  bindgen agree on every size and offset.
+- `n3` is the safe face, `no_std` and without allocation, so a board's firmware and a host tool write the same code:
+  - `Error`, `Bundle` (aligned bytes; `include_bundle!` puts one in the firmware's image), `Plugins` and `Plugin`.
+  - `Front` with `Room` and `Run`, to run a front on inputs.
+  - `Device` with `DeviceRoom` and `Kept`: the device loop. Inputs are set before each tick, outputs and feedback
+    sources are handles, and a tick returns a `Tick`.
+- What a part was opened from must outlive it, and the borrow checker holds it to that: a compile-fail doctest shows
+  it.
+- The memory a part runs in is a type the caller owns (`Room`, `DeviceRoom`), a static on a board, so nothing large
+  moves or lands on the stack.
+- Safe wrappers come when a firmware needs them (Rust-for-Linux's rule: no abstraction without a user). Node and Reader
+  wrappers and `offer` have none yet.
+- `n3-check` runs vector cases through `n3` on the host and on a board.
+
+## Boards
+
+**ESP32-S3** (ESP-IDF v6.0.2 on the host, FreeRTOS):
+- `runtime/n3` builds as an ESP-IDF component on any ESP chip, with platform code per platform, never per chip
+  (decision 22).
+- `runtime/apps/esp-idf` holds three apps:
+  - `conformance`: the C tests against the vectors in a flash partition.
+  - `bench`: the worst tick.
+  - `soak`: long runs, logged on the host.
+- The conv node of `node_v1` takes 13.8 ms a tick (median). 1.65 million ticks over 23 hours ran with no missed tick.
+
+**BBC micro:bit v2** (nRF52833: Cortex-M4F at 64 MHz, 512 KB flash, 128 KB RAM; Rust, no OS):
+- `rust/apps/microbit` runs every plug-in set from flash, bit for bit, and checks every struct's layout as the board's
+  compiler gives it. `probe-rs` flashes it and returns its exit code.
+- Timings: a conv step takes 57.7 ms, a leaky-bank probe step 3.2 ms.
+- At the defaults, `n3_device_t` is 116,552 bytes on ARM, which is why the board compiles at its project's limits.
+  `held` needs about 52 KB at its own limits.
+- A natural reader's statistics (70,744 bytes at 64 features) do not fit, so readers there learn from corrections
+  alone until per-part limits exist.
+
+## How a runtime is checked
+
+Every runtime and binding answers to the same vectors. The full list of checks is in AGENTS.md, "How they are
+checked". The ones that matter when touching a runtime:
+
+| Check | Catches |
+| --- | --- |
+| `make -C runtime test` (also with sanitizers) | Any vector the C gets wrong; out-of-bounds, overflow, misaligned access |
+| `make -C runtime test-limits` | A vector that changes with a device's limits (it must not) |
+| `pytest python/tests` | The vectors through the Python binding; struct layouts and constants against gcc |
+| `cargo test` in `rust/`, also with `N3_LIMITS` | The vectors through the Rust binding (the plug-in sets, `device_v1` replayed tick by tick); layouts against the C compiler |
+| Board conformance (`N3_APP=conformance`, `rust/apps/microbit`) | The same vectors on the board's compiler and CPU |
+| Fuzzing and misuse tests (`test_robust.c`, `make -C runtime fuzz`) | Damaged bundles, forged fronts, damaged kept bytes, hostile messages, refused with nothing changed |
+
+## Adding a binding, a board or a port
+
+**A binding for another language:**
+1. Bind `n3.h` as the compiler reads it at the limits in use. Never copy struct layouts by hand.
+2. Check every struct's size and offset against the C compiler, and every constant against the header, as
+   `test_binding.py` and `n3-sys`'s layout probes do.
+3. Give a public face that mirrors `n3.runtime`'s names and reads like the language. Open from bundle bytes alone,
+   and keep the bundle alive while what opened from it lives.
+4. Run the vectors through it: at least the plug-in sets and `device_v1`.
+
+**A board:**
+1. Compile the runtime with the project's limits header. A firmware that cannot be rebuilt when its bundle grows needs
+   the later run-time layout (decision 62).
+2. Run the plug-in sets and the layout check on the board before any project does (the conformance firmware).
+3. Measure the worst tick with the project's own bundle, and state `board.tick_ms` from it.
+4. Pace the ticks through `n3_port`, so missed ticks reach the device.
+
+**A port for another OS:** supply the clock and the wait around `n3_pace_*`, and the ownership check's task ids. The
+runtime itself does not change (decision 22).
+
+**A second implementation of the rules** (not a binding) is ruled out for now (decision 49): it would be checked
+against the vectors only, and would double the cost of every rule.
+
+## Open work
+
+- **Per-part limits:** a node's units, a reader's features and classes, sized to the bundle. They decide whether a
+  natural reader fits the micro:bit.
+- **A device laid out at run time**, in memory the firmware gives it: one firmware for any bundle that fits (decision
+  62's later step).
+- **The micro:bit's port:** `n3_pace_*` from Rust, and missed ticks passed to the device.
+- **Rust:** `offer` for outside plug-ins, and save and restore for the device, when a firmware needs them.
+- **Candidates**, each waiting on a project that needs it:
+  - Zephyr (decision 22 says it joins the same CMake file).
+  - WebAssembly, to run the C runtime in a browser for the demo viewer.
+  - A C++ face (`n3.h` already carries C++'s `extern "C"` guards).
+
+## References
+
+**In this repository:**
+- `spec/arithmetic.md` (the rules a runtime computes), `spec/bundle.md`, `spec/front.md` (the plug-in contract),
+  `spec/deployment.md` ("A device's limits"), `spec/vectors/README.md`.
+- `docs/decisions.md`: 22 (one portable library), 30 and 32 (plug-ins), 46 (one engine, many languages), 49 (C is the
+  only runtime), 57 (the standard set), 62 (limits; sized structs).
+- AGENTS.md: robustness principles, the checks, running on the boards.
+
+**Elsewhere:**
+- M. Bishop, "Robust Programming": the principles the runtime's robustness rules follow.
+- The Linux kernel's sized structs (`copy_struct_from_user`, as used by `openat2` and `clone3`) and its refusal of
+  modules built for another configuration (module versioning): the model for the size checks.
+- Rust for Linux (https://rust-for-linux.com): safe abstractions over C, each with a user.
+- cffi (https://cffi.readthedocs.io): ABI mode, `cdef`, callbacks.
+- bindgen (https://rust-lang.github.io/rust-bindgen/) and the `cc` crate (https://docs.rs/cc).
+- The Embedded Rust Book (https://docs.rust-embedded.org/book/) and the Embedonomicon
+  (https://docs.rust-embedded.org/embedonomicon/): `no_std`, linker scripts, interrupts.
+- probe-rs (https://probe.rs) and defmt (https://defmt.ferrous-systems.com): flashing, logs and exit codes on Arm
+  boards.
+- nrf-rs/microbit (https://github.com/nrf-rs/microbit): the micro:bit's board crate.
+- ESP-IDF (https://docs.espressif.com/projects/esp-idf/) and FreeRTOS (https://www.freertos.org).
+- TensorFlow Lite Micro (https://github.com/tensorflow/tflite-micro): prior art for kernels registered into an
+  interpreter on a microcontroller, where n³ registers whole fronts checked at their boundary
+  (`docs/architecture.md`, 13).

@@ -386,7 +386,7 @@ static void test_damaged_device_bundles_are_refused_or_run_safely(void)
         opened++;
         (void)n3_device_input(&device, names[0], read_constant, NULL);
         (void)n3_device_input(&device, names[1], read_constant, NULL);
-        (void)n3_device_wrong(&device, 0);
+        (void)n3_device_press(&device, 0);
         for (t = 0; t < 3; t++) {
             status = n3_device_tick(&device, &device_report);
             CHECK(status == N3_OK || is_error(status));
@@ -435,7 +435,7 @@ static void test_damaged_kept_bytes_are_refused_or_taken_safely(void)
     CHECK(n3_device_input(&device, names[0], read_constant, NULL) == N3_OK);
     CHECK(n3_device_input(&device, names[1], read_constant, NULL) == N3_OK);
     for (t = 0; t < 5; t++) {
-        (void)n3_device_wrong(&device, t & 1);
+        (void)n3_device_press(&device, t & 1);
         CHECK(n3_device_tick(&device, &device_report) == N3_OK);
     }
     CHECK(n3_device_save(&device, learnt, sizeof learnt, &learnt_len) == N3_OK);
@@ -504,7 +504,7 @@ static void test_kept_statistics_within_their_bounds_refit_safely(void)
         (void)n3_device_input(&device, names[1], read_constant, NULL);
         for (t = 0; t < 3; t++) {
             int status;
-            (void)n3_device_wrong(&device, t & 1);
+            (void)n3_device_press(&device, t & 1);
             status = n3_device_tick(&device, &device_report);
             CHECK(status == N3_OK || is_error(status));
         }

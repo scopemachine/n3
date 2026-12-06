@@ -264,11 +264,12 @@ feedback by them.
 | 4 × P | per part, in ascending sender id: kind (1 node, 2 reader), sender id, its input's index (a node) or its output's (a reader), reserved = 0 |
 | 32 × I | the inputs' names |
 | 32 × O | the outputs' names, each output decided by exactly one reader |
-| 36 × F | per feedback source: its name (32), the index of the output it corrects (1), reserved = 0 (3) |
+| 36 × F | per feedback source: its name (32), the index of the output it corrects (1), what a press names (1: 0 for "wrong", c + 1 for the output's class c), reserved = 0 (2) |
 
 Refused: counts out of range; a part whose kind, input or output index is out of range; sender ids not ascending, or
 equal to the device id; a name empty, longer than 31 bytes or not padded with zeros; two inputs, outputs or feedback
-sources with one name; an output decided by no reader or by two; a PART section missing, or one that is not a valid
+sources with one name; an output decided by no reader or by two; a source that names a class its output's reader does
+not have, or says "wrong" to an output of more than two classes; a PART section missing, or one that is not a valid
 bundle of its kind; a node without a SAMPLER section.
 
 ## 18. Not yet in the format

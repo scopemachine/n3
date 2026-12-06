@@ -26,6 +26,9 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
                both buttons
   device_time_v1  device_v1's device and first 1,801 ticks, lived on to 3,600 with saves after the nights, skipped
                ticks within a day and across a night, and a restart from a save 50 ticks old
+  device_label_v1  tools/demo/labels.toml for two days and a tick: a button per class of a three-class output on a
+               natural reader, pressed for the class the light is in, and a "wrong" button and an "on" button on a
+               reader of corrections (decision 63)
 """
 import datetime
 import os
@@ -539,6 +542,9 @@ def health_set():
 DEVICE_DAY, DEVICE_DAYS, DEVICE_DEAD = 600, 3, (900, 1500)        # the lamp's sensor reads 0 from tick 900 to 1499
 DEVICE_PRESSES = (97, 131)                                          # each button pressed every that many ticks
 DEMO = Path(__file__).resolve().parent / "demo" / "n3.toml"
+LABELS = DEMO.with_name("labels.toml")
+SCENE_EDGES = (1000, 2500)                                          # the window's light: dark below, bright from
+LABEL_PRESSES = (37, 97, 61)                                        # the scene's buttons, "wrong", "on" while dark
 
 
 def readings(n, rng):
@@ -610,6 +616,38 @@ def device_time_set(bundles, lived, done):
     assert (flags[5, 2:] & UNMUTED_TONIGHT).all()
 
 
+def device_label_set():
+    """Labelled presses (arithmetic.md, 16h; decision 63): every 37 ticks the button of the scene the window's light is
+    in (a press on a right decision changes nothing); "wrong" every 97 ticks; "on" every 61 ticks while it is dark."""
+    from n3.project import build_project
+    rng = np.random.default_rng(23)
+    recording = readings(2 * DEVICE_DAY, rng)
+    (built,) = build_project(LABELS, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
+                             day_ticks=DEVICE_DAY)
+    ticks = 2 * DEVICE_DAY + 1
+    lived = readings(ticks, rng)
+    scene = np.searchsorted(SCENE_EDGES, lived[:, 0], side="right")
+    every = np.arange(ticks)
+    scenes, wrong, on = ((every % e) == e - 1 for e in LABEL_PRESSES)
+    presses = np.stack([scenes & (scene == c) for c in range(3)] + [wrong, on & (scene == 0)], 1).astype(np.uint8)
+    bundles = {"device.n3b": built.device_bundle()}
+    given = {"readings": lived.astype(np.int32), "presses": presses}
+    write_vectors(OUT / "device_label_v1", "device", given, {}, bundles, provenance(
+        data="procedural (tools/make_vectors.py, readings)",
+        device=f"tools/demo/labels.toml built on a day of {DEVICE_DAY} ticks: two leaky-bank graph nodes; scene (dark, "
+               f"dim, bright) on a natural reader, its button for the window's scene (edges {list(SCENE_EDGES)}) "
+               f"pressed every {LABEL_PRESSES[0]} ticks; night-light on a reader of corrections, \"wrong\" every "
+               f"{LABEL_PRESSES[1]} ticks and \"on\" every {LABEL_PRESSES[2]} while dark"))
+    out = run_device(bundles, given, {}, RUNTIME)
+    decided = out["decisions"][:, 0]
+    right = decided[presses[:, :3].any(1)] == scene[presses[:, :3].any(1)]
+    print(f"device_label_v1: {ticks} ticks, bundle {len(bundles['device.n3b']):,} B; scene presses "
+          f"{int(presses[:, :3].sum())}, on a right decision {int(right.sum())}; scene decided "
+          f"{np.bincount(decided[decided != NO_SENDER], minlength=3).tolist()}, right "
+          f"{float((decided == scene).mean()):.0%}", flush=True)
+    assert set(decided.tolist()) >= {0, 1, 2} and 0 < right.sum() < len(right)
+
+
 if __name__ == "__main__":
     images, sounds = data.images(), data.sound()
     slice_set(images)
@@ -621,3 +659,4 @@ if __name__ == "__main__":
     natural_set()
     health_set()
     device_time_set(*device_set())
+    device_label_set()

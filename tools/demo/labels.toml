@@ -1,0 +1,81 @@
+# The demo's board taught by labelled presses (spec/deployment.md, feedback.class; decision 63): the same light
+# sensors and node types as n3.toml, a three-class output with a button per class on a natural reader, and a
+# two-class output with a "wrong" button and a button that names "on", on a reader of corrections. Built by
+# tools/make_vectors.py into device_label_v1.
+
+project = "n3-demo-labels"
+format = 0
+
+[board]
+target = "esp32s3"
+tick_ms = 100
+
+[needs]
+reaction_s = 30
+
+[[inputs]]
+name = "light-window"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[inputs]]
+name = "light-lamp"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[outputs]]
+name = "scene"                        # what the room's light is like
+classes = ["dark", "dim", "bright"]
+rebase_s = 0
+
+[[outputs]]
+name = "night-light"
+classes = ["off", "on"]
+rebase_s = 0
+reader = "readers:Corrected"
+
+[[feedback]]
+output = "scene"
+from = "button-dark"
+class = "dark"
+
+[[feedback]]
+output = "scene"
+from = "button-dim"
+class = "dim"
+
+[[feedback]]
+output = "scene"
+from = "button-bright"
+class = "bright"
+
+[[feedback]]
+output = "night-light"
+from = "button-1"                     # "wrong"
+
+[[feedback]]
+output = "night-light"
+from = "button-on"
+class = "on"
+
+[[devices]]
+name = "board"
+inputs = ["light-window", "light-lamp"]
+outputs = ["scene", "night-light"]
+kept_bytes = 65536                    # natural readers, unless a reader type says otherwise
+
+[[nodes]]
+name = "window-quick"
+type = "nodes.light:LightLevel"
+input = "light-window"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+
+[[nodes]]
+name = "lamp-quick"
+type = "nodes.light:LightLevel"
+input = "light-lamp"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }

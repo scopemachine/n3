@@ -319,7 +319,7 @@ def read_bundle(data):
 
 DEVICE_TAG, PART_TAG = 16, 32
 NAME_BYTES, MAX_PARTS, MAX_NAMES = 32, 13, 16
-_DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBB2xII"), struct.Struct("<BBBx"), struct.Struct("<B3x")
+_DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBB2xII"), struct.Struct("<BBBx"), struct.Struct("<BB2x")
 _KINDS = {"node": 1, "reader": 2}
 
 
@@ -340,7 +340,7 @@ class DeviceBundle:
     parts: tuple                    # DevicePart, in ascending sender id
     inputs: tuple                   # names
     outputs: tuple
-    feedback: tuple                 # (name, the index of the output it corrects)
+    feedback: tuple                 # (name, the output it corrects, the class a press names or None: "wrong")
 
 
 def _name(text):
@@ -356,7 +356,8 @@ def write_device_bundle(device):
                         len(device.feedback), device.commissioning_nights, device.tick_us, device.day_ticks)
     payload = (head + b"".join(_PART.pack(_KINDS[p.kind], p.sender_id, p.index) for p in device.parts)
                + b"".join(_name(n) for n in (*device.inputs, *device.outputs))
-               + b"".join(_name(n) + _FEEDBACK.pack(output) for n, output in device.feedback))
+               + b"".join(_name(n) + _FEEDBACK.pack(output, 0 if named is None else named + 1)
+                          for n, output, named in device.feedback))
     sections = [(DEVICE_TAG, payload)] + [(PART_TAG + k, p.bundle) for k, p in enumerate(device.parts)]
     out = _CONTAINER.pack(MAGIC, FORMAT_VERSION, len(sections))
     for tag, data in sections:
@@ -398,13 +399,13 @@ def read_device_bundle(data):
     rows = [r.take(_PART) for _ in range(n_parts)]
     inputs = tuple(_read_name(r) for _ in range(n_inputs))
     outputs = tuple(_read_name(r) for _ in range(n_outputs))
-    feedback = tuple((_read_name(r), r.take(_FEEDBACK)[0]) for _ in range(n_feedback))
+    feedback = tuple((_read_name(r), *_named(r.take(_FEEDBACK))) for _ in range(n_feedback))
     if r.at != len(r.data):
         raise ValueError("device bundle: a DEVICE section of another length than its counts")
     _distinct(list(inputs), "input")
     _distinct(list(outputs), "output")
-    _distinct([name for name, _ in feedback], "feedback source")
-    for name, output in feedback:
+    _distinct([name for name, _, _ in feedback], "feedback source")
+    for name, output, _ in feedback:
         if output >= n_outputs:
             raise ValueError(f"device bundle: feedback {name!r} corrects output {output}, of {n_outputs} outputs")
     parts, kinds = [], {v: k for k, v in _KINDS.items()}
@@ -422,7 +423,20 @@ def read_device_bundle(data):
         deciding = [p for p in parts if p.kind == "reader" and p.index == o]
         if len(deciding) != 1:
             raise ValueError(f"device bundle: output {name!r} is decided by {len(deciding)} readers, not 1")
+    classes = {p.index: len(read_bundle(p.bundle).receiver.bias) for p in parts if p.kind == "reader"}
+    for name, output, named in feedback:
+        if named is None and classes[output] != 2:
+            raise ValueError(f"device bundle: feedback {name!r} says \"wrong\" to output {output}, of "
+                             f"{classes[output]} classes")
+        if named is not None and named >= classes[output]:
+            raise ValueError(f"device bundle: feedback {name!r} names class {named}, of {classes[output]}")
     return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback)
+
+
+def _named(entry):
+    """A feedback entry's output and the class its press names: None for "wrong" (0), c for c + 1."""
+    output, named = entry
+    return output, None if named == 0 else named - 1
 
 
 def _check_part(part):

@@ -251,10 +251,11 @@ static int read_device_section(n3_device_t *d, const uint8_t *bundle, size_t len
     }
     for (k = 0; k < d->n_feedback; k++) {
         const uint8_t *entry = feedback_entries(d) + (size_t)k * FEEDBACK_BYTES + N3_DEVICE_NAME_BYTES;
-        if (entry[0] >= d->n_outputs || entry[1] != 0 || entry[2] != 0 || entry[3] != 0) {
+        if (entry[0] >= d->n_outputs || entry[2] != 0 || entry[3] != 0) {
             return N3_ERR_BUNDLE;
         }
         d->feedback_output[k] = entry[0];
+        d->feedback_class[k] = entry[1];
     }
     return N3_OK;
 }
@@ -307,6 +308,13 @@ int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t
     for (k = 0; status == N3_OK && k < device->n_outputs; k++) {
         if (device->output_reader[k] == SLOT_NONE) {
             status = N3_ERR_BUNDLE; /* an output decided by no reader */
+        }
+    }
+    for (k = 0; status == N3_OK && k < device->n_feedback; k++) {
+        const uint8_t classes = device->readers[device->output_reader[device->feedback_output[k]]].receiver.n_classes;
+        const uint8_t named = device->feedback_class[k];
+        if (named == 0 ? classes != 2 : named > classes) {
+            status = N3_ERR_BUNDLE; /* "wrong" names a class only among two; a class the reader has (bundle.md, 17) */
         }
     }
     if (status == N3_OK && natural > 0 && kept == NULL) {
@@ -384,7 +392,7 @@ int n3_device_feedback(n3_device_t *device, const char *name)
     return k < 0 ? N3_ERR_MISSING : k;
 }
 
-int n3_device_wrong(n3_device_t *device, int feedback)
+int n3_device_press(n3_device_t *device, int feedback)
 {
     int status = usable(device);
     if (status != N3_OK) {
@@ -423,6 +431,19 @@ int n3_device_forget(n3_device_t *device, int feedback)
     return N3_OK;
 }
 
+/* arithmetic.md, 16h: a press corrects reader k, naming class `named` - 1, or saying "wrong" for 0. */
+static int press(n3_device_t *d, uint8_t k, uint8_t named)
+{
+    if (d->reader_kept[k] != NOT_KEPT) {
+        n3_natural_t *natural = &d->kept->natural[d->reader_kept[k]];
+        return named == 0 ? n3_natural_wrong(&d->readers[k], &d->reader_states[k], natural, &d->kept->work)
+                          : n3_natural_correct(&d->readers[k], &d->reader_states[k], natural, &d->kept->work,
+                                               (uint8_t)(named - 1));
+    }
+    return named == 0 ? n3_reader_wrong(&d->readers[k], &d->reader_states[k])
+                      : n3_reader_correct(&d->readers[k], &d->reader_states[k], (uint8_t)(named - 1));
+}
+
 static void take_presses(n3_device_t *d, n3_device_report_t *report)
 {
     uint8_t f;
@@ -452,12 +473,7 @@ static void take_presses(n3_device_t *d, n3_device_report_t *report)
             const uint8_t k = d->output_reader[d->feedback_output[f]];
             int status;
             d->pressed[f] = 0;
-            if (d->reader_kept[k] != NOT_KEPT) {
-                status = n3_natural_wrong(&d->readers[k], &d->reader_states[k],
-                                         &d->kept->natural[d->reader_kept[k]], &d->kept->work);
-            } else {
-                status = n3_reader_wrong(&d->readers[k], &d->reader_states[k]);
-            }
+            status = press(d, k, d->feedback_class[f]);
             if (status == 1) {
                 report->learnt = (uint16_t)(report->learnt | (1u << f));
             }

@@ -213,7 +213,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     packed report, the heartbeat's slot; per night with health, its report on each node; per save, the days (16k)."""
     device = read_device_bundle(bundles["device.n3b"])
     ticks, now, acted = len(given["readings"]), [0], []
-    inputs, outputs, feedback = device.inputs, device.outputs, [name for name, _ in device.feedback]
+    inputs, outputs, feedback = device.inputs, device.outputs, [name for name, *_ in device.feedback]
     never = np.zeros(ticks, np.uint32)
     saves, restarts, skipped = (given.get(name, never) for name in ("saves", "restarts", "skipped"))
     loop = _wired_loop(runtime, bundles["device.n3b"], given, now, acted, inputs, outputs)
@@ -233,7 +233,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
             loop.missed(int(skipped[t]))
         for k, handle in enumerate(handles):
             if given["presses"][t, k]:
-                loop.wrong(handle)
+                loop.press(handle)
         tick = loop.tick()
         if tick.night is not None and tick.night.health is not None:
             nights.append(_health_lines(tick.night.health))

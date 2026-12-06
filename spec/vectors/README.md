@@ -250,3 +250,26 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `saves.bin`, `restarts.bin`,
 | `readers.bin` | uint8 | 3600 × 2 × 20 | As in `device_v1`: their cards carry the device's t, counted again from the restart |
 | `nights.bin` | int32 | 6 × 4 × 6 | Health's report each night, as in `health_v1` |
 | `days.bin` | uint8 | 5 × 116 | The days saved at each save, as 16k lays them out |
+
+## device_label_v1
+
+Labelled presses (`arithmetic.md`, 16h; `bundle.md`, 17; decision 63): `tools/demo/labels.toml` built on a day of 600
+ticks, two leaky-bank nodes (senders 2 and 3, one to a light sensor), a natural reader for `scene` (4: dark, dim,
+bright) and a reader of corrections for `night-light` (5: off, on). Five feedback sources: `button-dark`,
+`button-dim` and `button-bright` name their class of `scene`; `button-1` says "wrong" to `night-light`; `button-on`
+names its "on". 1,201 ticks: two days and the tick that runs the second night, no health. Before every 37th tick the
+button of the window's scene is pressed (below 1000 dark, from 2500 bright, dim between), so most of those presses
+come on a right decision and change nothing; `button-1` before every 97th tick; `button-on` before every 61st while the
+window is dark. Replayed as `device_v1`.
+
+Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `readings.bin` | int32 | 1201 × 2 | As in `device_v1` |
+| `presses.bin` | uint8 | 1201 × 5 | As in `device_v1`, five sources |
+| `decisions.bin`, `acted.bin` | uint8 | 1201 × 2 | As in `device_v1` |
+| `nodes.bin` | uint8 | 1201 × 2 × 32 | As in `device_v1` |
+| `readers.bin` | uint8 | 1201 × 2 × 20 | As in `device_v1` |
+| `heartbeat.bin` | uint8 | 1201 × 140 | As in `device_v1` |
+| `nights.bin` | int32 | 0 × 2 × 6 | Empty: no health |

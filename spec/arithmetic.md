@@ -653,8 +653,9 @@ table's range: `table[min(max(reading, low), low + n − 1) − low]`.
 
 **A tick**, in this order:
 
-1. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, says "wrong" to its
-   output's reader (16e; a natural reader folds and refits, 16f). Presses of one source between two ticks count once.
+1. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, corrects its
+   output's reader: it names the source's class, or, for a source that names none, says "wrong" (16e; a natural
+   reader folds and refits, 16f). Presses of one source between two ticks count once.
    **Forgets and resets** likewise, per source in the same order: a forget pends and takes its reader back to its
    bundle's readout (16e's forget); a reset pends with a whole-number day weight and scales its reader to one day of
    presses (16e and 16f's reset); for one source, the forget first, then the reset, then the press. Which gesture

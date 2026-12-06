@@ -650,8 +650,9 @@ class DeviceLoop:
     def feedback(self, name):
         return self._wired(lib.n3_device_feedback(self._device, name.encode()), "feedback source", name)
 
-    def wrong(self, feedback):
-        _check(lib.n3_device_wrong(self._device, feedback), "n3_device_wrong")
+    def press(self, feedback):
+        """A press of a source (arithmetic.md, 16h): it names its class, or says "wrong", at the next tick."""
+        _check(lib.n3_device_press(self._device, feedback), "n3_device_press")
 
     def reset(self, feedback, day):
         """A reset (arithmetic.md, 16h): its reader forgets to one `day` of presses at the next tick."""
@@ -708,10 +709,10 @@ class DeviceLoop:
         night = None
         if r.night:
             night = Night(_health_night(r.health, self.bundle.inputs) if self.bundle.commissioning_nights else None)
-        return LoopTick(presses=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.presses >> k & 1),
-                        learnt=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.learnt >> k & 1),
-                        resets=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.resets >> k & 1),
-                        forgets=tuple(name for k, (name, _) in enumerate(self.bundle.feedback) if r.forgets >> k & 1),
+        return LoopTick(presses=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.presses >> k & 1),
+                        learnt=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.learnt >> k & 1),
+                        resets=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.resets >> k & 1),
+                        forgets=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.forgets >> k & 1),
                         night=night, decisions=tuple(r.decisions[k] for k in range(len(self.bundle.outputs))),
                         frames=tuple(_bytes(r.frames[k], r.frame_len[k]) for k in range(r.n_frames)),
                         nodes=nodes, readers=readers,

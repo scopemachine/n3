@@ -117,6 +117,11 @@ def test_a_project_states_its_boundary():
     assert d.output("led-2").classes == ("off", "on") and d.device_of("led-1") is board
 
 
+def test_a_source_may_name_the_class_its_press_teaches():
+    assert parse(BOUNDARY.replace('from = "button-1"', 'from = "button-1"\nclass = "on"')).feedback[0].class_ == "on"
+    assert parse(BOUNDARY).feedback[0].class_ is None                 # a press says "wrong"
+
+
 def test_a_boundary_not_stated_is_absent():
     d = parse(LIGHT)
     assert d.outputs == () and d.feedback == () and d.devices is None
@@ -143,6 +148,9 @@ def test_a_device_may_keep_nothing_across_nights():
     (('output = "led-1"', 'output = "led-3"'), "led-3"),
     (('from = "button-1"', 'from = ""'), "from"),
     (("per_day = 3", "per_day = 0"), "per_day"),
+    (('from = "button-1"', 'from = "button-1"\nclass = "dim"'), "dim"),
+    (('from = "button-1"', 'from = "button-1"\nclass = 1'), "class"),
+    (('classes = ["off", "on"]\nrebase_s = 600', 'classes = ["off", "dim", "on"]\nrebase_s = 600'), "wrong"),
     (("rebase_s = 600", "rebase_s = -1"), "rebase_s"),
     (("rebase_s = 600", 'rebase_s = "ten minutes"'), "rebase_s"),
     (("commissioning_s = 604800", 'commissioning_s = "a week"'), "commissioning_s"),

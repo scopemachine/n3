@@ -508,3 +508,16 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     could see other limits than the runtime it links, the library passes the header to whatever links it, and a
     device opened at sizes that are not the runtime's is refused before anything is written (the owner's go, 6 Dec
     2026, after Linux's sized structs and its refusal of modules built for another configuration). Refines 36 and 53.
+63. **A press names its class** (6 Dec 2026, the owner's go; the micro:bit's `held`). A project may state the class a
+    feedback source's press names (`feedback.class`): the press says "it should be this class now", and corrects
+    the output's reader as a correction naming that class does (`arithmetic.md` 16e and 16f), so a button per class
+    teaches an output of any number of classes, as a word's label will. A source that names none says "wrong", for an
+    output of two classes only, as before; a "wrong" source on more classes, or a class its reader lacks, is refused
+    when the deployment loads and when the bundle opens. The DEVICE section carries it in a byte that was reserved,
+    0 for "wrong", so every bundle built before reads as it did. The device call becomes `n3_device_press`: what a
+    press means is the bundle's, not the call's. Unchanged: a press on a decision that was already its class changes
+    nothing (both kinds of reader learn from mistakes). Why: the rule was specified and measured at the reader (26, 36
+    and 44: corrections that name the right class, 20 a task a day), and the device loop only lacked the wiring, since
+    light-habit's outputs have two classes. Open: whether a press that confirms a right decision should teach
+    (55's empty natural reader never learns the class it already shows; 44's full step at once cost 9 points on what
+    the reader knew), to be tried on the board before any series. Refines 31 and 55.

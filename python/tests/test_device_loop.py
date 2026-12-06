@@ -15,6 +15,8 @@ from tests.test_project import RECORDINGS
 
 ROOT = Path(__file__).resolve().parents[2]
 DEMO = ROOT / "tools" / "demo" / "n3.toml"
+LABELS = ROOT / "tools" / "demo" / "labels.toml"
+SCENE_BUTTONS = ("button-dark", "button-dim", "button-bright")
 DAY = 600
 
 
@@ -47,7 +49,7 @@ def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
     bundle = read_device_bundle(device.device_bundle())
     assert (bundle.device_id, bundle.tick_us, bundle.day_ticks, bundle.commissioning_nights) == (1, 100_000, DAY, 2)
     assert bundle.inputs == ("light-window", "light-lamp") and bundle.outputs == ("night-light", "reading-light")
-    assert bundle.feedback == (("button-1", 0), ("button-2", 1))
+    assert bundle.feedback == (("button-1", 0, None), ("button-2", 1, None))
     assert [(p.kind, p.sender_id, p.index) for p in bundle.parts] == [
         ("node", 2, 0), ("node", 3, 0), ("node", 4, 1), ("node", 5, 1), ("reader", 6, 0), ("reader", 7, 1)]
     assert [p.bundle for p in bundle.parts] == list(device.bundles().values())
@@ -59,7 +61,8 @@ def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
     (lambda b: replace(b, parts=b.parts[:5]), "reading-light"),
     (lambda b: replace(b, parts=(b.parts[1], b.parts[0], *b.parts[2:])), "ascending"),
     (lambda b: replace(b, day_ticks=1), "day"),
-    (lambda b: replace(b, feedback=(("button-1", 2),)), "output"),
+    (lambda b: replace(b, feedback=(("button-1", 2, None),)), "output"),
+    (lambda b: replace(b, feedback=(("button-1", 0, 2),)), "class 2"),
 ])
 def test_a_device_bundle_that_cannot_run_is_refused(change, refused):
     bundle = read_device_bundle(demo().device_bundle())
@@ -121,7 +124,7 @@ def test_the_loop_is_the_device_the_demo_steps_by_hand():
     for t in range(n):
         room.t = t
         if t % 97 == 96:
-            loop.wrong(press)
+            loop.press(press)
             by_hand.readers[6].wrong()
         frames = {p.sender_id: np.full((1, 1), p.parts.sampler.sample(readings[t, 0 if p.input == "light-window" else 1]),
                                        np.uint8) for p in device.nodes}
@@ -140,8 +143,8 @@ def test_presses_between_two_ticks_count_once_and_wait_for_the_tick():
     loop = wired(device.device_bundle(), room)
     press = loop.feedback("button-2")
     loop.tick()
-    loop.wrong(press)
-    loop.wrong(press)
+    loop.press(press)
+    loop.press(press)
     tick = loop.tick()
     assert (tick.presses, tick.learnt, tick.resets) == (("button-2",), ("button-2",), ())
     assert loop.tick().presses == ()
@@ -164,7 +167,7 @@ def test_a_reset_taken_at_the_next_tick_and_reported():
 
 def _taught(loop, press, ticks=40):
     for _ in range(ticks):
-        loop.wrong(press)
+        loop.press(press)
         loop.tick()
 
 
@@ -242,3 +245,58 @@ def test_a_skipped_night_runs_at_the_next_tick():
         loop.tick()
     loop.missed(10)
     assert loop.tick().night is not None
+
+
+# --- labelled presses (decision 63) -----------------------------------------------------------------------------------
+
+def labels():
+    (device,) = build_project(LABELS, recordings=RECORDINGS, day_ticks=DAY)
+    return device.device_bundle()
+
+
+def test_a_source_carries_the_class_its_press_names():
+    bundle = read_device_bundle(labels())
+    assert bundle.outputs == ("scene", "night-light")
+    assert bundle.feedback == (("button-dark", 0, 0), ("button-dim", 0, 1), ("button-bright", 0, 2),
+                               ("button-1", 1, None), ("button-on", 1, 1))
+
+
+def test_wrong_is_refused_on_an_output_of_more_than_two_classes():
+    bundle = read_device_bundle(labels())
+    with pytest.raises(ValueError, match="wrong"):
+        read_device_bundle(write_device_bundle(replace(bundle, feedback=(("button-dark", 0, None),))))
+
+
+def _lit(loop, reading=2000):
+    for name in loop.bundle.inputs:
+        loop.input(name, lambda: reading)
+    return {name: loop.feedback(name) for name, _, _ in loop.bundle.feedback}
+
+
+def test_a_press_teaches_its_class_on_a_mistake_and_nothing_on_a_right_decision():
+    loop = DeviceLoop(labels())
+    handles = _lit(loop)
+    shown = loop.tick().decisions[0]
+    loop.press(handles[SCENE_BUTTONS[shown]])                 # names the class shown: nothing to learn
+    tick = loop.tick()
+    assert tick.presses == (SCENE_BUTTONS[shown],) and tick.learnt == () and tick.decisions[0] == shown
+    other = (shown + 1) % len(SCENE_BUTTONS)
+    loop.press(handles[SCENE_BUTTONS[other]])
+    tick = loop.tick()
+    assert tick.learnt == (SCENE_BUTTONS[other],) and tick.decisions[0] == other
+
+
+def test_a_labelled_source_and_a_wrong_one_correct_one_output():
+    loop = DeviceLoop(labels())
+    handles = _lit(loop)
+    if loop.tick().decisions[1] == 1:
+        loop.press(handles["button-1"])
+        assert loop.tick().decisions[1] == 0
+    loop.press(handles["button-on"])
+    tick = loop.tick()
+    assert tick.learnt == ("button-on",) and tick.decisions[1] == 1
+    loop.press(handles["button-on"])                           # "on" while on: nothing
+    assert loop.tick().learnt == ()
+    loop.press(handles["button-1"])
+    tick = loop.tick()
+    assert tick.learnt == ("button-1",) and tick.decisions[1] == 0

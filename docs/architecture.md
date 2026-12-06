@@ -887,7 +887,7 @@ n3_device_restore(&board, learnt, learnt_len);      /* and what was saved: the r
 n3_device_restore_days(&board, days, days_len);
 n3_device_input(&board, "light-window", read_window, NULL);      /* int32_t read(void *context) */
 n3_device_output(&board, "night-light", show_night_light, NULL); /* void act(void *context, uint8_t decision) */
-button_1 = n3_device_feedback(&board, "button-1");  /* a handle; n3_device_wrong(&board, button_1) from any task */
+button_1 = n3_device_feedback(&board, "button-1");  /* a handle; n3_device_press(&board, button_1) from any task */
 n3_device_run(&board, log_tick, NULL);              /* ticks, heartbeats and nights on n³'s FreeRTOS port */
 ```
 

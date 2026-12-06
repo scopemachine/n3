@@ -74,6 +74,7 @@ class Feedback(Stated):
     output: str
     source: str
     per_day: float = None
+    class_: str = None              # the class a press names; None: a press says "wrong"
 
     @property
     def _prefix(self):
@@ -183,10 +184,17 @@ def _check_boundary(d):
             raise ValueError(f"node {node.name!r} reads input {node.input!r}, which is not stated")
     if d.outputs and not d.inputs:
         raise ValueError(f"output {d.outputs[0].name!r} has no input that could serve it")
-    outputs = {o.name for o in d.outputs}
+    outputs = {o.name: o for o in d.outputs}
     for fb in d.feedback:
         if fb.output not in outputs:
             raise ValueError(f"feedback from {fb.source!r} corrects output {fb.output!r}, which is not stated")
+        classes = outputs[fb.output].classes
+        if fb.class_ is not None and fb.class_ not in classes:
+            raise ValueError(f"feedback from {fb.source!r} names class {fb.class_!r}, not one of {fb.output}'s "
+                             f"{list(classes)}")
+        if fb.class_ is None and len(classes) != 2:
+            raise ValueError(f"feedback from {fb.source!r} says \"wrong\", which names a class only for an output of "
+                             f"two; {fb.output} has {len(classes)}: state the class its press names")
     if d.devices is None:
         return
     for what, stated, placed in (("input", d.inputs, [n for dev in d.devices for n in dev.inputs]),
@@ -259,8 +267,9 @@ def _arguments(table, key, where):
 def _feedback(table):
     source = _text(table, "from", "feedback.")
     where = f"feedback.{source}."
+    named = None if table.get("class") is None else _text(table, "class", where)
     return Feedback(output=_text(table, "output", where), source=source,
-                    per_day=_positive(table, "per_day", where))
+                    per_day=_positive(table, "per_day", where), class_=named)
 
 
 def _health(table):

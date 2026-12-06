@@ -782,6 +782,7 @@ typedef struct {
     n3_reader_state_t reader_states[N3_DEVICE_MAX_READERS];
     uint8_t reader_part[N3_DEVICE_MAX_READERS], reader_kept[N3_DEVICE_MAX_READERS]; /* 255: not natural */
     uint8_t output_reader[N3_DEVICE_MAX_NAMES], feedback_output[N3_DEVICE_MAX_NAMES], shown[N3_DEVICE_MAX_NAMES];
+    uint8_t feedback_class[N3_DEVICE_MAX_NAMES]; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
     n3_read_t read[N3_DEVICE_MAX_NAMES];
     void *read_context[N3_DEVICE_MAX_NAMES];
     n3_act_t act[N3_DEVICE_MAX_NAMES];
@@ -831,10 +832,11 @@ int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t
 /* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have. */
 int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context);
 int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context);
-/* A feedback source's handle (>= 0) for n3_device_wrong. */
+/* A feedback source's handle (>= 0) for n3_device_press. */
 int n3_device_feedback(n3_device_t *device, const char *name);
-/* A press: its output's last decision was wrong. One byte written, so any task may call it; taken at the next tick. */
-int n3_device_wrong(n3_device_t *device, int feedback);
+/* A press of a source: a correction of its output's last decision, naming the class the bundle gives the source, or
+ * "wrong" (arithmetic.md, 16h). One byte written, so any task may call it; taken at the next tick. */
+int n3_device_press(n3_device_t *device, int feedback);
 /* A reset: its output's reader forgets to one `day` of presses (arithmetic.md, 16h). Taken at the next tick, before
  * that source's press. day must be a whole number of presses per day, at least 1. */
 int n3_device_reset(n3_device_t *device, int feedback, uint32_t day);

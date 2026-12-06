@@ -87,7 +87,8 @@ def _describe_device(device):
         else:
             lines.append(f"  reader {part.sender_id} decides {device.outputs[part.index]}: "
                          f"{_describe(read_bundle(part.bundle))}")
-    lines += [f"  feedback {name} corrects {device.outputs[output]}" for name, output in device.feedback]
+    lines += [f"  feedback {name} corrects {device.outputs[output]}"
+              + ("" if named is None else f", naming class {named}") for name, output, named in device.feedback]
     return "\n".join(lines)
 
 

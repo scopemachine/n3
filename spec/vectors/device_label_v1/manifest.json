@@ -1,0 +1,85 @@
+{
+ "format": 2,
+ "kind": "device",
+ "settings": {},
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-12-06",
+  "data": "procedural (tools/make_vectors.py, readings)",
+  "arithmetic": "spec/arithmetic.md draft 3",
+  "pipeline": "int8",
+  "device": "tools/demo/labels.toml built on a day of 600 ticks: two leaky-bank graph nodes; scene (dark, dim, bright) on a natural reader, its button for the window's scene (edges [1000, 2500]) pressed every 37 ticks; night-light on a reader of corrections, \"wrong\" every 97 ticks and \"on\" every 61 while dark"
+ },
+ "bundles": {
+  "device.n3b": "498a69cbe619442cd25aff83de64aef3fbe413089e9fcc1ba965a4b455bb4f87"
+ },
+ "files": {
+  "readings": {
+   "dtype": "<i4",
+   "shape": [
+    1201,
+    2
+   ],
+   "sha256": "413517c81d7d1a997a5680897d737d60971efdde06651748418cb2d9e51b51d9"
+  },
+  "presses": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    5
+   ],
+   "sha256": "a0c1e40bd8a5f194b2fe6121f2118429c006631a8089d39d229faf4e192203ae"
+  },
+  "decisions": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    2
+   ],
+   "sha256": "8d50e7e507a5ef4025c1804558a23664e50aa0077c31b483320f25569c5695f5"
+  },
+  "acted": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    2
+   ],
+   "sha256": "a43f82faedf6e7a9d852fbe2801b6507ba8f894ea6fc03ced5db207c87776557"
+  },
+  "nodes": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    2,
+    32
+   ],
+   "sha256": "a505cfd48d42e0431c5e5b036bdd2b58c47a230a0295cadb7c13baad2e932d1c"
+  },
+  "readers": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    2,
+    20
+   ],
+   "sha256": "961db411c3ce186a7a1b95be5789ad6c915cae9d5b0da2b7103a4eb02807ff49"
+  },
+  "heartbeat": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    140
+   ],
+   "sha256": "0f4675e1407ef510f84a5a549eeb3d00fa68ba4c4f6e47e0c6aa7829c5df9645"
+  },
+  "nights": {
+   "dtype": "<i4",
+   "shape": [
+    0,
+    2,
+    6
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ }
+}

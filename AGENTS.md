@@ -232,7 +232,8 @@ rust/        the Rust binding over the C runtime: n3 (the public face, as n3.run
              apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
-             make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/),
+             make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/; labels.toml and readers.py, the
+             same board taught by labelled presses),
              serial_log.py, soak_report.py, viewer/
 out/         logs and generated files (not versioned)
 ```

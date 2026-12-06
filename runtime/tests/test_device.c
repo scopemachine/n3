@@ -1,10 +1,11 @@
-/* The device loop (arithmetic.md, 16h) against device_v1 and device_time_v1 (spec/vectors/README.md): the demo's
- * device bundle, its readings and presses, every tick and every night, and its days across a restart; then the
- * wiring, and what the device refuses.
+/* The device loop (arithmetic.md, 16h) against device_v1, device_time_v1 and device_label_v1 (spec/vectors/README.md):
+ * the demo's device bundle, its readings and presses, every tick and every night, and its days across a restart;
+ * presses that name their class; then the wiring, and what the device refuses.
  *
  *   test_device <vectors root>
  */
 #include <stdint.h>
+#include <string.h>
 
 #include "check.h"
 #include "n3.h"
@@ -134,7 +135,7 @@ static void test_the_device_reproduces_the_golden_ticks(const char *root)
         memset(acted, NOTHING, sizeof acted);
         for (k = 0; k < FEEDBACK; k++) {
             if (presses[now_tick * FEEDBACK + k]) {
-                CHECK(n3_device_wrong(&device, handles[k]) == N3_OK);
+                CHECK(n3_device_press(&device, handles[k]) == N3_OK);
             }
         }
         CHECK(n3_device_tick(&device, &tick) == N3_OK);
@@ -170,7 +171,7 @@ static void test_the_wiring_and_what_the_device_refuses(void)
     CHECK(n3_device_open(&device, bundle, bundle_len, &n3_standard_plugins, NULL) == N3_ERR_ARGUMENT); /* natural */
     CHECK(n3_device_tick(&device, &tick) == N3_ERR_STATE); /* a refused open leaves nothing to run */
     CHECK(n3_device_tick(&blank, &tick) == N3_ERR_STATE);
-    CHECK(n3_device_wrong(&blank, 0) == N3_ERR_STATE);
+    CHECK(n3_device_press(&blank, 0) == N3_ERR_STATE);
     memcpy(copy, bundle, bundle_len);
     copy[0] ^= 0xFF;
     CHECK(n3_device_open(&device, copy, bundle_len, &n3_standard_plugins, &kept) == N3_ERR_BUNDLE);
@@ -186,7 +187,7 @@ static void test_the_wiring_and_what_the_device_refuses(void)
     CHECK(n3_device_output(&device, "night", act, NULL) == N3_ERR_MISSING);
     CHECK(n3_device_feedback(&device, "button-3") == N3_ERR_MISSING);
     CHECK(n3_device_feedback(&device, NULL) == N3_ERR_MISSING);
-    CHECK(n3_device_wrong(&device, -1) == N3_ERR_ARGUMENT && n3_device_wrong(&device, FEEDBACK) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_press(&device, -1) == N3_ERR_ARGUMENT && n3_device_press(&device, FEEDBACK) == N3_ERR_ARGUMENT);
     CHECK(n3_device_input(&device, "light-lamp", read_input, (void *)1) == N3_OK);
     now_tick = 0;
     CHECK(n3_device_tick(&device, NULL) == N3_ERR_ARGUMENT);
@@ -214,9 +215,9 @@ static void test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed(
     now_tick = 0;
     CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.resets == 1 && tick.presses == 0 && tick.learnt == 0);
     CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.resets == 0);
-    CHECK(n3_device_wrong(&device, handle) == N3_OK);
+    CHECK(n3_device_press(&device, handle) == N3_OK);
     CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.presses == 1 && tick.learnt == 1); /* it folded a mistake */
-    CHECK(n3_device_wrong(&device, handle) == N3_OK);
+    CHECK(n3_device_press(&device, handle) == N3_OK);
     CHECK(n3_device_reset(&device, handle, 3) == N3_OK);
     CHECK(n3_device_tick(&device, &tick) == N3_OK && tick.resets == 1 && tick.presses == 1);
 }
@@ -231,7 +232,7 @@ static void teach(int handle, size_t count)
 {
     size_t k;
     for (k = 0; k < count; k++) {
-        CHECK(n3_device_wrong(&device, handle) == N3_OK);
+        CHECK(n3_device_press(&device, handle) == N3_OK);
         now_tick = k;
         CHECK(n3_device_tick(&device, &tick) == N3_OK);
     }
@@ -426,7 +427,7 @@ static void test_the_device_reproduces_its_days_across_a_restart(const char *roo
         }
         for (k = 0; k < FEEDBACK; k++) {
             if (time_presses[now_tick * FEEDBACK + k]) {
-                CHECK(n3_device_wrong(&device, (int)k) == N3_OK);
+                CHECK(n3_device_press(&device, (int)k) == N3_OK);
             }
         }
         CHECK(n3_device_tick(&device, &tick) == N3_OK);
@@ -453,7 +454,7 @@ static void live(size_t ticks)
     for (now_tick = 0; now_tick < ticks; now_tick++) {
         for (k = 0; k < FEEDBACK; k++) {
             if (presses[now_tick * FEEDBACK + k]) {
-                CHECK(n3_device_wrong(&device, (int)k) == N3_OK);
+                CHECK(n3_device_press(&device, (int)k) == N3_OK);
             }
         }
         CHECK(n3_device_tick(&device, &tick) == N3_OK);
@@ -593,6 +594,93 @@ static void test_days_that_cannot_be_the_devices_are_refused(void)
     CHECK(n3_device_tick(&restored, &tick) == N3_OK && tick.night == 1 && restored.rhythm.day == 7);
 }
 
+/* --- device_label_v1: sources that name their class (decision 63) ------------------------------------------------- */
+
+#define LABEL_SET "device_label_v1"
+#define LABEL_TICKS 1201
+#define LABEL_FEEDBACK 5
+
+static const char *const label_outputs[OUTPUTS] = {"scene", "night-light"};
+static uint32_t label_words[4096];
+static size_t label_len;
+static int32_t label_readings[LABEL_TICKS * INPUTS];
+static uint8_t label_presses[LABEL_TICKS * LABEL_FEEDBACK];
+static uint8_t want_label_decisions[LABEL_TICKS * OUTPUTS], want_label_acted[LABEL_TICKS * OUTPUTS];
+
+static int32_t read_label_input(void *context)
+{
+    return label_readings[now_tick * INPUTS + (size_t)(uintptr_t)context];
+}
+
+static int open_label(const uint8_t *data)
+{
+    memset(&kept, 0, sizeof kept);
+    return n3_device_open(&device, data, label_len, &n3_standard_plugins, &kept);
+}
+
+static void test_presses_that_name_their_class_reproduce_the_golden_ticks(const char *root)
+{
+    uintptr_t k;
+    label_len = load_bundle(root, LABEL_SET, "device.n3b", label_words, sizeof label_words);
+    load_file(root, LABEL_SET, "readings.bin", label_readings, sizeof label_readings);
+    load_file(root, LABEL_SET, "presses.bin", label_presses, sizeof label_presses);
+    load_file(root, LABEL_SET, "decisions.bin", want_label_decisions, sizeof want_label_decisions);
+    load_file(root, LABEL_SET, "acted.bin", want_label_acted, sizeof want_label_acted);
+    CHECK(open_label((const uint8_t *)label_words) == N3_OK);
+    for (k = 0; k < INPUTS; k++) {
+        CHECK(n3_device_input(&device, input_names[k], read_label_input, (void *)k) == N3_OK);
+    }
+    for (k = 0; k < OUTPUTS; k++) {
+        CHECK(n3_device_output(&device, label_outputs[k], act, (void *)k) == N3_OK);
+    }
+    for (now_tick = 0; now_tick < LABEL_TICKS; now_tick++) {
+        memset(acted, NOTHING, sizeof acted);
+        for (k = 0; k < LABEL_FEEDBACK; k++) {
+            if (label_presses[now_tick * LABEL_FEEDBACK + k]) {
+                CHECK(n3_device_press(&device, (int)k) == N3_OK);
+            }
+        }
+        CHECK(n3_device_tick(&device, &tick) == N3_OK);
+        CHECK(memcmp(tick.decisions, want_label_decisions + now_tick * OUTPUTS, OUTPUTS) == 0);
+        CHECK(memcmp(acted, want_label_acted + now_tick * OUTPUTS, OUTPUTS) == 0);
+    }
+}
+
+/* Where a feedback source's entry says what its press names (bundle.md, 17): the byte after its output's index. */
+static size_t named_at(const uint8_t *data, size_t len, const char *name)
+{
+    const size_t n = strlen(name);
+    size_t at;
+    for (at = 0; at + N3_DEVICE_NAME_BYTES + 1 < len; at++) {
+        if (memcmp(data + at, name, n) == 0 && data[at + n] == 0) {
+            return at + N3_DEVICE_NAME_BYTES + 1;
+        }
+    }
+    return 0;
+}
+
+static void test_a_press_names_only_a_class_its_reader_has(void)
+{
+    static uint32_t copy[sizeof label_words / 4];
+    uint8_t *data = (uint8_t *)copy;
+    const size_t dark = named_at((const uint8_t *)label_words, label_len, "button-dark");
+    const size_t wrong = named_at((const uint8_t *)label_words, label_len, "button-1");
+
+    CHECK(dark != 0 && ((const uint8_t *)label_words)[dark] == 1); /* class 0, as c + 1 */
+    CHECK(wrong != 0 && ((const uint8_t *)label_words)[wrong] == 0);
+    memcpy(copy, label_words, sizeof copy);
+    data[dark] = 0; /* "wrong" to an output of three classes */
+    CHECK(open_label(data) == N3_ERR_BUNDLE);
+    data[dark] = 4; /* a fourth class */
+    CHECK(open_label(data) == N3_ERR_BUNDLE);
+    data[dark] = 3;
+    CHECK(open_label(data) == N3_OK);
+    data[wrong] = 3; /* a third class of night-light's two */
+    CHECK(open_label(data) == N3_ERR_BUNDLE);
+    data[wrong] = 2;
+    CHECK(open_label(data) == N3_OK);
+}
+
 static void test_a_sampler_clamps_its_readings(void)
 {
     static const uint8_t table[4] = {10, 20, 30, 40};
@@ -634,5 +722,7 @@ int main(int argc, char **argv)
     test_the_wiring_and_what_the_device_refuses();
     test_a_sampler_clamps_its_readings();
     test_a_senders_counters_wrap_and_count_its_transmissions();
+    test_presses_that_name_their_class_reproduce_the_golden_ticks(root);
+    test_a_press_names_only_a_class_its_reader_has();
     return report("test_device");
 }

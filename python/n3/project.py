@@ -44,7 +44,7 @@ class DeviceBuild:
     health: object                  # HealthSettings, or None when health.commissioning_s is not stated
     tick_us: int
     day_ticks: int
-    inputs: tuple                   # the device's inputs, outputs and feedback sources (name, output index)
+    inputs: tuple                   # the device's inputs, outputs and feedback sources (name, output index, class)
     outputs: tuple
     feedback: tuple
     bytes: int = None               # devices.bytes: the memory for n³ on it, when stated
@@ -209,7 +209,9 @@ def build_project(path, recordings=None, day_ticks=None):
         if deployment.health.commissioning_s is not None and nodes:
             health = build.health_settings(deployment, [(p.sender_id, p.input) for p in nodes], day_ticks=day)
         outputs = tuple(p.name for p in readers)
-        feedback = tuple((fb.source, outputs.index(fb.output)) for fb in deployment.feedback if fb.output in outputs)
+        feedback = tuple((fb.source, outputs.index(fb.output),
+                          None if fb.class_ is None else deployment.output(fb.output).classes.index(fb.class_))
+                         for fb in deployment.feedback if fb.output in outputs)
         devices.append(DeviceBuild(device.name, ids[device.name], nodes, readers, health,
                                    round(derive.tick_s(deployment) * 1_000_000), day, tuple(device.inputs), outputs,
                                    feedback, device.bytes))

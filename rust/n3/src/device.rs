@@ -58,7 +58,7 @@ pub struct Input(usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Output(usize);
 
-/// A feedback source: a press says its output's last decision was wrong.
+/// A feedback source: a press corrects its output's last decision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Feedback(usize);
 
@@ -210,10 +210,11 @@ impl<'a, 'r> Device<'a, 'r> {
         unsafe { (*self.room.as_ptr()).readings[input.0] = reading };
     }
 
-    /// A press: the source's output's last decision was wrong. Taken at the next tick.
-    pub fn wrong(&mut self, source: Feedback) -> Result<()> {
+    /// A press of the source, taken at the next tick: it names the class its bundle gives it, or says "wrong" to an
+    /// output of two classes (16h).
+    pub fn press(&mut self, source: Feedback) -> Result<()> {
         // SAFETY: an opened device.
-        Error::check(unsafe { n3_device_wrong(self.device(), source.0 as i32) }).map(drop)
+        Error::check(unsafe { n3_device_press(self.device(), source.0 as i32) }).map(drop)
     }
 
     /// A forget: the source's output's reader goes back to its bundle's readout at the next tick (16h).

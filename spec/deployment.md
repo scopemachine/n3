@@ -45,6 +45,7 @@ the results, in its bundles.
 | `[[feedback]]` | table per source of corrections | what corrects which output | how its reader learns |
 | `feedback.output` | text, required: a stated output | the output it corrects | |
 | `feedback.from` | text, required | the name n³ receives the corrections from the project under (a button) | |
+| `feedback.class` | text: one of its output's classes | what a press from this source says: "it should be this class now"; not stated, a press says "wrong", which names the other class of an output of two | the correction a press makes (`arithmetic.md`, 16h) |
 | `feedback.per_day` | number > 0 | about how many corrections a day are expected; never a promise | a reset's weight: the past a reset leaves weighs one day of presses (decisions 45 and 52; times `arithmetic.md` 16e and 16f's reset), carried into the generated header by a project's build tool |
 | `health.report` | text | the name n³ hands the health report to the project under | the report (`arithmetic.md`, 16g; its place on the wire not yet specified) |
 | `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | the nights of commissioning that set each node's baseline, against which the report measures severity (`arithmetic.md`, 16g; not derived yet) |
@@ -61,7 +62,8 @@ the results, in its bundles.
 | `nodes.args` | table | the arguments the node type takes, by name | building the node |
 
 **Refused**, besides a key stated with the wrong type or out of range: a name stated twice among inputs, outputs or
-devices; an output while no input is stated (nothing could serve it); feedback for an output that is not stated; a
+devices; an output while no input is stated (nothing could serve it); feedback for an output that is not stated, or
+naming a class its output does not have, or with no class for an output of more than two classes; a
 device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
 none. A node whose front needs a plug-in the runtime does not offer is refused when its bundle is opened
 (`front.md`, 4). A node's name stated twice, or also an output's or a device's; a node on an input that is not

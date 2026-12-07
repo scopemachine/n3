@@ -15,8 +15,8 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
   liveness_v1  heartbeats of four senders on two links over a jittery link: one sender dies, one link has an outage
   conv_v1      the conv plug-in's own cases: blobs, inputs and units
   leaky_bank_v1  the leaky bank's own cases, each a stream run in order from a fresh state
-  graph_v1     the graph front's cases (spec/ops.md): conv_v1's and leaky_bank_v1's cases as graphs, giving the same
-               units, and a graph of every operation over signed values and every storage
+  graph_v2     the graph front's cases (spec/ops.md): conv_v1's and leaky_bank_v1's cases as graphs, giving the same
+               units, a graph of every operation over signed values and every storage, and a camera node's views
   node_state_v1  360 ticks of one light node (sender 4) whose front keeps a state (a leaky bank), hearing a
                stranger
   reader_v1    600 ticks of a reader (a reader that learns, sender 25) of a light node: rebased, half
@@ -315,21 +315,108 @@ def leaky_bank_set():
 # --- the graph front's vectors (spec/ops.md) -----------------------------------------------------------------------
 
 def every_operation(rng):
-    """A graph of every OpsV1 operation, with signed values and every storage: a stream's difference from its own
-    mean (i16), scaled (i32), its distance from a mean of itself starting at zero (u16), pooled and summed signed,
-    and a convolution of the distance."""
+    """A graph of every operation, with signed values and every storage: a stream's difference from its own mean
+    (i16), scaled (i32), its distance from a mean of itself starting at zero (u16), pooled and summed signed,
+    a convolution of the distance, an average pooled mean, a delayed mean and a two-tap resample."""
     def build(x):
         d = ops.sub(x, ops.leaky(x, 2))
         far = ops.absdiff(d, ops.leaky(d, 3, start="zero"))
         weights = rng.integers(-127, 128, (3, 3, 3, 2)).astype(np.int8)
         c = ops.conv2d(far, weights, rng.integers(-4000, 4000, 3), rng.integers(2 ** 30, 2 ** 31, 3),
                        rng.integers(-12, -9, 3), unit=0.5)
-        summary = ops.concat(ops.positive(ops.sum_space(d)), ops.positive(ops.maxpool2(d)), ops.sum_space(c))
+        e = 3 * 4 * 2
+        index = np.zeros((e, 2), np.uint32)
+        for t in range(e):
+            index[t] = (t, (t + 1) % e)
+        r = ops.resample(d, (3, 4, 2), index, np.ones((e, 2), np.int16), 1)
+        a = ops.avgpool2(d)
+        small = ops.avgpool2(d)
+        delayed = ops.delay(small)
+        summary = ops.concat(ops.positive(ops.sum_space(d)), ops.positive(ops.maxpool2(d)), ops.sum_space(c),
+                             ops.positive(r), ops.positive(a), ops.positive(delayed))
         return {"summary": summary, "scaled": ops.positive(ops.scale(d, 12)), "conv": c,
                 "signed": ops.positive(ops.sub(ops.maxpool2(far), ops.maxpool2(ops.scale(d, 0))))}
     traced = ops.trace(build, (3, 4, 2))                                         # an odd height: maxpool2 drops a row
     assert {v.storage for v in (traced.graph.layout())} >= {"u8", "i16", "u16", "i32"}, "every storage but i8"
     return make_front(GRAPH, traced.graph)
+
+
+def _luma_index_weight():
+    index = np.zeros((28 * 28, 3), np.uint32)
+    weight = np.tile(np.array([[77, 150, 29]], np.int16), (28 * 28, 1))
+    for y in range(28):
+        for x in range(28):
+            e = y * 28 + x
+            base = (y * 28 + x) * 3
+            index[e] = (base, base + 1, base + 2)
+    return index, weight
+
+
+def _logpolar_index_weight():
+    out = 14
+    index = np.zeros((out * out, 4), np.uint32)
+    weight = np.zeros((out * out, 4), np.int16)
+    for oy in range(out):
+        for ox in range(out):
+            e = oy * out + ox
+            r = ((oy - 6.5) ** 2 + (ox - 6.5) ** 2) ** 0.5 / (6.5 * 2 ** 0.5)
+            scale = 0.5 + 0.5 * r
+            sy = 6.5 + (oy - 6.5) * scale
+            sx = 6.5 + (ox - 6.5) * scale
+            y0 = int(np.clip(np.floor(sy), 0, 12))
+            x0 = int(np.clip(np.floor(sx), 0, 12))
+            fy = float(np.clip(sy - y0, 0, 1))
+            fx = float(np.clip(sx - x0, 0, 1))
+            taps = [((y0, x0), (1 - fy) * (1 - fx)), ((y0, x0 + 1), (1 - fy) * fx),
+                    ((y0 + 1, x0), fy * (1 - fx)), ((y0 + 1, x0 + 1), fy * fx)]
+            for k, ((iy, ix), frac) in enumerate(taps):
+                index[e, k] = iy * out + ix
+                weight[e, k] = int(round(frac * 256))
+            weight[e] = np.clip(weight[e], -32768, 32767)
+    return index, weight
+
+
+def camera_views(rng):
+    """A robot camera node: luma by resample, pooled, a frame difference, a log-polar fovea, two convolutions and
+    a 1 x 1 convolution to 16 units."""
+    def build(x):
+        li, lw = _luma_index_weight()
+        luma = ops.resample(x, (28, 28, 1), li, lw, 8)
+        pooled = ops.avgpool2(luma)
+        small = ops.avgpool2(pooled)
+        delayed = ops.delay(small)
+        diff = ops.sub(small, delayed)
+        pi, pw = _logpolar_index_weight()
+        fovea = ops.resample(pooled, (14, 14, 1), pi, pw, 8)
+        w1 = rng.integers(-20, 21, (4, 3, 3, 1)).astype(np.int8)
+        c1 = ops.conv2d(fovea, w1, np.zeros(4, np.int32), np.full(4, 2 ** 30, np.int32),
+                        np.full(4, -8, np.int8), unit=1.0)
+        p1 = ops.maxpool2(c1)
+        w2 = rng.integers(-20, 21, (2, 3, 3, 4)).astype(np.int8)
+        c2 = ops.conv2d(p1, w2, np.zeros(2, np.int32), np.full(2, 2 ** 30, np.int32),
+                        np.full(2, -8, np.int8), unit=1.0)
+        summed = ops.sum_space(c2)
+        diff_sum = ops.sum_space(diff)
+        cat = ops.concat(summed, ops.positive(diff_sum))
+        w3 = rng.integers(-10, 11, (16, 1, 1, 3)).astype(np.int8)
+        out = ops.conv2d(cat, w3, np.zeros(16, np.int32), np.full(16, 2 ** 30, np.int32),
+                         np.zeros(16, np.int8), unit=1.0)
+        return {"out": out}
+    traced = ops.trace(build, (28, 28, 3))
+    front = make_front(GRAPH, traced.graph)
+    return front
+
+
+def camera_views_inputs(rng, steps=40):
+    frames = np.zeros((steps, 28, 28, 3), np.uint8)
+    for t in range(steps):
+        yy, xx = 8 + t % 12, 8 + (t * 3) % 12
+        img = np.zeros((28, 28, 3), np.uint8)
+        img[yy:yy + 8, xx:xx + 8, 0] = 200
+        img[yy:yy + 8, xx:xx + 8, 1] = 150
+        img[yy:yy + 8, xx:xx + 8, 2] = 100
+        frames[t] = np.clip(img.astype(int) + rng.integers(0, 16, img.shape), 0, 255)
+    return frames
 
 
 def graph_set(conv_cases, bank_cases):
@@ -343,10 +430,13 @@ def graph_set(conv_cases, bank_cases):
     signed = rng.integers(0, 256, (60, 3, 4, 2)).astype(np.uint8)
     signed[:6], signed[6:12] = 255, 0                                              # the ranges' ends
     cases["every-operation"] = (every_operation(rng), signed)
-    write_plugin_vectors(OUT / "graph_v1", cases)
+    cases["camera-views"] = (camera_views(rng), camera_views_inputs(rng))
+    write_plugin_vectors(OUT / "graph_v2", cases)
     units = np.hstack(run_front(*cases["every-operation"]))
     assert units.any() and len(np.unique(units)) > 50
-    print(f"graph_v1: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
+    views_units = np.hstack(run_front(*cases["camera-views"]))
+    assert views_units.shape == (40, 16) and views_units.any()
+    print(f"graph_v2: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
 
 
 def node_state_set():

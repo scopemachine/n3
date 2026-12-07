@@ -4,7 +4,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SHIPPED: &str = "leaky_bank_v1 conv_v1 graph_v1";
+const SHIPPED: &str = "leaky_bank_v1 conv_v1 graph_v2";
 
 fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());

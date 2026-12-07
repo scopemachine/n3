@@ -76,16 +76,16 @@ static int graph_step(const void *params, const uint8_t *input, uint8_t *work, c
     return n3_graph_plugin.step(params, input, work, before, after, out);
 }
 
-static const n3_front_plugin_t liar = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = liar_open,
+static const n3_front_plugin_t liar = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 2, .open = liar_open,
                                        .step = liar_step};
-static const n3_front_plugin_t failing = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = liar_open,
+static const n3_front_plugin_t failing = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 2, .open = liar_open,
                                           .step = failing_step};
-static const n3_front_plugin_t flaky = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = liar_open,
+static const n3_front_plugin_t flaky = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 2, .open = liar_open,
                                         .step = flaky_step};
-static const n3_front_plugin_t renumbered = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1,
+static const n3_front_plugin_t renumbered = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 2,
                                              .open = renumbered_open, .step = graph_step};
 static const n3_front_plugin_t graph2 = {N3_FRONT_PLUGIN_SIZES, .name = "graph",
-                                         .version = 2}; /* never called: no bundle names it */
+                                         .version = 3}; /* never called: no bundle names it */
 static int bank_open(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
 {
     return n3_graph_plugin.open(params, params_len, blob, len, declared);
@@ -98,7 +98,7 @@ static int bank_step(const void *params, const uint8_t *input, uint8_t *work, co
 }
 
 /* A graph front without its `start`: a plug-in that declares a state it cannot begin. */
-static const n3_front_plugin_t unstarted = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = bank_open,
+static const n3_front_plugin_t unstarted = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 2, .open = bank_open,
                                             .step = bank_step};
 
 static n3_node_t node;        /* static: whole node states do not belong on a test's stack */
@@ -134,10 +134,10 @@ static void test_a_plugin_the_runtime_does_not_offer_is_unsupported(void)
 
 /* graph as plug-ins compiled against another n3.h record it: a wider plug-in record, or an older declaration
  * (front.md, 3). Not offered, so a bundle naming graph finds no plug-in. */
-static const n3_front_plugin_t same_sizes = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 1, .open = bank_open,
+static const n3_front_plugin_t same_sizes = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 2, .open = bank_open,
                                              .step = bank_step};
 static const n3_front_plugin_t wider = {.plugin_bytes = sizeof(n3_front_plugin_t) + 8,
-                                        .declared_bytes = sizeof(n3_front_declared_t), .name = "graph", .version = 1,
+                                        .declared_bytes = sizeof(n3_front_declared_t), .name = "graph", .version = 2,
                                         .open = bank_open, .step = bank_step};
 static const n3_front_plugin_t older = {.plugin_bytes = sizeof(n3_front_plugin_t),
                                         .declared_bytes = sizeof(n3_front_declared_t) - 8, .name = "graph",
@@ -192,17 +192,18 @@ static void test_a_header_that_disagrees_with_its_blob_is_damaged(void)
     CHECK(open_changed(DIGEST_AT + 31, bundle[DIGEST_AT + 31] ^ 1u, 0) == N3_ERR_BUNDLE); /* its last byte */
     CHECK(open_changed(BLOB_AT + 20, bundle[BLOB_AT + 20] ^ 1u, 0) == N3_ERR_BUNDLE);     /* the blob */
     CHECK(open_changed(FRONT_AT + 60, 7, 0) == N3_ERR_BUNDLE);                /* input height */
-    CHECK(open_changed(FRONT_AT + 63, 0, 0) == N3_ERR_BUNDLE);                /* no port */
-    CHECK(open_changed(FRONT_AT + 64, 1, 1) == N3_ERR_BUNDLE);                /* scratch bytes */
-    CHECK(open_changed(FRONT_AT + 68, 1, 1) == N3_ERR_BUNDLE);                /* cost */
-    CHECK(open_changed(FRONT_AT + 72, 4, 1) == N3_ERR_BUNDLE);                /* state bytes: this graph keeps none */
-    CHECK(open_changed(FRONT_AT + 76, 8, 1) == N3_ERR_BUNDLE);                /* blob length */
-    CHECK(open_changed(FRONT_AT + 81, 1, 0) == N3_ERR_BUNDLE);                /* a port's reserved byte */
-    CHECK(open_changed(FRONT_AT + 84, 254, 1) == N3_ERR_BUNDLE);              /* the columnar port's largest value */
+    CHECK(open_changed(FRONT_AT + 67, 1, 0) == N3_ERR_BUNDLE);                /* the header's reserved byte */
+    CHECK(open_changed(FRONT_AT + 66, 0, 0) == N3_ERR_BUNDLE);                /* no port */
+    CHECK(open_changed(FRONT_AT + 68, 1, 1) == N3_ERR_BUNDLE);                /* scratch bytes */
+    CHECK(open_changed(FRONT_AT + 72, 1, 1) == N3_ERR_BUNDLE);                /* cost */
+    CHECK(open_changed(FRONT_AT + 76, 4, 1) == N3_ERR_BUNDLE);                /* state bytes: this graph keeps none */
+    CHECK(open_changed(FRONT_AT + 80, 8, 1) == N3_ERR_BUNDLE);                /* blob length */
+    CHECK(open_changed(FRONT_AT + 85, 1, 0) == N3_ERR_BUNDLE);                /* a port's reserved byte */
+    CHECK(open_changed(FRONT_AT + 88, 254, 1) == N3_ERR_BUNDLE);              /* the columnar port's largest value */
     CHECK(open_changed(FRONT_AT + 4, 'k', 0) == N3_ERR_UNSUPPORTED);          /* "konv": a plug-in nobody offers */
-    CHECK(open_changed(FRONT_AT, 2, 0) == N3_ERR_UNSUPPORTED);                /* graph 2 */
-    CHECK(open_changed(FRONT_AT + 63, N3_MAX_PORTS + 1, 0) == N3_ERR_UNSUPPORTED); /* more ports than this runtime */
-    CHECK(open_changed(FRONT_AT + 72, N3_MAX_FRONT_STATE + 1, 1) == N3_ERR_UNSUPPORTED); /* more state than it holds */
+    CHECK(open_changed(FRONT_AT, 1, 0) == N3_ERR_UNSUPPORTED);                /* graph 1 */
+    CHECK(open_changed(FRONT_AT + 66, N3_MAX_PORTS + 1, 0) == N3_ERR_UNSUPPORTED); /* more ports than this runtime */
+    CHECK(open_changed(FRONT_AT + 76, N3_MAX_FRONT_STATE + 1, 1) == N3_ERR_UNSUPPORTED); /* more state than it holds */
 }
 
 /* FIPS 180-4's examples: one block, none, and a message whose padding takes a second block. */
@@ -374,11 +375,54 @@ static void test_a_state_the_header_and_the_runtime_disagree_on_is_refused(void)
     const n3_plugins_t without_start = {set, 1};
     n3_front_t front;
 
-    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 72, 20, 1) == N3_ERR_BUNDLE); /* it declares 24 */
-    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 72, 0, 1) == N3_ERR_BUNDLE);
-    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 72, N3_MAX_FRONT_STATE + 1, 1) ==
+    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 76, 20, 1) == N3_ERR_BUNDLE); /* it declares 24 */
+    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 76, 0, 1) == N3_ERR_BUNDLE);
+    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 76, N3_MAX_FRONT_STATE + 1, 1) ==
           N3_ERR_UNSUPPORTED);
     CHECK(n3_front_open(&front, &without_start, state_bundle, state_bundle_len) == N3_ERR_UNSUPPORTED);
+}
+
+static uint8_t blob_copy[8192];
+
+static const uint8_t *state_blob(size_t *len)
+{
+    const uint8_t *front;
+    size_t front_len;
+    CHECK(n3_bundle_section(state_bundle, state_bundle_len, N3_TAG_FRONT, &front, &front_len) == N3_OK);
+    CHECK(front_len >= N3_FRONT_HEADER_BYTES);
+    *len = n3_rd32(front + 80);
+    return front + N3_FRONT_HEADER_BYTES + (size_t)front[66] * N3_FRONT_PORT_BYTES;
+}
+
+static int open_blob_copy(size_t at, uint32_t value, int wide)
+{
+    size_t len;
+    const uint8_t *blob = state_blob(&len);
+    static uint8_t params[N3_FRONT_PARAMS_BYTES];
+    n3_front_declared_t declared;
+    memcpy(blob_copy, blob, len);
+    if (wide) {
+        put32(blob_copy + at, value);
+    } else {
+        blob_copy[at] = (uint8_t)value;
+    }
+    return n3_graph_plugin.open(params, sizeof params, blob_copy, len, &declared);
+}
+
+static void test_a_graph_blob_with_a_reserved_byte_or_a_bad_value_is_refused(void)
+{
+    size_t len;
+    const uint8_t *blob = state_blob(&len);
+    static uint8_t params[N3_FRONT_PARAMS_BYTES];
+    n3_front_declared_t declared;
+    CHECK(n3_graph_plugin.open(params, sizeof params, blob, len, &declared) == N3_OK);
+    CHECK(open_blob_copy(11, 1, 0) == N3_ERR_BUNDLE);                 /* the header's reserved byte */
+    CHECK(open_blob_copy(12 + 3, 1, 0) == N3_ERR_BUNDLE);             /* the record's reserved byte */
+    {
+        size_t at = 12 + 32;
+        CHECK(open_blob_copy(at, 1, 0) == N3_ERR_BUNDLE);             /* a value not below its own */
+    }
+    CHECK(open_blob_copy(0, 3, 0) == N3_ERR_UNSUPPORTED);             /* a set above 2 */
 }
 
 int main(int argc, char **argv)
@@ -401,5 +445,6 @@ int main(int argc, char **argv)
     test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_front();
     test_a_front_that_keeps_a_state_steps_from_one_buffer_into_another();
     test_a_state_the_header_and_the_runtime_disagree_on_is_refused();
+    test_a_graph_blob_with_a_reserved_byte_or_a_bad_value_is_refused();
     return report("test_front");
 }

@@ -43,9 +43,9 @@ def test_every_committed_set_holds_on_the_runtime(name):
 def test_a_plugin_the_c_runtime_does_not_offer_is_refused_as_unsupported():
     blob = (COMMITTED / "leaky_bank_v1" / "probe.blob").read_bytes()
     with pytest.raises(runtime.N3Error) as refused:
-        runtime.Front("graph", 2, blob)
+        runtime.Front("graph", 1, blob)
     assert refused.value.code == runtime.N3_ERR_UNSUPPORTED
-    assert [p.units for p in runtime.Front("graph", 1, blob).ports] == [1, 14, 2]
+    assert [p.units for p in runtime.Front("graph", 2, blob).ports] == [1, 14, 2]
 
 
 def test_a_damaged_plugin_case_is_named_on_the_runtime(tmp_path):

@@ -8,8 +8,8 @@
 #include "n3.h"
 #include "n3_plugins.h"
 
-static const char *const shipped[] = {"conv_v1", "leaky_bank_v1", "graph_v1"};
-static uint32_t blob_words[16384], given_words[16384], expected_words[16384];
+static const char *const shipped[] = {"conv_v1", "leaky_bank_v1", "graph_v2"};
+static uint32_t blob_words[32768], given_words[32768], expected_words[32768];
 static char manifest[8192];
 static uint8_t scratch[4096], state_a[N3_MAX_FRONT_STATE], state_b[N3_MAX_FRONT_STATE];
 static int32_t units[N3_MAX_UNITS];

@@ -31,10 +31,11 @@ the results, in its bundles.
 | `[[inputs]]` | table per input | what the device senses | |
 | `inputs.name` | text, required, unique | the input's name | finding it |
 | `inputs.kind` | text, required | what it is (`photoresistor`, `camera`, ...) | provenance; a node type that reads it must match its kind and range |
-| `inputs.range` | [low, high], whole numbers, required | the raw readings it gives | checking the values below |
-| `inputs.rest` | [low, high] within `range` | readings at which the sensor rests and may stay constant while healthy (a photoresistor in the dark) | the stuck rule (`arithmetic.md` 12b) |
+| `inputs.shape` | [height, width, channels], whole numbers 1 to 65,535 | a frame input: it gives that many bytes, each 0 to 255, every tick (a camera of 28 × 28 pixels in colour: [28, 28, 3]); not stated, the input gives readings (decision 71) | the DEVICE section's input table (`bundle.md`, 17); a node type that reads it states the same shape |
+| `inputs.range` | [low, high], whole numbers; required for an input of readings, refused for a frame input | the raw readings it gives | checking the values below |
+| `inputs.rest` | [low, high] within `range`, or within 0 to 255 for a frame input | readings at which the sensor rests and may stay constant while healthy (a photoresistor in the dark) | the stuck rule (`arithmetic.md` 12b) |
 | `inputs.stuck_after_s` | number > 0 | how long a constant reading, outside `rest`, means the sensor is stuck | the stuck rule |
-| `inputs.recording` | text: a path, from the file's folder | readings recorded on this sensor: one whole number within `range` per line; empty lines and lines starting with `#` skipped | what the nodes that read it are fitted on, unless their type says otherwise |
+| `inputs.recording` | text: a path, from the file's folder | readings recorded on this sensor: one whole number within `range` per line, empty lines and lines starting with `#` skipped; for a frame input, its frames as raw bytes, each height × width × channels in the input's order, back to back | what the nodes that read it are fitted on, unless their type says otherwise |
 | `[[outputs]]` | table per output | the decisions the project wants | a reader per output |
 | `outputs.name` | text, required, unique | the name n³ hands the decision to the project under | finding it |
 | `outputs.classes` | list of 2 to 255 texts, unique; required for an output that decides | the decisions it can take | the reader's classes, in this order |
@@ -97,7 +98,7 @@ not read its input's kind and range, a sample outside 0 to 255.
 | A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
 | Ids | the devices, `[[nodes]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its nodes in the order of `[[nodes]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
 | The nodes a reader hears | its device's nodes, its reader type | the nodes its type's `hears` names, one group each in that order; by default every node on its device, in ascending sender id (`project.build_project`) |
-| A node's input bytes | the node type's `sample`, `inputs.range` | the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`) |
+| A node's input bytes | the node type's `sample`, `inputs.range`, `inputs.shape` | for readings, the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`); for a frame, its bytes as they are, with no table |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); the readers decide (`build.node_parts`) |
 | Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` and `tick_share` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.plugins.leaky_bank.derived_taus`), when the node type states none; other fronts open (`defaults.md`, Deriving settings) |
 | Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the node type `sample()` |
@@ -121,11 +122,13 @@ binding's build script does the same. A block too small for the bundle is refuse
 (`N3_ERR_BUFFER`), with nothing written; one larger than needed leaves the rest unused, so one firmware runs any
 bundle its block holds.
 
-**What still fixes a limit**: the formats (13 parts a device, ids to 254, names of 31 bytes, 16 inputs, outputs and
-feedback sources, a heartbeat per 250-byte frame, 255 nights of commissioning), and n³'s caps for one part, the same
-for every project, not yet sized by the bundle: a node's units (256), the senders it keeps (8), its front's state
-(256 bytes), a reader's features (64) and its weights (256, features × classes). A part beyond them is refused when
-the device opens (`N3_ERR_UNSUPPORTED`).
+**What still fixes a limit** (decision 71): every part is laid out from its bundle (a front's state, the senders a
+node or reader keeps, a reader's features and readout, health's others, a frame input's bytes), so what limits a
+project's sizes is its block and its tick, and else only a format or an arithmetic bound, each with its reason: the
+formats' (13 parts a device and a heartbeat per 250-byte frame, a node's units within one radio frame, ids to 254,
+names of 31 bytes, 16 inputs, outputs and feedback sources, 255 nights of commissioning, a shape's sides and channels
+to 65,535) and the readers' arithmetic (a natural reader's 128 features, a reader that acts' 256). A part beyond them
+is refused when the device opens (`N3_ERR_UNSUPPORTED`).
 
 ## Node types
 
@@ -135,10 +138,10 @@ instance's `args`, and reads:
 
 | Member | Required | What it gives |
 | --- | --- | --- |
-| `reads` | yes, a class attribute | `Reading(kind, range)`: the input it accepts, equal to its instance's input's `kind` and `range` |
-| `sample(reading)` | yes | the front's input byte for one reading, a whole number 0 to 255 |
+| `reads` | yes, a class attribute | the input it accepts: `Reading(kind, range)`, equal to its instance's input's `kind` and `range`, or `Frame(kind, shape)`, equal to its `kind` and `shape` (decision 71) |
+| `sample(reading)` | for a `Reading`, yes; none for a `Frame` | the front's input byte for one reading, a whole number 0 to 255 |
 | `front(build)` | yes | a `FrontV1`: the front and its parameters |
-| `experience(build)` | no | the readings it is fitted on, a sequence of whole numbers within the range; by default the input's recording (`build.recording()`) |
+| `experience(build)` | no | what it is fitted on: readings, a sequence of whole numbers within the range, or frames, an array of the input's shape per frame (uint8); by default the input's recording (`build.recording()`) |
 
 `build` (`n3.v1.Build`) offers what a type may depend on: `tick_s`, the instance's `input` and `recording()`. A front
 is a `FrontV1`: a graph of n³'s operations, traced by `FrontV1.make` (`spec/ops.md`); the leaky bank's is

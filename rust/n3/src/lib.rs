@@ -4,7 +4,7 @@
 //! What a part was opened from must outlive it, as n3.h asks, and the compiler holds it to that:
 //!
 //! ```compile_fail,E0597
-//! let graph = n3::Plugins::standard().find("graph", 1).unwrap();
+//! let graph = n3::Plugins::standard().find("graph", 2).unwrap();
 //! let front = {
 //!     let blob = n3::Aligned([0u8; 64]);
 //!     n3::Front::open(graph, n3::Bundle::new(&blob.0).unwrap())

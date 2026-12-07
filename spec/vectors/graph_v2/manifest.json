@@ -1,7 +1,7 @@
 {
   "plugin": {
     "name": "graph",
-    "version": 1
+    "version": 2
   },
   "cases": [
     {
@@ -52,6 +52,13 @@
       "blob": "every-operation.blob",
       "inputs": "every-operation.inputs.bin",
       "units": "every-operation.units.bin"
+    },
+    {
+      "name": "camera-views",
+      "count": 40,
+      "blob": "camera-views.blob",
+      "inputs": "camera-views.inputs.bin",
+      "units": "camera-views.units.bin"
     }
   ]
 }

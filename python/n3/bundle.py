@@ -17,7 +17,7 @@ from n3.receiver import Receiver, SenderTable
 
 MAGIC, FORMAT_VERSION = b"N3B\0", 1
 _CONTAINER, _SECTION = struct.Struct("<4sHH"), struct.Struct("<HHI")
-_FRONT, _FRONT_PORT = struct.Struct("<HBB24s32sBBBBIIII"), struct.Struct("<BBHI")
+_FRONT, _FRONT_PORT = struct.Struct("<HBB24s32sHHHBBIIII"), struct.Struct("<BBHI")
 _PORTS, _PORT, _SEGMENT = struct.Struct("<B3x"), struct.Struct("<BBH"), struct.Struct("<HHB3x")
 _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
 _POLICY, _SELF = struct.Struct("<BBBBIH2xHBB"), struct.Struct("<H2x")
@@ -81,7 +81,7 @@ class _Reader(Cursor):
 
 def _write_front(front):
     d, name = front.declared, front.plugin.name.encode("ascii")
-    out = _FRONT.pack(front.plugin.version, len(name), 0, name, front.digest, *d.input_shape, len(d.ports),
+    out = _FRONT.pack(front.plugin.version, len(name), 0, name, front.digest, *d.input_shape, len(d.ports), 0,
                       d.scratch_bytes, d.cost, d.state_bytes, len(front.blob))
     return out + b"".join(_FRONT_PORT.pack(p.port_id, 0, p.units, p.largest) for p in d.ports) + front.blob
 
@@ -89,10 +89,12 @@ def _write_front(front):
 def _read_front(r):
     """bundle.md, 2; front.md, 4: a well-formed header, the blob's digest, a registered plug-in that opens the blob,
     and declarations equal to the header's."""
-    version, name_length, reserved, name, digest, h, w, c, n_ports, scratch, cost, state, blob_length = r.take(_FRONT)
+    (version, name_length, reserved, name, digest, h, w, c, n_ports, reserved2, scratch, cost, state,
+     blob_length) = r.take(_FRONT)
     ports = [r.take(_FRONT_PORT) for _ in range(n_ports)]
     blob = r.rest()
-    if not 1 <= name_length <= len(name) or reserved or any(name[name_length:]) or any(p[1] for p in ports):
+    if not 1 <= name_length <= len(name) or reserved or reserved2 or not 1 <= n_ports <= 4 or not (h and w and c) \
+            or any(name[name_length:]) or any(p[1] for p in ports):
         raise ValueError("bundle: a malformed FRONT header")
     name = name[:name_length].decode("latin-1")
     check_name(name)

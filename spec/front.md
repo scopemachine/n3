@@ -31,7 +31,7 @@ apart (section 4); it is not a signature, which the bundle's security will add.
 
 | Declaration | Meaning |
 | --- | --- |
-| input shape | height, width and channels of the unsigned bytes it takes per step (a scalar stream's window, an image), each 1-255 |
+| input shape | height, width and channels of the unsigned bytes it takes per step (a scalar stream's window, an image), each 1 to 65,535 |
 | ports | for each port, in ascending port id from 1 to 254 (`protocol.md`, 2): its units (1 or more) and the largest value a unit can take (1 to 2³¹ − 1) |
 | scratch bytes | the working memory a step needs, which the runtime provides |
 | cost | the worst-case operations of one step, as the plug-in counts them; 0 = not stated (the measured worst tick decides) |

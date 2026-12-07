@@ -1,6 +1,6 @@
-# n³ operations (OpsV1) and the graph front
+# n³ operations (OpsV1, OpsV2) and the graph front
 
-Status: draft 1 (2 Dec 2026), decision 50. A front written as a Python class (`docs/architecture.md`, 14.4) is a
+Status: draft 2 (7 Dec 2026), decisions 50 and 71. A front written as a Python class (`docs/architecture.md`, 14.4) is a
 **graph**: a list of n³'s operations, each an integer rule below, applied in order to the input and to what earlier
 operations gave. n³ traces the class into the graph once, on the host; a runtime implements each operation once and
 runs any graph, so a new front needs no C. A graph travels as the blob of one front plug-in that every runtime offers,
@@ -18,7 +18,7 @@ This document is normative for every runtime. Conventions are `arithmetic.md`'s.
 A graph has values numbered from 0. Value 0 is the **input**: the front's input bytes, of the input shape, each in 0
 to 255. Value k (1 to N) is what operation k gives. Every value has:
 
-- a **shape**: height, width and channels, each 1 to 255, its elements stored row by row with the channel index
+- a **shape**: height, width and channels, each 1 to 65,535, its elements stored row by row with the channel index
   varying fastest (as the input, `arithmetic.md`, 1); a flat value is 1 × 1 × n;
 - a **range** [lo, hi], two int32 that bound every element: the input's is [0, 255], an operation's follows from its
   inputs' by the operation's range rule (section 7);
@@ -41,7 +41,7 @@ fit), so the same graph gets the same blob.
 or 1), then each stateful operation's state in order, at its **state offset**. A graph with none keeps no state.
 **Start:** every byte 0. After every step `started` is 1.
 
-## 3. The plug-in `graph`, version 1
+## 3. The plug-in `graph`, version 2
 
 A front plug-in (`front.md`) that every runtime offers. Its blob is section 4's. It declares:
 
@@ -64,14 +64,13 @@ All fields little-endian; every record and list ends on a multiple of 4 bytes, p
 
 | Size | Field |
 | --- | --- |
-| 2 | the operation set it needs (uint16): 1 for OpsV1 |
-| 1 | input height |
-| 1 | input width |
-| 1 | input channels |
-| 1 | reserved = 0 |
-| 2 | number of operations N, 1 to 255 |
+| 2 | the operation set it needs (uint16): 1 for OpsV1, 2 for OpsV2 |
+| 2 | number of operations N, 1 to 65,535 |
+| 2 | input height |
+| 2 | input width |
+| 2 | input channels |
 | 1 | number of ports P, 1 to 4 |
-| 3 | reserved = 0 |
+| 1 | reserved = 0 |
 
 **Operations**, N records in order. Each:
 
@@ -79,19 +78,21 @@ All fields little-endian; every record and list ends on a multiple of 4 bytes, p
 | --- | --- |
 | 1 | operation code (section 7) |
 | 1 | number of inputs |
-| 2 | attribute bytes A, a multiple of 4 |
-| 1 | height |
-| 1 | width |
-| 1 | channels |
 | 1 | storage: 0 u8, 1 i8, 2 u16, 3 i16, 4 i32 |
+| 1 | reserved = 0 |
+| 2 | height |
+| 2 | width |
+| 2 | channels |
+| 2 | reserved = 0 |
+| 4 | attribute bytes A (uint32), a multiple of 4 |
 | 4 | offset in the scratch (uint32) |
 | 4 | state offset (uint32): 0 for an operation with no state |
 | 4 | lo (int32) |
 | 4 | hi (int32) |
 
-then its inputs' value numbers (one byte each, each below its own number), padded to 4, then its A attribute bytes.
+then its inputs' value numbers (uint16 each, each below its own number), padded to 4, then its A attribute bytes.
 
-**Ports**: P value numbers, one byte each, padded to 4. The blob ends there.
+**Ports**: P value numbers, uint16 each, padded to 4. The blob ends there.
 
 Shape, storage, state offset, lo and hi are what the rules derive; the graph states them so that a runtime runs a step
 from the blob alone, and a runtime checks each against its own derivation when it opens the blob.
@@ -101,7 +102,7 @@ from the blob alone, and a runtime checks each against its own derivation when i
 A runtime refuses a blob as malformed (`front.md`, 4: damaged) unless:
 
 - its layout is section 4's, to the last byte, with reserved and padding bytes 0;
-- it needs an operation set no higher than the runtime's (OpsV1: 1); a higher one is refused as unsupported;
+- it needs an operation set no higher than the runtime's (OpsV2: 2); a higher one is refused as unsupported;
 - every operation code is in that set, with the number of inputs, attribute bytes and attributes its rule allows;
 - every input numbers an earlier value, and every port a value 1 to N;
 - each operation's shape, range, storage and state offset equal its rule's, and no range or intermediate leaves int32;
@@ -117,7 +118,7 @@ before); then each port's value is read out as its units; then `started` is 1 in
 operation writes lies within its value's range, by the range rules, so a graph's units always lie within its ports'
 declared ranges.
 
-## 7. OpsV1
+## 7. OpsV1 and OpsV2
 
 Each operation: its code, inputs, attributes, the shape and range [lo, hi] of what it gives (from inputs a and b with
 ranges [alo, ahi] and [blo, bhi]), the intermediates that must fit int32, its state, its cost, and its rule per element.
@@ -133,6 +134,9 @@ ranges [alo, ahi] and [blo, bhi]), the intermediates that must fit int32, its st
 | 7 | `conv2d` | 1 | section 7.7 |
 | 8 | `maxpool2` | 1 | none (0) |
 | 9 | `sum_space` | 1 | none (0) |
+| 10 | `avgpool2` | 1 | none (0); OpsV2 |
+| 11 | `delay` | 1 | none (0); OpsV2 |
+| 12 | `resample` | 1 | section 7.12; OpsV2 |
 
 **7.1 `scale`**: `y = x × 2^bits`. Shape a's; range [alo × 2^bits, ahi × 2^bits]. Cost: its elements.
 
@@ -143,7 +147,7 @@ ranges [alo, ahi] and [blo, bhi]), the intermediates that must fit int32, its st
 **7.4 `positive`**: `y = max(0, x)`. Range [max(0, alo), max(0, ahi)]. Cost: its elements.
 
 **7.5 `concat`**: every input's elements in storage order, the inputs in order: shape 1 × 1 × the sum of their
-elements, at most 255. Range [the least lo, the greatest hi]. Cost: its elements.
+elements, at most 65,535. Range [the least lo, the greatest hi]. Cost: its elements.
 
 **7.6 `leaky`**: a leaky integrator per element, at a time constant of 2^shift steps, that carries the remainder of
 each step (decision 56). State: one int32 per element, c, the mean times 2^shift plus what the shift has not yet
@@ -193,11 +197,47 @@ four. Shape: half the height and width, rounded down, each at least 1; range a's
 **7.9 `sum_space`**: per channel, the sum over space. Shape 1 × 1 × channels; range [h × w × alo, h × w × ahi] for
 an input h × w. Cost: its input's elements.
 
+**7.10 `avgpool2`**: 2 × 2 windows, stride 2, no padding (an odd trailing row or column is dropped), per channel: the
+mean of the four, rounded half up, `y = (a + b + c + d + 2) >> 2`. Shape: half the height and width, rounded down,
+each at least 1; range a's. Intermediate: the sum plus 2. Cost: its input's elements.
+
+**7.11 `delay`**: the input as it was one step before: a frame difference is `sub(x, delay(x))`. State: one int32 per
+element, the last input. On the first step (`started` 0) y is the input itself; then y is the state, and the state
+becomes the input. Shape and range a's. Cost: its elements.
+
+**7.12 `resample`**: each element a fixed weighted sum of the input's elements, then rounded down by a shift: a crop,
+a mix of channels, a mean over a window, a sampling on any grid (a log-polar fovea, bilinear: four taps). For output
+element e (in storage order) with taps k = 0 to K − 1:
+
+```
+acc = Σ over k of weight[e][k] × x[index[e][k]]          y = (acc + r) >> shift,   r = shift > 0 ? 2^(shift − 1) : 0
+```
+
+where `index` counts the input's elements in storage order. Attributes:
+
+| Size | Field |
+| --- | --- |
+| 2 | height |
+| 2 | width |
+| 2 | channels |
+| 1 | shift, 0 to 30 |
+| 1 | reserved = 0 |
+| 4 | taps K (uint32), 1 or more |
+| 4 × E × K | index (uint32 each, below the input's elements), element first: entry e × K + k |
+| 2 × E × K, padded to 4 | weight (int16 each), in the same order |
+
+where E is height × width × channels. Shape: the one stated. Range: per element, acc lies within [Σ min(w × alo,
+w × ahi), Σ max(w × alo, w × ahi)] over its taps; the range is the least of those lows and the greatest of those
+highs, each plus r and shifted. Intermediate: per element, Σ |w| × max(|alo|, |ahi|) + r. A tap of weight 0 adds
+nothing (a shorter element pads with them). Cost: E × K.
+
 ## 8. Versions
 
 The operation set grows and never changes: a new operation, or a changed rule as a new operation, makes a new set
 (OpsV2 holds OpsV1 and more), and a graph names the lowest set that holds its operations. A runtime states the
-highest set it runs. The plug-in `graph` takes a new version only when the blob's layout changes.
+highest set it runs: OpsV2 today. The plug-in `graph` takes a new version only when the blob's layout changes:
+version 2 since decision 71 (sides, channels, operations and concat to 65,535), which every runtime offers instead of
+version 1.
 
 ## 9. Host side: tracing a front
 

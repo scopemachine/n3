@@ -208,15 +208,23 @@ def damaged(blob, at, value):
 
 def test_opening_a_graph_checks_what_it_states():
     blob = case_blob("leaky_bank_v1", "probe")
-    assert open_front("graph", 1, blob).declared == graph_front(blob).declared
+    assert open_front("graph", 2, blob).declared == graph_front(blob).declared
     with pytest.raises(Unsupported):
-        open_front("graph", 1, damaged(blob, 0, 2))                 # needs OpsV2
+        open_front("graph", 2, damaged(blob, 0, 3))                 # needs OpsV3
+    with pytest.raises(Unsupported):
+        open_front("graph", 1, blob)                                # version 1 is no longer offered
     op = 12                                                         # the first operation's record
-    for at, value in ((op, 99), (op + 4, 2), (op + 7, 4), (op + 16, 1), (op + 20, 9), (op + 2, 8), (5, 1)):
+    for at, value in ((op, 99), (op + 4, 2), (op + 16, 1), (op + 24, 9), (op + 2, 8), (op + 3, 1), (op + 10, 1),
+                      (11, 1)):
         with pytest.raises(ValueError):
-            open_front("graph", 1, damaged(blob, at, value))
+            open_front("graph", 2, damaged(blob, at, value))
+    bad = bytearray(blob)                                           # a value number not below its own
+    bad[op + 32] = 1
+    bad[op + 33] = 0
+    with pytest.raises(ValueError, match="before it"):
+        open_front("graph", 2, bytes(bad))
     with pytest.raises(ValueError):
-        open_front("graph", 1, blob + bytes(4))
+        open_front("graph", 2, blob + bytes(4))
 
 
 def test_the_runtime_refuses_a_leaky_whose_carry_could_leave_int32():
@@ -225,14 +233,14 @@ def test_the_runtime_refuses_a_leaky_whose_carry_could_leave_int32():
     graph = ops.Graph((1, 1, 1))
     graph.ports(a=ops.leaky(graph.input, 23))
     blob = bytearray(graph.blob())
-    shift = 12 + 24 + 4                                             # header, the record, its input: its attributes
+    shift = 12 + 32 + 4                                             # header, the record, its input: its attributes
     assert blob[shift] == 23
-    _runtime_front("graph", 1, bytes(blob))
+    _runtime_front("graph", 2, bytes(blob))
     blob[shift] = 24
     with pytest.raises(ValueError):
-        _runtime_front("graph", 1, bytes(blob))
+        _runtime_front("graph", 2, bytes(blob))
     with pytest.raises(ValueError, match="int32"):
-        open_front("graph", 1, bytes(blob))                         # the builder's reading refuses it too
+        open_front("graph", 2, bytes(blob))                         # the builder's reading refuses it too
 
 
 def test_values_live_at_once_may_not_share_bytes():
@@ -240,10 +248,10 @@ def test_values_live_at_once_may_not_share_bytes():
     a = ops.scale(graph.input, 1)
     graph.ports(a=a, b=ops.scale(a, 1))
     blob = bytearray(graph.blob())
-    second = 12 + 24 + 4 + 4                                        # header, first record, its input, its attributes
-    blob[second + 8:second + 12] = (0).to_bytes(4, "little")        # b placed over a, both read at the end
+    second = 12 + 32 + 4 + 4                                        # header, first record, its input, its attributes
+    blob[second + 16:second + 20] = (0).to_bytes(4, "little")      # b placed over a, both read at the end
     with pytest.raises(ValueError, match="share"):
-        open_front("graph", 1, bytes(blob))
+        open_front("graph", 2, bytes(blob))
 
 
 class Halves(FrontV1):
@@ -259,3 +267,93 @@ def test_a_front_class_with_build_is_traced_into_a_graph_front():
     assert front.plugin is GRAPH and [p.port_id for p in front.declared.ports] == [1]
     assert segments == (((1, 1.0, 255),),)
     assert front == make_front(GRAPH, ops.trace(Halves().build, (1, 1, 1)).graph)
+
+
+def _resample_value(graph, a):
+    return ops.resample(a, (1, 1, 2), np.array([[0, 1], [1, 2]]), np.array([[3, -1], [-2, 5]]), 1)
+
+
+def test_avgpool2_shape_range_and_storage():
+    graph = ops.Graph((4, 5, 3))
+    x = ops.scale(graph.input, 4)
+    y = ops.avgpool2(x)
+    assert y.shape == (2, 2, 3) and y.range == (0, 16 * 255) and y.storage == "u16"
+    assert y.unit == x.unit
+
+
+def test_avgpool2_rounds_half_up_and_drops_an_odd_side():
+    graph = ops.Graph((5, 5, 1))
+    y = ops.avgpool2(graph.input)
+    graph.ports(a=ops.positive(y))
+    front = make_front(GRAPH, graph.program())
+    x = np.full((1, 5, 5, 1), 2, np.uint8)
+    x[0, 0, 0, 0] = 1
+    got = np.hstack(run_front(front, x))
+    assert got[0, 0] == (1 + 2 + 2 + 2 + 2) >> 2
+    assert got.shape == (1, 4)
+
+
+def test_delay_keeps_the_input_then_the_previous_step():
+    graph = ops.Graph((2, 2, 1))
+    graph.ports(a=ops.delay(graph.input))
+    front = make_front(GRAPH, graph.program())
+    x = np.array([10, 20], np.uint8).reshape(2, 1, 1, 1) + np.arange(8, dtype=np.uint8).reshape(2, 2, 2, 1)
+    got = run_front(front, x)[0]
+    assert np.array_equal(got[0], x[0].ravel())
+    assert np.array_equal(got[1], x[0].ravel())
+    _, _ = step_front(front, x, start_front(front))
+
+
+def test_resample_shape_range_and_storage_from_mixed_sign_weights():
+    graph = ops.Graph((1, 1, 3))
+    y = _resample_value(graph, graph.input)
+    assert y.shape == (1, 1, 2)
+    assert y.storage == "i16"
+    lo = min((3 * 0 + -1 * 255 + 1) >> 1, (-2 * 255 + 5 * 0 + 1) >> 1)
+    hi = max((3 * 255 + -1 * 0 + 1) >> 1, (-2 * 0 + 5 * 255 + 1) >> 1)
+    assert y.range == (lo, hi)
+    assert y.unit == graph.input.unit / 2
+
+
+def test_resample_runs_its_weighted_sum():
+    graph = ops.Graph((1, 1, 3))
+    y = _resample_value(graph, graph.input)
+    graph.ports(a=ops.positive(y))
+    front = make_front(GRAPH, graph.program())
+    got = np.hstack(run_front(front, np.array([[[[10, 20, 30]]]], np.uint8)))
+    assert got[0, 0] == ((3 * 10 - 1 * 20 + 1) >> 1)
+    assert got[0, 1] == ((-2 * 20 + 5 * 30 + 1) >> 1)
+
+
+def test_resample_with_an_index_beyond_the_input_is_refused():
+    graph = ops.Graph((1, 1, 3))
+    with pytest.raises(ValueError, match="index"):
+        ops.resample(graph.input, (1, 1, 1), np.array([[3]]), np.array([[1]]), 0)
+
+
+def test_a_graph_of_OpsV1_names_set_1_and_OpsV2_names_set_2():
+    from n3.graph import read as read_graph
+    plain = ops.Graph((1, 1, 1))
+    plain.ports(a=ops.positive(plain.input))
+    assert read_graph(plain.blob()).__class__.__name__ == "Program"
+    import struct as _s
+    assert _s.unpack_from("<H", plain.blob())[0] == 1
+    mixed = ops.Graph((2, 2, 1))
+    mixed.ports(a=ops.delay(mixed.input))
+    assert _s.unpack_from("<H", mixed.blob())[0] == 2
+    _runtime_front("graph", 2, mixed.blob())
+
+
+def test_a_shape_wider_than_255_and_a_concat_of_300_build_and_run():
+    graph = ops.Graph((300, 2, 1))
+    y = ops.avgpool2(graph.input)
+    assert y.shape == (150, 1, 1)
+    graph.ports(a=ops.positive(y))
+    front = make_front(GRAPH, graph.program())
+    assert front.declared.input_shape == (300, 2, 1)
+    got = np.hstack(run_front(front, np.full((1, 300, 2, 1), 7, np.uint8)))
+    assert got.shape == (1, 150) and (got == 7).all()
+    wide = ops.Graph((15, 10, 1))
+    cat = ops.concat(ops.positive(wide.input), ops.positive(wide.input))
+    assert cat.shape == (1, 1, 300) and cat.size == 300
+    assert cat.range == (0, 255)

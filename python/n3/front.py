@@ -106,7 +106,7 @@ def _registered(name, version):
 def _check_declarations(where, d):
     ids = [p.port_id for p in d.ports]
     problems = [
-        (len(d.input_shape) == 3 and all(1 <= s <= 255 for s in d.input_shape), "an input side outside 1-255"),
+        (len(d.input_shape) == 3 and all(1 <= s <= 65535 for s in d.input_shape), "an input side outside 1-65535"),
         (ids and ids == sorted(set(ids)) and all(i in PORT_IDS for i in ids), "ports not in ascending id 1-254"),
         (all(1 <= p.units <= UINT16_MAX for p in d.ports), "a port with units outside 1-65535"),
         (all(1 <= p.largest <= LARGEST_MAX for p in d.ports), "a port whose largest value is outside 1 to 2^31 - 1"),

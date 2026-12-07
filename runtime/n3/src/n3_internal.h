@@ -51,9 +51,9 @@ static inline const uint8_t *n3_take(n3_cursor_t *c, size_t n, size_t align)
 }
 
 /* The FRONT header (bundle.md, 2): the fields n3 reads before the ports, which follow in entries of their own. */
-#define N3_FRONT_HEADER_BYTES 80u
+#define N3_FRONT_HEADER_BYTES 84u
 #define N3_FRONT_DIGEST_AT 28u
-#define N3_FRONT_N_PORTS_AT 63u
+#define N3_FRONT_N_PORTS_AT 66u
 #define N3_FRONT_PORT_BYTES 8u
 
 /* protocol.md, 2: an id a port may have; 0 is reserved and 255 marks an extension. */

@@ -80,16 +80,19 @@ static int read_header(n3_cursor_t *c, const uint8_t *f, n3_front_declared_t *he
 {
     uint8_t i;
     memset(header, 0, sizeof *header);
-    if (f[N3_FRONT_N_PORTS_AT] > N3_MAX_PORTS || n3_rd32(f + 72) > N3_MAX_FRONT_STATE) {
+    if (f[67] != 0) {
+        return N3_ERR_BUNDLE;
+    }
+    if (f[N3_FRONT_N_PORTS_AT] > N3_MAX_PORTS || n3_rd32(f + 76) > N3_MAX_FRONT_STATE) {
         return N3_ERR_UNSUPPORTED;
     }
-    header->in_h = f[60];
-    header->in_w = f[61];
-    header->in_c = f[62];
+    header->in_h = n3_rd16(f + 60);
+    header->in_w = n3_rd16(f + 62);
+    header->in_c = n3_rd16(f + 64);
     header->n_ports = f[N3_FRONT_N_PORTS_AT];
-    header->scratch_bytes = n3_rd32(f + 64);
-    header->cost = n3_rd32(f + 68);
-    header->state_bytes = n3_rd32(f + 72);
+    header->scratch_bytes = n3_rd32(f + 68);
+    header->cost = n3_rd32(f + 72);
+    header->state_bytes = n3_rd32(f + 76);
     for (i = 0; i < header->n_ports; i++) {
         const uint8_t *p = n3_take(c, N3_FRONT_PORT_BYTES, 4);
         if (p == NULL || p[1] != 0) {
@@ -129,7 +132,7 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
     blob = c.data + c.at;
     blob_len = c.len - c.at;
     n3_sha256(blob, blob_len, front->digest);
-    if (blob_len != n3_rd32(f + 76) || memcmp(front->digest, f + N3_FRONT_DIGEST_AT, N3_DIGEST_BYTES) != 0) {
+    if (blob_len != n3_rd32(f + 80) || memcmp(front->digest, f + N3_FRONT_DIGEST_AT, N3_DIGEST_BYTES) != 0) {
         return N3_ERR_BUNDLE;
     }
     front->plugin = offered(plugins, f + 4, f[2], n3_rd16(f));

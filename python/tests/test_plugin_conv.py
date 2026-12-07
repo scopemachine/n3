@@ -44,7 +44,7 @@ def tiny_front(seed=0):
 
 def test_a_graph_front_runs_its_two_ports():
     front = tiny_front()
-    assert (front.plugin.name, front.plugin.version) == ("graph", 1)
+    assert (front.plugin.name, front.plugin.version) == ("graph", 2)
     columnar, wide = run_front(front, np.random.default_rng(1).integers(0, 256, (3, 6, 6)).astype(np.uint8))
     assert columnar.shape == (3, 3) and wide.shape == (3, 5)         # 3 x 3 x 2 pooled twice, then 2 + 3 wide sums
     assert columnar.any() and (columnar < 255).any()      # neither dead nor saturated

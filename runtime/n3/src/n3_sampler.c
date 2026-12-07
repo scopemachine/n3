@@ -32,8 +32,8 @@ int n3_sampler_open(n3_sampler_t *sampler, const uint8_t *bundle, size_t len)
     }
     table = n3_take(&c, count, 4);
     if (n3_bundle_section(bundle, len, N3_TAG_FRONT, &front, &front_len) == N3_OK &&
-        (front_len < N3_FRONT_HEADER_BYTES || front[FRONT_SHAPE_AT] != 1 || front[FRONT_SHAPE_AT + 1] != 1 ||
-         front[FRONT_SHAPE_AT + 2] != 1)) {
+        (front_len < N3_FRONT_HEADER_BYTES || n3_rd16(front + FRONT_SHAPE_AT) != 1 ||
+         n3_rd16(front + FRONT_SHAPE_AT + 2) != 1 || n3_rd16(front + FRONT_SHAPE_AT + 4) != 1)) {
         return N3_ERR_BUNDLE;
     }
     sampler->low = (int32_t)n3_rd32(head);

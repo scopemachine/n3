@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use n3::{Bundle, Front, Plugins, Room};
 use n3_check::{plugin_case, Failure, Timing};
 
-const SHIPPED: [&str; 3] = ["conv_v1", "leaky_bank_v1", "graph_v1"];
+const SHIPPED: [&str; 3] = ["conv_v1", "leaky_bank_v1", "graph_v2"];
 
 fn vectors() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors")

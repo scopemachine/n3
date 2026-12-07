@@ -54,7 +54,7 @@ fn the_runtime_offers_graph_alone() {
             (CStr::from_ptr(plugin.name).to_str().unwrap().to_owned(), plugin.version)
         })
         .collect();
-    assert_eq!(offered, [("graph".to_owned(), 1)]);
+    assert_eq!(offered, [("graph".to_owned(), 2)]);
 }
 
 #[test]

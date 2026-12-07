@@ -100,7 +100,8 @@ typedef struct {
 
 /* What a plug-in declares for a blob (front.md, section 2). */
 typedef struct {
-    uint8_t in_h, in_w, in_c, n_ports;
+    uint16_t in_h, in_w, in_c;
+    uint8_t n_ports;
     n3_front_port_t ports[N3_MAX_PORTS]; /* in ascending port id */
     uint32_t scratch_bytes, cost;
     uint32_t state_bytes; /* kept between steps; 0 = none (front.md, 6) */
@@ -128,9 +129,9 @@ typedef struct {
 
 #define N3_FRONT_PLUGIN_SIZES .plugin_bytes = sizeof(n3_front_plugin_t), .declared_bytes = sizeof(n3_front_declared_t)
 
-/* The front plug-in `graph`, version 1 (spec/ops.md): a front as a list of n³'s operations, its blob the graph. Every
+/* The front plug-in `graph`, version 2 (spec/ops.md): a front as a list of n³'s operations, its blob the graph. Every
  * runtime offers it; it runs graphs that need operation sets up to N3_OPS_VERSION. */
-#define N3_OPS_VERSION 1
+#define N3_OPS_VERSION 2
 extern const n3_front_plugin_t n3_graph_plugin;
 
 /* The plug-ins a runtime offers: the only ones its bundles may name. */

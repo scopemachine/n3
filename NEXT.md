@@ -81,7 +81,12 @@ of v1 already stands on evidence and a decision (34, 38, 39, 40, 41, 65), where 
    against the fixed driver's 8.7), the copy (`clone`), a road of another shape (`detour`). Also measured: the leaky
    gate against the lab's window, the integer step's stability over long lives (architecture 11), a demonstration
    without the lab demonstrator's dither, and copies onto other units, one taken after days of corrections and a copy
-   of a copy.
+   of a copy. The plan found that n³ could not take the robot (one whole number an input, 8 senders, 64 features, sides
+   to 255), so the step starts with decision 71 in three stages: (A) the graph's blob version 2 and OpsV2
+   (`avgpool2`, `delay`, `resample`: the lab's nine views as n³ operations exactly), (B) frame inputs through the
+   device loop, (C) every part laid out from its bundle. Then series 06's project (its camera node types, built from
+   n³'s operations), probes of the codes against the lab's and of a tick's time, the three jobs with their bars, seed
+   0 locally, and the jobs handed to the owner for the server (`detour` needs `detour.zip` beside `route.zip`).
 6. **The final milestone: one robot in Webots** (a new series in serial-experiments). Webots (open source, Cyberbotics;
    R2025a, from a search on 7 Dec 2026: check the version and licence before installing) runs a robot's controller
    in C, so n³ links into it as into a firmware: its block, a local snapshot in a file standing for flash,
@@ -114,6 +119,38 @@ junctions its edges, an edge carrying weight, since what happens below a junctio
 leg is felt first by its direct neighbours, which balance it out (more force, a different balance), and the whole
 body coordinates over the graph. With it: readers per mode and a rhythm the device keeps itself (series 08,
 `remember`), self-motion, relations and health across devices.
+
+**To consider for v2** (the owner, 7 Dec 2026, from two questions: what kernels teach about many platforms, and what
+calling n³ an engine asks of it). Ideas, not decisions; each enters through its own decision when v2 is planned.
+
+- *A port contract.* What a firmware wires today by hand (the clock, a snapshot's saving and loading, the radio,
+  the log) as one written contract with generic fallbacks, each platform a port of it (ESP-IDF, the micro:bit, a
+  host, Webots), as a kernel keeps a thin layer per architecture. A Zephyr module would reach its boards at once.
+- *A board as data.* As a device tree lets one kernel boot many boards: which pin is which input, stated in the
+  project, so one firmware serves a family of chips (68 already lets one firmware run any bundle its block holds).
+- *Input kinds as classes.* A reading and a frame (decision 71) are the first; next, a stream faster than the tick
+  (an IMU, audio windows) and an event (a button, an interrupt), with several rates on one device (series 08's
+  sub-rhythms).
+- *Reference kernels and fast ones.* The C operations stay the reference; kernels per chip (the ESP32-S3's vector
+  instructions, CMSIS-NN on a Cortex-M) behind the same call, proved by the golden vectors bit for bit.
+- *What stays stable.* As a kernel never breaks its programs: from the release on, the bundle, the protocol and the
+  project file are the boundary, versioned (the graph's blob and its operation sets already are); the C API inside may
+  change.
+- *The graph as a verified program.* n³'s graphs are close to the kernel's eBPF: a versioned set of operations, every
+  bound checked before the first step, the same program on every chip; its history is a guide for growing the sets.
+- *An engine's missing pieces.* A project can bring its fronts but not its learner: an extension point for readers,
+  held to the same checks, if n³ is to host others' models; a link layer, so a message's size is the link's (ESP-NOW's
+  250 bytes today) and not n³'s; tooling (an inspector of a running device, a cost per operation, recording and replay,
+  which bit for bit makes exact); releases on the usual registries with a compatibility policy; a first-project tutorial
+  (light-habit could be it); more ports (an RP2040 or STM32, or Zephyr). Hosting deep-learning models: an importer of
+  quantised ONNX models into graphs, about two or three stages the size of decision 71's (A), with fully connected,
+  depthwise and strided convolutions, a residual add, a clamp, a lookup table, signed zero points; transformers are
+  out of reach.
+- *Going straight to v2.* What v1 still holds: step 5 (the robot on n³'s runtime, its three jobs nearly ready), step 6
+  (the robot in Webots) and the release. Step 5 is the one that tests n³ itself on a robot and is under way; step 6's
+  simulator is also what v2's body needs, so it could open v2 instead of closing v1: v1 released after step 5, and the
+  Webots robot v2's first body, its devices and messages added there. What it costs: v1 would close without a robot
+  live in a simulator (the lattice only), and the release's documents would describe less.
 
 ## Stage 2: real streams, chosen for what n³ claims
 
@@ -152,9 +189,8 @@ nodes for sudden stress.
   device's block"). The firmware gives `n3_device_open` one aligned block; n³ lays the device out in it, each part
   sized to its own bundle, and `n3 build` refuses a device whose needs exceed its `bytes`. The build integrations
   read that number from the project's file, so a firmware handles no header; a test build checks guard bytes between
-  the regions. The demo's devices need 43 to 129 KB on a 64-bit host, against 1.66 MB at the old host limits. Still
-  fixed: n³'s caps for one part (a node's units 256, a reader's features 64 and weights 256), raised when a project
-  needs more.
+  the regions. The demo's devices need 43 to 129 KB on a 64-bit host, against 1.66 MB at the old host limits. The
+  caps for one part go with decision 71 (step 5): only formats and the readers' arithmetic fix a limit.
 - The `n3-engine` package.
 - A second project built from the documents alone: the test of "engine", and a list of what the documents still
   leave unsaid.

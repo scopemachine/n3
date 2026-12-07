@@ -19,7 +19,7 @@
   "activation_scale": "maximum over 2,000 training digits"
  },
  "bundles": {
-  "node.n3b": "87f194086993d21cc4359334673c864b582efd3f4eaa650be81c66a9f0458153",
+  "node.n3b": "2cdef0f4b119991bb63b69394a5f80042800f8e13dc6c82617ef2ffea5a7a69e",
   "receiver.n3b": "0b50ac95097eaa1156f91d8368784114cb6864829f63ae16a27d3999c3260d1f"
  },
  "files": {

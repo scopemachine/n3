@@ -32,7 +32,7 @@ def test_derive_names_what_is_not_stated_and_fails(tmp_path, capsys):
 def test_inspect_says_what_a_bundle_holds(capsys):
     assert main(["inspect", str(VECTORS / "node_v1" / "node.n3b")]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("node, sender 4") and "front graph 1" in out
+    assert out.startswith("node, sender 4") and "front graph 2" in out
     assert main(["inspect", str(VECTORS / "natural_v1" / "resolver.n3b")]) == 0
     assert "learns natural" in capsys.readouterr().out
 

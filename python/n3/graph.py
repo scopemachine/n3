@@ -1,5 +1,5 @@
-"""The front plug-in `graph`, version 1 (spec/ops.md): a front as a list of n³'s operations (OpsV1), its blob the graph
-and its constants. Every runtime offers it; importing this module registers it in this one.
+"""The front plug-in `graph`, version 2 (spec/ops.md): a front as a list of n³'s operations (OpsV1, OpsV2), its blob
+the graph and its constants. Every runtime offers it; importing this module registers it in this one.
 
   GRAPH        the plug-in
   Program      a graph as the plug-in holds it: input shape, operations (each with what the rules derive), ports
@@ -18,17 +18,18 @@ from n3.front import Declarations, FrontPort, Unsupported, register
 from n3.layout import pad
 from n3.quant import INT32_MAX, INT32_MIN, mbqm
 
-OPS_VERSION = 1
-SCALE, SUB, ABSDIFF, POSITIVE, CONCAT, LEAKY, CONV2D, MAXPOOL2, SUM_SPACE = range(1, 10)
+OPS_VERSION = 2
+SCALE, SUB, ABSDIFF, POSITIVE, CONCAT, LEAKY, CONV2D, MAXPOOL2, SUM_SPACE, AVGPOOL2, DELAY, RESAMPLE = range(1, 13)
 NAMES = {SCALE: "scale", SUB: "sub", ABSDIFF: "absdiff", POSITIVE: "positive", CONCAT: "concat", LEAKY: "leaky",
-         CONV2D: "conv2d", MAXPOOL2: "maxpool2", SUM_SPACE: "sum_space"}
+         CONV2D: "conv2d", MAXPOOL2: "maxpool2", SUM_SPACE: "sum_space", AVGPOOL2: "avgpool2", DELAY: "delay",
+         RESAMPLE: "resample"}
 STORAGES = (("u8", 0, 255, 1), ("i8", -128, 127, 1), ("u16", 0, 65535, 2), ("i16", -32768, 32767, 2),
             ("i32", INT32_MIN, INT32_MAX, 4))
 WIDTH = {name: width for name, _, _, width in STORAGES}
-MAX_OPS, MAX_PORTS, MAX_CONCAT, SIDE_MAX, SHIFT_MAX, PORT_UNITS_MAX = 255, 4, 255, 255, 30, 65535
+MAX_OPS, MAX_PORTS, MAX_CONCAT, SIDE_MAX, SHIFT_MAX, PORT_UNITS_MAX = 65535, 4, 255, 65535, 30, 65535
 STARTED_BYTES = 4
 INPUT_RANGE = (0, 255)
-_HEADER, _RECORD = struct.Struct("<HBBBBHB3s"), struct.Struct("<BBHBBBBIIii")
+_HEADER, _RECORD = struct.Struct("<HHHHHBB"), struct.Struct("<BBBBHHHHIIIii")
 _CONV_HEAD = struct.Struct("<BBBB")
 
 
@@ -147,7 +148,7 @@ def _conv2d(ins, attrs):
     weights, bias = attrs["weights"], attrs["bias"]
     multiplier, shift = attrs["multiplier"], attrs["shift"]
     co, kh, kw, ci = weights.shape
-    if kh % 2 == 0 or kw % 2 == 0 or co == 0 or ci != a.shape[2] or co > SIDE_MAX or kh > SIDE_MAX or kw > SIDE_MAX:
+    if kh % 2 == 0 or kw % 2 == 0 or co == 0 or ci != a.shape[2] or co > 255 or kh > 255 or kw > 255:
         raise ValueError(f"conv2d of a {kh} x {kw} kernel, {ci} -> {co} channels on {a.shape[2]}: kernels are odd")
     if any(v.shape != (co,) for v in (bias, multiplier, shift)):
         raise ValueError("conv2d takes a bias, a multiplier and a shift per output channel")
@@ -176,8 +177,55 @@ def _sum_space(ins, attrs):
     return Derived((1, 1, c), lo, hi, _size(a.shape))
 
 
+def _avgpool2(ins, attrs):
+    (a,) = ins
+    h, w, c = a.shape
+    if h < 2 or w < 2:
+        raise ValueError(f"avgpool2 of a {h} x {w} map pools it away")
+    _fits("avgpool2's sum", 4 * a.lo + 2, 4 * a.hi + 2)
+    return Derived((h // 2, w // 2, c), a.lo, a.hi, _size(a.shape))
+
+
+def _delay(ins, attrs):
+    (a,) = ins
+    return Derived(a.shape, a.lo, a.hi, _size(a.shape), state=_size(a.shape))
+
+
+def _resample(ins, attrs):
+    (a,) = ins
+    shape, index, weight, shift = attrs["shape"], attrs["index"], attrs["weight"], attrs["shift"]
+    shape = tuple(int(s) for s in shape)
+    if len(shape) != 3 or not all(1 <= s <= SIDE_MAX for s in shape):
+        raise ValueError(f"resample's shape is three sides of 1 to {SIDE_MAX}, not {shape}")
+    if not 0 <= shift <= SHIFT_MAX:
+        raise ValueError(f"resample takes a shift of 0 to {SHIFT_MAX}, not {shift}")
+    index, weight = np.asarray(index), np.asarray(weight)
+    if index.ndim != 2 or weight.shape != index.shape or index.shape[0] == 0 or index.shape[1] == 0:
+        raise ValueError("resample takes index and weight as arrays of shape (E, K)")
+    e, k = index.shape
+    if e != _size(shape) or (index < 0).any() or (index >= _size(a.shape)).any():
+        raise ValueError("resample's index counts the input's elements, below its size")
+    if (weight < -32768).any() or (weight > 32767).any():
+        raise ValueError("resample's weight is int16")
+    index = np.ascontiguousarray(index, dtype=np.uint32)
+    weight = np.ascontiguousarray(weight, dtype=np.int16)
+    attrs["shape"], attrs["index"], attrs["weight"], attrs["shift"] = shape, index, weight, int(shift)
+    r = (1 << (shift - 1)) if shift else 0
+    w64 = weight.astype(np.int64)
+    lows = (np.where(w64 >= 0, w64 * a.lo, w64 * a.hi)).sum(1, dtype=np.int64)
+    highs = (np.where(w64 >= 0, w64 * a.hi, w64 * a.lo)).sum(1, dtype=np.int64)
+    lo = int(((lows + r) >> shift).min())
+    hi = int(((highs + r) >> shift).max())
+    _fits("resample's value", lo, hi)
+    biggest = max(abs(a.lo), abs(a.hi))
+    _fits("resample's accumulator",
+          *(((np.abs(weight.astype(np.int64)).sum(1) * biggest) + r).tolist()))
+    return Derived(shape, lo, hi, e * k)
+
+
 _RULES = {SCALE: (_scale, 1), SUB: (_sub, 2), ABSDIFF: (_absdiff, 2), POSITIVE: (_positive, 1), CONCAT: (_concat, None),
-          LEAKY: (_leaky, 1), CONV2D: (_conv2d, 1), MAXPOOL2: (_maxpool2, 1), SUM_SPACE: (_sum_space, 1)}
+          LEAKY: (_leaky, 1), CONV2D: (_conv2d, 1), MAXPOOL2: (_maxpool2, 1), SUM_SPACE: (_sum_space, 1),
+          AVGPOOL2: (_avgpool2, 1), DELAY: (_delay, 1), RESAMPLE: (_resample, 1)}
 
 
 def derive(code, inputs, attrs):
@@ -239,6 +287,9 @@ def state_bytes(ops):
 
 # --- the blob (spec/ops.md, 4 and 5) ---------------------------------------------------------------------------------
 
+_RESAMPLE_HEAD = struct.Struct("<HHHBBI")
+
+
 def _attr_bytes(op):
     if op.code == SCALE:
         return bytes([op.attrs["bits"], 0, 0, 0])
@@ -250,18 +301,26 @@ def _attr_bytes(op):
         return (_CONV_HEAD.pack(kh, kw, co, 0) + pad(a["multiplier"].astype("<i4").tobytes())
                 + pad(a["bias"].astype("<i4").tobytes()) + pad(a["shift"].astype("i1").tobytes())
                 + pad(a["weights"].astype("i1").tobytes()))
+    if op.code == RESAMPLE:
+        a = op.attrs
+        return (_RESAMPLE_HEAD.pack(*a["shape"], a["shift"], 0, a["index"].shape[1])
+                + a["index"].astype("<u4").tobytes() + pad(a["weight"].astype("<i2").tobytes()))
     return b""
 
 
+def _op_set(program):
+    return 2 if any(op.code >= AVGPOOL2 for op in program.ops) else 1
+
+
 def write(program):
-    out = _HEADER.pack(OPS_VERSION, *program.input_shape, 0, len(program.ops), len(program.ports), bytes(3))
+    out = _HEADER.pack(_op_set(program), len(program.ops), *program.input_shape, len(program.ports), 0)
     for op in program.ops:
         attrs = _attr_bytes(op)
         storage = [name for name, *_ in STORAGES].index(op.storage)
-        out += _RECORD.pack(op.code, len(op.inputs), len(attrs), *op.shape, storage, op.offset, op.state_at, op.lo,
-                            op.hi)
-        out += pad(bytes(op.inputs)) + attrs
-    return out + pad(bytes(program.ports))
+        out += _RECORD.pack(op.code, len(op.inputs), storage, 0, *op.shape, 0, len(attrs), op.offset, op.state_at,
+                            op.lo, op.hi)
+        out += pad(np.asarray(op.inputs, dtype="<u2").tobytes()) + attrs
+    return out + pad(np.asarray(program.ports, dtype="<u2").tobytes())
 
 
 class _Reader:
@@ -298,6 +357,21 @@ def _padded(n):
     return n + (-n % 4)
 
 
+def _read_resample(r, size, n_in_elems):
+    h, w, c, shift, reserved, k = _RESAMPLE_HEAD.unpack(r.take(_RESAMPLE_HEAD.size))
+    if reserved or shift > SHIFT_MAX or k < 1 or h < 1 or w < 1 or c < 1:
+        raise ValueError("resample with a reserved byte set, a shift or taps outside its rule")
+    e = h * w * c
+    index = np.frombuffer(r.take(4 * e * k), "<u4").astype(np.uint32).reshape(e, k)
+    if (index >= n_in_elems).any():
+        raise ValueError("resample's index beyond the input")
+    weight = np.frombuffer(r.take(2 * e * k), "<i2").astype(np.int16).reshape(e, k)
+    expected = _RESAMPLE_HEAD.size + 4 * e * k + _padded(2 * e * k)
+    if size != expected:
+        raise ValueError(f"resample's attributes are {expected} bytes, not {size}")
+    return {"shape": (h, w, c), "index": index, "weight": weight, "shift": shift}
+
+
 def _read_attrs(code, data, inputs):
     if code in (SCALE, LEAKY):
         if len(data) != 4 or any(data[(1 if code == SCALE else 2):]):
@@ -305,6 +379,8 @@ def _read_attrs(code, data, inputs):
         return {"bits": data[0]} if code == SCALE else {"shift": data[0], "start": data[1]}
     if code == CONV2D:
         return _read_conv(_Reader(data), len(data), inputs[0].shape[2])
+    if code == RESAMPLE:
+        return _read_resample(_Reader(data), len(data), _size(inputs[0].shape))
     if data:
         raise ValueError(f"{NAMES.get(code, code)} takes no attributes")
     return {}
@@ -323,23 +399,27 @@ class _Input:
 
 def read(blob):
     r = _Reader(bytes(blob))
-    version, h, w, c, reserved, n_ops, n_ports, more = _HEADER.unpack(r.take(_HEADER.size))
+    version, n_ops, h, w, c, n_ports, reserved = _HEADER.unpack(r.take(_HEADER.size))
     if version > OPS_VERSION:
         raise NeedsLaterOps(f"the graph needs OpsV{version}; this runtime runs up to OpsV{OPS_VERSION}")
-    if version < 1 or reserved or any(more) or not 1 <= n_ops <= MAX_OPS or not 1 <= n_ports <= MAX_PORTS:
+    if version < 1 or reserved or not 1 <= n_ops <= MAX_OPS or not 1 <= n_ports <= MAX_PORTS:
         raise ValueError("a header outside spec/ops.md, 4")
     if 0 in (h, w, c):
         raise ValueError("an input side of 0")
     values, ops = [_Input((h, w, c), *INPUT_RANGE)], []
     for number in range(1, n_ops + 1):
-        code, n_in, n_attr, oh, ow, oc, storage, offset, state_at, lo, hi = _RECORD.unpack(r.take(_RECORD.size))
-        inputs = tuple(r.take(n_in))
-        if any(v >= number for v in inputs) or n_attr % 4 or (code == CONV2D and n_in != 1):
+        record = _RECORD.unpack(r.take(_RECORD.size))
+        code, n_in, storage, rsv1, oh, ow, oc, rsv2, n_attr, offset, state_at, lo, hi = record
+        if rsv1 or rsv2 or storage >= len(STORAGES) or n_attr % 4 or (code == CONV2D and n_in != 1):
             raise ValueError(f"operation {number} reads a value not before it, or states uneven attributes")
+        if version == 1 and code >= AVGPOOL2:
+            raise ValueError(f"operation {number} is not in OpsV1")
+        inputs = tuple(np.frombuffer(r.take(2 * n_in), "<u2").tolist())
+        if any(v >= number for v in inputs):
+            raise ValueError(f"operation {number} reads a value not before it")
         attrs = _read_attrs(code, r.take(n_attr), [values[v] for v in inputs])
         d = derive(code, [values[v] for v in inputs], attrs)
-        if storage >= len(STORAGES) or (d.shape, d.lo, d.hi, storage_of(d.lo, d.hi)) != (
-                (oh, ow, oc), lo, hi, STORAGES[storage][0]):
+        if (d.shape, d.lo, d.hi, storage_of(d.lo, d.hi)) != ((oh, ow, oc), lo, hi, STORAGES[storage][0]):
             raise ValueError(f"operation {number} states a shape, range or storage its rule does not give")
         if offset % 4:
             raise ValueError(f"operation {number} sits at an offset that is not a multiple of 4")
@@ -347,7 +427,7 @@ def read(blob):
                 state_at)
         values.append(op)
         ops.append(op)
-    ports = tuple(r.take(n_ports))
+    ports = tuple(np.frombuffer(r.take(2 * n_ports), "<u2").tolist())
     if r.at != len(r.data):
         raise ValueError("bytes after the ports")
     program = Program((h, w, c), tuple(ops), ports)
@@ -395,6 +475,29 @@ def _maxpool2_run(x):
     return x[:, :h - h % 2, :w - w % 2].reshape(n, h // 2, 2, w // 2, 2, c).max((2, 4))
 
 
+def _avgpool2_run(x):
+    n, h, w, c = x.shape
+    win = x[:, :h - h % 2, :w - w % 2].reshape(n, h // 2, 2, w // 2, 2, c).sum((2, 4))
+    return (win + 2) >> 2
+
+
+def _resample_run(x, a):
+    flat = x.reshape(len(x), -1)
+    index, weight, shift = a["index"], a["weight"], a["shift"]
+    acc = (flat[:, index] * weight).sum(2)
+    return ((acc + ((1 << (shift - 1)) if shift else 0)) >> shift).reshape(
+        len(x), *a["shape"])
+
+
+def _delay_run(a, held, started):
+    if not started:
+        out = a[0].copy()
+    else:
+        out = held.copy()
+    held[...] = a[0]
+    return out[None]
+
+
 def _run(op, ins, held, started):
     """One operation on a batch (n, h, w, c) of int64; `held`, a stateful operation's state, is updated in place."""
     a = ins[0]
@@ -417,6 +520,12 @@ def _run(op, ins, held, started):
         return _conv2d_run(a, op.attrs)
     if op.code == MAXPOOL2:
         return _maxpool2_run(a)
+    if op.code == AVGPOOL2:
+        return _avgpool2_run(a)
+    if op.code == DELAY:
+        return _delay_run(a, held, started)
+    if op.code == RESAMPLE:
+        return _resample_run(a, op.attrs)
     return a.sum((1, 2), keepdims=True)
 
 
@@ -439,7 +548,7 @@ def _pack_state(program, held):
 
 
 class _Graph:
-    name, version = "graph", 1
+    name, version = "graph", 2
 
     def read(self, blob):
         return read(blob)

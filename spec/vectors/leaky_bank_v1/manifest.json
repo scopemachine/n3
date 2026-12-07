@@ -1,7 +1,7 @@
 {
   "plugin": {
     "name": "graph",
-    "version": 1
+    "version": 2
   },
   "cases": [
     {

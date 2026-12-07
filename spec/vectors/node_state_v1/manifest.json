@@ -15,7 +15,7 @@
   "alarm_rule": "window 20, hold 10, 3 sd, calibrate 100 (novelty 40)"
  },
  "bundles": {
-  "node.n3b": "6e39185b3931d705690758d617c298159ee2aa76712fbcbc36a5c16a4c272e1f"
+  "node.n3b": "75cc65b72771041c60d49f4b246daf675b19e728a3db9ce40fdb2f019df57af2"
  },
  "files": {
   "inputs": {

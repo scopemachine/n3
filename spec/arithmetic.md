@@ -21,7 +21,8 @@ exist only in the host-side export (section 8).
 ## 1. The front's input
 
 At each step a sensor delivers unsigned bytes in [0, 255], in the shape the front declares (height × width ×
-channels, stored row by row with the channel index varying fastest). What the bytes mean is the deployment's
+channels, stored row by row with the channel index varying fastest): a reading sampled to one byte (16h), or a frame
+of any shape its project states, as a camera's (decision 71). What the bytes mean is the deployment's
 (`deployment.md`); how they become units is the front's.
 
 ## 2. Requantisation
@@ -587,7 +588,8 @@ at night or within the day, and reinstates them when they score again; its reade
 **What is scored.** Each tick, each hosted node's z codes (section 7 through its own table: |z| ≤ 511, 1/64 of a
 standard deviation; a code beyond it is refused with nothing changed). A node's **mates** are the device's other nodes of the same input (a sensor); its **relations**
 are the two nodes of other inputs with the lowest sender ids on the device (fewer when there are fewer). Its
-**others** are its mates and relations, their codes concatenated in sender-id order: K units, at most 64.
+**others** are its mates and relations, their codes concatenated in sender-id order: K units, as many as they send
+(the device's block holds their sums, decision 71).
 
 **The day and its halves.** The day runs from one night to the next; it is D ticks long, a deployment's day (86,400 s)
 over its tick unless set otherwise. A tick is in the **fit** half while its place in the day (16j) is below D / 2,
@@ -663,14 +665,16 @@ unrelated.
 
 ## 16h. The device loop *(experimental)*
 
-What a device does with its device bundle (`bundle.md`, 17), so that a firmware only wires: a **reading** per input
-(a whole number), an **action** per output (its decision, on a change; for an output that acts, its value every
-tick), and per feedback source a **press** ("the last decision was wrong", or names a class), a **target** ("the value
-should be this now") or a **side** ("it erred high", "it erred low"), as the DEVICE section says. The device keeps its
-tick counter t, from 0, and per output the decision last acted on.
+What a device does with its device bundle (`bundle.md`, 17), so that a firmware only wires: per input a **reading** (a
+whole number) or a **frame** (bytes of the input's shape, as a camera's picture; decision 71), an **action** per output
+(its decision, on a change; for an output that acts, its value every tick), and per feedback source a **press** ("the
+last decision was wrong", or names a class), a **target** ("the value should be this now") or a **side** ("it erred
+high", "it erred low"), as the DEVICE section says. The device keeps its tick counter t, from 0, and per output the
+decision last acted on.
 
-**Sampling.** A node's input byte is its SAMPLER table's entry for the reading, the reading first clamped to the
-table's range: `table[min(max(reading, low), low + n − 1) − low]`.
+**Sampling.** A node of a reading's input takes one byte, its SAMPLER table's entry for the reading, the reading
+first clamped to the table's range: `table[min(max(reading, low), low + n − 1) − low]`. A node of a frame's input
+takes the frame's bytes as they are, the front's input of the same shape.
 
 **A tick**, in this order:
 
@@ -691,7 +695,8 @@ table's range: `table[min(max(reading, low), low + n − 1) − low]`.
    next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
    those senders (a reader that acts takes a change up at once, 16l), then every natural reader's nightly refit
    (16f).
-3. **The parts,** as 16c: the Rhythm Machine's tick; every input read once; every node, in ascending sender id, on its
+3. **The parts,** as 16c: the Rhythm Machine's tick; every input read once (a frame filled once, the same bytes for
+   each of its nodes); every node, in ascending sender id, on its
    sampled reading; health observes each node's code (16g); every reader on what the device sent the tick before
    (other than itself) and what its nodes sent this tick; the transmissions; the heartbeat when one is due.
 4. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
@@ -833,7 +838,7 @@ its action changes what its own nodes sense next, as a robot's steering does. It
 within its ACT section's range (`bundle.md`, 18), starts by being taught (a person drives), and then acts its
 readout, learning at once from targets and sides, rebased only behind the gate (decision 40). Its RECEIVER has one
 class and an empty readout; who it hears, its mutes, the known readers and who acts are 16b's. It reads at most 256
-features.
+features (an arithmetic bound: the refit's products below, decision 71).
 
 ```
 V = 2^8          the readout's fraction: a value in 1/256 of the output's unit

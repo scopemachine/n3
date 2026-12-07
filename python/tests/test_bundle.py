@@ -48,7 +48,7 @@ def test_the_container_is_as_specified():
     assert data[:4] == b"N3B\0" and struct.unpack_from("<HH", data, 4) == (1, 2) and len(data) % 4 == 0
     tag, reserved, length = struct.unpack_from("<HHI", data, 8)
     assert (tag, reserved) == (1, 0) and struct.unpack_from("<H", data, 16 + length + (-length % 4))[0] == 2
-    assert data[16:25] == bytes([1, 0, 5, 0]) + b"graph"        # FRONT: plug-in version 1, a name of 5 bytes
+    assert data[16:25] == bytes([2, 0, 5, 0]) + b"graph"        # FRONT: plug-in version 2, a name of 5 bytes
     assert write_bundle(front=front, ports=ports) == data          # the same node always gives the same bytes
 
 
@@ -119,18 +119,19 @@ def test_the_front_header_carries_identity_and_declarations():
     version, name_length, reserved = struct.unpack_from("<HBB", data, FRONT_AT)
     name = bytes(data[FRONT_AT + 4:FRONT_AT + 28])
     digest = bytes(data[FRONT_AT + 28:FRONT_AT + 60])
-    h, w, c, n_ports, scratch, cost, state, blob_length = struct.unpack_from("<BBBBIIII", data, FRONT_AT + 60)
-    assert (version, name_length, reserved, name) == (1, 5, 0, b"graph" + bytes(19))
+    h, w, c, n_ports, reserved2, scratch, cost, state, blob_length = struct.unpack_from("<HHHBBIIII", data, FRONT_AT + 60)
+    assert (version, name_length, reserved, name) == (2, 5, 0, b"graph" + bytes(19))
+    assert reserved2 == 0
     assert digest == hashlib.sha256(front.blob).digest() == front.digest and (h, w, c) == front.declared.input_shape
     assert (n_ports, scratch, cost, state) == (2, front.declared.scratch_bytes, front.declared.cost, 0)
-    ports = [struct.unpack_from("<BBHI", data, FRONT_AT + 80 + 8 * k) for k in range(n_ports)]
+    ports = [struct.unpack_from("<BBHI", data, FRONT_AT + 84 + 8 * k) for k in range(n_ports)]
     assert ports == [(p.port_id, 0, p.units, p.largest) for p in front.declared.ports]
-    blob_at = FRONT_AT + 80 + 8 * n_ports
+    blob_at = FRONT_AT + 84 + 8 * n_ports
     assert blob_length == len(front.blob) and bytes(data[blob_at:blob_at + blob_length]) == front.blob
 
 
 @pytest.mark.parametrize("change", [lambda d: d.__setitem__(FRONT_AT + 4, ord("k")),                  # "kraph"
-                                    lambda d: struct.pack_into("<H", d, FRONT_AT, 2)])                # graph 2
+                                    lambda d: struct.pack_into("<H", d, FRONT_AT, 1)])                # graph 1
 def test_a_plugin_the_runtime_has_not_registered_is_unsupported(change):
     _, data = front_bytes()
     change(data)
@@ -147,12 +148,13 @@ def test_a_plugin_the_runtime_has_not_registered_is_unsupported(change):
     lambda d: d.__setitem__(FRONT_AT + 59, d[FRONT_AT + 59] ^ 1),   # its last byte
     lambda d: d.__setitem__(FRONT_AT + 116, d[FRONT_AT + 116] ^ 1), # the blob itself: its digest no longer holds
     lambda d: d.__setitem__(FRONT_AT + 60, 7),                      # input height
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 64, 1),          # scratch bytes
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 68, 1),          # cost
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 72, 4),          # state bytes, for a front that keeps none
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 76, 8),          # blob length
-    lambda d: struct.pack_into("<I", d, FRONT_AT + 84, 254),        # the columnar port's largest value
-    lambda d: d.__setitem__(FRONT_AT + 81, 1),                      # a port's reserved byte
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 68, 1),          # scratch bytes
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 72, 1),          # cost
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 76, 4),          # state bytes, for a front that keeps none
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 80, 8),          # blob length
+    lambda d: struct.pack_into("<I", d, FRONT_AT + 88, 254),        # the columnar port's largest value
+    lambda d: d.__setitem__(FRONT_AT + 85, 1),                      # a port's reserved byte
+    lambda d: d.__setitem__(FRONT_AT + 67, 1),                      # the header's reserved byte
 ])
 def test_a_front_header_that_disagrees_with_its_blob_is_damaged(damage):
     _, data = front_bytes()
@@ -179,7 +181,7 @@ def test_a_stateful_front_reads_back():
     data = to_bundle(parts)
     back = from_bundle(data)
     assert back.front == parts.front and back.front.declared.state_bytes == 4 * (1 + 3 + 1)
-    assert struct.unpack_from("<I", payload(data, 1), 72)[0] == back.front.declared.state_bytes
+    assert struct.unpack_from("<I", payload(data, 1), 76)[0] == back.front.declared.state_bytes
 
 
 def test_a_nodes_reserved_bytes_stay_zero():

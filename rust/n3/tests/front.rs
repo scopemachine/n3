@@ -30,19 +30,20 @@ fn probe() -> Words {
 #[test]
 fn the_runtime_offers_graph_alone() {
     let offered: Vec<_> = Plugins::standard().iter().map(|p| (p.name(), p.version())).collect();
-    assert_eq!(offered, [("graph", 1)]);
+    assert_eq!(offered, [("graph", 2)]);
 }
 
 #[test]
 fn a_plugin_the_runtime_does_not_offer_is_unsupported() {
-    assert_eq!(Plugins::standard().find("graph", 2).err(), Some(Error::Unsupported));
+    assert_eq!(Plugins::standard().find("graph", 1).err(), Some(Error::Unsupported));
+    assert_eq!(Plugins::standard().find("graph", 3).err(), Some(Error::Unsupported));
     assert_eq!(Plugins::standard().find("conv", 1).err(), Some(Error::Unsupported));
 }
 
 #[test]
 fn a_front_declares_its_ports() {
     let blob = probe();
-    let graph = Plugins::standard().find("graph", 1).unwrap();
+    let graph = Plugins::standard().find("graph", 2).unwrap();
     let front = Front::open(graph, Bundle::new(blob.bytes()).unwrap()).unwrap();
     assert_eq!(front.ports().iter().map(|p| p.units).collect::<Vec<_>>(), [1, 14, 2]);
     assert_eq!(front.units(), 17);
@@ -58,7 +59,7 @@ fn an_unaligned_bundle_is_refused() {
 #[test]
 fn a_damaged_blob_is_refused_with_the_runtimes_own_error() {
     let blob = probe();
-    let graph = Plugins::standard().find("graph", 1).unwrap();
+    let graph = Plugins::standard().find("graph", 2).unwrap();
     let truncated = Bundle::new(&blob.bytes()[..8]).unwrap();
     assert_eq!(Front::open(graph, truncated).err(), Some(Error::Bundle));
 }
@@ -66,7 +67,7 @@ fn a_damaged_blob_is_refused_with_the_runtimes_own_error() {
 #[test]
 fn a_run_gives_the_vectors_units_from_a_fresh_state() {
     let blob = probe();
-    let graph = Plugins::standard().find("graph", 1).unwrap();
+    let graph = Plugins::standard().find("graph", 2).unwrap();
     let front = Front::open(graph, Bundle::new(blob.bytes()).unwrap()).unwrap();
     let inputs = std::fs::read(set("leaky_bank_v1").join("probe.inputs.bin")).unwrap();
     let expected = std::fs::read(set("leaky_bank_v1").join("probe.units.bin")).unwrap();
@@ -81,7 +82,7 @@ fn a_run_gives_the_vectors_units_from_a_fresh_state() {
 #[test]
 fn a_wrong_input_is_refused_and_the_state_is_kept() {
     let blob = probe();
-    let graph = Plugins::standard().find("graph", 1).unwrap();
+    let graph = Plugins::standard().find("graph", 2).unwrap();
     let front = Front::open(graph, Bundle::new(blob.bytes()).unwrap()).unwrap();
     let mut room = Room::new();
     let mut run = Run::new(&front, &mut room).unwrap();
@@ -104,7 +105,7 @@ fn errors_are_the_runtimes_codes() {
 #[test]
 fn a_room_is_reused_from_a_fresh_state() {
     let blob = probe();
-    let graph = Plugins::standard().find("graph", 1).unwrap();
+    let graph = Plugins::standard().find("graph", 2).unwrap();
     let front = Front::open(graph, Bundle::new(blob.bytes()).unwrap()).unwrap();
     let mut room = Room::new();
     let first = Run::new(&front, &mut room).unwrap().step(&[200]).unwrap().to_vec();

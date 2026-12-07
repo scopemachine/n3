@@ -117,6 +117,25 @@ in order from one fresh state, so its units also check the state carried from st
 
 Per case, the files of conv_v1.
 
+## graph_v2
+
+The graph front's own vectors (`ops.md`; plug-in `graph`, version 2). The conv and leaky-bank cases are kept under
+their graph names, giving the same units as conv_v1 and leaky_bank_v1, plus a graph of every operation over signed
+values and every storage, and a camera node's views.
+
+| Case | Inputs | What it covers |
+| --- | --- | --- |
+| `conv-imagery` | 20 × 14 × 14 × 1 | node's front, as in conv_v1 |
+| `conv-sound` | 8 × 14 × 14 × 1 | sound trunk, as in conv_v1 |
+| `conv-three-layers` | 8 × 9 × 7 × 3 | random three-layer parameters, as in conv_v1 |
+| `leaky-bank-probe` | 800 × 1 × 1 × 1 | the probe's bank, as in leaky_bank_v1 |
+| `leaky-bank-two-means` | 64 × 1 × 1 × 1 | the smallest bank, as in leaky_bank_v1 |
+| `leaky-bank-widest` | 300 × 1 × 1 × 1 | the largest bank, as in leaky_bank_v1 |
+| `every-operation` | 60 × 3 × 4 × 2: random bytes, the first six 255 and the next six 0 | all twelve operations (OpsV1 and OpsV2): a mean's difference, a scaled mean, a distance from a second mean, a convolution, pooling, sums, an average pool, a delayed mean and a two-tap resample |
+| `camera-views` | 40 × 28 × 28 × 3: a moving 8 × 8 patch with noise | a robot camera node: luma by `resample` (three taps, about 0.299, 0.587, 0.114, shift 8), `avgpool2` to 14 × 14, a frame difference by `delay` and `sub`, a log-polar `resample` of 14 × 14 (four bilinear taps), 3 × 3 `conv2d`, `maxpool2`, a second `conv2d`, `sum_space`, `concat` and a 1 × 1 `conv2d` to 16 units |
+
+Per case, the files of conv_v1.
+
 ## node_state_v1
 
 One light node (sender 4) whose front keeps a state, for 360 ticks on a device of its own (device 40): a leaky bank

@@ -1,10 +1,10 @@
-"""n³'s operations, OpsV1 (spec/ops.md, 7), as a front class composes them: each call adds an operation to the graph of
-its inputs and gives its value. Nothing is computed while tracing; ranges, shapes and storage are derived as the graph
-grows, so an operation the rules refuse is refused where it is written.
+"""n³'s operations, OpsV1 and OpsV2 (spec/ops.md, 7), as a front class composes them: each call adds an operation to
+the graph of its inputs and gives its value. Nothing is computed while tracing; ranges, shapes and storage are
+derived as the graph grows, so an operation the rules refuse is refused where it is written.
 
   Graph      a graph being traced, from its input value
   trace      a front's build(x) -> the traced graph and its ports' segments
-  scale, sub, absdiff, positive, concat, leaky, conv2d, maxpool2, sum_space    the operations
+  scale, sub, absdiff, positive, concat, leaky, conv2d, maxpool2, sum_space, avgpool2, delay, resample    the ops
 """
 from dataclasses import dataclass
 
@@ -161,3 +161,28 @@ def maxpool2(x):
 
 def sum_space(x):
     return x.graph.add(g.SUM_SPACE, [x], {}, x.unit)
+
+
+def avgpool2(x):
+    """The mean of each 2 x 2 window, rounded half up (spec/ops.md, 7.10)."""
+    return x.graph.add(g.AVGPOOL2, [x], {}, x.unit)
+
+
+def delay(x):
+    """The input one step before (spec/ops.md, 7.11): a frame difference with sub."""
+    return x.graph.add(g.DELAY, [x], {}, x.unit)
+
+
+def resample(x, shape, index, weight, shift):
+    """Each element a fixed weighted sum of the input (spec/ops.md, 7.12): index and weight are (E, K)."""
+    index, weight = np.asarray(index), np.asarray(weight)
+    if index.ndim != 2 or weight.shape != index.shape:
+        raise ValueError("resample takes index and weight as arrays of shape (E, K)")
+    if not np.issubdtype(index.dtype, np.integer) or not np.issubdtype(weight.dtype, np.integer):
+        raise ValueError("resample takes index and weight as integer arrays of shape (E, K)")
+    attrs = {"shape": tuple(int(s) for s in shape), "index": index.astype(np.uint32),
+             "weight": weight.astype(np.int16), "shift": int(shift)}
+    derived = g.derive(g.RESAMPLE, [x], dict(attrs))
+    unit = x.unit / (1 << int(shift))
+    segments = ((derived.shape[0] * derived.shape[1] * derived.shape[2], unit, derived.hi),)
+    return x.graph.add(g.RESAMPLE, [x], attrs, unit, segments)

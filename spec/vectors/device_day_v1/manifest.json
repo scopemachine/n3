@@ -17,7 +17,7 @@
   "device": "tools/demo/day.toml built on a day of 600 ticks: four leaky-bank graph nodes, two natural readers, health after two nights with mute day; the lamp's sensor reads 0 from tick 600; button-1 pressed every 97 ticks, button-2 every 131"
  },
  "bundles": {
-  "device.n3b": "6ef847001a697e84c111ec985c601589b4c274365be9383e7aa564c530dff2be"
+  "device.n3b": "86d8fc494c3bd4c6b87666af813e144f003a62ef5a5fdbd70e4cc9bf0be5a5f5"
  },
  "files": {
   "readings": {

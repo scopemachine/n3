@@ -37,11 +37,10 @@ def test_the_header_defines_every_limit_once_and_at_least_one():
 
 
 def test_the_memory_at_the_bindings_limits_is_what_the_binding_lays_out():
-    assert limits.memory(HOST) == (ffi.sizeof("n3_device_t") + ffi.sizeof("n3_device_report_t")
-                                   + ffi.sizeof("n3_device_kept_t"))
+    assert limits.memory(HOST) == ffi.sizeof("n3_device_t") + ffi.sizeof("n3_device_report_t")
 
 
-def test_memory_grows_with_the_parts_and_holds_no_statistics_without_a_natural_reader():
+def test_memory_grows_with_the_parts_and_with_the_statistics_a_device_holds():
     device = limits.of(DEVICE)
     assert limits.memory(replace(device, nodes=device.nodes + 2, health=device.health + 2)) > limits.memory(device)
     assert limits.memory(replace(device, natural=0)) < limits.memory(device)
@@ -59,3 +58,13 @@ def test_a_device_whose_state_exceeds_its_bytes_is_refused_with_the_reason():
 def test_the_binding_holds_any_device_a_bundle_can_describe():
     assert C.N3_DEVICE_MAX_NODES + C.N3_DEVICE_MAX_READERS >= C.N3_MAX_HOSTED
     assert C.N3_MAX_HEALTH_NODES >= C.N3_DEVICE_MAX_NODES and C.N3_DEVICE_MAX_NAMES == 16
+
+
+def test_a_local_snapshot_is_what_the_bundle_fixes_and_the_device_keeps_at_least_that():
+    from n3.runtime import DeviceLoop
+    need = limits.snapshot_bytes(DEVICE)
+    assert need == len(DeviceLoop(DEVICE).snapshot("local")) > len(DeviceLoop(DEVICE).snapshot("copy"))
+    assert limits.check_kept(DEVICE, "board", need) == need
+    assert limits.check_kept(DEVICE, "board", None) == need and limits.check_kept(DEVICE, "board", 0) == need
+    with pytest.raises(ValueError, match=rf"devices\.board\.kept_bytes is {need - 1:,}.*{need:,}"):
+        limits.check_kept(DEVICE, "board", need - 1)

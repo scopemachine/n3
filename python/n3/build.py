@@ -6,7 +6,6 @@ node's codes decide.
                  rhythm from the file, the alarm from the reaction time (or one the builder chose knowingly)
   reader_parts   a reader's parts for one stated output: an empty readout over the nodes it hears, learning from
                  corrections on its mistakes (natural where its device keeps bytes for it), rebased as the file says
-  natural_bytes  what a natural reader keeps (arithmetic.md, 16f)
   health_settings  a device's health: the input each of its nodes reads, its day and its nights of commissioning (16g)
 """
 import math
@@ -52,7 +51,7 @@ def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id,
 def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=None, readout=None):
     """`nodes`: the parts of the nodes it hears, each a group of its own in this order; `step`: in 1/256 of the error
     a correction removes, the project's, for a reader of corrections. NotStated when nothing corrects the output.
-    Where its device keeps bytes the reader is natural (decision 36): refused when its statistics do not fit them.
+    Where its device keeps bytes the reader is natural (decision 36), and a natural reader needs them.
     `learning` (a Learning) and `readout` ((weights, bias)) stand in for the derived ones, for a reader type."""
     output = deployment.output(output_name)
     if not any(fb.output == output_name for fb in deployment.feedback):
@@ -67,11 +66,9 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
         learning = Learning.natural(shift) if natural else Learning(shift, step)
     if learning.kind == NATURAL:
         device = deployment.device_of(output_name)
-        kept = 0 if device is None or device.kept_bytes is None else device.kept_bytes
-        needed = natural_bytes(features, classes)
-        if kept < needed:
-            raise ValueError(f"{output_name}'s natural reader keeps {needed:,} bytes ({features} features, {classes} "
-                             f"classes); its device's kept_bytes is {kept:,}")
+        if device is None or not device.kept_bytes:
+            raise ValueError(f"{output_name}'s reader is natural, which a snapshot keeps; its device's kept_bytes is "
+                             f"{0 if device is None or device.kept_bytes is None else device.kept_bytes}")
     if readout is None:
         readout = np.zeros((features, classes), np.int8), np.zeros(classes, np.int32)
     weights, bias = (np.asarray(a) for a in readout)
@@ -97,24 +94,12 @@ def health_settings(deployment, nodes, *, day_ticks=None):
     return HealthSettings({sender: name for sender, name in nodes}, day, derive.commissioning_nights(deployment))
 
 
-def rows_bytes(features):
-    """A reader that acts keeps its rows (arithmetic.md, 16l): a mark, d and a count, and the sum, the products with
-    the target and the gram's upper triangle of [X_BIAS, x] (int64)."""
-    d = features + 1
-    return 12 + 8 * (2 * d + d * (d + 1) // 2)
-
-
 def _acting_parts(deployment, output, senders, sender_id):
     """The standard reader that acts (decision 65): an empty readout of one class, the gate's window from rebase_s, a
     target's step from outputs.step, its ACT section from the range, the safe value, the slew and the side step."""
     where, tick = f"the reader of {output.name}", derive.tick_s(deployment)
     step = output.require("step", f"{where}: the share of its error a target removes")
     features = sum(len(t.gain) for t in senders)
-    device = deployment.device_of(output.name)
-    kept = device.require("kept_bytes", f"{where}'s rows") if device is not None else 0
-    if kept < rows_bytes(features):
-        raise ValueError(f"{output.name}'s rows take {rows_bytes(features):,} bytes ({features} features); its device's "
-                         f"kept_bytes is {kept:,}")
     sides = [fb for fb in deployment.feedback if fb.output == output.name and fb.kind == "side"]
     low, high = output.range
     slew = 0 if output.slew_per_s is None else max(1, math.floor(output.slew_per_s * tick))
@@ -125,13 +110,6 @@ def _acting_parts(deployment, output, senders, sender_id):
     policy = ResolverPolicy(sender_id, task, DEFAULT_HEARTBEAT_TICKS, _period_tenths(tick))
     receiver = Receiver(senders, np.zeros((features, 1), np.int8), np.zeros(1, np.int32))
     return ReaderParts(receiver, policy, learning, act)
-
-
-def natural_bytes(features, classes):
-    """A natural reader's kept statistics: per class a count (uint32), and the sum and the gram's upper triangle of
-    [X_BIAS, x] (int64)."""
-    d = features + 1
-    return classes * (4 + 8 * (d + d * (d + 1) // 2))
 
 
 def _period_tenths(tick):

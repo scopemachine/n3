@@ -13,7 +13,6 @@
 #define KIND_READER 2
 #define NOT_KEPT 255
 #define SLOT_NONE 255
-#define KEPT_MARK 0x6B337464u /* "dt3k" */
 
 /* A name of the DEVICE section: 1 to 31 bytes, then zeros to 32. */
 static int name_valid(const uint8_t *name)
@@ -318,47 +317,22 @@ static void start_acting(n3_device_t *d)
     }
 }
 
-/* arithmetic.md, 16i: each natural reader's statistics taken back when the kept bytes are this device's and they can
- * be that reader's, else started empty; so each reader that acts and its rows (16l); then the kept bytes are marked
- * as the device's. */
-static void take_kept(n3_device_t *device, n3_device_kept_t *kept)
+/* Each natural reader's statistics, and each reader that acts's rows, empty (16f, 16l). */
+static void start_statistics(n3_device_t *d)
 {
-    const int ours = kept->mark == KEPT_MARK && kept->size == (uint32_t)N3_DEVICE_KEPT_BYTES &&
-                     memcmp(kept->fingerprint, device->fingerprint, N3_DEVICE_FINGERPRINT) == 0;
     uint8_t k;
-    device->resumed = 0;
-    for (k = 0; k < device->n_readers; k++) {
-        n3_natural_t *natural;
-        if (device->reader_kept[k] == NOT_KEPT) {
-            continue;
+    for (k = 0; k < d->n_readers; k++) {
+        if (d->reader_kept[k] != NOT_KEPT) {
+            n3_natural_start(&d->readers[k], &d->natural[d->reader_kept[k]]);
         }
-        natural = &kept->natural[device->reader_kept[k]];
-        if (ours && n3_natural_check(&device->readers[k], natural) == N3_OK) {
-            device->resumed = (uint8_t)(device->resumed | (1u << k));
-        } else {
-            n3_natural_start(&device->readers[k], natural);
+        if (d->reader_acting[k] != NOT_KEPT) {
+            n3_rows_start(&d->readers[k], &d->rows[d->reader_acting[k]]);
         }
     }
-    for (k = 0; k < device->n_readers; k++) {
-        n3_rows_t *rows;
-        if (device->reader_acting[k] == NOT_KEPT) {
-            continue;
-        }
-        rows = &kept->rows[device->reader_acting[k]];
-        if (ours && n3_rows_check(&device->readers[k], rows) == N3_OK) {
-            device->resumed = (uint8_t)(device->resumed | (1u << k));
-        } else {
-            n3_rows_start(&device->readers[k], rows);
-        }
-    }
-    kept->mark = KEPT_MARK;
-    kept->size = (uint32_t)N3_DEVICE_KEPT_BYTES;
-    memcpy(kept->fingerprint, device->fingerprint, N3_DEVICE_FINGERPRINT);
-    memset(kept->reserved, 0, sizeof kept->reserved);
 }
 
 int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t *bundle, size_t len,
-                         const n3_plugins_t *plugins, n3_device_kept_t *kept, size_t kept_bytes)
+                         const n3_plugins_t *plugins)
 {
     const uint8_t *rows = NULL;
     uint8_t n_parts = 0, natural = 0, acting = 0, k;
@@ -367,8 +341,8 @@ int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t
     if (device == NULL || bundle == NULL || plugins == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    if (device_bytes != sizeof *device || kept_bytes != sizeof(n3_device_kept_t)) {
-        return N3_ERR_UNSUPPORTED; /* the caller compiled n3.h at other limits (deployment.md, "A device's limits") */
+    if (device_bytes != sizeof *device) {
+        return N3_ERR_UNSUPPORTED; /* the caller compiled n3.h at other limits (deployment.md, "A device's block") */
     }
     memset(device, 0, sizeof *device);
     memset(device->output_reader, SLOT_NONE, sizeof device->output_reader);
@@ -386,9 +360,6 @@ int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t
             status = N3_ERR_BUNDLE;
         }
     }
-    if (status == N3_OK && natural + acting > 0 && kept == NULL) {
-        status = N3_ERR_ARGUMENT;
-    }
     if (status == N3_OK) {
         status = start_rhythm(device, rows, n_parts);
     }
@@ -405,10 +376,7 @@ int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t
         memcpy(device->fingerprint, digest, N3_DEVICE_FINGERPRINT);
     }
     start_acting(device);
-    if (kept != NULL) {
-        take_kept(device, kept);
-    }
-    device->kept = kept;
+    start_statistics(device);
     memset(device->shown, N3_NO_DECISION, sizeof device->shown);
     device->mark = DEVICE_MARK;
     return N3_OK;
@@ -568,9 +536,9 @@ int n3_device_reference(n3_device_t *device, const char *output)
 static int press(n3_device_t *d, uint8_t k, uint8_t named)
 {
     if (d->reader_kept[k] != NOT_KEPT) {
-        n3_natural_t *natural = &d->kept->natural[d->reader_kept[k]];
-        return named == 0 ? n3_natural_wrong(&d->readers[k], &d->reader_states[k], natural, &d->kept->work)
-                          : n3_natural_correct(&d->readers[k], &d->reader_states[k], natural, &d->kept->work,
+        n3_natural_t *natural = &d->natural[d->reader_kept[k]];
+        return named == 0 ? n3_natural_wrong(&d->readers[k], &d->reader_states[k], natural, &d->work)
+                          : n3_natural_correct(&d->readers[k], &d->reader_states[k], natural, &d->work,
                                                (uint8_t)(named - 1));
     }
     return named == 0 ? n3_reader_wrong(&d->readers[k], &d->reader_states[k])
@@ -587,7 +555,7 @@ static void take_acting_feedback(n3_device_t *d, uint8_t f, n3_device_report_t *
     if (d->has_target[f] != 0) {
         const int32_t value = d->target[f];
         d->has_target[f] = 0;
-        if (n3_acting_target(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->kept->rows[a], value) == 1) {
+        if (n3_acting_target(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a], value) == 1) {
             report->targets = (uint16_t)(report->targets | (1u << f));
         }
     }
@@ -611,8 +579,8 @@ static void take_acting_calls(n3_device_t *d, n3_device_report_t *report)
         }
         if (d->taught[o] != 0) {
             d->taught[o] = 0;
-            if (n3_acting_taught(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->kept->rows[a],
-                                 &d->kept->work) == N3_OK) {
+            if (n3_acting_taught(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a],
+                                 &d->work) == N3_OK) {
                 report->taught = (uint16_t)(report->taught | (1u << o));
             }
         }
@@ -630,7 +598,7 @@ static void take_up(n3_device_t *d, uint8_t k, uint32_t before)
 {
     const uint8_t a = d->reader_acting[k];
     if (a != NOT_KEPT && d->reader_states[k].muted != before) {
-        (void)n3_acting_refit(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->kept->rows[a], &d->kept->work);
+        (void)n3_acting_refit(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a], &d->work);
     }
 }
 
@@ -642,7 +610,7 @@ static void take_presses(n3_device_t *d, n3_device_report_t *report)
             const uint8_t k = d->output_reader[d->feedback_output[f]];
             d->forget[f] = 0;
             if (d->reader_kept[k] != NOT_KEPT) {
-                n3_natural_start(&d->readers[k], &d->kept->natural[d->reader_kept[k]]);
+                n3_natural_start(&d->readers[k], &d->natural[d->reader_kept[k]]);
             }
             (void)n3_reader_forget(&d->readers[k], &d->reader_states[k]);
             report->forgets = (uint16_t)(report->forgets | (1u << f));
@@ -653,7 +621,7 @@ static void take_presses(n3_device_t *d, n3_device_report_t *report)
             d->reset_day[f] = 0;
             if (d->reader_kept[k] != NOT_KEPT) {
                 (void)n3_natural_reset(&d->readers[k], &d->reader_states[k],
-                                      &d->kept->natural[d->reader_kept[k]], &d->kept->work, day);
+                                      &d->natural[d->reader_kept[k]], &d->work, day);
             } else {
                 (void)n3_reader_reset(&d->readers[k], &d->reader_states[k], day);
             }
@@ -693,8 +661,8 @@ static void run_night(n3_device_t *d, n3_device_report_t *report)
         }
         take_up(d, k, before);
         if (d->reader_kept[k] != NOT_KEPT) {
-            (void)n3_natural_night(&d->readers[k], &d->reader_states[k], &d->kept->natural[d->reader_kept[k]],
-                                  &d->kept->work);
+            (void)n3_natural_night(&d->readers[k], &d->reader_states[k], &d->natural[d->reader_kept[k]],
+                                  &d->work);
         }
     }
     report->night = 1;
@@ -827,29 +795,83 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
     return N3_OK;
 }
 
-/* --- what the readers learnt, kept across restarts (arithmetic.md, 16i) ----------------------------------------- */
+/* --- a snapshot: what the readers learnt, and the device's days (arithmetic.md, 16i and 16k) -------------------- */
 
-#define SAVE_MAGIC 0x736b336eu /* "n3ks" */
-#define SAVE_VERSION 1u
+#define SNAPSHOT_MAGIC 0x6e73336eu /* "n3sn" */
+#define SNAPSHOT_VERSION 2u
+#define HEAD N3_DEVICE_SNAPSHOT_HEAD
 
-#define ACT_W_MAX (1LL << 24) /* 16l's bounds on what a reader that acts saves */
+#define W_LIMIT (1LL << 22) /* 16e's bound on a reader's weights */
+#define ACT_W_MAX (1LL << 24) /* 16l's bounds on what a reader that acts keeps */
 #define ACT_B_MAX (1LL << 40)
-#define ACT_F_MAX (511LL * 256)
+#define ACT_F_MAX (511LL * 256) /* 16e: the rebase means lie within the range of z, in 1/256 */
 
-static size_t reader_save_bytes(const n3_device_t *d, uint8_t k)
+static int within(int64_t v, int64_t lo, int64_t hi)
 {
-    const size_t f = d->readers[k].receiver.n_features, c = d->readers[k].receiver.n_classes;
-    return d->reader_acting[k] != NOT_KEPT ? 4u + 16u * f + 16u : 4u * (f * c + c + 2u * f) + 4u;
+    return v >= lo && v <= hi;
 }
 
-static size_t save_bytes(const n3_device_t *d)
+static int32_t word_at(const uint8_t *at, size_t k)
 {
-    size_t total = N3_DEVICE_SAVE_HEAD;
+    int32_t v;
+    memcpy(&v, at + 4u * k, 4u);
+    return v;
+}
+
+static uint8_t *put_words(uint8_t *at, const int32_t *words, size_t n)
+{
+    memcpy(at, words, 4u * n); /* little-endian, as the runtime requires */
+    return at + 4u * n;
+}
+
+static const uint8_t *get_words(const uint8_t *at, int32_t *words, size_t n)
+{
+    memcpy(words, at, 4u * n);
+    return at + 4u * n;
+}
+
+static int acting_reader(const n3_device_t *d, uint8_t k)
+{
+    return d->reader_acting[k] != NOT_KEPT;
+}
+
+static size_t readout_bytes(const n3_device_t *d, uint8_t k)
+{
+    const size_t f = d->readers[k].receiver.n_features, c = d->readers[k].receiver.n_classes;
+    return acting_reader(d, k) ? 4u + 16u * f + 16u : 4u * (f * c + c + 2u * f) + 4u;
+}
+
+static size_t statistics_bytes(const n3_device_t *d, uint8_t k)
+{
+    if (d->reader_kept[k] != NOT_KEPT) {
+        return n3_natural_bytes(&d->readers[k]);
+    }
+    return acting_reader(d, k) ? n3_rows_bytes(&d->readers[k]) : 0u;
+}
+
+static size_t readers_bytes(const n3_device_t *d)
+{
+    size_t total = 0;
     uint8_t k;
     for (k = 0; k < d->n_readers; k++) {
-        total += reader_save_bytes(d, k);
+        total += readout_bytes(d, k) + statistics_bytes(d, k);
     }
     return total;
+}
+
+static uint8_t health_nodes(const n3_device_t *d)
+{
+    return d->commissioning > 0 ? d->health.n_nodes : 0;
+}
+
+static size_t days_bytes(const n3_device_t *d)
+{
+    return N3_DEVICE_DAYS_HEAD + (size_t)health_nodes(d) * N3_DEVICE_DAYS_NODE(d->commissioning);
+}
+
+static size_t snapshot_bytes(const n3_device_t *d, uint8_t scope)
+{
+    return HEAD + readers_bytes(d) + (scope == N3_SNAPSHOT_LOCAL ? days_bytes(d) : 0u) + N3_DIGEST_BYTES;
 }
 
 static uint8_t *put_acting(const n3_device_t *d, uint8_t k, uint8_t *at)
@@ -869,12 +891,7 @@ static uint8_t *put_acting(const n3_device_t *d, uint8_t k, uint8_t *at)
     return at + 16u * f + 16u;
 }
 
-static int within(int64_t v, int64_t lo, int64_t hi)
-{
-    return v >= lo && v <= hi;
-}
-
-/* An acting reader's saved block holds what 16l can give it: flags of 0 or 1, readouts and a reference within bounds. */
+/* An acting reader's block holds what 16l can give it: flags of 0 or 1, readouts and a reference within bounds. */
 static int acting_valid(const n3_device_t *d, uint8_t k, const uint8_t *at)
 {
     const size_t f = d->readers[k].receiver.n_features;
@@ -890,17 +907,52 @@ static int acting_valid(const n3_device_t *d, uint8_t k, const uint8_t *at)
         return 0;
     }
     for (j = 0; j < f; j++) {
-        int32_t w, w_fit, m, s;
-        memcpy(&w, at + 4u * j, 4u);
-        memcpy(&w_fit, at + 4u * (f + j), 4u);
-        memcpy(&m, at + 8u * f + 16u + 4u * j, 4u);
-        memcpy(&s, at + 12u * f + 16u + 4u * j, 4u);
-        if (!within(w, -ACT_W_MAX, ACT_W_MAX) || !within(w_fit, -ACT_W_MAX, ACT_W_MAX) ||
-            !within(m, -ACT_F_MAX, ACT_F_MAX) || !within(s, 0, ACT_F_MAX)) {
+        if (!within(word_at(at, j), -ACT_W_MAX, ACT_W_MAX) || !within(word_at(at, f + j), -ACT_W_MAX, ACT_W_MAX) ||
+            !within(word_at(at + 8u * f + 16u, j), -ACT_F_MAX, ACT_F_MAX) ||
+            !within(word_at(at + 12u * f + 16u, j), 0, ACT_F_MAX)) {
             return 0;
         }
     }
     return 1;
+}
+
+/* A readout of a reader that does not act: weights within 16e's W_MAX (any bias: 16f's refit may give one beyond it),
+ * rebase means within the range of z, deviations within 0 and its double, whether rebasing started 0 or 1, three zeros. */
+static int readout_valid(const n3_device_t *d, uint8_t k, const uint8_t *at)
+{
+    const size_t f = d->readers[k].receiver.n_features, c = d->readers[k].receiver.n_classes;
+    const uint8_t *rebasing = at + 4u * (f * c + c + 2u * f);
+    size_t j;
+    if (acting_reader(d, k)) {
+        return acting_valid(d, k, at);
+    }
+    for (j = 0; j < f * c; j++) {
+        if (!within(word_at(at, j), -W_LIMIT, W_LIMIT)) {
+            return 0;
+        }
+    }
+    for (j = 0; j < f; j++) {
+        if (!within(word_at(at, f * c + c + j), -ACT_F_MAX, ACT_F_MAX) ||
+            !within(word_at(at, f * c + c + f + j), 0, 2 * ACT_F_MAX)) {
+            return 0;
+        }
+    }
+    return rebasing[0] <= 1 && rebasing[1] == 0 && rebasing[2] == 0 && rebasing[3] == 0;
+}
+
+static uint8_t *put_readout(const n3_device_t *d, uint8_t k, uint8_t *at)
+{
+    const n3_reader_state_t *s = &d->reader_states[k];
+    const size_t f = d->readers[k].receiver.n_features, c = d->readers[k].receiver.n_classes;
+    if (acting_reader(d, k)) {
+        return put_acting(d, k, at);
+    }
+    at = put_words(at, s->weights, f * c);
+    at = put_words(at, s->bias, c);
+    at = put_words(at, s->mean, f);
+    at = put_words(at, s->deviation, f);
+    at[0] = s->rebase_started;
+    return at + 4;
 }
 
 /* 16l, "Across restarts": the phase, the readouts and the reference back; the running statistics, the trace, the
@@ -929,301 +981,64 @@ static const uint8_t *get_acting(n3_device_t *d, uint8_t k, const uint8_t *at)
     return at + 16u * f + 16u;
 }
 
-static uint8_t *put_words(uint8_t *at, const int32_t *words, size_t n)
+static const uint8_t *get_readout(n3_device_t *d, uint8_t k, const uint8_t *at)
 {
-    memcpy(at, words, 4u * n); /* little-endian, as the runtime requires */
-    return at + 4u * n;
+    n3_reader_state_t *s = &d->reader_states[k];
+    const size_t f = d->readers[k].receiver.n_features, c = d->readers[k].receiver.n_classes;
+    if (acting_reader(d, k)) {
+        return get_acting(d, k, at);
+    }
+    at = get_words(at, s->weights, f * c);
+    at = get_words(at, s->bias, c);
+    at = get_words(at, s->mean, f);
+    at = get_words(at, s->deviation, f);
+    s->rebase_started = at[0];
+    return at + 4;
 }
 
-static const uint8_t *get_words(const uint8_t *at, int32_t *words, size_t n)
+static uint8_t *put_statistics(const n3_device_t *d, uint8_t k, uint8_t *at)
 {
-    memcpy(words, at, 4u * n);
-    return at + 4u * n;
+    if (d->reader_kept[k] != NOT_KEPT) {
+        return n3_natural_put(&d->natural[d->reader_kept[k]], at);
+    }
+    return acting_reader(d, k) ? n3_rows_put(&d->rows[d->reader_acting[k]], at) : at;
 }
 
-int n3_device_save(const n3_device_t *device, uint8_t *out, size_t len, size_t *written)
+static int statistics_valid(const n3_device_t *d, uint8_t k, const uint8_t *at)
 {
-    const int status = usable(device);
-    const uint32_t magic = SAVE_MAGIC;
-    uint8_t *at;
-    size_t need;
-    uint8_t k;
-
-    if (status != N3_OK) {
-        return status;
+    if (d->reader_kept[k] != NOT_KEPT) {
+        return n3_natural_valid(&d->readers[k], at);
     }
-    if (written == NULL) {
-        return N3_ERR_ARGUMENT;
-    }
-    need = save_bytes(device);
-    *written = need;
-    if (out == NULL) {
-        return N3_OK;
-    }
-    if (len < need) {
-        return N3_ERR_ARGUMENT;
-    }
-    memset(out, 0, need);
-    memcpy(out, &magic, 4u);
-    out[4] = SAVE_VERSION;
-    out[5] = device->n_readers;
-    memcpy(out + 8, device->fingerprint, N3_DEVICE_FINGERPRINT);
-    at = out + N3_DEVICE_SAVE_HEAD;
-    for (k = 0; k < device->n_readers; k++) {
-        const n3_reader_state_t *s = &device->reader_states[k];
-        const size_t f = device->readers[k].receiver.n_features, c = device->readers[k].receiver.n_classes;
-        if (device->reader_acting[k] != NOT_KEPT) {
-            at = put_acting(device, k, at);
-            continue;
-        }
-        at = put_words(at, s->weights, f * c);
-        at = put_words(at, s->bias, c);
-        at = put_words(at, s->mean, f);
-        at = put_words(at, s->deviation, f);
-        at[0] = s->rebase_started;
-        at += 4;
-    }
-    return N3_OK;
+    return acting_reader(d, k) ? n3_rows_valid(&d->readers[k], at) : N3_OK;
 }
 
-/* 16i: saved bytes of this device's bundle, version and length, each acting block within what 16l gives. */
-static int saved_valid(const n3_device_t *device, const uint8_t *in, size_t len)
+static const uint8_t *get_statistics(n3_device_t *d, uint8_t k, const uint8_t *at)
 {
-    uint32_t magic;
-    const uint8_t *at;
-    uint8_t k;
-    if (len < N3_DEVICE_SAVE_HEAD || len != save_bytes(device)) {
-        return N3_ERR_BUNDLE;
+    if (d->reader_kept[k] != NOT_KEPT) {
+        n3_natural_take(&d->readers[k], &d->natural[d->reader_kept[k]], at);
+    } else if (acting_reader(d, k)) {
+        n3_rows_take(&d->readers[k], &d->rows[d->reader_acting[k]], at);
     }
-    memcpy(&magic, in, 4u);
-    if (magic != SAVE_MAGIC || in[4] != SAVE_VERSION || in[5] != device->n_readers || in[6] != 0 || in[7] != 0 ||
-        memcmp(in + 8, device->fingerprint, N3_DEVICE_FINGERPRINT) != 0) {
-        return N3_ERR_BUNDLE;
-    }
-    for (at = in + N3_DEVICE_SAVE_HEAD, k = 0; k < device->n_readers; at += reader_save_bytes(device, k), k++) {
-        if (device->reader_acting[k] != NOT_KEPT && !acting_valid(device, k, at)) {
-            return N3_ERR_BUNDLE;
-        }
-    }
-    return N3_OK;
+    return at + statistics_bytes(d, k);
 }
 
-static void take_saved(n3_device_t *device, const uint8_t *in)
+/* 16k: the nights of commissioning, the place in the day, the nights run and health's record. */
+static void put_days(const n3_device_t *d, uint8_t *at)
 {
-    const uint8_t *at = in + N3_DEVICE_SAVE_HEAD;
-    uint8_t k;
-    for (k = 0; k < device->n_readers; k++) {
-        n3_reader_state_t *s = &device->reader_states[k];
-        const size_t f = device->readers[k].receiver.n_features, c = device->readers[k].receiver.n_classes;
-        if (device->reader_acting[k] != NOT_KEPT) {
-            at = get_acting(device, k, at);
-            continue;
-        }
-        at = get_words(at, s->weights, f * c);
-        at = get_words(at, s->bias, c);
-        at = get_words(at, s->mean, f);
-        at = get_words(at, s->deviation, f);
-        s->rebase_started = at[0];
-        at += 4;
+    memset(at, 0, N3_DEVICE_DAYS_HEAD);
+    at[0] = d->commissioning;
+    memcpy(at + 4, &d->rhythm.day, 4u);
+    memcpy(at + 8, &d->rhythm.nights, 4u);
+    if (health_nodes(d) > 0) {
+        n3_health_record(&d->health, at + N3_DEVICE_DAYS_HEAD);
     }
 }
 
-int n3_device_restore(n3_device_t *device, const uint8_t *in, size_t len)
+static int days_valid(const n3_device_t *d, const uint8_t *at)
 {
-    int status = usable(device);
-    if (status != N3_OK) {
-        return status;
-    }
-    if (in == NULL) {
-        return N3_ERR_ARGUMENT;
-    }
-    status = saved_valid(device, in, len); /* checked whole before anything is taken */
-    if (status == N3_OK) {
-        take_saved(device, in);
-    }
-    return status;
-}
-
-/* --- a snapshot (arithmetic.md 16i, decision 67) ------------------------------------------------------------------ */
-
-#define SNAPSHOT_MAGIC 0x6e73336eu /* "n3sn" */
-#define SNAPSHOT_VERSION 1u
-
-static size_t statistics_bytes(const n3_device_t *d)
-{
-    size_t total = 0;
-    uint8_t k;
-    for (k = 0; k < d->n_readers; k++) {
-        if (d->reader_kept[k] != NOT_KEPT) {
-            total += n3_natural_bytes(&d->readers[k]);
-        } else if (d->reader_acting[k] != NOT_KEPT) {
-            total += n3_rows_bytes(&d->readers[k]);
-        }
-    }
-    return total;
-}
-
-int n3_device_snapshot(const n3_device_t *device, uint8_t *out, size_t len, size_t *written)
-{
-    const int status = usable(device);
-    const uint32_t magic = SNAPSHOT_MAGIC;
-    uint32_t saved, statistics;
-    size_t need, ignored;
-    uint8_t *at;
-    uint8_t k;
-
-    if (status != N3_OK) {
-        return status;
-    }
-    if (written == NULL) {
-        return N3_ERR_ARGUMENT;
-    }
-    saved = (uint32_t)save_bytes(device);
-    statistics = (uint32_t)statistics_bytes(device);
-    need = N3_DEVICE_SNAPSHOT_HEAD + (size_t)saved + statistics + N3_DIGEST_BYTES;
-    *written = need;
-    if (out == NULL) {
-        return N3_OK;
-    }
-    if (len < need) {
-        return N3_ERR_ARGUMENT;
-    }
-    memset(out, 0, N3_DEVICE_SNAPSHOT_HEAD);
-    memcpy(out, &magic, 4u);
-    out[4] = SNAPSHOT_VERSION;
-    memcpy(out + 8, device->fingerprint, N3_DEVICE_FINGERPRINT);
-    memcpy(out + 16, &saved, 4u);
-    memcpy(out + 20, &statistics, 4u);
-    (void)n3_device_save(device, out + N3_DEVICE_SNAPSHOT_HEAD, saved, &ignored);
-    at = out + N3_DEVICE_SNAPSHOT_HEAD + saved;
-    for (k = 0; k < device->n_readers; k++) {
-        if (device->reader_kept[k] != NOT_KEPT) {
-            at = n3_natural_put(&device->kept->natural[device->reader_kept[k]], at);
-        } else if (device->reader_acting[k] != NOT_KEPT) {
-            at = n3_rows_put(&device->kept->rows[device->reader_acting[k]], at);
-        }
-    }
-    n3_sha256(out, (size_t)(at - out), at);
-    return N3_OK;
-}
-
-/* Every check of 16i before anything is taken: the length, the digest, the head, the saved bytes, the statistics. */
-static int snapshot_valid(const n3_device_t *device, const uint8_t *in, size_t len)
-{
-    uint8_t digest[N3_DIGEST_BYTES];
-    uint32_t magic, saved, statistics;
-    const uint8_t *at;
-    uint8_t k;
-    if (len < N3_DEVICE_SNAPSHOT_HEAD + N3_DIGEST_BYTES) {
-        return N3_ERR_BUNDLE;
-    }
-    memcpy(&magic, in, 4u);
-    memcpy(&saved, in + 16, 4u);
-    memcpy(&statistics, in + 20, 4u);
-    if (saved != save_bytes(device) || statistics != statistics_bytes(device) ||
-        len != N3_DEVICE_SNAPSHOT_HEAD + (size_t)saved + statistics + N3_DIGEST_BYTES) {
-        return N3_ERR_BUNDLE;
-    }
-    n3_sha256(in, len - N3_DIGEST_BYTES, digest);
-    if (memcmp(digest, in + len - N3_DIGEST_BYTES, N3_DIGEST_BYTES) != 0 || magic != SNAPSHOT_MAGIC ||
-        in[4] != SNAPSHOT_VERSION || in[5] != 0 || in[6] != 0 || in[7] != 0 ||
-        memcmp(in + 8, device->fingerprint, N3_DEVICE_FINGERPRINT) != 0 ||
-        memcmp(in + 12, "\0\0\0\0", 4u) != 0 ||
-        saved_valid(device, in + N3_DEVICE_SNAPSHOT_HEAD, saved) != N3_OK) {
-        return N3_ERR_BUNDLE;
-    }
-    for (at = in + N3_DEVICE_SNAPSHOT_HEAD + saved, k = 0; k < device->n_readers; k++) {
-        if (device->reader_kept[k] != NOT_KEPT) {
-            if (n3_natural_valid(&device->readers[k], at) != N3_OK) {
-                return N3_ERR_BUNDLE;
-            }
-            at += n3_natural_bytes(&device->readers[k]);
-        } else if (device->reader_acting[k] != NOT_KEPT) {
-            if (n3_rows_valid(&device->readers[k], at) != N3_OK) {
-                return N3_ERR_BUNDLE;
-            }
-            at += n3_rows_bytes(&device->readers[k]);
-        }
-    }
-    return N3_OK;
-}
-
-int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len)
-{
-    int status = usable(device);
-    const uint8_t *at;
-    uint8_t k;
-    if (status != N3_OK) {
-        return status;
-    }
-    if (in == NULL) {
-        return N3_ERR_ARGUMENT;
-    }
-    status = snapshot_valid(device, in, len);
-    if (status != N3_OK) {
-        return status;
-    }
-    at = in + N3_DEVICE_SNAPSHOT_HEAD + save_bytes(device);
-    for (k = 0; k < device->n_readers; k++) {
-        if (device->reader_kept[k] != NOT_KEPT) {
-            n3_natural_take(&device->readers[k], &device->kept->natural[device->reader_kept[k]], at);
-            at += n3_natural_bytes(&device->readers[k]);
-        } else if (device->reader_acting[k] != NOT_KEPT) {
-            n3_rows_take(&device->readers[k], &device->kept->rows[device->reader_acting[k]], at);
-            at += n3_rows_bytes(&device->readers[k]);
-        }
-    }
-    take_saved(device, in + N3_DEVICE_SNAPSHOT_HEAD);
-    return N3_OK;
-}
-
-/* --- the device's days, kept across restarts (arithmetic.md, 16k) --------------------------------------------- */
-
-#define DAYS_MAGIC 0x646b336eu /* "n3kd" */
-#define DAYS_VERSION 1u
-
-static uint8_t health_nodes(const n3_device_t *d)
-{
-    return d->commissioning > 0 ? d->health.n_nodes : 0;
-}
-
-static size_t days_bytes(const n3_device_t *d)
-{
-    return N3_DEVICE_DAYS_HEAD + (size_t)health_nodes(d) * N3_DEVICE_DAYS_NODE(d->commissioning);
-}
-
-int n3_device_save_days(const n3_device_t *device, uint8_t *out, size_t len, size_t *written)
-{
-    const int status = usable(device);
-    const uint32_t magic = DAYS_MAGIC;
-    size_t need;
-
-    if (status != N3_OK) {
-        return status;
-    }
-    if (written == NULL) {
-        return N3_ERR_ARGUMENT;
-    }
-    need = days_bytes(device);
-    *written = need;
-    if (out == NULL) {
-        return N3_OK;
-    }
-    if (len < need) {
-        return N3_ERR_ARGUMENT;
-    }
-    memset(out, 0, N3_DEVICE_DAYS_HEAD);
-    memcpy(out, &magic, 4u);
-    out[4] = DAYS_VERSION;
-    out[5] = health_nodes(device);
-    out[6] = device->commissioning;
-    memcpy(out + 8, device->fingerprint, N3_DEVICE_FINGERPRINT);
-    memcpy(out + 12, &device->rhythm.day, 4u);
-    memcpy(out + 16, &device->rhythm.nights, 4u);
-    if (health_nodes(device) > 0) {
-        n3_health_record(&device->health, out + N3_DEVICE_DAYS_HEAD);
-    }
-    return N3_OK;
+    return at[0] == d->commissioning && at[1] == 0 && at[2] == 0 && at[3] == 0 &&
+           (health_nodes(d) == 0 ||
+            n3_health_record_valid(&d->health, at + N3_DEVICE_DAYS_HEAD, n3_rd32(at + 8)));
 }
 
 /* Every reader that hears a node health scores takes up its mute, or its unmute. */
@@ -1241,31 +1056,116 @@ static void take_up_mutes(n3_device_t *d)
     }
 }
 
-int n3_device_restore_days(n3_device_t *device, const uint8_t *in, size_t len)
+static void take_days(n3_device_t *d, const uint8_t *at)
+{
+    const uint32_t nights = n3_rd32(at + 8);
+    n3_rhythm_resume(&d->rhythm, n3_rd32(at + 4), nights);
+    if (health_nodes(d) > 0) {
+        n3_health_take_record(&d->health, at + N3_DEVICE_DAYS_HEAD, nights);
+        take_up_mutes(d);
+    }
+}
+
+int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, size_t len, size_t *written)
 {
     const int status = usable(device);
-    uint32_t day, nights;
+    const uint32_t magic = SNAPSHOT_MAGIC;
+    uint32_t sealed;
+    size_t need;
+    uint8_t *at;
+    uint8_t k;
 
+    if (status != N3_OK) {
+        return status;
+    }
+    if (written == NULL || scope > N3_SNAPSHOT_LOCAL) {
+        return N3_ERR_ARGUMENT;
+    }
+    need = snapshot_bytes(device, scope);
+    *written = need;
+    if (out == NULL) {
+        return N3_OK;
+    }
+    if (len < need) {
+        return N3_ERR_ARGUMENT;
+    }
+    sealed = (uint32_t)(need - N3_DIGEST_BYTES);
+    memset(out, 0, need);
+    memcpy(out, &magic, 4u);
+    out[4] = SNAPSHOT_VERSION;
+    out[5] = scope;
+    out[6] = device->n_readers;
+    out[7] = health_nodes(device);
+    memcpy(out + 8, device->fingerprint, N3_DEVICE_FINGERPRINT);
+    memcpy(out + 12, &sealed, 4u);
+    at = out + HEAD;
+    for (k = 0; k < device->n_readers; k++) {
+        at = put_statistics(device, k, put_readout(device, k, at));
+    }
+    if (scope == N3_SNAPSHOT_LOCAL) {
+        put_days(device, at);
+        at += days_bytes(device);
+    }
+    n3_sha256(out, (size_t)(at - out), at);
+    return N3_OK;
+}
+
+/* The head and the digest of a snapshot as this device takes it: its length and the length it states, the digest, the
+ * magic, version, scope, the readers and health's nodes, the bundle's fingerprint. */
+static int snapshot_sealed(const n3_device_t *d, const uint8_t *in, size_t len)
+{
+    uint8_t digest[N3_DIGEST_BYTES];
+    if (len < HEAD + N3_DIGEST_BYTES || n3_rd32(in) != SNAPSHOT_MAGIC || in[4] != SNAPSHOT_VERSION ||
+        in[5] > N3_SNAPSHOT_LOCAL || len != snapshot_bytes(d, in[5]) || n3_rd32(in + 12) != len - N3_DIGEST_BYTES) {
+        return 0;
+    }
+    n3_sha256(in, len - N3_DIGEST_BYTES, digest);
+    return memcmp(digest, in + len - N3_DIGEST_BYTES, N3_DIGEST_BYTES) == 0 && in[6] == d->n_readers &&
+           in[7] == health_nodes(d) && memcmp(in + 8, d->fingerprint, N3_DEVICE_FINGERPRINT) == 0;
+}
+
+/* Every check of 16i, and of 16k for a local one, before anything is taken. */
+static int snapshot_valid(const n3_device_t *d, const uint8_t *in, size_t len)
+{
+    const uint8_t *at = in + HEAD;
+    uint8_t k;
+    if (!snapshot_sealed(d, in, len)) {
+        return N3_ERR_BUNDLE;
+    }
+    for (k = 0; k < d->n_readers; k++) {
+        if (!readout_valid(d, k, at)) {
+            return N3_ERR_BUNDLE;
+        }
+        at += readout_bytes(d, k);
+        if (statistics_valid(d, k, at) != N3_OK) {
+            return N3_ERR_BUNDLE;
+        }
+        at += statistics_bytes(d, k);
+    }
+    return in[5] == N3_SNAPSHOT_LOCAL && !days_valid(d, at) ? N3_ERR_BUNDLE : N3_OK;
+}
+
+int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len)
+{
+    int status = usable(device);
+    const uint8_t *at = in;
+    uint8_t k;
     if (status != N3_OK) {
         return status;
     }
     if (in == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    if (len != days_bytes(device) || n3_rd32(in) != DAYS_MAGIC || in[4] != DAYS_VERSION ||
-        in[5] != health_nodes(device) || in[6] != device->commissioning || in[7] != 0 ||
-        memcmp(in + 8, device->fingerprint, N3_DEVICE_FINGERPRINT) != 0) {
-        return N3_ERR_BUNDLE;
+    status = snapshot_valid(device, in, len);
+    if (status != N3_OK) {
+        return status;
     }
-    day = n3_rd32(in + 12);
-    nights = n3_rd32(in + 16);
-    if (health_nodes(device) > 0 && !n3_health_record_valid(&device->health, in + N3_DEVICE_DAYS_HEAD, nights)) {
-        return N3_ERR_BUNDLE;
+    at += HEAD;
+    for (k = 0; k < device->n_readers; k++) {
+        at = get_statistics(device, k, get_readout(device, k, at));
     }
-    n3_rhythm_resume(&device->rhythm, day, nights);
-    if (health_nodes(device) > 0) {
-        n3_health_take_record(&device->health, in + N3_DEVICE_DAYS_HEAD, nights);
-        take_up_mutes(device);
+    if (in[5] == N3_SNAPSHOT_LOCAL) {
+        take_days(device, at);
     }
     return N3_OK;
 }

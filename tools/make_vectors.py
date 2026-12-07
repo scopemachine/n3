@@ -45,7 +45,7 @@ from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
 from n3.calibration import publish, table_of
 from n3.bundle import read_device_bundle
-from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, NOT_ACTED, RESTART_COPY, RESTART_OWN, run_device_act,
+from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, NOT_ACTED, RESTART_COPY, RESTART_OWN,
                             NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_TARGET, OP_SIDE,
                             OP_TAUGHT, OP_REFERENCE, run_acting,
                             DAMAGED, FLAGGED, MUTED, NAMED, UNMUTED_TONIGHT, heard_messages, liveness_events, run_device, run_health,
@@ -664,11 +664,16 @@ def device_set():
     out = run_device(bundles, given, {}, RUNTIME)
     named = [[k for k, line in enumerate(night) if line[5] & NAMED] for night in out["nights"]]   # node positions
     print(f"device_v1: {ticks} ticks, bundle {len(bundles['device.n3b']):,} B; acted "
-          f"{int((out['acted'] != NO_SENDER).sum())} times; nights {len(out['nights'])}, flags "
+          f"{int((out['acted'] != NOT_ACTED).sum())} times; nights {len(out['nights'])}, flags "
           f"{[[int(n[5]) for n in night] for night in out['nights']]}", flush=True)
     assert len(out["nights"]) == DEVICE_DAYS and named == [[], [], [2, 3]]
     return bundles, given, out
 
+
+# A long set stores no node reports or heartbeats (device_v1 holds them), and one with no output that acts no acting
+# reports: they would not fit the board's vectors partition (partitions.csv).
+LEFT_OUT = {"empty": ["nodes", "heartbeat"]}
+LEFT_OUT_TIME = {"empty": ["nodes", "heartbeat", "acting"]}
 
 # Indices of the ticks run (not the device's t): saves before them, a restart before one, skipped ticks before them.
 TIME_TICKS, TIME_SAVES, TIME_RESTART = 3600, (601, 1201, 1801, 2000, 3561), 2050
@@ -676,9 +681,10 @@ TIME_SKIPPED = {1900: 30, 2050: 20, 2980: 40}      # within day 4; the restart's
 
 
 def device_time_set(bundles, lived, done):
-    """device_v1's device lived on (arithmetic.md, 16j and 16k). The restart takes back the days saved 50 ticks before
-    it, so the night comes 50 ticks later than it would have, and health's day before it is lost: the fourth night
-    scores nothing yet keeps the lamp muted with its baseline; the fifth and the sixth score it well and hear it again."""
+    """device_v1's device lived on (arithmetic.md, 16j and 16k). The restart takes back the local snapshot saved 50
+    ticks before it, so the night comes 50 ticks later than it would have, the presses since are lost, and health's day
+    before it is lost: the fourth night scores nothing yet keeps the lamp muted with its baseline; the fifth and the
+    sixth score it well and hear it again."""
     rng = np.random.default_rng(22)
     more = readings(TIME_TICKS - len(lived["readings"]), rng)
     every = np.arange(TIME_TICKS)
@@ -690,18 +696,18 @@ def device_time_set(bundles, lived, done):
     skipped[list(TIME_SKIPPED)] = list(TIME_SKIPPED.values())
     given = {"readings": np.concatenate([lived["readings"], more]).astype(np.int32), "presses": presses,
              "saves": saves, "restarts": restarts, "skipped": skipped}
-    write_vectors(OUT / "device_time_v1", "device_time", given, {}, bundles, provenance(
+    write_vectors(OUT / "device_time_v1", "device", given, LEFT_OUT_TIME, bundles, provenance(
         data="procedural (tools/make_vectors.py, readings)",
         device=f"device_v1's bundle and its first {len(lived['readings'])} ticks, then {len(more)} more; saves before "
                f"ticks {list(TIME_SAVES)}, a restart before tick {TIME_RESTART} from the save before tick "
                f"{TIME_SAVES[3]}, skipped ticks {TIME_SKIPPED}"))
-    out = run_device(bundles, given, {}, RUNTIME)
+    out = run_device(bundles, given, LEFT_OUT_TIME, RUNTIME)
     first = len(lived["readings"])
     assert (out["decisions"][:first] == done["decisions"]).all() and (out["nights"][:DEVICE_DAYS] == done["nights"]).all()
     flags = out["nights"][..., 5]
     lamp = [bool((night[2:] & MUTED).all()) for night in flags]
     print(f"device_time_v1: {TIME_TICKS} ticks, nights {len(flags)}, lamp muted {lamp}, flags "
-          f"{[[int(f) for f in night] for night in flags]}, days {out['days'].shape}", flush=True)
+          f"{[[int(f) for f in night] for night in flags]}, local snapshots {out['local'].shape}", flush=True)
     assert lamp == [False, False, True, True, True, False]
     assert (out["nights"][3, :, 0] == -1).all() and (out["nights"][3, :, 3] >= 0).all()   # no score, the baseline kept
     assert (flags[5, 2:] & UNMUTED_TONIGHT).all()
@@ -759,32 +765,28 @@ def act_readings(scenes, dim, copy_from):
 
 
 def drive_device_act(bundles, given, steer, wish, hand, line, rng):
-    """The device lived as the replay will run it (conformance.run_device_act), the corrections chosen from what it
+    """The device lived as the replay will run it (conformance.run_device), the corrections chosen from what it
     acts: a target where it is more than 200 off at a chance of 0.15 a tick, else a side where more than 80 (0.3).
     Fills the corrections into `given` and gives what steer was acted on at every tick."""
     bundle, now, value = bundles["device.n3b"], [0], [ACT.safe]
 
-    def opened(kept=None):
-        loop = RUNTIME.device_loop(bundle, kept=kept)
+    def opened():
+        loop = RUNTIME.device_loop(bundle)
         for k, name in enumerate(loop.bundle.inputs):
             loop.input(name, lambda k=k: int(given["readings"][now[0], k]))
         loop.output(loop.bundle.outputs[steer], value.append)
         return loop
 
-    loop, steered, learnt, days, snapshot = opened(), [], None, None, None
+    loop, steered, local, copy = opened(), [], None, None
     kinds = [kind for *_, kind in loop.bundle.feedback]
     presses, values = given["presses"], given["values"]
     for t in range(len(given["readings"])):
         now[0] = t
         if given["saves"][t]:
-            learnt, days, snapshot = loop.save(), loop.save_days(), loop.snapshot()
-        if given["restarts"][t] == RESTART_COPY:
+            local, copy = loop.snapshot("local"), loop.snapshot("copy")
+        if given["restarts"][t]:
             loop = opened()
-            loop.load(snapshot)
-        elif given["restarts"][t]:
-            loop = opened(loop.kept())
-            loop.restore(learnt)
-            loop.restore_days(days)
+            loop.load(copy if given["restarts"][t] == RESTART_COPY else local)
         if t > ACT_DEVICE_TEACH:
             off = value[-1] - wish[t - 1]
             if abs(off) > 200 and rng.random() < 0.15:
@@ -805,9 +807,9 @@ def drive_device_act(bundles, given, steer, wish, hand, line, rng):
 
 def device_act_set():
     """An output that acts on the device loop (arithmetic.md, 16h, 16i and 16l): act_v1's track on the demo's board,
-    as tools/demo/act.toml states it, its corrections as act_v1's; a restart on its own kept bytes; a dead sensor
+    as tools/demo/act.toml states it, its corrections as act_v1's; a restart on its last local snapshot; a dead sensor
     named and muted at the third night and taken up at once by the reader that acts; then a copy on another unit,
-    from the snapshot saved after day 1, with its reference day."""
+    from the copy saved after day 1, with its reference day."""
     from n3.project import build_project
     rng = np.random.default_rng(24)
     lap, n = 1 << 6, ACT_DEVICE_TICKS
@@ -837,7 +839,7 @@ def device_act_set():
     hand, line = source["hand"], source["line"]
     presses[1:ACT_DEVICE_TEACH, hand], values[1:ACT_DEVICE_TEACH, hand] = 1, wish[:ACT_DEVICE_TEACH - 1]
     acted = drive_device_act(bundles, given, steer, wish, hand, line, rng)
-    write_vectors(OUT / "device_act_v1", "device_act", given, {}, bundles, provenance(
+    write_vectors(OUT / "device_act_v1", "device", given, LEFT_OUT, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
         device=f"tools/demo/act.toml built on a day of {DEVICE_DAY} ticks: four leaky-bank graph nodes, steer "
                f"acting on the quicker two (range {ACT.low} to {ACT.high}), night-light on a natural reader, health after two nights; each light a "
@@ -847,7 +849,7 @@ def device_act_set():
                f"{ACT_DEVICE_RESTART}; the right light reads 0 over {list(ACT_DEVICE_DEAD)}; a copy on another unit "
                f"before {ACT_DEVICE_COPY} from the last snapshot, its right sensor {ACT_DEVICE_GAIN[0]} x + "
                f"{ACT_DEVICE_GAIN[1]}, a reference day at once; button-1 every {ACT_DEVICE_PRESSES} ticks"))
-    out = run_device_act(bundles, given, {})
+    out = run_device(bundles, given, LEFT_OUT)
     assert out["acted"][:, steer].tolist() == acted                        # the replay acts as the live device did
     value = out["acting"][:, steer, :4].copy().view("<i4")[:, 0]
     phase, gate = out["acting"][:, steer, 4], out["acting"][:, steer, 5]
@@ -866,8 +868,8 @@ def device_act_set():
           f"{gate[slice(*ACT_DEVICE_DIM)].mean():.0%} of dim ticks, {gate[calm].mean():.0%} of calm, "
           f"{gate[after_reference].mean():.0%} after the copy's reference day; named {named}; steer's senders used "
           f"before the third night {used[ACT_DEVICE_NIGHT - 1]}, after {used[ACT_DEVICE_NIGHT]}, on the copy "
-          f"{used[ACT_DEVICE_COPY]}; saved {out['saved'].shape[1]} B, snapshot "
-          f"{out['snapshots'].shape[1]} B, light acted {int((out['acted'][:, light_out] != NOT_ACTED).sum())} "
+          f"{used[ACT_DEVICE_COPY]}; local snapshot {out['local'].shape[1]} B, copy "
+          f"{out['copy'].shape[1]} B, light acted {int((out['acted'][:, light_out] != NOT_ACTED).sum())} "
           f"times", flush=True)
     assert (phase[:ACT_DEVICE_TEACH] == 0).all() and (phase[ACT_DEVICE_TEACH:] == 1).all()
     assert error[calm].mean() < baseline(calm) and error[copied].mean() < baseline(copied)

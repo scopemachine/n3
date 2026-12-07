@@ -4,7 +4,7 @@
  "settings": {},
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-06",
+  "date": "2026-12-07",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -39,12 +39,29 @@
    "sha256": "db6b5471c96c9be3b977afe6fbf5cf1cb3ce895f6aaf2a1ae3ba006646025d6e"
   },
   "acted": {
-   "dtype": "u1",
+   "dtype": "<i4",
    "shape": [
     1801,
     2
    ],
-   "sha256": "d0cb438a51a31de0969dfd783e738e955d2948af2df67516eef789be3a72c8f3"
+   "sha256": "71e5854f85c7c53a2889b21553d315c6ead318d130658ea3a4556aef499dc307"
+  },
+  "taken": {
+   "dtype": "<u2",
+   "shape": [
+    1801,
+    8
+   ],
+   "sha256": "05f2d1a59ae594fbf337297a1bd707004acfb7055807601df905d023d495d069"
+  },
+  "acting": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    2,
+    8
+   ],
+   "sha256": "8edf6e978fa8a642772c8afdd06efc8c33534b6ef17300486cd66ad25ae75310"
   },
   "nodes": {
    "dtype": "u1",
@@ -80,6 +97,22 @@
     6
    ],
    "sha256": "5f275c788b2e102fa063dda36f676b22045876bd63971c7754c3151234a6944f"
+  },
+  "local": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    0
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "copy": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    0
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  }
 }

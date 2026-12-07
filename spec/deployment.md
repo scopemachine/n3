@@ -59,9 +59,9 @@ the results, in its bundles.
 | `[[devices]]` | table per device | which board senses and decides what, within what budget | where nodes and readers run |
 | `devices.name` | text, required, unique | the device's name | finding it |
 | `devices.inputs`, `devices.outputs` | lists of stated inputs and outputs | what this device senses and decides | where nodes and readers run |
-| `devices.bytes` | whole number > 0 | memory for n³ on this device: its parts' states, a tick's report and its natural readers' statistics | refused when what the device's bundle needs is more (below, "A device's limits") |
+| `devices.bytes` | whole number > 0 | the block n³ gets on this device: its parts' states, statistics and scratch | refused when what the device's bundle needs is more (below, "A device's block") |
 | `devices.tick_share` | number, 0 < share ≤ 1 | the share of each tick n³ may use | which candidates fit (not derived yet) |
-| `devices.kept_bytes` | whole number ≥ 0 | what n³ may keep across nights (flash): its readers' statistics | how its readers learn (decision 36): natural with some, corrections alone with 0; a natural reader whose statistics do not fit is refused |
+| `devices.kept_bytes` | whole number ≥ 0 | what the firmware keeps for n³ across restarts (flash): a local snapshot (`arithmetic.md`, 16i) | how its readers learn (decision 36): natural with some, corrections alone with 0; a device whose largest local snapshot does not fit is refused (with 0 nothing is kept and nothing is checked) |
 | `[[nodes]]` | table per node | the nodes n³ builds, each an instance of a node type (below, "Node types") | the device's nodes |
 | `nodes.name` | text, required, unique among nodes, outputs and devices | the node's name, and its bundle's | finding it |
 | `nodes.type` | text, required: `module:Class` | the node type, a class in a module of the project, found from the file's folder | building the node |
@@ -104,48 +104,26 @@ not read its input's kind and range, a sample outside 0 to 255.
 | Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
 | Heard set | device `bytes`, node units, relevance on the experience | open (decision 53): all nodes by default today (`project.build_project`); pruning by scored relevance awaits the 03 stage 2 job |
 
-## A device's limits
+## A device's block
 
-n³ holds a device in fixed memory, with no heap: its parts' states sit in arrays sized when the firmware compiles
-(decision 62). `n3 build` writes, beside each device's bundle `<device>.n3b`, a header `<device>.limits.h` sizing
-them to exactly what that bundle holds; each value at least 1, since C has no empty arrays:
+n³ holds a device in one block of memory its firmware gives it, with no heap (decision 68): `n3_device_open` lays the
+device out in the block from its bundle, each part sized to its own needs (a node's front, a reader's statistics or
+rows at its features and classes, health at its nodes and nights of commissioning, the scratch the largest of them
+needs). The device is opaque: a firmware reaches it only through n³'s calls, so no layout of n³'s reaches the
+firmware's compiler. Nothing is allocated after the device opens.
 
-| Constant | The device's |
-| --- | --- |
-| `N3_DEVICE_MAX_NODES` | nodes |
-| `N3_DEVICE_MAX_READERS` | readers |
-| `N3_DEVICE_MAX_NATURAL` | natural readers (statistics kept) |
-| `N3_DEVICE_SCRATCH` | the largest scratch one of its nodes needs, in bytes |
-| `N3_MAX_HEALTH_NODES` | nodes health scores: all of them, none without health |
-| `N3_MAX_COMMISSIONING` | nights of commissioning |
-| `N3_DEVICE_MAX_NAMES` | the most of its inputs, outputs or feedback sources |
+**The block's length** is the one number a firmware needs when it compiles. `n3_device_needs` gives what a bundle
+needs, and `n3 build` reports it and refuses a device whose needs exceed its `devices.bytes`. A firmware declares the block with `N3_DEVICE_BLOCK(name, bytes)` (aligned to 8), or sets memory
+aside at start; n³'s build integrations read `devices.bytes` from the project, so a firmware states nothing of its
+own: ESP-IDF's component and n³'s CMake library define `N3_DEVICE_BYTES` from the project's file, and the Rust
+binding's build script does the same. A block too small for the bundle is refused when the device opens
+(`N3_ERR_BUFFER`), with nothing written; one larger than needed leaves the rest unused, so one firmware runs any
+bundle its block holds.
 
-A firmware compiles n³ with it by naming it: `-DN3_LIMITS='"board.limits.h"'`. Every file that includes `n3.h` must
-see the same header, since a device's layout follows it: n³'s CMake library (ESP-IDF's component included) takes the
-header's absolute path (`-DN3_LIMITS=<path>`) and passes it to whatever links it. A file that saw other limits still
-cannot corrupt a device: `n3_device_open` passes the sizes its caller compiled the device and the kept bytes at, and a
-device whose sizes are not the runtime's is refused (`N3_ERR_UNSUPPORTED`) before one byte of either is written.
-Unnamed, n³'s defaults stand (4 nodes,
-4 readers, 2 natural readers, 4096 bytes of scratch, 4 nodes for health, 32 nights, 16 names). The values are read
-from the device the runtime opens from the bundle, so they are what it holds, not an estimate.
-
-The limits are upper limits. A bundle beyond those its firmware was compiled with is refused when it opens
-(`N3_ERR_UNSUPPORTED`), so a firmware that flashes its bundle apart from itself is rebuilt when the bundle grows. They
-change how much memory a device holds, never what it computes: every vector is the same at any limits that hold its
-bundle (the C tests run at the defaults and at the host library's limits). The kept bytes (`arithmetic.md`, 16i)
-are laid out by `N3_DEVICE_MAX_NATURAL`, so a device takes back only those a device of the same limits left, as a
-second unit of one project does; the readers' saved bytes and the days (16i, 16k) are formats, and move between any.
-
-The build measures the memory n³ takes at these limits: the device's state, a tick's report and, with natural
-readers, their statistics and refit work, as the host's C compiler lays them out (a 32-bit target's, with smaller
-pointers and sizes, is about the same or smaller). It refuses the project, writing nothing, when that is more than the
-device's `bytes`; `kept_bytes` is checked against the readers' statistics as before. The host's own library holds
-room for any device a bundle can describe (13 parts, 16 names, 255 nights), so the Python side runs every project.
-
-Still fixed in n³: what the formats fix (13 parts a device, ids to 254, names of 31 bytes, a heartbeat per 250-byte
-frame) and the limits of one part (a node's units, a reader's features and classes, health's units), not yet
-derived from the bundle. A device laid out at run time in memory the firmware gives it, one firmware for any bundle
-that fits a budget in bytes, is the later step (decision 62).
+**What still fixes a limit**: the formats (13 parts a device, ids to 254, names of 31 bytes, 16 inputs, outputs and
+feedback sources, a heartbeat per 250-byte frame, 255 nights of commissioning), and n³'s caps for one part, the same
+for every project, not yet sized by the bundle: a node's units (256), the senders it keeps (8), its front's state
+(256 bytes), a reader's features (64). A part beyond them is refused when the device opens (`N3_ERR_UNSUPPORTED`).
 
 ## Node types
 

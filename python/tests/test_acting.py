@@ -1,4 +1,5 @@
 """arithmetic.md 16l, bundle.md 15, 17 and 18: an output that acts, as the builder writes and reads it."""
+import hashlib
 from dataclasses import replace
 
 import numpy as np
@@ -301,8 +302,8 @@ def acting_device(feedback=(("button-1", 0, None, "press"), ("hand", 1, None, "t
     return write_device_bundle(replace(device, parts=parts, outputs=("night-light", "wheel"), feedback=feedback))
 
 
-def wired_loop(bundle=None, kept=None, light=lambda t: 100 + 60 * np.sin(t / 7)):
-    loop, clock, acted = DeviceLoop(bundle or acting_device(), kept=kept), [0], []
+def wired_loop(bundle=None, light=lambda t: 100 + 60 * np.sin(t / 7)):
+    loop, clock, acted = DeviceLoop(bundle or acting_device()), [0], []
     for name in loop.bundle.inputs:
         loop.input(name, lambda: int(light(clock[0])))
     loop.output("wheel", acted.append)
@@ -364,31 +365,30 @@ def test_sources_refuse_the_calls_of_another_kind_and_outputs_that_decide_refuse
         loop.taught("tail")
 
 
-def test_what_an_acting_output_learnt_comes_back_after_a_restart_and_its_rows_stay_kept():
+def test_what_an_acting_output_learnt_comes_back_after_a_restart_with_its_rows():
     loop, clock, _ = wired_loop()
     hand = loop.feedback("hand")
     run(loop, clock, 100, lambda loop, t: loop.target(hand, (t % 40) * 10))
     loop.taught("wheel")
     run(loop, clock, 10)
-    saved, kept = loop.save(), loop.kept()
-    again, clock2, _ = wired_loop(kept=kept)
-    assert 7 in again.resumed                          # the reader that acts took its rows back
-    again.restore(saved)
+    saved = loop.snapshot()
+    again, clock2, _ = wired_loop()
+    again.load(saved)
+    assert again.snapshot() == saved                   # the readout, the reference and the rows (16l) all came back
     tick = run(again, clock2, 1)[0]
     assert tick.acting["wheel"].phase == 1             # taught, across the restart
-    damaged = bytearray(saved)
-    damaged[-8:] = (2 ** 31 - 1).to_bytes(4, "little") * 2   # a reference deviation beyond what 16l gives
+    copy, device = loop.snapshot("copy"), loop._device
+    features = next(device.readers[k].receiver.n_features for k in range(device.n_readers)
+                    if device.reader_acting[k] != 255)
+    d = features + 1
+    end = len(copy) - 32 - (8 + 8 * (2 * d + d * (d + 1) // 2))           # the rows follow the readout (16i)
+    damaged = bytearray(copy[:-32])
+    damaged[end - 4:end] = (2 ** 31 - 1).to_bytes(4, "little")             # a reference deviation beyond what 16l gives
+    damaged = bytes(damaged) + hashlib.sha256(bytes(damaged)).digest()
+    before = again.snapshot()
     with pytest.raises(N3Error):
-        again.restore(bytes(damaged))
-
-
-def test_a_device_with_an_output_that_acts_needs_kept_bytes_for_its_rows():
-    from n3.runtime import C, ffi, lib, offered
-    bundle = acting_device()
-    device = ffi.new("n3_device_t *")
-    status = lib.n3_device_open_sized(device, ffi.sizeof("n3_device_t"), bundle, len(bundle), offered(), ffi.NULL,
-                                      ffi.sizeof("n3_device_kept_t"))
-    assert status == C.N3_ERR_ARGUMENT
+        again.load(damaged)
+    assert again.snapshot() == before                  # refused, nothing changed
 
 
 # --- an output that acts in the deployment file (deployment.md) -----------------------------------------------------
@@ -481,9 +481,6 @@ def test_the_build_makes_a_reader_that_acts_from_what_the_project_states():
     assert parts.learning == Learning.acts(9, 128)                    # 50 s of 0.1 s ticks: 2^9; a step of 0.5
     assert parts.act == Act(-1000, 1000, 0, 200, 100)                  # 2000 a second, 200 a 0.1 s tick
     assert parts.receiver.weights.shape == (node.calibration.mean.size, 1) and not parts.receiver.weights.any()
-    small = parse(ROBOT.replace("kept_bytes = 131072", "kept_bytes = 100"))
-    with pytest.raises(ValueError, match="rows"):
-        build.reader_parts(small, "steer", [node], 7, step=0)
     unstated = parse(ROBOT.replace("step = 0.5\n", ""))
     with pytest.raises(NotStated, match="step"):
         build.reader_parts(unstated, "steer", [node], 7, step=0)

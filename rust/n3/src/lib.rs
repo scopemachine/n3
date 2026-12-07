@@ -20,7 +20,7 @@ mod front;
 mod plugin;
 
 pub use bundle::{Aligned, Bundle};
-pub use device::{Acting, Device, DeviceRoom, Feedback, Input, Kept, Output, Tick};
+pub use device::{Acting, Device, DeviceRoom, Feedback, Input, Output, Scope, Tick};
 pub use error::{Error, Result};
 pub use front::{Front, Port, Room, Run};
 pub use plugin::{Plugin, Plugins};

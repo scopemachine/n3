@@ -489,7 +489,7 @@ A reader whose LEARNING section names the kind **natural** (`bundle.md`, 15) tak
 as a ridge on the classes' means (decision 36). Its input, decision and rebasing are section 16e's. It reads at most
 128 features.
 
-**Kept statistics** (the bytes a device keeps for its reader, `deployment.md`: `kept_bytes`), for each class c, over
+**Its statistics** (kept by a local snapshot, 16i; `deployment.md`: `kept_bytes`), for each class c, over
 the rows u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1 entries, the bias input first):
 
 ```
@@ -688,70 +688,58 @@ table's range: `table[min(max(reading, low), low + n − 1) − low]`.
 A refused node or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
 rest of the tick to run.
 
-## 16i. What the readers learnt, kept across restarts *(experimental)*
+## 16i. What a device keeps and copies: a snapshot *(experimental)*
 
-A device gives what its readers learnt as bytes, for its firmware to keep (flash, NVS) and give back after a restart,
-so a reboot does not undo the presses (decision 55). The bytes, little-endian:
+A device gives what it learnt as one format, the **snapshot**, for its firmware to keep and give back (decisions 67
+and 69). It writes one in either of two scopes:
 
-| Bytes | Field |
-| --- | --- |
-| 4 | `n3ks` |
-| 1 | version, 1 |
-| 1 | the device's readers |
-| 2 | 0 |
-| 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
-| per reader, in the device's order | W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0) |
-| per reader that acts, in its place instead | the phase (0 teaching, 1 acting), whether the reference is set, whether a reference day runs (1 byte each, then 1 byte 0), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l) |
+- **local**: what its readers learnt and the unit's own, its days and health's record (16k), for the firmware to
+  keep (flash, NVS) and give back after a restart, so a reboot undoes neither the presses (decision 55) nor the nights
+  (decision 60);
+- **copy**: what its readers learnt alone, for another unit made like it (below, "A copy").
 
-A device takes bytes back only when every field matches it: the magic, the version, its readers, the fingerprint of
-the bundle it was opened from and the length these give; otherwise it refuses them and nothing changes, so a firmware
-flashed with a new bundle starts from that bundle. When to save is the firmware's: after a press, a forget or a reset
-is enough, a few writes a day.
-
-**A natural reader's statistics** are not in them: they are the device's kept bytes (decision 36), which the firmware
-keeps as they lie (in memory that survives a restart, or written to flash after a change). Opening, a device marks
-its kept bytes as its own: a mark, their length and its bundle's fingerprint. It takes a natural reader's statistics
-back when the kept bytes carry its mark, their length and its fingerprint, and that reader's statistics are of its
-shape (its classes and d, a weighing even or counted) and within what folds and resets give (16f): for each class,
-n ≤ N_MAX, |s[i]| ≤ 2^9 (n + 2), |G[i][l]| ≤ 2^18 (n + 2) and G[i][i] ≥ 0. Otherwise it starts that reader's
-statistics empty. (A fold keeps |s| ≤ 511 n and |G| ≤ 511^2 n; a reset's rounding adds at most 2^9 and 2^18 a
-reset beyond them and divides what came before by m ≥ 2 (with m = 1 it changes nothing), so the margin of two rows
-holds for any number of resets.) The device
-says which readers' statistics it took back (decision 61).
-
-**A copy** (decision 65) is what one device learnt, given to another device opened from the same bundle: a unit made
-like it, as on a production line or a second robot of the same make. It travels as a snapshot (below): the device
-writes one when its firmware asks, the firmware carries it over whatever link it has to whatever keeps it, and any
-number of devices of that bundle take it back. It is checked against the bundle, never the board, so nothing in it
-names a unit, and its statistics are written field by field, not as the kept bytes lie, so it moves between any two
-firmwares that run the bundle, whatever their limits header (decision 62). The device takes a snapshot back the same
-way on the unit it came from and on another: on a new unit the firmware then starts a reference day for every output
-that acts (16l), so that its gate measures against that unit and not the one it was taught on. A copy goes on learning
-as any device does: what was taught travels, and each unit adapts to its own body.
-
-**A snapshot** (decision 67), little-endian:
+The bytes, little-endian:
 
 | Bytes | Field |
 | --- | --- |
 | 4 | `n3sn` |
-| 1 | version, 1 |
-| 3 | 0 |
-| 4 | the bundle's fingerprint (as above) |
-| 4 | 0 |
-| 4 | S, the length of the saved bytes |
-| 4 | T, the length of the statistics |
-| S | the saved bytes (above) |
-| T | each reader with statistics, in the device's order: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64) (16l) |
+| 1 | version, 2 |
+| 1 | the scope: 0 a copy, 1 local |
+| 1 | the device's readers |
+| 1 | the nodes health scores (0 without health) |
+| 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
+| 4 | the length of every byte before the digest |
+| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a reference day runs (1 byte each, then 1 byte 0), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, nothing |
+| local only | the device's days (16k) |
 | 32 | the SHA-256 of every byte before it |
 
-A device takes a snapshot back only whole: its length, the digest, the magic, the version and the zeros, the
-fingerprint of the bundle it was opened from, S and T as this device's saved bytes and statistics give them, the saved
-bytes as a restore checks them, and each reader's statistics of its shape (its classes and d, a weighing even or
-counted) and within what folds, resets and rows give (16f, 16l: the bounds a restart's take-back checks). Otherwise it
-refuses it and nothing changes. Taken, the statistics replace the readers' kept statistics and the saved bytes are
-restored as after a restart. Health's record (16k) and the device's time are not in it: they are the unit's own (its
-sensors' nights, its place in the day), and a unit given a copy commissions its own sensors. A snapshot's digest says
-it arrived whole, not who wrote it: a maker's signature comes with the bundle's, in the hardening phase.
+**Taking one back** (`n3_device_load`), on any device opened from the same bundle, whole or not at all: its length
+and the length it states, the digest, the magic, the version, the scope and the zeros, the fingerprint of the bundle
+the device was opened from, its readers and health's nodes as this device has them, each readout as 16e can give
+it (W within ±W_MAX, B any int32 as 16f's refit gives it, m within ±511 × 256, d within 0 and 2 × 511 × 256, whether rebasing started 0 or 1),
+each acting reader's block within 16l's bounds, each reader's statistics of its shape (its classes and d,
+a weighing even or counted) and within what folds, resets and rows give: for each class, n ≤ N_MAX, |s[i]| ≤ 2^9
+(n + 2), |G[i][l]| ≤ 2^18 (n + 2) and G[i][i] ≥ 0 (16f); the rows within 16l's; and, local, the days as 16k checks
+them. Otherwise it refuses it and nothing changes. (A fold keeps |s| ≤ 511 n and |G| ≤ 511^2 n; a reset's rounding
+adds at most 2^9 and 2^18 a reset beyond them and divides what came before by m ≥ 2 (with m = 1 it changes nothing),
+so the margin of two rows holds for any number of resets.) Taken, the readouts and statistics replace the readers',
+and a local snapshot's days are taken as 16k says. A snapshot's digest says it arrived whole, not who wrote it: a
+maker's signature comes with the bundle's, in the hardening phase.
+
+**When to save** is the firmware's: a local snapshot after a press, a forget or a reset, after each night (the tick's
+report says one ran, 16h), and every so often between, which bounds what a restart loses (16k): the presses and the
+ticks since. A device opens with every reader as its bundle gives it and its statistics empty; what it learnt comes
+back only by a snapshot.
+
+**A copy** (decision 65) is what one device learnt, given to another device opened from the same bundle: a unit made
+like it, as on a production line or a second robot of the same make. The device writes it when its firmware asks, the
+firmware carries it over whatever link it has to whatever keeps it, and any number of devices of that bundle take it
+back. It is checked against the bundle, never the board, so nothing in it names a unit, and its fields are written one
+by one, so it moves between any two firmwares that run the bundle. Health's record and the device's time are not in
+it: they are the unit's own (its sensors' nights, its place in the day), and a unit given a copy commissions its own
+sensors. On a new unit the firmware then starts a reference day for every output that acts (16l), so that its gate
+measures against that unit and not the one it was taught on. A copy goes on learning as any device does: what was
+taught travels, and each unit adapts to its own body.
 
 ## 16j. The device's time
 
@@ -790,29 +778,23 @@ A restart keeps the place in the day and the nights run, with health's record of
 
 ## 16k. The device's days, kept across restarts
 
-Beside what its readers learnt (16i), a device gives its days as bytes for its firmware to keep: the place in the
-day and the nights run (16j), and what health has learnt over those nights (16g). A restart then keeps the night
-where it was and health's commissioning, baselines and mutes, instead of starting them again (decision 60). The
-bytes, little-endian:
+A local snapshot (16i) carries the device's days: the place in the day and the nights run (16j), and what health has
+learnt over those nights (16g). A restart then keeps the night where it was and health's commissioning, baselines and
+mutes, instead of starting them again (decision 60). The section, little-endian, after the readers':
 
 | Bytes | Field |
 | --- | --- |
-| 4 | `n3kd` |
-| 1 | version, 1 |
-| 1 | the nodes health scores (0 on a device without health) |
 | 1 | the nights of commissioning (0 without health) |
-| 1 | 0 |
-| 4 | the bundle's fingerprint (16i) |
+| 3 | 0 |
 | 4 | the place in the day, as the Rhythm Machine has it after the last tick |
 | 4 | the nights run |
 | per node health scores, in sender-id order | muted, good nights running, the last worth known, the baseline known, the worths commissioning recorded (1 byte each), 3 bytes 0, the last worth, the baseline (4 bytes each, Q16), then one worth per night of commissioning (4 bytes each), 0 past those recorded |
 
-**Taking them back.** A device takes the bytes back only when the magic, the version, its nodes, its nights of
-commissioning, its bundle's fingerprint and the length these give all match it, and every field lies within what
-16g can give it: the four marks 0 or 1; good nights running 1 only on a muted node; worths and baselines 0 to 2^16,
+**Taking them back.** A device takes a local snapshot's days only when its nights of commissioning match its own and
+every field lies within what 16g can give it: the four marks 0 or 1; good nights running 1 only on a muted node; worths and baselines 0 to 2^16,
 and 0 when not known; the worths recorded at most the nights run and the nights of commissioning, the rest 0; a
 baseline only once the nights run reach the nights of commissioning, and with worths recorded. Otherwise it refuses
-them and nothing changes. Taking them back:
+the snapshot and nothing changes. Taking them back:
 
 - sets the place in the day and the nights run, the Rhythm Machine's and health's;
 - sets each node's record as the bytes give it;
@@ -826,10 +808,9 @@ sequence numbers, and the day's sums.
 
 **What a restart loses**, then, is time: the ticks between the last save and the restart, and the time the device
 was off. The night comes later by them, unless the firmware knows how long they were (a real clock) and tells the
-device after taking the bytes back, as skipped ticks (16d). A place of D or more (skipped ticks not followed by a
-tick yet) is kept as it is: its night runs at the next tick, as 16j says. When to save is the firmware's: after each
-night (the tick's report says one ran, 16h), and every so often between, which bounds
-how far a restart moves the night.
+device after taking the snapshot back, as skipped ticks (16d). A place of D or more (skipped ticks not followed by a
+tick yet) is kept as it is: its night runs at the next tick, as 16j says. Saving a local snapshot after each night
+and every so often between (16i) bounds how far a restart moves the night.
 
 ## 16l. A reader that acts *(experimental)*
 
@@ -852,7 +833,7 @@ TRACE = 230      the side's trace keeps 230/256 of itself a tick
 
 **State**, besides 16b's: the **phase**, teaching or acting, and whether a reference day runs; the readout W[j]
 (int32) and B (int64), and W°[j], B°, the readout as last refitted (what was learnt at once since is W − W°); the
-**rows** (the device's kept bytes, as natural's statistics, 16f): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
+**rows** (kept by a local snapshot, as natural's statistics, 16f and 16i): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
 and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] for i ≤ l, and c[i] = Σ u[i] × t
 (int64); the **gate**: per feature a running mean m[j] (int32) and square v[j] (int64), the ticks since they started,
 and whether it is open; the **reference**, per feature a mean M[j] and deviation S[j] (int32), and whether it is set;
@@ -965,8 +946,8 @@ natural's: d^3 / 6 multiply-adds (about 500,000 for 144 features).
 reaches it only through health's mutes. A **forget** or a **reset** is for outputs that decide: a reader that acts
 refuses them.
 
-**Across restarts** (16i): the rows are kept bytes, as natural's statistics, taken back under 16i's rule with these
-bounds: n ≤ N_A, |s[i]| ≤ 511 n, |G[i][l]| ≤ 511² n, G[i][i] ≥ 0, |c[i]| ≤ 511 × 2^15 n. The phase, the readouts W, B,
+**Across restarts** (16i): the rows travel in a snapshot, as natural's statistics, taken back under 16i's rule with
+these bounds: n ≤ N_A, |s[i]| ≤ 511 n, |G[i][l]| ≤ 511² n, G[i][i] ≥ 0, |c[i]| ≤ 511 × 2^15 n. The phase, the readouts W, B,
 W°, B° and the reference travel in the bytes 16i gives. What a restart drops: the running statistics (the gate is
 closed until they have run 2^r ticks again), the trace, the last tick's input and target, and the sums of a teaching
 or a reference day: a restart while teaching keeps its rows and takes the reference over the teaching ticks after it,

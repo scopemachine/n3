@@ -67,7 +67,7 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 n³ (`front.md`, 3).
 
 **Sizes are checked at the boundary,** after Linux's sized structs:
-- `n3_device_open` passes the caller's sizes of `n3_device_t` and `n3_device_kept_t`. A device compiled at other
+- `n3_device_open` passes the caller's size of `n3_device_t`. A device compiled at other
   limits is refused before anything is written.
 - A plug-in record starts with its own size and its declarations' size, and the runtime offers only records of its
   own sizes.
@@ -148,7 +148,7 @@ checked". The ones that matter when touching a runtime:
 | `pytest python/tests` | The vectors through the Python binding; struct layouts and constants against gcc |
 | `cargo test` in `rust/`, also with `N3_LIMITS` | The vectors through the Rust binding (the plug-in sets; `device_v1`, `device_label_v1` and `device_act_v1` replayed tick by tick); layouts against the C compiler |
 | Board conformance (`N3_APP=conformance`, `rust/apps/microbit`) | The same vectors on the board's compiler and CPU |
-| Fuzzing and misuse tests (`test_robust.c`, `make -C runtime fuzz`) | Damaged bundles, forged fronts, damaged kept bytes, hostile messages, refused with nothing changed |
+| Fuzzing and misuse tests (`test_robust.c`, `make -C runtime fuzz`) | Damaged bundles, forged fronts, damaged snapshots of both scopes, hostile messages, refused with nothing changed |
 
 ## Adding a binding, a board or a port
 

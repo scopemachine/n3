@@ -1,5 +1,5 @@
-"""arithmetic.md 16i, "A snapshot" (decision 67): what a device learnt, written on a device call, carried by the
-firmware, and taken back whole on the unit it came from or on another of the same bundle."""
+"""arithmetic.md 16i, "A snapshot" (decisions 67 and 69): what a device learnt, written on a device call in one of two
+scopes, carried by the firmware, and taken back whole on the unit it came from or on another of the same bundle."""
 import hashlib
 import struct
 
@@ -11,6 +11,7 @@ from n3.snapshot import HEAD, Snapshot, check
 from tests.test_acting import DEVICE_V1, WHEEL, acting_device, run, wired_loop
 
 DIGEST = 32
+NOT_KEPT = 255
 
 
 def taught(loop, clock):
@@ -28,8 +29,19 @@ def resealed(data):
     return data + hashlib.sha256(data).digest()
 
 
-def statistics_at(data):
-    return HEAD + struct.unpack_from("<I", data, 16)[0]
+def sections(loop):
+    """Where each reader's readout and statistics lie in a snapshot (16i's table), by reader in the device's order:
+    [(readout_at, statistics_at, statistics_end, acts, features)], and where the days begin (the end of the readers')."""
+    device, at, out = loop._device, HEAD, []
+    for k in range(device.n_readers):
+        f, c = device.readers[k].receiver.n_features, device.readers[k].receiver.n_classes
+        d, acts = f + 1, device.reader_acting[k] != NOT_KEPT
+        readout = 4 + 16 * f + 16 if acts else 4 * (f * c + c + 2 * f) + 4
+        statistics = 8 + 8 * (2 * d + d * (d + 1) // 2) if acts else (
+            4 + c * (4 + 8 * (d + d * (d + 1) // 2)) if device.reader_kept[k] != NOT_KEPT else 0)
+        out.append((at, at + readout, at + readout + statistics, acts, f))
+        at += readout + statistics
+    return out, at
 
 
 @pytest.fixture
@@ -47,30 +59,37 @@ def fresh(ticks):
 
 def test_a_snapshot_is_laid_out_as_16i_says(source):
     loop, _ = source
-    data, saved = loop.snapshot(), loop.save()
-    size_saved, size_statistics = struct.unpack_from("<II", data, 16)
-    assert data[:4] == b"n3sn" and data[4] == 1 and data[5:8] == bytes(3)
-    assert data[8:12] == hashlib.sha256(acting_device()).digest()[:4]
-    assert size_saved == len(saved) and data[HEAD:HEAD + size_saved] == saved
-    assert len(data) == HEAD + size_saved + size_statistics + DIGEST
-    assert data[-DIGEST:] == hashlib.sha256(data[:-DIGEST]).digest()
+    local, copy = loop.snapshot(), loop.snapshot("copy")
+    assert loop.snapshot("local") == local
+    parts, readers_end = sections(loop)
+    for data, scope in ((local, 1), (copy, 0)):
+        assert data[:4] == b"n3sn" and data[4] == 2 and data[5] == scope and data[6] == len(parts)
+        assert data[7] == (loop._device.health.n_nodes if loop.bundle.commissioning_nights else 0)
+        assert data[8:12] == hashlib.sha256(acting_device()).digest()[:4]
+        assert struct.unpack_from("<I", data, 12)[0] == len(data) - DIGEST
+        assert data[-DIGEST:] == hashlib.sha256(data[:-DIGEST]).digest()
+    assert len(copy) == readers_end + DIGEST
+    assert local[HEAD:readers_end] == copy[HEAD:readers_end]
+    days = local[readers_end:-DIGEST]                     # 16k: commissioning, zeros, the place, the nights run
+    assert days[0] == loop.bundle.commissioning_nights and days[1:4] == bytes(3)
+    assert struct.unpack_from("<II", days, 4) == (loop._device.rhythm.day, loop._device.rhythm.nights)
 
 
 def test_the_statistics_are_each_reader_s_field_by_field(source):
     loop, _ = source
-    data = loop.snapshot()
-    at = statistics_at(data)
-    counted, classes, d = struct.unpack_from("<BBH", data, at)       # night-light, a natural reader
+    data = loop.snapshot("copy")
+    (_, natural, natural_end, _, _), (_, acting, acting_end, _, _) = sections(loop)[0][:2]
+    counted, classes, d = struct.unpack_from("<BBH", data, natural)       # night-light, a natural reader
     assert counted in (0, 1) and classes == 2
-    natural = 4 + classes * (4 + 8 * d + 8 * d * (d + 1) // 2)
-    acting_d, zero, count = struct.unpack_from("<HHI", data, at + natural)   # the wheel, a reader that acts
+    assert natural + 4 + classes * (4 + 8 * d + 8 * d * (d + 1) // 2) == natural_end
+    acting_d, zero, count = struct.unpack_from("<HHI", data, acting)      # the wheel, a reader that acts
     assert zero == 0 and count == 99         # the first tick's target came before anything was heard
-    assert at + natural + 8 + 8 * (2 * acting_d + acting_d * (acting_d + 1) // 2) == len(data) - DIGEST
+    assert acting + 8 + 8 * (2 * acting_d + acting_d * (acting_d + 1) // 2) == acting_end == len(data) - DIGEST
 
 
 def test_a_copy_acts_as_its_source_does_once_both_take_the_snapshot_back(source):
     loop, clock = source
-    data = loop.snapshot()
+    data = loop.snapshot("copy")
     copy, copy_clock = fresh(clock[0])
     loop.load(data)
     copy.load(data)
@@ -80,25 +99,38 @@ def test_a_copy_acts_as_its_source_does_once_both_take_the_snapshot_back(source)
     ours, theirs = [t.acting["wheel"].value for t in ours], [t.acting["wheel"].value for t in theirs]
     caught_up = next(k for k, (a, b) in enumerate(zip(ours, theirs)) if a == b)   # its own actuator, under the slew
     assert caught_up <= -(-abs(ours[0]) // WHEEL.slew) and ours[caught_up:] == theirs[caught_up:]
-    assert loop.snapshot() == copy.snapshot()
+    assert loop.snapshot("copy") == copy.snapshot("copy")
 
 
-def test_what_a_copy_took_stays_kept_across_its_restart(source):
+def test_a_copy_leaves_the_units_own_days_and_a_local_snapshot_sets_them(source):
+    loop, clock = source
+    young, _ = fresh(10)
+    before = young.snapshot()
+    young.load(loop.snapshot("copy"))
+    days = lambda data: data[len(loop.snapshot("copy")) - DIGEST:-DIGEST]   # noqa: E731
+    assert days(young.snapshot()) == days(before) and young.snapshot("copy") == loop.snapshot("copy")
+    young.load(loop.snapshot())
+    assert days(young.snapshot()) == days(loop.snapshot()) != days(before)
+
+
+def test_what_a_unit_took_stays_across_its_restart_through_its_local_snapshot(source):
     loop, _ = source
-    copy, _ = fresh(10)
-    copy.load(loop.snapshot())
-    again, _, _ = wired_loop(kept=copy.kept())
-    assert set(again.resumed) == {6, 7}
-    again.restore(copy.save())
-    assert again.snapshot() == copy.snapshot()
+    unit, _ = fresh(10)
+    unit.load(loop.snapshot("copy"))
+    local = unit.snapshot()
+    again, _, _ = wired_loop()
+    assert again.snapshot("copy") != unit.snapshot("copy")       # it opens with its bundle's readers, statistics empty
+    again.load(local)
+    assert again.snapshot() == local
 
 
-def test_any_damaged_byte_is_refused_and_nothing_changes(source):
+@pytest.mark.parametrize("scope", ["copy", "local"])
+def test_any_damaged_byte_is_refused_and_nothing_changes(source, scope):
     loop, _ = source
-    data = loop.snapshot()
+    data = loop.snapshot(scope)
     copy, _ = fresh(10)
     before = copy.snapshot()
-    for at in sorted({0, 4, 8, 16, 20, HEAD, statistics_at(data), len(data) - 1, *range(0, len(data), 997)}):
+    for at in sorted({0, 4, 5, 8, 12, HEAD, len(data) - DIGEST - 1, len(data) - 1, *range(0, len(data), 997)}):
         damaged = bytearray(data)
         damaged[at] ^= 0x10
         with pytest.raises(N3Error):
@@ -111,44 +143,57 @@ def test_any_damaged_byte_is_refused_and_nothing_changes(source):
 
 def test_behind_a_good_digest_every_field_is_still_checked(source):
     loop, _ = source
-    data = loop.snapshot()
+    local = loop.snapshot()
+    parts, days_at = sections(loop)
+    (readout, stats, _, _, f), (act_readout, act_stats, act_end, _, act_f) = parts[0], parts[1]
+    d = struct.unpack_from("<H", local, stats + 2)[0]
     copy, _ = fresh(10)
     before = copy.snapshot()
-    at = statistics_at(data)
-    d = struct.unpack_from("<H", data, at + 2)[0]
     changes = {
-        "version": (4, b"\x02"),
-        "a zero": (6, b"\x01"),
+        "version": (4, b"\x01"),
+        "scope": (5, b"\x02"),
+        "readers": (6, b"\x05"),
+        "health's nodes": (7, b"\x00"),
         "the fingerprint": (8, bytes(4)),
-        "S": (16, struct.pack("<I", struct.unpack_from("<I", data, 16)[0] + 4)),
-        "a natural count beyond N_MAX": (at + 4, struct.pack("<I", 2 ** 31)),
-        "a negative diagonal": (at + 8 + 8 * d, struct.pack("<q", -1)),
-        "the reader's classes": (at + 1, b"\x03"),
-        "a reference deviation": (HEAD + struct.unpack_from("<I", data, 16)[0] - 4, struct.pack("<i", 2 ** 31 - 1)),
+        "the stated length": (12, struct.pack("<I", len(local))),
+        "a weight beyond W_MAX": (readout, struct.pack("<i", 2 ** 23)),
+        "a rebase mean beyond the range of z": (stats - 4 - 8 * f, struct.pack("<i", 2 ** 31 - 1)),
+        "rebasing started, neither 0 nor 1": (stats - 4, b"\x02"),
+        "a zero after it": (stats - 3, b"\x01"),
+        "a natural count beyond N_MAX": (stats + 4, struct.pack("<I", 2 ** 31)),
+        "a negative diagonal": (stats + 8 + 8 * d, struct.pack("<q", -1)),
+        "the reader's classes": (stats + 1, b"\x03"),
+        "the rows' d": (act_stats, struct.pack("<H", act_f + 2)),
+        "a reference deviation beyond 16l": (act_stats - 4, struct.pack("<i", 2 ** 31 - 1)),
+        "nights of commissioning that are not the device's": (days_at, bytes([loop.bundle.commissioning_nights + 1])),
+        "a zero in the days": (days_at + 1, b"\x01"),
     }
     for what, (offset, value) in changes.items():
-        damaged = bytearray(data)
+        damaged = bytearray(local)
         damaged[offset:offset + len(value)] = value
         with pytest.raises(N3Error):
-            copy.load(resealed(damaged)), what
-    assert copy.snapshot() == before
+            copy.load(resealed(damaged))
+        assert copy.snapshot() == before, what
 
 
 def test_a_snapshot_of_another_bundle_is_refused(source):
     loop, _ = source
     other = DeviceLoop(DEVICE_V1.read_bytes())
-    with pytest.raises(N3Error):
-        other.load(loop.snapshot())
-    with pytest.raises(N3Error):
-        loop.load(other.snapshot())
+    for scope in ("copy", "local"):
+        with pytest.raises(N3Error):
+            other.load(loop.snapshot(scope))
+        with pytest.raises(N3Error):
+            loop.load(other.snapshot(scope))
 
 
 def test_the_host_parses_a_snapshot_and_checks_it_against_its_bundle(source):
     loop, _ = source
-    data = loop.snapshot()
+    data, copy = loop.snapshot(), loop.snapshot("copy")
     snapshot = Snapshot.parse(data)
-    assert snapshot.fingerprint == hashlib.sha256(acting_device()).digest()[:4] and snapshot.saved == loop.save()
-    assert check(acting_device(), data) == snapshot
+    assert snapshot.fingerprint == hashlib.sha256(acting_device()).digest()[:4]
+    assert (snapshot.scope, Snapshot.parse(copy).scope) == ("local", "copy") and snapshot.readers == 2
+    assert snapshot.body == data[HEAD:-DIGEST] and len(Snapshot.parse(copy).body) == len(copy) - HEAD - DIGEST
+    assert check(acting_device(), data) == snapshot and check(acting_device(), copy).scope == "copy"
     with pytest.raises(ValueError, match="another bundle"):
         check(DEVICE_V1.read_bytes(), data)
     damaged = bytearray(data)
@@ -156,18 +201,25 @@ def test_the_host_parses_a_snapshot_and_checks_it_against_its_bundle(source):
     with pytest.raises(ValueError, match="digest"):
         Snapshot.parse(bytes(damaged))
     damaged = bytearray(data)
-    damaged[statistics_at(data) + 4:statistics_at(data) + 8] = struct.pack("<I", 2 ** 31)
+    damaged[5] = 7
+    with pytest.raises(ValueError, match="version"):
+        Snapshot.parse(resealed(damaged))
+    damaged = bytearray(data)
+    stats = sections(loop)[0][0][1]
+    damaged[stats + 4:stats + 8] = struct.pack("<I", 2 ** 31)
     with pytest.raises(ValueError, match="refuses"):
         check(acting_device(), resealed(damaged))
 
 
-def test_the_n3_command_checks_a_snapshot_against_its_bundle(source, tmp_path, capsys):
+@pytest.mark.parametrize("scope", ["copy", "local"])
+def test_the_n3_command_checks_a_snapshot_against_its_bundle(source, tmp_path, capsys, scope):
     loop, _ = source
     bundle, snapshot = tmp_path / "robot.n3b", tmp_path / "taught.n3s"
     bundle.write_bytes(acting_device())
-    snapshot.write_bytes(loop.snapshot())
+    snapshot.write_bytes(loop.snapshot(scope))
     assert main(["snapshot", str(bundle), str(snapshot)]) == 0
-    assert "takes it" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "takes it" in out and f"a {scope} snapshot" in out
     bundle.write_bytes(DEVICE_V1.read_bytes())
     assert main(["snapshot", str(bundle), str(snapshot)]) == 1
     assert "another bundle" in capsys.readouterr().out

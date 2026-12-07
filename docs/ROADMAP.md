@@ -36,7 +36,7 @@ into a firmware. The list and its order: `NEXT.md`, v1. Bodies and messages betw
    2026 covers both of the light's time scales), then random features, both with `propose`; the standard samplers.
 3. **The reader** (6, 12.4): rebasing and corrections on mistakes alone, built from the deployment, are done (below,
    Done), and natural refitted from kept statistics at each correction and each night, taking mutes up (below,
-   Done); the readers' state kept across restarts is said (`arithmetic.md` 16i, `n3_device_save`/`n3_device_restore`;
+   Done); the readers' state kept across restarts is said (`arithmetic.md` 16i, `n3_device_snapshot`/`n3_device_load`;
    the firmware stores it); still to come, newcomers taken up on their first night (decision 35). Two ways to let a
    familiar behaviour be taught again, both on the device for the firmware to call (decision 55): a reset that keeps
    the past at a day's weight (decisions 45 and 52, `n3_device_reset`) and a forget back to the bundle's readout
@@ -96,6 +96,18 @@ a reaction window later) and delayed folds for teaching that knows the process (
 serial-experiments 03's fold job.
 
 ## Done since the scope was set
+
+**One snapshot format, in two scopes** (7 Dec 2026; decision 69; `arithmetic.md` 16i). Snapshot version 2 replaces
+saved bytes, days and kept bytes: a copy (the readers, for another unit) and a local snapshot (the readers and the
+days, for this unit's own restart), `n3_device_snapshot(scope)` and `n3_device_load` (`DeviceLoop.snapshot`,
+`load`; Rust's `Device::snapshot`, `load`), the load checking everything before it changes anything. The natural
+statistics, the acting rows and the refit's work area live in `n3_device_t`, so `n3_device_open` takes no kept bytes
+and the build refuses a device whose largest local snapshot exceeds `devices.kept_bytes` (0 checks nothing). One kind
+`device` in the harness, with optional given arrays, `acted` as int32 and a manifest's `settings.empty` for outputs a
+set leaves out (the sets stay within the flash partition). **A change of outputs:** `device_time_v1`, reader 0
+(`night-light`) after its restart, because a press at tick 2036 falls between the save and the restart and is lost
+with the statistics; `device_v1` and `device_label_v1` as before (`acted`'s none is now -2^31), `device_act_v1`
+unchanged in every stored output. Every other set unchanged bit for bit.
 
 **A device-level golden set with an output that acts** (7 Dec 2026; `NEXT.md`, v1 step 3). `device_act_v1`
 (`spec/vectors/README.md`): `tools/demo/act.toml`, an output that acts beside a natural reader and health, through

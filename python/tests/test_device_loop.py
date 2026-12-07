@@ -93,8 +93,8 @@ class Room:
         return lambda decision: self.shown.setdefault(name, []).append((self.t, decision))
 
 
-def wired(device_bundle, room, kept=None):
-    loop = DeviceLoop(device_bundle, kept=kept)
+def wired(device_bundle, room):
+    loop = DeviceLoop(device_bundle)
     for k, name in enumerate(("light-window", "light-lamp")):
         loop.input(name, room.reader(k))
     for name in ("night-light", "reading-light"):
@@ -178,47 +178,31 @@ def test_a_forget_goes_back_to_what_the_bundle_decided():
     for _ in range(40):
         fresh.tick()
     _taught(loop, press)
-    assert loop.save() != fresh.save()                                 # the presses taught it something
+    assert loop.snapshot("copy") != fresh.snapshot("copy")             # the presses taught it something
     loop.forget(press)
     tick = loop.tick()
     assert (tick.forgets, tick.resets, tick.presses) == (("button-1",), (), ())
     fresh.tick()
-    assert loop.save() == fresh.save()
+    assert loop.snapshot("copy") == fresh.snapshot("copy")             # the readouts and the statistics, both empty
     assert loop.tick().forgets == ()
 
 
 def test_what_the_readers_learnt_comes_back_after_a_restart():
+    """arithmetic.md, 16i (decision 69): a fresh device takes a local snapshot back, readouts and statistics."""
     device, room = demo(), Room(np.full((200, 2), 2000))
     loop = wired(device.device_bundle(), room)
     _taught(loop, loop.feedback("button-1"))
     _taught(loop, loop.feedback("button-2"))
-    saved = loop.save()
+    saved = loop.snapshot()
     restarted = wired(device.device_bundle(), room)
-    restarted.restore(saved)
-    assert restarted.save() == saved
+    assert restarted.snapshot("copy") != loop.snapshot("copy")           # it opens with its bundle's readers, empty
+    restarted.load(saved)
+    assert restarted.snapshot() == saved
     assert restarted.tick().decisions == loop.tick().decisions
-    with pytest.raises(ValueError, match="n3_device_restore"):
-        restarted.restore(saved[:-1])
-
-
-def test_a_natural_readers_statistics_come_back_after_a_restart():
-    """arithmetic.md, 16i (decision 61): opened on the kept bytes it left, the device takes its natural readers'
-    statistics back, so a restart and its next refit keep what the presses folded."""
-    device, room = demo(), Room(np.full((400, 2), 2000))
-    loop = wired(device.device_bundle(), room)
-    assert loop.resumed == ()
-    _taught(loop, loop.feedback("button-1"))
-    _taught(loop, loop.feedback("button-2"))
-    kept, learnt = loop.kept(), loop.save()
-    restarted = wired(device.device_bundle(), room, kept=kept)
-    assert restarted.resumed == (6, 7) and restarted.kept() == kept
-    restarted.restore(learnt)
-    restarted.tick()
-    assert restarted.kept() == kept and restarted.save() == learnt     # nothing lost, until it learns again
-    other = demo(day_ticks=DAY + 1).device_bundle()                      # another bundle: its readers start empty
-    assert wired(other, room, kept=kept).resumed == ()
-    with pytest.raises(ValueError, match="kept"):
-        wired(device.device_bundle(), room, kept=kept[:-1])
+    with pytest.raises(ValueError, match="n3_device_load"):
+        restarted.load(saved[:-1])
+    with pytest.raises(ValueError, match="scope"):
+        loop.snapshot("whole")
 
 
 def test_the_days_come_back_after_a_restart():
@@ -227,15 +211,16 @@ def test_the_days_come_back_after_a_restart():
     loop = wired(device.device_bundle(), room)
     for _ in range(DAY + 100):
         loop.tick()
-    days = loop.save_days()
-    assert days[:4] == b"n3kd" and int.from_bytes(days[12:16], "little") == 100
+    saved, copy = loop.snapshot(), loop.snapshot("copy")
+    days = saved[len(copy) - 32:-32]                    # after the readers', before the digest (16i)
+    assert days[0] == 2 and int.from_bytes(days[4:8], "little") == 100 and int.from_bytes(days[8:12], "little") == 1
     restarted = wired(device.device_bundle(), room)
-    restarted.restore_days(days)
-    assert restarted.save_days() == days
+    restarted.load(saved)
+    assert restarted.snapshot() == saved
     nights = [t for t in range(DAY) if restarted.tick().night is not None]
     assert nights == [DAY - 100]
-    with pytest.raises(ValueError, match="n3_device_restore_days"):
-        restarted.restore_days(days[:-1])
+    with pytest.raises(ValueError, match="n3_device_load"):
+        restarted.load(saved[:-1])
 
 
 def test_a_skipped_night_runs_at_the_next_tick():

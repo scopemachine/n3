@@ -24,8 +24,7 @@ const CPU_MHZ: u32 = 64; // the nRF52833's core clock
 const RAM_ORIGIN: usize = 0x2000_0000;
 const PAINT: u32 = 0xA5A5_A5A5;
 const MARGIN: usize = 512; // left unpainted below the stack pointer: the painter's own frame
-const REPORTED: [&str; 6] =
-    ["n3_device_t", "n3_device_kept_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t"];
+const REPORTED: [&str; 5] = ["n3_device_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t"];
 
 extern "C" {
     static __sdata: u32;

@@ -189,7 +189,8 @@ nodes for sudden stress.
 
 ## Order
 
-v1 on `v1-next` (decision 66): the copy and the device-level set done; next the mute within the day (its
-serial-experiments job first), `route`, `reroute` and `detour` on n³'s runtime, then the robot in Webots;
+v1 on `v1-next` (decision 66): the copy and the device-level set done; next, proposed after the v1 review, one
+block laid out from the bundle and one snapshot (decisions 68 and 69, before step 6 needs a second output that
+acts), then the mute within the day (its serial-experiments job first), `route`, `reroute` and `detour` on n³'s runtime, then the robot in Webots;
 light-habit keeps recording real days. Then v2, the body, research first. What is being done across the
 repositories, and what waits, is on the research board (`../board.md`); this file keeps n³'s versions and stages.

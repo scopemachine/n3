@@ -65,7 +65,7 @@ another domain or on other hardware, it should be known what it depends on. Four
 | Reader succession | exact | – | – |
 | The gate (0.6, its period) | self-scaling | the reference's deviation, the window the project states (`outputs.rebase_s`) | the bar relative to the reference already; its window and period from `rebase_s`; the bar re-measured on a second world |
 | Node-card health byte | self-scaling | the usual level | – |
-| Limits (N3_MAX_*, N3_MAX_KEPT) | derived | the board's RAM | per target (ESP32-S3: a node is 8.5 KB with 8 kept senders) |
+| A device's block | derived | the bundle (its parts, readers, classes, features) | `n3_device_needs`, checked against `devices.bytes`; n³'s caps fixed (`deployment.md`, A device's block) |
 
 ## Deriving settings
 

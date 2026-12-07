@@ -74,9 +74,9 @@ int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
 void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work);
 int n3_ldl(uint16_t d, n3_natural_work_t *work, int64_t ridge, int64_t l_limit);
 
-/* arithmetic.md, 16i: a snapshot's statistics, field by field: their length for a reader, written from the kept
+/* arithmetic.md, 16i: a snapshot's statistics, field by field: their length for a reader, written from a device's
  * statistics (returning past them), N3_OK when `in` is of the reader's shape and within its bounds (16f, 16l), else
- * N3_ERR_BUNDLE, and taken into the kept statistics. */
+ * N3_ERR_BUNDLE, and taken into them. */
 size_t n3_natural_bytes(const n3_reader_t *reader);
 uint8_t *n3_natural_put(const n3_natural_t *natural, uint8_t *out);
 int n3_natural_valid(const n3_reader_t *reader, const uint8_t *in);

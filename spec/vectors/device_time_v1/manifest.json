@@ -1,10 +1,16 @@
 {
  "format": 2,
- "kind": "device_time",
- "settings": {},
+ "kind": "device",
+ "settings": {
+  "empty": [
+   "nodes",
+   "heartbeat",
+   "acting"
+  ]
+ },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-06",
+  "date": "2026-12-07",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -57,15 +63,41 @@
     3600,
     2
    ],
-   "sha256": "68b52a20c5a142774ac01aef79f85206bd3f4fd93d0e2c6dba38eddf5a9d58d6"
+   "sha256": "eec62f175f0f9976b3ff3b66c16fdfd2f679239c221db51c530a5dce23190e51"
   },
   "acted": {
-   "dtype": "u1",
+   "dtype": "<i4",
    "shape": [
     3600,
     2
    ],
-   "sha256": "848387047e247c5439b5896ebd98f53871aa780f544e403864576b5334b5ed39"
+   "sha256": "1e029809a30c820ffdd71a18a2f103490b0b2553cab72f494a1cf90c92370333"
+  },
+  "taken": {
+   "dtype": "<u2",
+   "shape": [
+    3600,
+    8
+   ],
+   "sha256": "aeb3622260238746fcb5c4f527a3466ed5ff3906c8f08b56e6daae53f010e3f9"
+  },
+  "acting": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    2,
+    8
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "nodes": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    4,
+    32
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "readers": {
    "dtype": "u1",
@@ -74,7 +106,15 @@
     2,
     20
    ],
-   "sha256": "03119b8abf6099e1e28fc6f9cfa108e33ec9e897a3d66f370c4f9ce5b3c47c51"
+   "sha256": "7e47f31525c636ea76f7d40f4a66772a1e1e40f8e6d4b8b2398e462359b98f4c"
+  },
+  "heartbeat": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    140
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "nights": {
    "dtype": "<i4",
@@ -85,13 +125,21 @@
    ],
    "sha256": "bbf58fce8d3c1d314a410ecb32f8a058faf66efed5bc85b86ae35188a51195ae"
   },
-  "days": {
+  "local": {
    "dtype": "u1",
    "shape": [
     5,
-    116
+    20236
    ],
-   "sha256": "3109a999b898bae9b5776c561464e485ee3f369512e838f97a7f593637a0b3f7"
+   "sha256": "c59a72dbe1f5d20c1fffb4882d9d97a3b9e124ef41fe6a3c1334f9e371941d62"
+  },
+  "copy": {
+   "dtype": "u1",
+   "shape": [
+    5,
+    20128
+   ],
+   "sha256": "7d3f61c1a5f9ddc61eb148bba772ec9a04ad25b2c331788a2091b587b07d0008"
   }
  }
 }

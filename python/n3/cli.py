@@ -152,8 +152,8 @@ def snapshot_command(args):
     except (ValueError, OSError) as refused:
         print(f"{args.snapshot}: refused, {refused}")
         return 1
-    print(f"{args.snapshot}: a device of {args.bundle} takes it ({len(snapshot.saved)} bytes saved, "
-          f"{len(snapshot.statistics)} of statistics)")
+    print(f"{args.snapshot}: a device of {args.bundle} takes it (a {snapshot.scope} snapshot, "
+          f"{len(snapshot.body)} bytes of readers{' and days' if snapshot.scope == 'local' else ''})")
     return 0
 
 

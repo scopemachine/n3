@@ -890,24 +890,43 @@ the Rhythm Machine, delivery between parts, nights) is n³'s (`spec/arithmetic.m
 caller's:
 
 ```c
-static n3_device_t board;                           /* the states of every part, at its limits header's */
-static n3_device_kept_t kept;                       /* the natural readers' statistics: the device's kept bytes */
-n3_device_open(&board, board_n3b, board_n3b_len, &n3_standard_plugins, &kept); /* takes back what `kept` holds */
-n3_device_restore(&board, learnt, learnt_len);      /* and what was saved: the readers' readouts, its days */
-n3_device_restore_days(&board, days, days_len);
-n3_device_input(&board, "light-window", read_window, NULL);      /* int32_t read(void *context) */
-n3_device_output(&board, "night-light", show_night_light, NULL); /* void act(void *context, int32_t value) */
-button_1 = n3_device_feedback(&board, "button-1");  /* a handle; n3_device_press(&board, button_1) from any task */
-n3_device_run(&board, log_tick, NULL);              /* ticks, heartbeats and nights on n³'s FreeRTOS port */
+N3_DEVICE_BLOCK(block, N3_DEVICE_BYTES);            /* the device's block: devices.bytes, from the project's file */
+n3_device_t *board;
+n3_device_open(block, sizeof block, board_n3b, board_n3b_len, &n3_standard_plugins, &board); /* laid out in it */
+n3_device_load(board, kept, kept_len);              /* the last local snapshot: readouts, statistics, its days */
+n3_device_input(board, "light-window", read_window, NULL);      /* int32_t read(void *context) */
+n3_device_output(board, "night-light", show_night_light, NULL); /* void act(void *context, int32_t value) */
+button_1 = n3_device_feedback(board, "button-1");   /* a handle; n3_device_press(board, button_1) from any task */
+n3_device_run(board, log_tick, NULL);               /* ticks, heartbeats and nights on n³'s FreeRTOS port */
 ```
 
-Across a restart a firmware keeps the first `N3_DEVICE_KEPT_BYTES` of `kept` as they lie (memory that survives, or
-flash after a press) and the bytes `n3_device_save` and `n3_device_save_days` give (after a press, after a night and
-every so often); each is refused, or started empty, when it is not this bundle's (`spec/arithmetic.md`, 16i, 16k).
-What one unit learnt reaches others as a snapshot (decision 67): `n3_device_snapshot` writes it when the firmware
-asks (a gesture or a command of its own), the firmware carries it over whatever link it has, and `n3_device_load`
-takes it back whole on that unit or any other of the bundle, then a reference day on a new unit; `n3 snapshot` checks
-one against its bundle on the host.
+The block holds the whole device, laid out when it opens, each region sized from the bundle (decision 68):
+
+```
+block (the firmware's, aligned to 8)        every size from the bundle; none from a constant a project sets
++------------------------------+
+| the device                   |  counts, names, wiring, the Rhythm Machine, where each region below starts
++------------------------------+  [guard: test builds only]
+| nodes, in ascending id       |  each: the node, its state, its sampler
++------------------------------+  [guard]
+| readers, in ascending id     |  each: the reader, its state; a natural reader's statistics at its d and classes,
+|                              |  a reader that acts: its 16l state and rows at its d
++------------------------------+  [guard]
+| health                       |  per node it scores: its record and its day's sums at its units and its others'
++------------------------------+  [guard]
+| what it sent                 |  this tick's frames and the tick before's
++------------------------------+  [guard]
+| scratch                      |  the most a node's tick, a refit or a night needs
++------------------------------+
+```
+
+Across a restart a firmware keeps a local snapshot (`n3_device_snapshot` with `N3_SNAPSHOT_LOCAL`: what the readers
+learnt and the unit's days, after a press, after a night and every so often) and gives it back with `n3_device_load`;
+a snapshot of another bundle is refused, and the device starts as its bundle gives it (`spec/arithmetic.md`, 16i,
+16k; decision 69). What one unit learnt reaches others as a copy (`N3_SNAPSHOT_COPY`, decision 67), written when the
+firmware asks (a gesture or a command of its own) and carried over whatever link it has; `n3_device_load` takes it
+back whole on any unit of the bundle, then a reference day on a new unit; `n3 snapshot` checks one against its bundle
+on the host.
 Names are resolved once, when the firmware wires them; a tick takes the presses since the last one, runs the night
 when the day is over, reads each input once, samples it for each node, runs the parts in their order and calls each
 output on a change. `n3_device_tick(&board, &report)` runs one tick for a firmware that keeps its own loop, and the
@@ -923,7 +942,7 @@ leaky bank). Its bundles equal those it once built by hand, byte for byte with t
 
 A firmware on the device loop holds no n³ logic: it wires its inputs, outputs and feedback by name and calls n³ for
 every learning step. How a person reaches the device (light-habit's presses and holds, its LEDs' blinks), where what
-the readers learnt is stored (`n3_device_save` gives the bytes and the report says when they changed) and what its
+the readers learnt is stored (`n3_device_snapshot` gives the bytes and the report says when they changed) and what its
 log says stay the project's: they are its interface and its storage, not n³'s. n³'s ports take only plumbing every
 firmware repeats and that carries no choice, such as placing an embedded bundle where n³ reads it
 (`n3_bundle_aligned`).

@@ -1,7 +1,12 @@
 {
  "format": 2,
- "kind": "device_act",
- "settings": {},
+ "kind": "device",
+ "settings": {
+  "empty": [
+   "nodes",
+   "heartbeat"
+  ]
+ },
  "provenance": {
   "generator": "tools/make_vectors.py",
   "date": "2026-12-07",
@@ -93,6 +98,15 @@
    ],
    "sha256": "e71fad3f64471f1e34b44d6bac878f3d0c4553e953ad9a0d6b31b5a700579c91"
   },
+  "nodes": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    4,
+    32
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
   "readers": {
    "dtype": "u1",
    "shape": [
@@ -101,6 +115,14 @@
     20
    ],
    "sha256": "e687907de6b3516617b22bdb818b7f0b6b361371d64461b1907f1de9299a75ae"
+  },
+  "heartbeat": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    140
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "nights": {
    "dtype": "<i4",
@@ -111,29 +133,21 @@
    ],
    "sha256": "78ce0c2e723b7da66767922a7ab02201d7b98ce1e44519a8ef9ab966dc26335c"
   },
-  "saved": {
+  "local": {
    "dtype": "u1",
    "shape": [
     3,
-    812
+    11976
    ],
-   "sha256": "8409769672a54992b8dc1511a5f31686fdc08c078ecc1f52418a5147cc4d666a"
+   "sha256": "d76927138b30e026a77210a841908b470db84c28a677c348e139ca746f30cdb2"
   },
-  "snapshots": {
+  "copy": {
    "dtype": "u1",
    "shape": [
     3,
-    11888
+    11868
    ],
-   "sha256": "311ba47f5f38d06766ce5147d1dc45217e0800b6821bdd40667992ae3d453031"
-  },
-  "days": {
-   "dtype": "u1",
-   "shape": [
-    3,
-    116
-   ],
-   "sha256": "641ae194a719e96a81dd09180370424ac87331e3490eb2541ed15b4d46a3f7bc"
+   "sha256": "000acee518004d03df889be9b1b3bdcc7956f9be46164c38a7fc6d8e3d755b45"
   }
  }
 }

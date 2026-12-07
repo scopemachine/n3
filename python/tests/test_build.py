@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from n3.alarm import AlarmParams
-from n3.build import health_settings, natural_bytes, node_parts, reader_parts
+from n3.build import health_settings, node_parts, reader_parts
 from n3.runtime import Device
 from n3.calibration import table_of
 from n3.deployment import NotStated, parse
@@ -130,7 +130,6 @@ def test_each_node_it_hears_is_a_group_of_its_own_and_its_task_is_its_outputs_pl
 
 @pytest.mark.parametrize("change, error, message", [
     (('output = "led"', 'output = "fan"'), NotStated, "feedback"),            # nothing corrects it: it cannot learn
-    (("kept_bytes = 0", "kept_bytes = 100"), ValueError, "kept_bytes"),      # natural's statistics do not fit
     (("rebase_s = 25.6\n", ""), NotStated, "rebase_s"),
 ])
 def test_a_reader_is_refused_what_it_cannot_learn_by(change, error, message):
@@ -138,18 +137,17 @@ def test_a_reader_is_refused_what_it_cannot_learn_by(change, error, message):
         reader_parts(parse(READERS.replace(*change)), "led", [built_node()], sender_id=21, step=128)
 
 
+def test_a_natural_reader_is_refused_on_a_device_that_keeps_no_bytes():
+    with pytest.raises(ValueError, match="kept_bytes is 0"):
+        reader_parts(parse(READERS), "led", [built_node()], sender_id=21, step=128, learning=Learning.natural(8))
+
+
 def test_a_device_that_keeps_bytes_gets_a_natural_reader_that_takes_no_step():
     node = built_node()
-    needed = natural_bytes(len(table_of(node.calibration)[0]), 2)
-    deployment = parse(READERS.replace("kept_bytes = 0", f"kept_bytes = {needed}"))
+    deployment = parse(READERS.replace("kept_bytes = 0", "kept_bytes = 65536"))
     parts = reader_parts(deployment, "led", [node], sender_id=21, step=128)
     assert parts.learning == Learning.natural(rebase_shift=8)
     assert reader_from_bundle(reader_to_bundle(parts)).learning == parts.learning
-
-
-def test_natural_bytes_are_a_count_and_a_sum_and_gram_of_the_bias_and_features_per_class():
-    d = 6 + 1
-    assert natural_bytes(6, 2) == 2 * (4 + 8 * (d + d * (d + 1) // 2))
 
 
 def test_the_step_is_the_projects_and_must_fit_the_bundle():

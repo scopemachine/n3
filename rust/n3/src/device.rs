@@ -1,6 +1,6 @@
 use core::ffi::c_void;
 use core::marker::PhantomData;
-use core::ptr::{addr_of, addr_of_mut, null_mut, NonNull};
+use core::ptr::{addr_of, addr_of_mut, NonNull};
 
 use n3_sys::*;
 
@@ -35,21 +35,12 @@ impl Default for DeviceRoom {
     }
 }
 
-/// What a device keeps across restarts, its natural readers' statistics and its acting readers' rows (arithmetic.md,
-/// 16i and 16l): needed by a device with either alone.
-pub struct Kept(n3_device_kept_t);
-
-impl Kept {
-    pub const fn new() -> Self {
-        // SAFETY: plain C data whose all-zero value is valid.
-        Self(unsafe { core::mem::zeroed() })
-    }
-}
-
-impl Default for Kept {
-    fn default() -> Self {
-        Self::new()
-    }
+/// What a snapshot holds (arithmetic.md, 16i): a copy, the readers alone, for another unit of the bundle, or the
+/// local snapshot, the readers and the days, for this unit's own restart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Copy = N3_SNAPSHOT_COPY as isize,
+    Local = N3_SNAPSHOT_LOCAL as isize,
 }
 
 /// An input of the device, wired to a reading the caller sets before each tick.
@@ -159,22 +150,15 @@ fn decided(decision: u8) -> Option<u8> {
 /// caller sets, its outputs act on its readers' decisions, its feedback sources take presses.
 pub struct Device<'a, 'r> {
     room: NonNull<DeviceRoom>,
-    _borrows: PhantomData<(&'a [u8], &'r mut DeviceRoom, &'r mut Kept)>,
+    _borrows: PhantomData<(&'a [u8], &'r mut DeviceRoom)>,
 }
 
 impl<'a, 'r> Device<'a, 'r> {
     /// `Error::Bundle` for a bundle that cannot run, `Error::Unsupported` beyond the limits n³ was compiled with,
-    /// `Error::Argument` for a device with natural readers and no `kept`.
-    pub fn open(
-        bundle: Bundle<'a>,
-        plugins: Plugins,
-        room: &'r mut DeviceRoom,
-        kept: Option<&'r mut Kept>,
-    ) -> Result<Self> {
+    pub fn open(bundle: Bundle<'a>, plugins: Plugins, room: &'r mut DeviceRoom) -> Result<Self> {
         let room = NonNull::from(room);
-        let kept = kept.map_or(null_mut(), |k| addr_of_mut!(k.0));
         let bytes = bundle.bytes();
-        // SAFETY: the room and the kept bytes are borrowed for 'r and the bundle for 'a, as long as the device.
+        // SAFETY: the room is borrowed for 'r and the bundle for 'a, as long as the device.
         let code = unsafe {
             n3_device_open_sized(
                 addr_of_mut!((*room.as_ptr()).device),
@@ -182,8 +166,6 @@ impl<'a, 'r> Device<'a, 'r> {
                 bytes.as_ptr(),
                 bytes.len(),
                 plugins.raw(),
-                kept,
-                size_of::<n3_device_kept_t>(),
             )
         };
         Error::check(code)?;
@@ -308,64 +290,29 @@ impl<'a, 'r> Device<'a, 'r> {
         Error::check(unsafe { n3_device_reference(self.device(), name.as_ptr().cast()) }).map(drop)
     }
 
-    /// The length of what the readers learnt as bytes to keep across restarts (16i).
-    pub fn save_len(&self) -> Result<usize> {
-        self.written(n3_device_save, None)
-    }
-
-    /// What the readers learnt (16i), written into `out`. `Error::Argument` when `out` is shorter than `save_len`.
-    pub fn save(&self, out: &mut [u8]) -> Result<usize> {
-        self.written(n3_device_save, Some(out))
-    }
-
-    /// Takes saved bytes back on a device of the same bundle: `Error::Bundle` otherwise, and then nothing changes.
-    pub fn restore(&mut self, saved: &[u8]) -> Result<()> {
-        // SAFETY: an opened device; the runtime reads within the bytes' length.
-        Error::check(unsafe { n3_device_restore(self.device(), saved.as_ptr(), saved.len()) }).map(drop)
-    }
-
-    /// The length of the device's days as bytes to keep (16k).
-    pub fn save_days_len(&self) -> Result<usize> {
-        self.written(n3_device_save_days, None)
-    }
-
-    /// The place in the day, the nights run and health's record (16k), written into `out`.
-    pub fn save_days(&self, out: &mut [u8]) -> Result<usize> {
-        self.written(n3_device_save_days, Some(out))
-    }
-
-    /// Takes the days back on a device of the same bundle: `Error::Bundle` otherwise, and then nothing changes.
-    pub fn restore_days(&mut self, saved: &[u8]) -> Result<()> {
-        // SAFETY: an opened device; the runtime reads within the bytes' length.
-        Error::check(unsafe { n3_device_restore_days(self.device(), saved.as_ptr(), saved.len()) }).map(drop)
-    }
-
-    /// A save-like call: into `out`, or its length probed when `out` is None.
-    fn written(
-        &self,
-        save: unsafe extern "C" fn(*const n3_device_t, *mut u8, usize, *mut usize) -> i32,
-        out: Option<&mut [u8]>,
-    ) -> Result<usize> {
+    /// A snapshot call: into `out`, or its length probed when `out` is None.
+    fn written(&self, scope: Scope, out: Option<&mut [u8]>) -> Result<usize> {
         let mut written = 0usize;
         let (at, len) = out.map_or((core::ptr::null_mut(), 0), |o| (o.as_mut_ptr(), o.len()));
         // SAFETY: an opened device; the runtime writes within `len` bytes of `at`, or probes with NULL.
-        Error::check(unsafe { save(self.device_ref(), at, len, &mut written) })?;
+        Error::check(unsafe { n3_device_snapshot(self.device_ref(), scope as u8, at, len, &mut written) })?;
         Ok(written)
     }
 
-    /// The length of a snapshot of what the device learnt now (arithmetic.md 16i).
-    pub fn snapshot_len(&self) -> Result<usize> {
-        self.written(n3_device_snapshot, None)
+    /// The length of a snapshot of the given scope now (16i).
+    pub fn snapshot_len(&self, scope: Scope) -> Result<usize> {
+        self.written(scope, None)
     }
 
-    /// What the device learnt as a snapshot (16i, decision 67), for the firmware to carry to this unit or another of
-    /// its bundle: the bytes written into `out`. `Error::Argument` when `out` is shorter than `snapshot_len`.
-    pub fn snapshot(&self, out: &mut [u8]) -> Result<usize> {
-        self.written(n3_device_snapshot, Some(out))
+    /// A snapshot of the given scope (16i, decision 69), written into `out`: what the device learnt, and for the
+    /// local scope its days. `Error::Argument` when `out` is shorter than `snapshot_len`.
+    pub fn snapshot(&self, scope: Scope, out: &mut [u8]) -> Result<usize> {
+        self.written(scope, Some(out))
     }
 
-    /// Takes a snapshot back whole (16i): `Error::Bundle` for a damaged one, another bundle's or another version's,
-    /// and then nothing changes. On another unit, the firmware then starts a reference day for each output that acts.
+    /// Takes a snapshot of either scope back whole (16i): `Error::Bundle` for a damaged one, another bundle's or
+    /// another version's, and then nothing changes. After a copy, the firmware starts a reference day for each output
+    /// that acts.
     pub fn load(&mut self, snapshot: &[u8]) -> Result<()> {
         // SAFETY: an opened device; the runtime reads within the snapshot's length.
         Error::check(unsafe { n3_device_load(self.device(), snapshot.as_ptr(), snapshot.len()) }).map(drop)

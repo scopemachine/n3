@@ -96,6 +96,18 @@ def test_build_refuses_a_device_whose_state_exceeds_its_bytes(tmp_path, capsys):
     assert "nothing written" in out and "devices.board.bytes" in out and not (tmp_path / "out").exists()
 
 
+def test_build_refuses_a_device_whose_local_snapshot_exceeds_the_bytes_it_keeps(tmp_path, capsys):
+    (tmp_path / "lights.py").write_text(textwrap.dedent(LEVEL))
+    (tmp_path / "light.txt").write_text("\n".join(str(r) for r in range(0, 4096, 4)))
+    toml = tmp_path / "n3.toml"
+    toml.write_text(BOUNDARY.replace("stuck_after_s = 300", 'stuck_after_s = 300\nrecording = "light.txt"')
+                    .replace("rebase_s = 0", "rebase_s = 0\nstep = 1").replace("kept_bytes = 0", "kept_bytes = 100") + NODE)
+    sys.modules.pop("lights", None)
+    assert main(["build", str(toml), "--out", str(tmp_path / "out")]) == 1
+    out = capsys.readouterr().out
+    assert "nothing written" in out and "devices.board.kept_bytes is 100" in out and not (tmp_path / "out").exists()
+
+
 def test_build_names_what_is_not_stated_and_writes_nothing(tmp_path, capsys):
     assert main(["build", str(DEMO), "--out", str(tmp_path / "out")]) == 1
     assert "recording" in capsys.readouterr().out and not (tmp_path / "out").exists()

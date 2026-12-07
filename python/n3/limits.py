@@ -4,6 +4,8 @@
     Limits.header     the header a firmware compiles n³ with (N3_LIMITS)
     memory(limits)    the bytes n³'s state takes at those limits, as the host's C compiler lays it out
     check(...)        refuses a device whose state exceeds its stated bytes
+    snapshot_bytes(bundle)  the length of the device's local snapshot, which its bundle fixes
+    check_kept(...)   refuses a device whose local snapshot exceeds the bytes it keeps
 """
 import os
 import subprocess
@@ -59,16 +61,15 @@ def of(bundle):
 _PROBE = """#include <stdio.h>
 #include "n3.h"
 int main(void) {
-    printf("%lu %lu %lu\\n", (unsigned long)sizeof(n3_device_t), (unsigned long)sizeof(n3_device_report_t),
-           (unsigned long)sizeof(n3_device_kept_t));
+    printf("%lu %lu\\n", (unsigned long)sizeof(n3_device_t), (unsigned long)sizeof(n3_device_report_t));
     return 0;
 }
 """
 
 
 def memory(limits):
-    """The device's state and a tick's report, and with natural readers their kept statistics and refit work: the
-    bytes the firmware holds for n³, as the host's compiler ($CC, else cc) lays them out at `limits`."""
+    """The device's state, with its readers' statistics and the refit's work area, and a tick's report: the bytes the
+    firmware holds for n³, as the host's compiler ($CC, else cc) lays them out at `limits`."""
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         (folder / "probe.limits.h").write_text(limits.header("probe"))
@@ -76,9 +77,9 @@ def memory(limits):
         compiler = os.environ.get("CC", "cc")
         subprocess.run([compiler, "-std=c99", *(f for f in include_flags() if f.startswith("-I")), f"-DN3_LIMITS=\"{folder / 'probe.limits.h'}\"",
                         "-o", str(folder / "probe"), str(folder / "probe.c")], check=True, capture_output=True)
-        device, report, kept = (int(v) for v in subprocess.run([str(folder / "probe")], check=True,
-                                                               capture_output=True, text=True).stdout.split())
-    return device + report + (kept if limits.natural else 0)
+        device, report = (int(v) for v in subprocess.run([str(folder / "probe")], check=True,
+                                                         capture_output=True, text=True).stdout.split())
+    return device + report
 
 
 def check(limits, device, stated):
@@ -87,4 +88,19 @@ def check(limits, device, stated):
     if stated is not None and need > stated:
         raise ValueError(f"devices.{device}.bytes is {stated:,}, and n3 needs {need:,} bytes on it for "
                          f"{limits.nodes} nodes and {limits.readers} readers ({limits.natural} natural)")
+    return need
+
+
+def snapshot_bytes(bundle):
+    """The length of the device's local snapshot (arithmetic.md, 16i), the largest it writes: fixed by the bundle, so
+    asked of the runtime rather than laid out again here."""
+    return len(DeviceLoop(bundle).snapshot("local"))
+
+
+def check_kept(bundle, device, stated):
+    """Refuses a device whose local snapshot exceeds `stated` bytes (devices.<name>.kept_bytes). With none stated, or 0
+    (the device keeps nothing), there is nothing to check."""
+    need = snapshot_bytes(bundle)
+    if stated and need > stated:
+        raise ValueError(f"devices.{device}.kept_bytes is {stated:,}, and its local snapshot takes {need:,} bytes")
     return need

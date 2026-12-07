@@ -2,7 +2,7 @@
 //! device_act_v1's ticks replayed.
 use std::path::PathBuf;
 
-use n3::{Bundle, Device, DeviceRoom, Error, Kept, Plugins};
+use n3::{Bundle, Device, DeviceRoom, Error, Plugins, Scope};
 
 const INPUTS: [&str; 2] = ["light-window", "light-lamp"];
 const OUTPUTS: [&str; 2] = ["night-light", "reading-light"];
@@ -37,9 +37,9 @@ impl Words {
     }
 }
 
-/// A room or kept bytes on the heap, never through the stack: at a large header's limits they pass a test thread's.
+/// A room on the heap, never through the stack: at a large header's limits they pass a test thread's.
 fn zeroed<T>() -> Box<T> {
-    // SAFETY: DeviceRoom and Kept are plain C data whose all-zero value is valid, as their `new` says.
+    // SAFETY: DeviceRoom is plain C data whose all-zero value is valid, as its `new` says.
     unsafe { Box::new_zeroed().assume_init() }
 }
 
@@ -56,12 +56,13 @@ fn readings_of(set: &str) -> Vec<[i32; 2]> {
 #[test]
 fn every_tick_decides_and_acts_as_the_vectors() {
     let bundle = Words::bundle();
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut room = zeroed::<DeviceRoom>();
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| device.input(name).unwrap());
     let outputs = OUTPUTS.map(|name| device.output(name).unwrap());
     let feedback = FEEDBACK.map(|name| device.feedback(name).unwrap());
-    let (presses, decisions, acted) = (vector("presses.bin"), vector("decisions.bin"), vector("acted.bin"));
+    let (presses, decisions) = (vector("presses.bin"), vector("decisions.bin"));
+    let acted: Vec<i32> = vector("acted.bin").as_chunks::<4>().0.iter().map(|&b| i32::from_le_bytes(b)).collect();
     for (t, reading) in readings().iter().enumerate() {
         for (input, value) in inputs.iter().zip(reading) {
             device.set(*input, *value);
@@ -75,7 +76,8 @@ fn every_tick_decides_and_acts_as_the_vectors() {
         for (k, output) in outputs.iter().enumerate() {
             let want = |v: u8| (v != NO_DECISION).then_some(v);
             assert_eq!(tick.decision(*output), want(decisions[2 * t + k]), "tick {t}, {}", OUTPUTS[k]);
-            assert_eq!(tick.acted(*output), want(acted[2 * t + k]), "tick {t}, {}", OUTPUTS[k]);
+            let acted = (acted[2 * t + k] != i32::MIN).then_some(acted[2 * t + k]);
+            assert_eq!(tick.value(*output), acted, "tick {t}, {}", OUTPUTS[k]);
         }
     }
 }
@@ -83,8 +85,8 @@ fn every_tick_decides_and_acts_as_the_vectors() {
 #[test]
 fn a_press_is_reported_on_the_next_tick() {
     let bundle = Words::bundle();
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut room = zeroed::<DeviceRoom>();
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
     for name in INPUTS {
         device.input(name).unwrap();
     }
@@ -98,8 +100,8 @@ fn a_press_is_reported_on_the_next_tick() {
 #[test]
 fn names_the_device_does_not_have_are_missing() {
     let bundle = Words::bundle();
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut room = zeroed::<DeviceRoom>();
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
     assert_eq!(device.input("light-door").err(), Some(Error::Missing));
     assert_eq!(device.input("night-light").err(), Some(Error::Missing));
     assert_eq!(device.output("light-lamp").err(), Some(Error::Missing));
@@ -111,8 +113,8 @@ fn names_the_device_does_not_have_are_missing() {
 #[test]
 fn a_tick_waits_for_every_input_to_be_wired() {
     let bundle = Words::bundle();
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut room = zeroed::<DeviceRoom>();
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
     device.input("light-lamp").unwrap();
     assert_eq!(device.tick().err(), Some(Error::State));
     device.input("light-window").unwrap();
@@ -122,30 +124,23 @@ fn a_tick_waits_for_every_input_to_be_wired() {
 #[test]
 fn a_device_ticks_at_its_bundles_pace() {
     let bundle = Words::bundle();
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
-    assert_eq!(device.tick_us(), 100_000);
-}
-
-#[test]
-fn natural_readers_need_kept_bytes() {
-    let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
-    assert_eq!(Device::open(bundle.get(), Plugins::standard(), &mut room, None).err(), Some(Error::Argument));
+    let device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    assert_eq!(device.tick_us(), 100_000);
 }
 
 #[test]
 fn a_room_opens_again_with_nothing_wired() {
     let bundle = Words::bundle();
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
+    let mut room = zeroed::<DeviceRoom>();
     {
-        let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+        let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
         for name in INPUTS {
             device.input(name).unwrap();
         }
         device.tick().unwrap();
     }
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
     assert_eq!(device.tick().err(), Some(Error::State));
 }
 
@@ -153,8 +148,8 @@ fn a_room_opens_again_with_nothing_wired() {
 fn presses_that_name_their_class_decide_as_the_vectors() {
     const SOURCES: [&str; 5] = ["button-dark", "button-dim", "button-bright", "button-1", "button-on"];
     let bundle = Words::of("device_label_v1");
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut room = zeroed::<DeviceRoom>();
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| device.input(name).unwrap());
     let outputs = ["scene", "night-light"].map(|name| device.output(name).unwrap());
     let sources = SOURCES.map(|name| device.feedback(name).unwrap());
@@ -177,12 +172,12 @@ fn presses_that_name_their_class_decide_as_the_vectors() {
     }
 }
 
-/// arithmetic.md 16i, "A snapshot" (decision 67): what one unit learnt, taken whole by another of its bundle.
+/// arithmetic.md 16i, "A snapshot" (decision 69): what one unit learnt, taken whole by another of its bundle.
 #[test]
 fn a_snapshot_carries_what_one_unit_learnt_to_another() {
     let bundle = Words::bundle();
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let mut taught = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut room = zeroed::<DeviceRoom>();
+    let mut taught = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| taught.input(name).unwrap());
     let button = taught.feedback(FEEDBACK[0]).unwrap();
     for reading in readings().iter().take(60) {
@@ -192,25 +187,26 @@ fn a_snapshot_carries_what_one_unit_learnt_to_another() {
         taught.press(button).unwrap();
         taught.tick().unwrap();
     }
-    let len = taught.snapshot_len().unwrap();
+    let len = taught.snapshot_len(Scope::Copy).unwrap();
     let mut snapshot = vec![0u8; len];
-    assert_eq!(taught.snapshot(&mut snapshot[..len - 1]), Err(Error::Argument));
-    assert_eq!(taught.snapshot(&mut snapshot), Ok(len));
+    assert_eq!(taught.snapshot(Scope::Copy, &mut snapshot[..len - 1]), Err(Error::Argument));
+    assert_eq!(taught.snapshot(Scope::Copy, &mut snapshot), Ok(len));
+    assert!(taught.snapshot_len(Scope::Local).unwrap() > len);
 
-    let (mut other_room, mut other_kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let mut unit = Device::open(bundle.get(), Plugins::standard(), &mut other_room, Some(&mut other_kept)).unwrap();
+    let mut other_room = zeroed::<DeviceRoom>();
+    let mut unit = Device::open(bundle.get(), Plugins::standard(), &mut other_room).unwrap();
     let mut damaged = snapshot.clone();
     damaged[30] ^= 1;
     assert_eq!(unit.load(&damaged), Err(Error::Bundle));
     assert_eq!(unit.load(&snapshot[..len - 1]), Err(Error::Bundle));
     unit.load(&snapshot).unwrap();
-    let mut again = vec![0u8; unit.snapshot_len().unwrap()];
-    assert_eq!(unit.snapshot(&mut again), Ok(len));
+    let mut again = vec![0u8; unit.snapshot_len(Scope::Copy).unwrap()];
+    assert_eq!(unit.snapshot(Scope::Copy, &mut again), Ok(len));
     assert_eq!(again, snapshot);
 }
 
 /// device_act_v1 (arithmetic.md 16h, 16i and 16l): an output that acts, taught and corrected, through a restart on its
-/// own kept bytes and a copy on another unit.
+/// own local snapshot and a copy on another unit.
 #[test]
 fn an_output_that_acts_replays_the_vectors_through_a_restart_and_a_copy() {
     const SET: &str = "device_act_v1";
@@ -225,35 +221,28 @@ fn an_output_that_acts_replays_the_vectors_through_a_restart_and_a_copy() {
     let (saves, restarts) = (set("saves.bin"), set("restarts.bin"));
     let (decisions, acted, acting) = (set("decisions.bin"), words("acted.bin"), set("acting.bin"));
     let taken: Vec<u16> = set("taken.bin").as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b)).collect();
-    let (want_saved, want_snapshots) = (set("saved.bin"), set("snapshots.bin"));
+    let (want_local, want_copy) = (set("local.bin"), set("copy.bin"));
     let bundle = Words::of(SET);
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let (mut learnt, mut days, mut snapshot) = (Vec::new(), Vec::new(), Vec::new());
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut room = zeroed::<DeviceRoom>();
+    let (mut local, mut copy) = (Vec::new(), Vec::new());
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
     let mut saved = 0;
     for (t, reading) in readings_of(SET).iter().enumerate() {
         if saves[t] != 0 {
-            learnt = vec![0u8; device.save_len().unwrap()];
-            days = vec![0u8; device.save_days_len().unwrap()];
-            snapshot = vec![0u8; device.snapshot_len().unwrap()];
-            device.save(&mut learnt).unwrap();
-            device.save_days(&mut days).unwrap();
-            device.snapshot(&mut snapshot).unwrap();
-            assert_eq!(learnt, want_saved[saved * learnt.len()..][..learnt.len()], "saved before tick {t}");
-            assert_eq!(snapshot, want_snapshots[saved * snapshot.len()..][..snapshot.len()], "snapshot before {t}");
+            local = vec![0u8; device.snapshot_len(Scope::Local).unwrap()];
+            copy = vec![0u8; device.snapshot_len(Scope::Copy).unwrap()];
+            device.snapshot(Scope::Local, &mut local).unwrap();
+            device.snapshot(Scope::Copy, &mut copy).unwrap();
+            assert_eq!(local, want_local[saved * local.len()..][..local.len()], "local before tick {t}");
+            assert_eq!(copy, want_copy[saved * copy.len()..][..copy.len()], "copy before tick {t}");
             saved += 1;
         }
         if restarts[t] != 0 {
             if restarts[t] == COPY {
-                (room, kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>()); /* another unit */
+                room = zeroed::<DeviceRoom>(); /* another unit */
             }
-            device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
-            if restarts[t] == COPY {
-                device.load(&snapshot).unwrap();
-            } else {
-                device.restore(&learnt).unwrap();
-                device.restore_days(&days).unwrap();
-            }
+            device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+            device.load(if restarts[t] == COPY { &copy } else { &local }).unwrap();
         }
         let inputs = ["light-left", "light-right"].map(|name| device.input(name).unwrap());
         let outputs = ACT_OUTPUTS.map(|name| device.output(name).unwrap());
@@ -301,8 +290,8 @@ fn an_output_that_acts_replays_the_vectors_through_a_restart_and_a_copy() {
 #[test]
 fn feedback_of_another_kind_and_taught_on_an_output_that_decides_are_refused() {
     let bundle = Words::of("device_act_v1");
-    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut room = zeroed::<DeviceRoom>();
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
     let (hand, line, button) =
         (device.feedback("hand").unwrap(), device.feedback("line").unwrap(), device.feedback("button-1").unwrap());
     assert_eq!(device.target(button, 1), Err(Error::Argument));
@@ -313,9 +302,9 @@ fn feedback_of_another_kind_and_taught_on_an_output_that_decides_are_refused() {
     assert_eq!(device.taught("night-light"), Err(Error::Argument));
     assert_eq!(device.taught("tail"), Err(Error::Missing));
     assert_eq!(device.reference("tail"), Err(Error::Missing));
-    assert_eq!(device.restore(&[0u8; 8]), Err(Error::Bundle));
-    assert_eq!(device.restore_days(&[0u8; 8]), Err(Error::Bundle));
+    assert_eq!(device.load(&[0u8; 8]), Err(Error::Bundle));
     let mut short = [0u8; 4];
-    assert_eq!(device.save(&mut short), Err(Error::Argument));
-    assert_eq!(device.save_days(&mut short), Err(Error::Argument));
+    for scope in [Scope::Copy, Scope::Local] {
+        assert_eq!(device.snapshot(scope, &mut short), Err(Error::Argument));
+    }
 }

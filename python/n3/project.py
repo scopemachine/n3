@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from n3 import build, derive
+from n3 import build, derive, limits
 from n3.bundle import DeviceBundle, DevicePart, Sampler, write_device_bundle
 from n3.deployment import NotStated, load
 from n3.node import build_node
@@ -48,6 +48,7 @@ class DeviceBuild:
     outputs: tuple
     feedback: tuple
     bytes: int = None               # devices.bytes: the memory for n³ on it, when stated
+    kept_bytes: int = None          # devices.kept_bytes: what the firmware keeps for n³ across restarts, when stated
 
     def bundles(self):
         """Each part's bundle, by its name: the nodes', then the readers'."""
@@ -55,13 +56,16 @@ class DeviceBuild:
                 **{p.name: reader_bundle(p.parts) for p in self.readers}}
 
     def device_bundle(self):
-        """Everything the device runs, as one bundle (bundle.md, 17)."""
+        """Everything the device runs, as one bundle (bundle.md, 17); ValueError when its local snapshot does not fit
+        the bytes the device keeps (deployment.md)."""
         bundles = self.bundles()
         parts = [DevicePart("node", p.sender_id, self.inputs.index(p.input), bundles[p.name]) for p in self.nodes]
         parts += [DevicePart("reader", p.sender_id, self.outputs.index(p.name), bundles[p.name]) for p in self.readers]
-        return write_device_bundle(DeviceBundle(
+        data = write_device_bundle(DeviceBundle(
             self.device_id, self.tick_us, self.day_ticks, 0 if self.health is None else self.health.commissioning_nights,
             tuple(sorted(parts, key=lambda p: p.sender_id)), self.inputs, self.outputs, self.feedback))
+        limits.check_kept(data, self.name, self.kept_bytes)
+        return data
 
 
 def assign_ids(deployment):
@@ -230,5 +234,5 @@ def build_project(path, recordings=None, day_ticks=None):
                          for fb in deployment.feedback if fb.output in outputs)
         devices.append(DeviceBuild(device.name, ids[device.name], nodes, readers, health,
                                    round(derive.tick_s(deployment) * 1_000_000), day, tuple(device.inputs), outputs,
-                                   feedback, device.bytes))
+                                   feedback, device.bytes, device.kept_bytes))
     return tuple(devices)

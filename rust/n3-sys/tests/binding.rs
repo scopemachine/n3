@@ -69,17 +69,16 @@ fn a_device_compiled_at_other_limits_is_refused_untouched() {
     let data = std::fs::read(vectors().join("device_v1/device.n3b")).unwrap();
     let bundle = aligned(&data);
     let mut device = unsafe { Box::<n3_device_t>::new_zeroed().assume_init() };
-    let mut kept = unsafe { Box::<n3_device_kept_t>::new_zeroed().assume_init() };
-    let (device_bytes, kept_bytes) = (size_of::<n3_device_t>(), size_of::<n3_device_kept_t>());
+    let device_bytes = size_of::<n3_device_t>();
     unsafe { std::ptr::write_bytes(&mut *device as *mut n3_device_t as *mut u8, 0xA5, device_bytes) };
-    let open = |device: &mut n3_device_t, kept: &mut n3_device_kept_t, sizes: (usize, usize)| unsafe {
-        n3_device_open_sized(device, sizes.0, bundle.as_ptr().cast(), data.len(), &n3_standard_plugins, kept, sizes.1)
+    let open = |device: &mut n3_device_t, bytes: usize| unsafe {
+        n3_device_open_sized(device, bytes, bundle.as_ptr().cast(), data.len(), &n3_standard_plugins)
     };
-    assert_eq!(open(&mut device, &mut kept, (device_bytes + 4, kept_bytes)), N3_ERR_UNSUPPORTED);
-    assert_eq!(open(&mut device, &mut kept, (device_bytes, kept_bytes - 8)), N3_ERR_UNSUPPORTED);
+    assert_eq!(open(&mut device, device_bytes + 4), N3_ERR_UNSUPPORTED);
+    assert_eq!(open(&mut device, device_bytes - 8), N3_ERR_UNSUPPORTED);
     let bytes = unsafe { std::slice::from_raw_parts(&*device as *const n3_device_t as *const u8, device_bytes) };
     assert!(bytes.iter().all(|&b| b == 0xA5), "a refused open wrote to the device");
-    assert_eq!(open(&mut device, &mut kept, (device_bytes, kept_bytes)), N3_OK);
+    assert_eq!(open(&mut device, device_bytes), N3_OK);
 }
 
 #[test]

@@ -8,7 +8,7 @@ import pytest
 from n3.bundle import read_bundle, write_bundle
 from n3.calibration import publish
 from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, KINDS, NO_SENDER, NOT_ACTED, OP_MUTE, OP_RECALIBRATE,
-                            OP_UNMUTE, RESTART_COPY, RESTART_OWN, check_vectors, liveness_events, run_device_act,
+                            OP_UNMUTE, RESTART_COPY, RESTART_OWN, check_vectors, liveness_events, run_device,
                             run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
 from n3.plugins.conv import export_node
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
@@ -120,8 +120,8 @@ def test_the_liveness_set_records_suspicions_and_link_alarms(tmp_path):
 
 def acting_device_case(n=60):
     """test_acting's device (night-light decides, wheel acts; button-1 presses, hand targets, line sides): taught at
-    20, a side at 25, saves before 26 and 30, a restart on its own kept bytes before 28, a copy on another unit before
-    32 with its reference day."""
+    20, a side at 25, saves before 26 and 30, a restart on the last local snapshot before 28, a copy on another unit
+    before 32 with its reference day."""
     from tests.test_acting import acting_device
     rng = np.random.default_rng(5)
     presses, values = np.zeros((n, 3), np.uint8), np.zeros((n, 3), np.int32)
@@ -139,10 +139,10 @@ def acting_device_case(n=60):
 
 def test_the_acting_device_set_replays_teaching_a_restart_and_a_copy(tmp_path):
     bundles, given = acting_device_case()
-    write_vectors(tmp_path, "device_act", given, {}, bundles)
+    write_vectors(tmp_path, "device", given, {}, bundles)
     assert check_vectors(tmp_path) == []
-    out = run_device_act(bundles, given, {})
-    assert set(KINDS["device_act"][2]) <= set(out)
+    out = run_device(bundles, given, {})
+    assert set(KINDS["device"][2]) <= set(out)
     value, phase = out["acting"][:, 1, :4].copy().view("<i4")[:, 0], out["acting"][:, 1, 4]
     assert (phase[:20] == 0).all() and (phase[20:] == 1).all()          # taught, across the restart and the copy
     assert (out["acted"][:, 1] == value).all() and not out["acting"][:, 0].any()   # wheel acts every tick
@@ -150,8 +150,9 @@ def test_the_acting_device_set_replays_teaching_a_restart_and_a_copy(tmp_path):
     taken = out["taken"]                                                # presses, learnt, resets, forgets, targets ...
     assert (taken[1:20, 4] == 0b010).all() and taken[25, 5] == 0b100 and taken[20, 6] == 0b10 and taken[32, 7] == 0b10
     assert (taken[::7, 0] & 1).all()
-    assert out["saved"].shape[0] == out["snapshots"].shape[0] == out["days"].shape[0] == 2
-    assert out["snapshots"][0, :4].tobytes() == b"n3sn" and out["saved"][0, :4].tobytes() == b"n3ks"
+    assert out["local"].shape[0] == out["copy"].shape[0] == 2
+    assert out["local"][0, :4].tobytes() == out["copy"][0, :4].tobytes() == b"n3sn"
+    assert out["local"][0, 5] == 1 and out["copy"][0, 5] == 0 and out["local"].shape[1] > out["copy"].shape[1]
     damaged = bytearray((tmp_path / "acting.bin").read_bytes())
     damaged[-8] ^= 1
     (tmp_path / "acting.bin").write_bytes(bytes(damaged))
@@ -191,3 +192,22 @@ def test_the_vectors_fit_the_boards_partition():
     size = int(row[4], 16)
     held = sum(-(-p.stat().st_size // 256) * 256 for p in COMMITTED.rglob("*") if p.is_file())
     assert held <= size * 3 // 4, f"the sets hold {held:,} B; the partition {size:,} B takes {size * 3 // 4:,}"
+
+
+def test_a_set_may_leave_outputs_out_and_a_missing_optional_array_means_none(tmp_path):
+    bundles, given = acting_device_case()
+    presses = given["presses"].copy()
+    presses[:, 1:] = 0                                      # the targets and sides need their values
+    bare = {"readings": given["readings"], "presses": presses}
+    write_vectors(tmp_path / "bare", "device", bare, {}, bundles)
+    assert check_vectors(tmp_path / "bare") == []
+    manifest = json.loads((tmp_path / "bare" / "manifest.json").read_text())
+    assert "saves" not in manifest["files"] and manifest["files"]["local"]["shape"] == [0, 0]
+    write_vectors(tmp_path / "left", "device", given, {"empty": ["nodes", "heartbeat"]}, bundles)
+    manifest = json.loads((tmp_path / "left" / "manifest.json").read_text())
+    assert manifest["files"]["nodes"]["shape"][0] == 0 and manifest["files"]["heartbeat"]["shape"][0] == 0
+    assert (tmp_path / "left" / "nodes.bin").stat().st_size == 0 and check_vectors(tmp_path / "left") == []
+    damaged = bytearray((tmp_path / "left" / "readers.bin").read_bytes())
+    damaged[0] ^= 1
+    (tmp_path / "left" / "readers.bin").write_bytes(bytes(damaged))
+    assert check_vectors(tmp_path / "left") == ["readers"]

@@ -590,3 +590,39 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     would read a struct out of a byte buffer; written by field, a copy moves to any firmware that runs the bundle, and
     the device checks it whole before anything changes. The host checks a snapshot against its bundle by taking it
     back on a device opened from that bundle in the host library: one runtime (49). `arithmetic.md` 16i.
+68. **A device lives in one block of memory, laid out from its bundle** (7 Dec 2026; the owner's go, after the v1
+    review; refines 62). The firmware gives `n3_device_open` one block (an aligned static array, or memory
+    it sets aside at start) and its length; n³ lays the device out in it from the bundle when it opens: each node, each
+    reader and its statistics or rows, health and the scratch, each sized to its own part (a reader's features and
+    classes, a node's units and state, health's nodes) rather than to the largest any project could have. The device is
+    opaque to the firmware; nothing is allocated after it opens, and a block too small for the bundle is refused with
+    the bytes it needs. The one number left when a firmware compiles is the block's length, the deployment file's
+    `devices.bytes`; n³'s build integrations (the ESP-IDF component and CMake, `n3-sys`'s build script) read it from the
+    project, so nobody handles a header. The limits header and its defaults go; the budget, the build's check and the
+    refusal stay. What it costs: an overflow from one part's region into the next stays inside valid memory, so a test
+    build places guard bytes between regions and checks them after every call, under the sanitisers; the layout's
+    arithmetic refuses overflow and is fuzzed with `n3_device_open`; reading parts out of the block is outside C99's
+    strict aliasing rule, so n³'s sources build with `-fno-strict-aliasing` (embedded libraries' common practice:
+    FreeRTOS's static allocation, lwIP's pools, from memory). What it gains: one firmware for any bundle that fits its
+    block; RAM to what the bundle needs (the demo's natural readers need about 4 kB of statistics each, not 70.7 kB);
+    and a struct layout that no longer reaches the firmware, so no limits can disagree. Why not another language or a
+    compiler at run time: sizes are needed before the firmware links whatever the language, and n³'s rules (49:
+    one runtime, checked bit for bit) favour keeping the one C runtime; Zig's compile-time code could size types from a
+    bundle, but would mean rewriting that runtime, and its support for the ESP32-S3's Xtensa core is not official
+    (from memory, to check). Node and reader states keep n³'s caps for one part (a node's units, a reader's features) until they too are sized
+    by the bundle. `deployment.md`, "A device's block".
+69. **What a device keeps, and what it copies, is a snapshot** (7 Dec 2026; the owner's go, from their question
+    after the v1 review: "should save be just a kind of local snapshot?"; refines 55, 60, 61 and 67). A device writes one
+    format, the snapshot, in two scopes: a **local** snapshot holds what its readers learnt (readouts, statistics,
+    rows) and the unit's own (its days and health's record), for the firmware to keep across restarts; a **copy**
+    leaves the unit's own out, for another unit (67). `n3_device_load` takes either back, checked whole; a local one
+    restores the days and health's record as well. The saved bytes, the days as bytes of their own and the kept
+    bytes that lived across restarts in place go, and with them the kept bytes' mark, length and fingerprint and their
+    take-back on open (61): statistics are working memory in the device's block (68), and a restart gets them back
+    from the last local snapshot. Why: three things to keep (saved bytes, days, kept bytes in memory that survives a
+    restart) asked a firmware for memory it seldom has (an ESP32's memory that survives a restart is a few kB, from
+    memory); light-habit keeps its saved bytes and days in NVS and loses its natural statistics at every power cycle.
+    With parts sized to the bundle (68) the statistics are small enough to write (11.9 kB for `device_act_v1`'s whole
+    snapshot), and one format has one check path. What it costs: a save writes the statistics too, not only the
+    readouts (812 B for `device_act_v1`), so the firmware's cadence (after a press, after a night, every few minutes for
+    the days) writes more flash; NVS levels its wear. `arithmetic.md` 16i and 16k.

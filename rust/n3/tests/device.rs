@@ -1,4 +1,5 @@
-//! A device's loop through n3, as Python's DeviceLoop (arithmetic.md, 16h): device_v1's ticks replayed.
+//! A device's loop through n3, as Python's DeviceLoop (arithmetic.md, 16h): device_v1's, device_label_v1's and
+//! device_act_v1's ticks replayed.
 use std::path::PathBuf;
 
 use n3::{Bundle, Device, DeviceRoom, Error, Kept, Plugins};
@@ -206,4 +207,115 @@ fn a_snapshot_carries_what_one_unit_learnt_to_another() {
     let mut again = vec![0u8; unit.snapshot_len().unwrap()];
     assert_eq!(unit.snapshot(&mut again), Ok(len));
     assert_eq!(again, snapshot);
+}
+
+/// device_act_v1 (arithmetic.md 16h, 16i and 16l): an output that acts, taught and corrected, through a restart on its
+/// own kept bytes and a copy on another unit.
+#[test]
+fn an_output_that_acts_replays_the_vectors_through_a_restart_and_a_copy() {
+    const SET: &str = "device_act_v1";
+    const SOURCES: [&str; 3] = ["hand", "line", "button-1"];
+    const ACT_OUTPUTS: [&str; 2] = ["steer", "night-light"];
+    const TAUGHT: u8 = 1;
+    const REFERENCE: u8 = 2;
+    const COPY: u8 = 2;
+    let set = |name| set_vector(SET, name);
+    let words = |name| -> Vec<i32> { set(name).as_chunks::<4>().0.iter().map(|&b| i32::from_le_bytes(b)).collect() };
+    let (presses, values, calls) = (set("presses.bin"), words("values.bin"), set("calls.bin"));
+    let (saves, restarts) = (set("saves.bin"), set("restarts.bin"));
+    let (decisions, acted, acting) = (set("decisions.bin"), words("acted.bin"), set("acting.bin"));
+    let taken: Vec<u16> = set("taken.bin").as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b)).collect();
+    let (want_saved, want_snapshots) = (set("saved.bin"), set("snapshots.bin"));
+    let bundle = Words::of(SET);
+    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
+    let (mut learnt, mut days, mut snapshot) = (Vec::new(), Vec::new(), Vec::new());
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let mut saved = 0;
+    for (t, reading) in readings_of(SET).iter().enumerate() {
+        if saves[t] != 0 {
+            learnt = vec![0u8; device.save_len().unwrap()];
+            days = vec![0u8; device.save_days_len().unwrap()];
+            snapshot = vec![0u8; device.snapshot_len().unwrap()];
+            device.save(&mut learnt).unwrap();
+            device.save_days(&mut days).unwrap();
+            device.snapshot(&mut snapshot).unwrap();
+            assert_eq!(learnt, want_saved[saved * learnt.len()..][..learnt.len()], "saved before tick {t}");
+            assert_eq!(snapshot, want_snapshots[saved * snapshot.len()..][..snapshot.len()], "snapshot before {t}");
+            saved += 1;
+        }
+        if restarts[t] != 0 {
+            if restarts[t] == COPY {
+                (room, kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>()); /* another unit */
+            }
+            device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+            if restarts[t] == COPY {
+                device.load(&snapshot).unwrap();
+            } else {
+                device.restore(&learnt).unwrap();
+                device.restore_days(&days).unwrap();
+            }
+        }
+        let inputs = ["light-left", "light-right"].map(|name| device.input(name).unwrap());
+        let outputs = ACT_OUTPUTS.map(|name| device.output(name).unwrap());
+        let sources = SOURCES.map(|name| device.feedback(name).unwrap());
+        for (input, value) in inputs.iter().zip(reading) {
+            device.set(*input, *value);
+        }
+        let given = |k: usize| (presses[3 * t + k] != 0).then_some(values[3 * t + k]);
+        if let Some(value) = given(0) {
+            device.target(sources[0], value).unwrap();
+        }
+        if let Some(side) = given(1) {
+            device.side(sources[1], side).unwrap();
+        }
+        if given(2).is_some() {
+            device.press(sources[2]).unwrap();
+        }
+        if calls[2 * t] & TAUGHT != 0 {
+            device.taught(ACT_OUTPUTS[0]).unwrap();
+        }
+        if calls[2 * t] & REFERENCE != 0 {
+            device.reference(ACT_OUTPUTS[0]).unwrap();
+        }
+        let tick = device.tick().unwrap();
+        let steer = tick.acting(outputs[0]).unwrap();
+        let report = &acting[16 * t..][..8];
+        assert_eq!(steer.value, i32::from_le_bytes(report[..4].try_into().unwrap()), "tick {t}");
+        assert_eq!((steer.phase, steer.gate_open as u8, steer.usable as u8), (report[4], report[5], report[6]));
+        assert_eq!(tick.acting(outputs[1]), None);
+        assert_eq!(tick.value(outputs[0]), Some(acted[2 * t]), "tick {t}");
+        let light = acted[2 * t + 1];
+        assert_eq!(tick.value(outputs[1]), (light != i32::MIN).then_some(light), "tick {t}");
+        let want = decisions[2 * t + 1];
+        assert_eq!(tick.decision(outputs[1]), (want != NO_DECISION).then_some(want), "tick {t}");
+        let bits = |k: usize| (0..3).filter(|&s| taken[8 * t + k] >> s & 1 != 0).collect::<Vec<_>>();
+        assert_eq!((0..3).filter(|&s| tick.pressed(sources[s])).collect::<Vec<_>>(), bits(0), "tick {t}");
+        assert_eq!((0..3).filter(|&s| tick.target_taken(sources[s])).collect::<Vec<_>>(), bits(4), "tick {t}");
+        assert_eq!((0..3).filter(|&s| tick.side_taken(sources[s])).collect::<Vec<_>>(), bits(5), "tick {t}");
+        assert_eq!(tick.taught(outputs[0]), taken[8 * t + 6] & 1 != 0, "tick {t}");
+        assert_eq!(tick.referenced(outputs[0]), taken[8 * t + 7] & 1 != 0, "tick {t}");
+    }
+    assert_eq!(saved, 3);
+}
+
+#[test]
+fn feedback_of_another_kind_and_taught_on_an_output_that_decides_are_refused() {
+    let bundle = Words::of("device_act_v1");
+    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
+    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let (hand, line, button) =
+        (device.feedback("hand").unwrap(), device.feedback("line").unwrap(), device.feedback("button-1").unwrap());
+    assert_eq!(device.target(button, 1), Err(Error::Argument));
+    assert_eq!(device.target(hand, 1001), Err(Error::Argument));
+    assert_eq!(device.side(hand, 1), Err(Error::Argument));
+    assert_eq!(device.side(line, 0), Err(Error::Argument));
+    assert_eq!(device.press(hand), Err(Error::Argument));
+    assert_eq!(device.taught("night-light"), Err(Error::Argument));
+    assert_eq!(device.taught("tail"), Err(Error::Missing));
+    assert_eq!(device.reference("tail"), Err(Error::Missing));
+    assert_eq!(device.restore(&[0u8; 8]), Err(Error::Bundle));
+    assert_eq!(device.restore_days(&[0u8; 8]), Err(Error::Bundle));
+    let mut short = [0u8; 4];
+    assert_eq!(device.save(&mut short), Err(Error::Argument));
+    assert_eq!(device.save_days(&mut short), Err(Error::Argument));
 }

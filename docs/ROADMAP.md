@@ -47,8 +47,9 @@ into a firmware. The list and its order: `NEXT.md`, v1. Bodies and messages betw
    rebased only behind the gate; no night, mutes taken up by a refit; a copy (16i) given to other units of the same
    bundle, its gate re-referenced over its first day. Built (7 Dec 2026, `a7e90f2` on `v1-next`): `act_v1`, the C
    reader and device loop, the Python and Rust bindings, the deployment keys and the build. The copy, built as a
-   snapshot (decision 67). Still to come, as v1 (`NEXT.md`): a device-level golden set with an output that acts,
-   then `route`, `reroute` and `detour` on n³'s runtime and the robot in Webots. Meant to change outputs: the action
+   snapshot (decision 67), and a device-level golden set, `device_act_v1` (below, Done). Still to come, as v1
+   (`NEXT.md`): the mute within the day, then `route`, `reroute` and `detour` on n³'s runtime and the robot in
+   Webots. Meant to change outputs: the action
    callback takes an `int32_t`, and the DEVICE section's feedback entries carry a kind (0, a press, for every bundle
    built before); every earlier vector set is unchanged.
 4. **Relations, re-expressed** (5.3, 8.2, 12.5): one primitive for every relation; peer deviation (identity) and
@@ -95,6 +96,21 @@ a reaction window later) and delayed folds for teaching that knows the process (
 serial-experiments 03's fold job.
 
 ## Done since the scope was set
+
+**A device-level golden set with an output that acts** (7 Dec 2026; `NEXT.md`, v1 step 3). `device_act_v1`
+(`spec/vectors/README.md`): `tools/demo/act.toml`, an output that acts beside a natural reader and health, through
+teaching, taught, targets and sides, dimming (the gate), a restart on its kept bytes, a dead sensor muted at night and
+taken up at once, and a copy on another unit from a snapshot with its reference day; the saved bytes, the snapshots
+and the days at each save are part of it. A new kind, `device_act`, in the harness (`run_device_act`); replayed by the C
+tests (both limits), and by Rust, whose `Device` gains `target`, `side`, `taught`, `reference`, `save`/`restore`,
+`save_days`/`restore_days` and a tick's acting report. `test_robust.c` fuzzes this device's bundle, kept bytes and
+snapshots too, with feedback of every kind. Found on the way: a project with an output that acts could not be built
+from its files (`ReaderBuild` took classes; fixed, tested). The board's `vectors` partition grows to 6 MB (the sets
+held 4.2 MB of 3.9). Seen in the set, for the gate's rule (16l; not changed here): a slower view still settling while a
+person drives opens the gate on calm ticks against a reference taken then (with both of act.toml's views, 30 % of calm
+ticks), which is why steer hears the quicker views alone; and with the light node's units, mostly changes against
+slower means, dimming by half opens the gate only on the last 8 of 100 dim ticks (act_v1's node: 87 %). Every earlier
+vector set unchanged.
 
 **A device's limits are its project's** (6 Dec 2026; decision 62; `deployment.md`, "A device's limits"). `n3 build`
 writes `<device>.limits.h` beside each bundle, sized to what it holds (`n3.limits.of`, read from the opened device),

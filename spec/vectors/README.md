@@ -300,3 +300,48 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
 | `readers.bin` | uint8 | 1201 × 2 × 20 | As in `device_v1` |
 | `heartbeat.bin` | uint8 | 1201 × 140 | As in `device_v1` |
 | `nights.bin` | int32 | 0 × 2 × 6 | Empty: no health |
+
+## device_act_v1
+
+An output that acts on the device loop (`arithmetic.md`, 16h, 16i and 16l; `bundle.md`, 17 and 18; decisions 65 and
+67): `tools/demo/act.toml` built on a day of 600 ticks, act_v1's track on the demo's board. Two light sensors
+(`light-left`, `light-right`), each read by a quicker and a slower leaky-bank node (senders 2 to 5); `steer` acts
+(reader 6: range -1000 to 1000, safe 0, slew 120 a tick, side step 40, the gate's window 2^6 ticks, a target's step
+128; its reader type hears the two quicker nodes alone); `night-light` decides on a natural reader (7); health after
+two nights of commissioning. Three feedback sources in this order: `hand` (a target for `steer`), `line` (a side for
+`steer`) and `button-1` (a press for `night-light`, before every 97th tick). Each light repeats a lap of 64 ticks with
+fresh noise; steer's wish is four times the left light less the right.
+
+2,820 ticks. A person drives until tick 200 (a target every tick), `steer` is taught at 200, then acts: a target where
+it is more than 200 off (at a chance of 0.15 a tick), else a side where it is more than 80 off (0.3). Both lights at
+half over ticks 700-799, the wish still the undimmed scene's. Saves before ticks 601, 1001 and 1201 (the readers'
+bytes, the days and a snapshot); a **restart** before tick 1050 on the kept bytes the device left (the natural reader's
+statistics and steer's rows taken back), given back the bytes saved before 1001, so its nights come 49 ticks later.
+The right light reads 0 from tick 1300; the third night, at tick 1849, names it and mutes its two nodes, and `steer`
+takes the mute up at once (it hears one node from then on). Before tick 2100 a **copy**: another unit, its kept bytes
+never its own, takes the snapshot saved before 1201, and `steer` starts a reference day there. The copy's right sensor
+reads 0.85 x + 150 of what the first unit's read; its days start again, so its first night (at 2700) commissions.
+208 targets and 218 sides; after teaching the mean error is 39 against a constant's 80, 76 while dim, 47 on the copy
+(a constant's 83). The gate opens on the last 8 dim ticks and on no calm tick, and stays closed through the copy's
+reference day and after it.
+
+Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `saves.bin`, `restarts.bin`. Kind:
+`device_act`. Before each tick, in this order: a save, a restart, the feedback sources in order, then the calls.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `readings.bin` | int32 | 2820 × 2 | As in `device_v1` |
+| `presses.bin` | uint8 | 2820 × 3 | 1 when the source is given a call of its kind before the tick: a press (`n3_device_press`), a target (`n3_device_target`) or a side (`n3_device_side`) |
+| `values.bin` | int32 | 2820 × 3 | The call's value: the target, the side (+1 or -1); 0 for a press and where no call is given |
+| `calls.bin` | uint8 | 2820 × 2 | Per output, bits: 1 taught (`n3_device_taught`), 2 a reference day (`n3_device_reference`) |
+| `saves.bin` | uint8 | 2820 | 1 when the readers' bytes, the days and a snapshot are saved before the tick |
+| `restarts.bin` | uint8 | 2820 | Before the tick, after any save: 1 the device opens again on the kept bytes it left and takes the last saved bytes and days back; 2 another unit opens on zeroed kept bytes and takes the last snapshot (`n3_device_load`) |
+| `decisions.bin` | uint8 | 2820 × 2 | As in `device_v1` (an output that acts decides 0 while a message qualifies) |
+| `acted.bin` | int32 | 2820 × 2 | What each output was acted on with at the tick: a decision, or an acting output's value; -2^31 when it was not acted on |
+| `taken.bin` | uint16 | 2820 × 8 | What the tick took, a bit per source or output in the DEVICE section's order: presses, presses that changed the readout, resets, forgets, targets, sides (per source), taught, reference days (per output) |
+| `acting.bin` | uint8 | 2820 × 2 × 8 | Per output, its acting report as in `act_v1`; zeros for an output that decides |
+| `readers.bin` | uint8 | 2820 × 2 × 20 | As in `device_v1` |
+| `nights.bin` | int32 | 4 × 4 × 6 | Health's report each night, as in `health_v1` |
+| `saved.bin` | uint8 | 3 × 812 | The readers' bytes at each save (16i), steer's in its acting layout |
+| `snapshots.bin` | uint8 | 3 × 11888 | The snapshot at each save (16i, "A snapshot") |
+| `days.bin` | uint8 | 3 × 116 | The days at each save (16k) |

@@ -104,10 +104,10 @@ class Corrections:
 
 
 class ReaderBuild:
-    """What a reader type sees while the reader of one output is built."""
+    """What a reader type sees while the reader of one output is built; an output that acts has no classes."""
 
     def __init__(self, tick_s, name, classes, units, standard_learning):
-        self.tick_s, self.name, self.classes = tick_s, name, tuple(classes)
+        self.tick_s, self.name, self.classes = tick_s, name, tuple(classes or ())
         self.nodes, self.units = tuple(units), dict(units)
         self._standard_learning = standard_learning
 

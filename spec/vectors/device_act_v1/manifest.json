@@ -1,0 +1,139 @@
+{
+ "format": 2,
+ "kind": "device_act",
+ "settings": {},
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-12-07",
+  "data": "procedural (tools/make_vectors.py, light)",
+  "arithmetic": "spec/arithmetic.md draft 3",
+  "pipeline": "int8",
+  "device": "tools/demo/act.toml built on a day of 600 ticks: four leaky-bank graph nodes, steer acting on the quicker two (range -1000 to 1000), night-light on a natural reader, health after two nights; each light a lap of 64 ticks with fresh noise, steer's wish four times the left less the right; a target every tick until 200, taught then, targets where off by 200 and sides where off by 80; both lights at half over [700, 800]; saves before [601, 1001, 1201], a restart before 1050; the right light reads 0 over [1300, 2100]; a copy on another unit before 2100 from the last snapshot, its right sensor 0.85 x + 150, a reference day at once; button-1 every 97 ticks"
+ },
+ "bundles": {
+  "device.n3b": "212697601b975fa71465b2e065fb0b52b035d119a7dc2eae44adea37d993fcec"
+ },
+ "files": {
+  "readings": {
+   "dtype": "<i4",
+   "shape": [
+    2820,
+    2
+   ],
+   "sha256": "548ffaf87c4fc86baf9e62f0c5b54ac3ad7ddd06c5b8859307d4ed82f04c2766"
+  },
+  "presses": {
+   "dtype": "u1",
+   "shape": [
+    2820,
+    3
+   ],
+   "sha256": "e13012957bfbf3d0bf220dfcb5a696447e7c5601a7e415ee006c05707a9fec7e"
+  },
+  "values": {
+   "dtype": "<i4",
+   "shape": [
+    2820,
+    3
+   ],
+   "sha256": "a2c2a85bcf56e13ffa0ec66471faebe92836db2c1361d7519f046d94974933c7"
+  },
+  "calls": {
+   "dtype": "u1",
+   "shape": [
+    2820,
+    2
+   ],
+   "sha256": "106b363839ff5feafa9ad4cf35843ac23ab60d8bdeb63eb6accb40aa7e00d83a"
+  },
+  "saves": {
+   "dtype": "u1",
+   "shape": [
+    2820
+   ],
+   "sha256": "c4295e8033bed3a438a706375210ba158a1a15b20e328f1bd16e6cce6e45a47a"
+  },
+  "restarts": {
+   "dtype": "u1",
+   "shape": [
+    2820
+   ],
+   "sha256": "cb39ed47ba78005da47088057e3a6d1a8f95e3e1d6489c64c25d3cfb52679efe"
+  },
+  "decisions": {
+   "dtype": "u1",
+   "shape": [
+    2820,
+    2
+   ],
+   "sha256": "24152fceb9ca4ceb6124bcbd40461e6eebb00250b8237d184464407d998d48c4"
+  },
+  "acted": {
+   "dtype": "<i4",
+   "shape": [
+    2820,
+    2
+   ],
+   "sha256": "22611d1b6edbff319df02491170b72fc494182fa57880c4b34772282b03e276b"
+  },
+  "taken": {
+   "dtype": "<u2",
+   "shape": [
+    2820,
+    8
+   ],
+   "sha256": "72c4cd46f18e843e51964ba0b7204a8fee218282b30de20798005a4ffbd68a94"
+  },
+  "acting": {
+   "dtype": "u1",
+   "shape": [
+    2820,
+    2,
+    8
+   ],
+   "sha256": "e71fad3f64471f1e34b44d6bac878f3d0c4553e953ad9a0d6b31b5a700579c91"
+  },
+  "readers": {
+   "dtype": "u1",
+   "shape": [
+    2820,
+    2,
+    20
+   ],
+   "sha256": "e687907de6b3516617b22bdb818b7f0b6b361371d64461b1907f1de9299a75ae"
+  },
+  "nights": {
+   "dtype": "<i4",
+   "shape": [
+    4,
+    4,
+    6
+   ],
+   "sha256": "78ce0c2e723b7da66767922a7ab02201d7b98ce1e44519a8ef9ab966dc26335c"
+  },
+  "saved": {
+   "dtype": "u1",
+   "shape": [
+    3,
+    812
+   ],
+   "sha256": "8409769672a54992b8dc1511a5f31686fdc08c078ecc1f52418a5147cc4d666a"
+  },
+  "snapshots": {
+   "dtype": "u1",
+   "shape": [
+    3,
+    11888
+   ],
+   "sha256": "311ba47f5f38d06766ce5147d1dc45217e0800b6821bdd40667992ae3d453031"
+  },
+  "days": {
+   "dtype": "u1",
+   "shape": [
+    3,
+    116
+   ],
+   "sha256": "641ae194a719e96a81dd09180370424ac87331e3490eb2541ed15b4d46a3f7bc"
+  }
+ }
+}

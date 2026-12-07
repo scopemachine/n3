@@ -64,7 +64,11 @@ of v1 already stands on evidence and a decision (34, 38, 39, 40, 41, 65), where 
    field, so a copy moves between firmwares of other limits; checked whole, refused with nothing changed),
    `DeviceLoop.snapshot`/`load`, `n3.snapshot` and `n3 snapshot <bundle> <snapshot>` on the host, Rust's
    `Device::snapshot`/`load`; the gesture or command that triggers it is each project's. (owner note, written by him here, ask them when relevant: the idea is to have some snapshot method that gets triggered and sends what should be sent somewhere that receives it (we shall decide what's the most flexible and secure process) and that should be able to be set again on the same device or another)
-3. **A device-level golden set with an output that acts** (Python tests cover the loop today).
+3. **A device-level golden set with an output that acts**: done (7 Dec 2026). `device_act_v1`, from
+   `tools/demo/act.toml`: taught, corrected, gated, restarted, a dead sensor muted and taken up, a copy on another unit
+   with its reference day; replayed by Python, C (both limits) and Rust (whose `Device` gained the acting calls and
+   save/restore), and fuzzed. Seen in it, for step 5's measurements: the gate opens on calm ticks when a slower view
+   still settles while a person drives, and barely under dimming on views made mostly of changes.
 4. **A dead sensor muted within the day** (decision 41; architecture 7.1). In the lab, muting after half a lap instead
    of at night took 83-85 % off a dead camera's first day, every seed halved (`reroute`). Open: its window rule on
    published codes. On a still view a healthy camera's codes are constant for half a lap, as a stuck camera's are
@@ -185,7 +189,7 @@ nodes for sudden stress.
 
 ## Order
 
-v1 on `v1-next` (decision 66): the copy's host side next, a device-level set, the mute within the day (its
+v1 on `v1-next` (decision 66): the copy and the device-level set done; next the mute within the day (its
 serial-experiments job first), `route`, `reroute` and `detour` on n³'s runtime, then the robot in Webots;
 light-habit keeps recording real days. Then v2, the body, research first. What is being done across the
 repositories, and what waits, is on the research board (`../board.md`); this file keeps n³'s versions and stages.

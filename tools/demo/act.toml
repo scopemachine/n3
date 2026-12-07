@@ -1,0 +1,94 @@
+# The demo's board with an output that acts (spec/deployment.md; decision 65), as a robot steers by two cameras: the
+# same light sensors and node types as n3.toml, two lights each read by a quicker and a slower view, an output that
+# acts (steer: a value every tick, taught by a hand that drives it, corrected by a line that says which side it erred,
+# hearing the quicker views alone) beside an output that decides on a natural reader, and health. Built by
+# tools/make_vectors.py into device_act_v1.
+
+project = "n3-demo-act"
+format = 0
+
+[board]
+target = "esp32s3"
+tick_ms = 100
+
+[needs]
+reaction_s = 30
+
+[[inputs]]
+name = "light-left"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[inputs]]
+name = "light-right"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[outputs]]
+name = "steer"                        # four times the left light less the right, as the hand drives it
+acts = true
+range = [-1000, 1000]
+safe = 0
+slew_per_s = 1200
+rebase_s = 6.4                        # the gate's window: one lap of the track, 2^6 ticks
+step = 0.5
+reader = "readers:Quick"              # the quicker views alone
+
+[[outputs]]
+name = "night-light"
+classes = ["off", "on"]
+rebase_s = 0
+
+[[feedback]]
+output = "steer"
+from = "hand"
+kind = "target"
+
+[[feedback]]
+output = "steer"
+from = "line"
+kind = "side"
+side_step = 40
+
+[[feedback]]
+output = "night-light"
+from = "button-1"
+per_day = 3
+
+[health]
+report = "usb-log"
+commissioning_s = 172800
+
+[[devices]]
+name = "board"
+inputs = ["light-left", "light-right"]
+outputs = ["steer", "night-light"]
+kept_bytes = 131072                   # the natural reader's statistics and the rows of the reader that acts
+
+[[nodes]]
+name = "left-quick"
+type = "nodes.light:LightLevel"
+input = "light-left"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+
+[[nodes]]
+name = "left-slow"
+type = "nodes.light:LightLevel"
+input = "light-left"
+args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }
+
+[[nodes]]
+name = "right-quick"
+type = "nodes.light:LightLevel"
+input = "light-right"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+
+[[nodes]]
+name = "right-slow"
+type = "nodes.light:LightLevel"
+input = "light-right"
+args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }

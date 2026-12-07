@@ -7,8 +7,9 @@ import pytest
 
 from n3.bundle import read_bundle, write_bundle
 from n3.calibration import publish
-from n3.conformance import (KINDS, NO_SENDER, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, check_vectors,
-                            liveness_events, run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
+from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, KINDS, NO_SENDER, NOT_ACTED, OP_MUTE, OP_RECALIBRATE,
+                            OP_UNMUTE, RESTART_COPY, RESTART_OWN, check_vectors, liveness_events, run_device_act,
+                            run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
 from n3.plugins.conv import export_node
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
 from n3.node import node_codes
@@ -115,6 +116,46 @@ def test_the_liveness_set_records_suspicions_and_link_alarms(tmp_path):
     assert state[:45].tolist() == [[0, 0]] * 45 and state[-1].tolist() == [0b011, 0b011]
     write_vectors(tmp_path, "liveness", {"events": events}, {"links": [0, 0, 1]})
     assert check_vectors(tmp_path) == []
+
+
+def acting_device_case(n=60):
+    """test_acting's device (night-light decides, wheel acts; button-1 presses, hand targets, line sides): taught at
+    20, a side at 25, saves before 26 and 30, a restart on its own kept bytes before 28, a copy on another unit before
+    32 with its reference day."""
+    from tests.test_acting import acting_device
+    rng = np.random.default_rng(5)
+    presses, values = np.zeros((n, 3), np.uint8), np.zeros((n, 3), np.int32)
+    presses[1:20, 1], values[1:20, 1] = 1, rng.integers(-400, 400, 19)
+    presses[25, 2], values[25, 2] = 1, -1
+    presses[::7, 0] = 1
+    calls, saves, restarts = np.zeros((n, 2), np.uint8), np.zeros(n, np.uint8), np.zeros(n, np.uint8)
+    calls[20, 1], calls[32, 1] = CALL_TAUGHT, CALL_REFERENCE
+    saves[[26, 30]], restarts[28], restarts[32] = 1, RESTART_OWN, RESTART_COPY
+    readings = np.stack([1000 + 600 * np.sin(np.arange(n) / 5), 800 + 300 * np.cos(np.arange(n) / 3)], 1)
+    return ({"device.n3b": acting_device()},
+            {"readings": readings.astype(np.int32), "presses": presses, "values": values, "calls": calls,
+             "saves": saves, "restarts": restarts})
+
+
+def test_the_acting_device_set_replays_teaching_a_restart_and_a_copy(tmp_path):
+    bundles, given = acting_device_case()
+    write_vectors(tmp_path, "device_act", given, {}, bundles)
+    assert check_vectors(tmp_path) == []
+    out = run_device_act(bundles, given, {})
+    assert set(KINDS["device_act"][2]) <= set(out)
+    value, phase = out["acting"][:, 1, :4].copy().view("<i4")[:, 0], out["acting"][:, 1, 4]
+    assert (phase[:20] == 0).all() and (phase[20:] == 1).all()          # taught, across the restart and the copy
+    assert (out["acted"][:, 1] == value).all() and not out["acting"][:, 0].any()   # wheel acts every tick
+    assert set(out["acted"][:, 0].tolist()) <= {NOT_ACTED, 0, 1}       # night-light acts on a change alone
+    taken = out["taken"]                                                # presses, learnt, resets, forgets, targets ...
+    assert (taken[1:20, 4] == 0b010).all() and taken[25, 5] == 0b100 and taken[20, 6] == 0b10 and taken[32, 7] == 0b10
+    assert (taken[::7, 0] & 1).all()
+    assert out["saved"].shape[0] == out["snapshots"].shape[0] == out["days"].shape[0] == 2
+    assert out["snapshots"][0, :4].tobytes() == b"n3sn" and out["saved"][0, :4].tobytes() == b"n3ks"
+    damaged = bytearray((tmp_path / "acting.bin").read_bytes())
+    damaged[-8] ^= 1
+    (tmp_path / "acting.bin").write_bytes(bytes(damaged))
+    assert check_vectors(tmp_path) == ["acting"]
 
 
 SETS = sorted(path.parent.name for path in COMMITTED.glob("*/manifest.json"))

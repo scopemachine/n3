@@ -1,6 +1,7 @@
-/* The device loop (arithmetic.md, 16h) against device_v1, device_time_v1 and device_label_v1 (spec/vectors/README.md):
- * the demo's device bundle, its readings and presses, every tick and every night, and its days across a restart;
- * presses that name their class; then the wiring, and what the device refuses.
+/* The device loop (arithmetic.md, 16h) against device_v1, device_time_v1, device_label_v1 and device_act_v1
+ * (spec/vectors/README.md): the demo's device bundle, its readings and presses, every tick and every night, and its
+ * days across a restart; presses that name their class; an output that acts, through a restart and a copy; then the
+ * wiring, and what the device refuses.
  *
  *   test_device <vectors root>
  */
@@ -736,6 +737,181 @@ static void test_a_press_names_only_a_class_its_reader_has(void)
     CHECK(open_label(data) == N3_OK);
 }
 
+/* --- device_act_v1: an output that acts on the device loop (arithmetic.md, 16h, 16i and 16l) ---------------------- */
+
+#define ACT_SET "device_act_v1"
+#define ACT_TICKS 2820
+#define ACT_FEEDBACK 3
+#define ACT_NIGHTS 4
+#define ACT_SAVES 3
+#define ACT_SAVED 812
+#define ACT_SNAPSHOT 11888
+#define ACT_DAYS (N3_DEVICE_DAYS_HEAD + NODES * N3_DEVICE_DAYS_NODE(2))
+#define ACT_TAKEN 8      /* presses, learnt, resets, forgets, targets, sides, taught, referenced */
+#define ACT_REPORT 8     /* the value (int32), the phase, the gate open, the tick usable, a zero byte */
+#define CALL_TAUGHT 1    /* calls.bin, per output */
+#define CALL_REFERENCE 2
+#define RESTART_COPY 2   /* restarts.bin: 1 the unit's own kept bytes, 2 another unit, from the last snapshot */
+#define NOT_ACTED INT32_MIN
+
+static const char *const act_inputs[INPUTS] = {"light-left", "light-right"};
+static const char *const act_outputs[OUTPUTS] = {"steer", "night-light"};
+static const char *const act_sources[ACT_FEEDBACK] = {"hand", "line", "button-1"};
+static const uint8_t act_kinds[ACT_FEEDBACK] = {N3_FEEDBACK_TARGET, N3_FEEDBACK_SIDE, N3_FEEDBACK_PRESS};
+static uint32_t act_words[8192];
+static size_t act_len;
+static int32_t act_readings[ACT_TICKS * INPUTS], act_values[ACT_TICKS * ACT_FEEDBACK];
+static uint8_t act_presses[ACT_TICKS * ACT_FEEDBACK], act_calls[ACT_TICKS * OUTPUTS];
+static uint8_t act_saves[ACT_TICKS], act_restarts[ACT_TICKS];
+static uint8_t want_act_decisions[ACT_TICKS * OUTPUTS], want_act_reports[ACT_TICKS * OUTPUTS * ACT_REPORT];
+static int32_t want_act_acted[ACT_TICKS * OUTPUTS], want_act_nights[ACT_NIGHTS * NODES * FIELDS];
+static uint16_t want_act_taken[ACT_TICKS * ACT_TAKEN];
+static uint8_t want_act_readers[ACT_TICKS * READERS * READER_REPORT];
+static uint8_t want_act_saved[ACT_SAVES * ACT_SAVED], want_act_snapshots[ACT_SAVES * ACT_SNAPSHOT];
+static uint8_t want_act_days[ACT_SAVES * ACT_DAYS];
+static int32_t values_acted[OUTPUTS];
+
+static int32_t read_act_input(void *context)
+{
+    return act_readings[now_tick * INPUTS + (size_t)(uintptr_t)context];
+}
+
+static void act_value(void *context, int32_t value)
+{
+    values_acted[(uintptr_t)context] = value;
+}
+
+/* Opened on the kept bytes it left (a restart) or on bytes never its own (a new unit), and wired. */
+static void open_acting(int restart)
+{
+    uintptr_t k;
+    if (!restart) {
+        memset(&kept, 0, sizeof kept);
+    }
+    CHECK(n3_device_open(&device, (const uint8_t *)act_words, act_len, &n3_standard_plugins, &kept) == N3_OK);
+    for (k = 0; k < INPUTS; k++) {
+        CHECK(n3_device_input(&device, act_inputs[k], read_act_input, (void *)k) == N3_OK);
+    }
+    for (k = 0; k < OUTPUTS; k++) {
+        CHECK(n3_device_output(&device, act_outputs[k], act_value, (void *)k) == N3_OK);
+    }
+    for (k = 0; k < ACT_FEEDBACK; k++) {
+        CHECK(n3_device_feedback(&device, act_sources[k]) == (int)k);
+    }
+}
+
+static void pack_acting(const n3_acting_report_t *r, uint8_t *packed)
+{
+    memset(packed, 0, ACT_REPORT);
+    memcpy(packed, &r->value, 4);
+    packed[4] = r->phase;
+    packed[5] = r->gate_open;
+    packed[6] = r->usable;
+}
+
+static void give_feedback(size_t t)
+{
+    size_t k;
+    for (k = 0; k < ACT_FEEDBACK; k++) {
+        const int32_t value = act_values[t * ACT_FEEDBACK + k];
+        if (!act_presses[t * ACT_FEEDBACK + k]) {
+            continue;
+        }
+        if (act_kinds[k] == N3_FEEDBACK_TARGET) {
+            CHECK(n3_device_target(&device, (int)k, value) == N3_OK);
+        } else if (act_kinds[k] == N3_FEEDBACK_SIDE) {
+            CHECK(n3_device_side(&device, (int)k, value) == N3_OK);
+        } else {
+            CHECK(n3_device_press(&device, (int)k) == N3_OK);
+        }
+    }
+    for (k = 0; k < OUTPUTS; k++) {
+        if (act_calls[t * OUTPUTS + k] & CALL_TAUGHT) {
+            CHECK(n3_device_taught(&device, act_outputs[k]) == N3_OK);
+        }
+        if (act_calls[t * OUTPUTS + k] & CALL_REFERENCE) {
+            CHECK(n3_device_reference(&device, act_outputs[k]) == N3_OK);
+        }
+    }
+}
+
+static void check_acting_tick(size_t t)
+{
+    const uint16_t taken[ACT_TAKEN] = {tick.presses, tick.learnt,  tick.resets, tick.forgets,
+                                       tick.targets, tick.sides,   tick.taught, tick.referenced};
+    uint8_t packed[READER_REPORT];
+    size_t k;
+    CHECK(memcmp(tick.decisions, want_act_decisions + t * OUTPUTS, OUTPUTS) == 0);
+    CHECK(memcmp(values_acted, want_act_acted + t * OUTPUTS, sizeof values_acted) == 0);
+    CHECK(memcmp(taken, want_act_taken + t * ACT_TAKEN, sizeof taken) == 0);
+    for (k = 0; k < OUTPUTS; k++) {
+        pack_acting(&tick.acting[k], packed);
+        CHECK(memcmp(packed, want_act_reports + (t * OUTPUTS + k) * ACT_REPORT, ACT_REPORT) == 0);
+    }
+    for (k = 0; k < READERS; k++) {
+        pack_reader(&tick.readers[k], packed);
+        CHECK(memcmp(packed, want_act_readers + (t * READERS + k) * READER_REPORT, READER_REPORT) == 0);
+    }
+}
+
+static void test_an_output_that_acts_reproduces_the_golden_ticks(const char *root)
+{
+    static uint8_t learnt[N3_DEVICE_SAVE_MAX], days[N3_DEVICE_DAYS_MAX], snapshot[N3_DEVICE_SNAPSHOT_MAX];
+    size_t night = 0, save = 0, learnt_len = 0, days_len = 0, snapshot_len = 0;
+
+    act_len = load_bundle(root, ACT_SET, "device.n3b", act_words, sizeof act_words);
+    load_file(root, ACT_SET, "readings.bin", act_readings, sizeof act_readings);
+    load_file(root, ACT_SET, "presses.bin", act_presses, sizeof act_presses);
+    load_file(root, ACT_SET, "values.bin", act_values, sizeof act_values);
+    load_file(root, ACT_SET, "calls.bin", act_calls, sizeof act_calls);
+    load_file(root, ACT_SET, "saves.bin", act_saves, sizeof act_saves);
+    load_file(root, ACT_SET, "restarts.bin", act_restarts, sizeof act_restarts);
+    load_file(root, ACT_SET, "decisions.bin", want_act_decisions, sizeof want_act_decisions);
+    load_file(root, ACT_SET, "acted.bin", want_act_acted, sizeof want_act_acted);
+    load_file(root, ACT_SET, "taken.bin", want_act_taken, sizeof want_act_taken);
+    load_file(root, ACT_SET, "acting.bin", want_act_reports, sizeof want_act_reports);
+    load_file(root, ACT_SET, "readers.bin", want_act_readers, sizeof want_act_readers);
+    load_file(root, ACT_SET, "nights.bin", want_act_nights, sizeof want_act_nights);
+    load_file(root, ACT_SET, "saved.bin", want_act_saved, sizeof want_act_saved);
+    load_file(root, ACT_SET, "snapshots.bin", want_act_snapshots, sizeof want_act_snapshots);
+    load_file(root, ACT_SET, "days.bin", want_act_days, sizeof want_act_days);
+    open_acting(0);
+    for (now_tick = 0; now_tick < ACT_TICKS; now_tick++) {
+        size_t k;
+        for (k = 0; k < OUTPUTS; k++) {
+            values_acted[k] = NOT_ACTED;
+        }
+        if (act_saves[now_tick] && save < ACT_SAVES) {
+            CHECK(n3_device_save(&device, learnt, sizeof learnt, &learnt_len) == N3_OK && learnt_len == ACT_SAVED);
+            CHECK(n3_device_save_days(&device, days, sizeof days, &days_len) == N3_OK && days_len == ACT_DAYS);
+            CHECK(n3_device_snapshot(&device, snapshot, sizeof snapshot, &snapshot_len) == N3_OK);
+            CHECK(snapshot_len == ACT_SNAPSHOT);
+            CHECK(memcmp(learnt, want_act_saved + save * ACT_SAVED, ACT_SAVED) == 0);
+            CHECK(memcmp(days, want_act_days + save * ACT_DAYS, ACT_DAYS) == 0);
+            CHECK(memcmp(snapshot, want_act_snapshots + save * ACT_SNAPSHOT, ACT_SNAPSHOT) == 0);
+            save++;
+        }
+        if (act_restarts[now_tick] == RESTART_COPY) {
+            open_acting(0);
+            CHECK(device.resumed == 0); /* another unit: nothing of its own to take back */
+            CHECK(n3_device_load(&device, snapshot, snapshot_len) == N3_OK);
+        } else if (act_restarts[now_tick]) {
+            open_acting(1);
+            CHECK(device.resumed == 3); /* the natural reader's statistics and the acting reader's rows */
+            CHECK(n3_device_restore(&device, learnt, learnt_len) == N3_OK);
+            CHECK(n3_device_restore_days(&device, days, days_len) == N3_OK);
+        }
+        give_feedback(now_tick);
+        CHECK(n3_device_tick(&device, &tick) == N3_OK);
+        if (tick.night && night < ACT_NIGHTS) {
+            check_night(&tick.health, want_act_nights + night * NODES * FIELDS);
+            night++;
+        }
+        check_acting_tick(now_tick);
+    }
+    CHECK(night == ACT_NIGHTS && save == ACT_SAVES);
+}
+
 static void test_a_sampler_clamps_its_readings(void)
 {
     static const uint8_t table[4] = {10, 20, 30, 40};
@@ -780,5 +956,6 @@ int main(int argc, char **argv)
     test_a_senders_counters_wrap_and_count_its_transmissions();
     test_presses_that_name_their_class_reproduce_the_golden_ticks(root);
     test_a_press_names_only_a_class_its_reader_has();
+    test_an_output_that_acts_reproduces_the_golden_ticks(root);
     return report("test_device");
 }

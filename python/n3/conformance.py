@@ -9,6 +9,8 @@ runtime that reproduces the files has matched it at every step.
   health    a device's nodes' codes and its nights -> the night's report on each node
   device    a device bundle, its readings and presses -> every tick of its device loop (arithmetic.md, 16h)
   device_time  the same, with skipped ticks, saves and restarts -> every tick and what was saved (16j, 16k)
+  device_act  a device with an output that acts: presses, targets, sides, taught, reference days, saves, restarts
+               and a copy on another unit -> every tick, what was acted, saved and snapshotted (16h, 16i, 16l)
 
 A plug-in's own set (front.md, 5) goes through the same check_vectors, case by case.
 
@@ -233,27 +235,44 @@ def _wired_loop(runtime, bundle, given, now, acted, inputs, outputs, kept=None):
     return loop
 
 
-def run_device(bundles, given, settings, runtime=RUNTIME):
-    """readings: (ticks, inputs) int32, each input's reading; presses: (ticks, feedback sources), 1 when the source is
-    pressed before that tick. device_time also gives, before each tick and in this order: saves (1: the readers' bytes
-    and the days are saved), restarts (1: the device opens again on the kept bytes it left and takes the last saved back), skipped (the ticks
-    skipped). Outputs per tick: each output's decision and what was acted on (255: nothing), each node's and reader's
-    packed report, the heartbeat's slot; per night with health, its report on each node; per save, the days (16k)."""
+NOT_ACTED = -2 ** 31                           # device_act: no action at the tick
+CALL_TAUGHT, CALL_REFERENCE = 1, 2             # device_act's calls, per output that acts, bits
+RESTART_OWN, RESTART_COPY = 1, 2               # device_act's restarts: on the unit's kept bytes, or another unit
+
+
+def _taken(tick, feedback, outputs):
+    bits = lambda names, of: sum(1 << k for k, name in enumerate(of) if name in names)   # noqa: E731
+    return [bits(tick.presses, feedback), bits(tick.learnt, feedback), bits(tick.resets, feedback),
+            bits(tick.forgets, feedback), bits(tick.targets, feedback), bits(tick.sides, feedback),
+            bits(tick.taught, outputs), bits(tick.referenced, outputs)]
+
+
+def _run_loop(bundles, given, runtime, nothing):
     device = read_device_bundle(bundles["device.n3b"])
     ticks, now, acted = len(given["readings"]), [0], []
-    inputs, outputs, feedback = device.inputs, device.outputs, [name for name, *_ in device.feedback]
+    inputs, outputs = device.inputs, device.outputs
+    feedback, kinds = [name for name, *_ in device.feedback], [kind for *_, kind in device.feedback]
     never = np.zeros(ticks, np.uint32)
     saves, restarts, skipped = (given.get(name, never) for name in ("saves", "restarts", "skipped"))
+    values, calls = given.get("values"), given.get("calls")
     loop = _wired_loop(runtime, bundles["device.n3b"], given, now, acted, inputs, outputs)
     handles = [loop.feedback(name) for name in feedback]
-    decisions, nodes, readers, heartbeat, nights, days, learnt = [], [], [], [], [], [], None
+    give = {"press": lambda h, v: loop.press(h), "target": lambda h, v: loop.target(h, v),
+            "side": lambda h, v: loop.side(h, v)}
+    out = {name: [] for name in ("decisions", "nodes", "readers", "heartbeat", "nights", "taken", "acting")}
+    saved, snapshots, days, learnt = [], [], [], None
     for t in range(ticks):
         now[0] = t
-        acted.append([NO_SENDER] * len(outputs))
+        acted.append([nothing] * len(outputs))
         if saves[t]:
             learnt = loop.save()
+            saved.append(np.frombuffer(learnt, np.uint8))
             days.append(np.frombuffer(loop.save_days(), np.uint8))
-        if restarts[t]:
+            snapshots.append(np.frombuffer(loop.snapshot(), np.uint8))
+        if restarts[t] == RESTART_COPY:
+            loop = _wired_loop(runtime, bundles["device.n3b"], given, now, acted, inputs, outputs)
+            loop.load(snapshots[-1].tobytes())
+        elif restarts[t]:
             loop = _wired_loop(runtime, bundles["device.n3b"], given, now, acted, inputs, outputs, loop.kept())
             loop.restore(learnt)
             loop.restore_days(days[-1].tobytes())
@@ -261,19 +280,50 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
             loop.missed(int(skipped[t]))
         for k, handle in enumerate(handles):
             if given["presses"][t, k]:
-                loop.press(handle)
+                give[kinds[k]](handle, 0 if values is None else int(values[t, k]))
+        for k, name in enumerate(outputs):
+            if calls is not None and calls[t, k] & CALL_TAUGHT:
+                loop.taught(name)
+            if calls is not None and calls[t, k] & CALL_REFERENCE:
+                loop.reference(name)
         tick = loop.tick()
         if tick.night is not None and tick.night.health is not None:
-            nights.append(_health_lines(tick.night.health))
-        decisions.append(tick.decisions)
-        nodes.append([np.frombuffer(r.pack(), np.uint8) for r in tick.nodes.values()])
-        readers.append([np.frombuffer(r.pack(), np.uint8) for r in tick.readers.values()])
-        heartbeat.append(tick.heartbeat)
-    n_nodes = len(nodes[0])
-    return {"decisions": np.array(decisions), "acted": np.array(acted), "nodes": np.array(nodes),
-            "readers": np.array(readers), "heartbeat": slots(heartbeat),
+            out["nights"].append(_health_lines(tick.night.health))
+        out["decisions"].append(tick.decisions)
+        out["nodes"].append([np.frombuffer(r.pack(), np.uint8) for r in tick.nodes.values()])
+        out["readers"].append([np.frombuffer(r.pack(), np.uint8) for r in tick.readers.values()])
+        out["heartbeat"].append(tick.heartbeat)
+        out["taken"].append(_taken(tick, feedback, outputs))
+        out["acting"].append([np.frombuffer(_ACTING.pack(a.value, a.phase, a.gate_open, a.usable), np.uint8)
+                              if (a := tick.acting.get(name)) else np.zeros(_ACTING.size, np.uint8)
+                              for name in outputs])
+    n_nodes, nights = len(out["nodes"][0]), out["nights"]
+    rows = lambda saves: np.array(saves, np.uint8).reshape(len(saves), -1 if saves else 0)   # noqa: E731
+    return {"decisions": np.array(out["decisions"]), "acted": np.array(acted, np.int64),
+            "nodes": np.array(out["nodes"]), "readers": np.array(out["readers"]), "heartbeat": slots(out["heartbeat"]),
             "nights": np.array(nights, np.int64).reshape(len(nights), n_nodes, HEALTH_FIELDS),
-            "days": np.array(days, np.uint8).reshape(len(days), -1 if days else 0)}
+            "days": rows(days), "saved": rows(saved), "snapshots": rows(snapshots),
+            "taken": np.array(out["taken"]), "acting": np.array(out["acting"])}
+
+
+def run_device(bundles, given, settings, runtime=RUNTIME):
+    """readings: (ticks, inputs) int32, each input's reading; presses: (ticks, feedback sources), 1 when the source is
+    pressed before that tick. device_time also gives, before each tick and in this order: saves (1: the readers' bytes
+    and the days are saved), restarts (1: the device opens again on the kept bytes it left and takes the last saved back), skipped (the ticks
+    skipped). Outputs per tick: each output's decision and what was acted on (255: nothing), each node's and reader's
+    packed report, the heartbeat's slot; per night with health, its report on each node; per save, the days (16k)."""
+    return _run_loop(bundles, given, runtime, NO_SENDER)
+
+
+def run_device_act(bundles, given, settings, runtime=RUNTIME):
+    """device_time's run on a device with outputs that act (arithmetic.md, 16h, 16i and 16l). Per feedback source,
+    presses say a call was made before the tick, of the source's kind: a press, a target or a side, its value in
+    `values`; per output, calls: CALL_TAUGHT, CALL_REFERENCE (bits), after the sources'. A restart is RESTART_OWN (as
+    device_time's) or RESTART_COPY: another unit, its kept bytes never its own, takes the last snapshot. Outputs, beside
+    device_time's: what each output was acted on with (an int32: a decision, or a value; NOT_ACTED), what the tick
+    took (8 bit fields: presses, learnt, resets, forgets, targets, sides, taught, referenced), each output's acting
+    report (zeros for one that decides), and per save the saved bytes and the snapshot."""
+    return _run_loop(bundles, given, runtime, NOT_ACTED)
 
 
 # --- writing and checking ----------------------------------------------------------------------------------------
@@ -294,7 +344,11 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
                      "nights": "<i4"}),
          "device_time": (run_device, {"readings": "<i4", "presses": "u1", "saves": "u1", "restarts": "u1",
                                       "skipped": "<u4"},
-                         {"decisions": "u1", "acted": "u1", "readers": "u1", "nights": "<i4", "days": "u1"})}
+                         {"decisions": "u1", "acted": "u1", "readers": "u1", "nights": "<i4", "days": "u1"}),
+         "device_act": (run_device_act, {"readings": "<i4", "presses": "u1", "values": "<i4", "calls": "u1",
+                                         "saves": "u1", "restarts": "u1"},
+                        {"decisions": "u1", "acted": "<i4", "taken": "<u2", "acting": "u1", "readers": "u1",
+                         "nights": "<i4", "saved": "u1", "snapshots": "u1", "days": "u1"})}
 
 
 def _as_bytes(array, dtype):

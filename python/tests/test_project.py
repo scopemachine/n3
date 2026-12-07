@@ -266,3 +266,21 @@ def test_the_demo_built_from_its_files_equals_the_demo_built_by_hand():
         by_hand[output] = reader_bundle(build.reader_parts(deployment, output, parts, ids[output], step=0))
     assert device.bundles() == by_hand
     assert device.health.inputs == {ids[n.name]: n.input for n in deployment.nodes}
+
+
+def test_a_project_with_an_output_that_acts_builds_its_reader_from_what_it_states():
+    """tools/demo/act.toml: steer acts (decision 65) on the quicker views its reader type hears, night-light decides;
+    the device bundle carries each source's kind."""
+    from n3.bundle import read_device_bundle
+    recordings = {"light-left": recording(1), "light-right": recording(2)}
+    (device,) = build_project(DEMO / "act.toml", recordings=recordings, day_ticks=600)
+    deployment = load(DEMO / "act.toml")
+    ids = assign_ids(deployment)
+    steer = next(p.parts for p in device.readers if p.name == "steer")
+    quick = [p.parts for p in device.nodes if p.name.endswith("-quick")]
+    built = build.reader_parts(deployment, "steer", quick, ids["steer"], step=0)
+    assert reader_bundle(steer) == reader_bundle(built) and steer.act is not None
+    assert steer.receiver.weights.shape[1] == 1 and not steer.receiver.weights.any()
+    bundle = read_device_bundle(device.device_bundle())
+    assert bundle.outputs == ("steer", "night-light")
+    assert [kind for *_, kind in bundle.feedback] == ["target", "side", "press"]

@@ -146,7 +146,7 @@ checked". The ones that matter when touching a runtime:
 | `make -C runtime test` (also with sanitizers) | Any vector the C gets wrong; out-of-bounds, overflow, misaligned access |
 | `make -C runtime test-limits` | A vector that changes with a device's limits (it must not) |
 | `pytest python/tests` | The vectors through the Python binding; struct layouts and constants against gcc |
-| `cargo test` in `rust/`, also with `N3_LIMITS` | The vectors through the Rust binding (the plug-in sets, `device_v1` replayed tick by tick); layouts against the C compiler |
+| `cargo test` in `rust/`, also with `N3_LIMITS` | The vectors through the Rust binding (the plug-in sets; `device_v1`, `device_label_v1` and `device_act_v1` replayed tick by tick); layouts against the C compiler |
 | Board conformance (`N3_APP=conformance`, `rust/apps/microbit`) | The same vectors on the board's compiler and CPU |
 | Fuzzing and misuse tests (`test_robust.c`, `make -C runtime fuzz`) | Damaged bundles, forged fronts, damaged kept bytes, hostile messages, refused with nothing changed |
 
@@ -158,7 +158,7 @@ checked". The ones that matter when touching a runtime:
    `test_binding.py` and `n3-sys`'s layout probes do.
 3. Give a public face that mirrors `n3.runtime`'s names and reads like the language. Open from bundle bytes alone,
    and keep the bundle alive while what opened from it lives.
-4. Run the vectors through it: at least the plug-in sets and `device_v1`.
+4. Run the vectors through it: at least the plug-in sets, `device_v1` and `device_act_v1`.
 
 **A board:**
 1. Compile the runtime with the project's limits header. A firmware that cannot be rebuilt when its bundle grows needs

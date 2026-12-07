@@ -42,6 +42,7 @@ A reader skips tags it does not know. A tag appears at most once.
 | 14 | LEARNING |
 | 15 | SAMPLER |
 | 16 | DEVICE |
+| 17 | ACT |
 | 32-44 | PART 0 to 12 |
 
 Inside a payload, arrays of int32 or int16 start at an offset that is a multiple of 4 or 2 from the start of the
@@ -217,18 +218,20 @@ section, the reader's own settings and its task for the resolver role (`arithmet
 
 ## 15. LEARNING (tag 14) *(experimental)*
 
-In a reader bundle, it makes the readout learn from corrections. The readout starts from the RECEIVER section's.
+In a reader bundle, it makes the readout learn from corrections, or makes the reader act. The readout starts from
+the RECEIVER section's.
 
 | Size | Field |
 | --- | --- |
-| 1 | rebase shift r, 0-16: each feature standardised by its running statistics over about 2^r ticks; 0 = not rebased |
-| 1 | kind: 0 = corrections, a step on each mistake (`arithmetic.md`, 16e); 1 = natural, a refit from kept statistics (16f) |
-| 2 | step (uint16): for corrections 1-256, the share of its error a correction removes, in 1/256; for natural 0 |
-| 2 | confirm step (uint16): for corrections 0-256, the share of its error a confirmation removes, in 1/256; for natural 0 |
+| 1 | rebase shift r, 0-16: each feature standardised by its running statistics over about 2^r ticks; 0 = not rebased; for acts 1-16, the gate's window |
+| 1 | kind: 0 = corrections, a step on each mistake (`arithmetic.md`, 16e); 1 = natural, a refit from kept statistics (16f); 2 = acts, an output that acts (16l) |
+| 2 | step (uint16): for corrections 1-256, the share of its error a correction removes, in 1/256; for acts 1-256, the share a target removes; for natural 0 |
+| 2 | confirm step (uint16): for corrections 0-256, the share of its error a confirmation removes, in 1/256; otherwise 0 |
 | 2 | reserved = 0 |
 
-A bundle with a shift above 16, a kind above 1, a step or confirm step outside its kind's range, reserved bytes not 0,
-or a natural reader of more than 128 features is refused.
+A bundle with a shift above 16, a kind above 2, a step or confirm step outside its kind's range, reserved bytes not 0,
+or a natural reader of more than 128 features is refused; so is a reader that acts with a shift of 0, without an ACT
+section, with other than one class or with more than 256 features, and an ACT section in any other bundle.
 
 ## 16. SAMPLER (tag 15)
 
@@ -266,15 +269,32 @@ feedback by them.
 | 4 × P | per part, in ascending sender id: kind (1 node, 2 reader), sender id, its input's index (a node) or its output's (a reader), reserved = 0 |
 | 32 × I | the inputs' names |
 | 32 × O | the outputs' names, each output decided by exactly one reader |
-| 36 × F | per feedback source: its name (32), the index of the output it corrects (1), what a press names (1: 0 for "wrong", c + 1 for the output's class c), reserved = 0 (2) |
+| 36 × F | per feedback source: its name (32), the index of the output it corrects (1), what a press names (1: 0 for "wrong", c + 1 for the output's class c; 0 for a target or a side), its kind (1: 0 a press, 1 a target, 2 a side), reserved = 0 (1) |
 
 Refused: counts out of range; a part whose kind, input or output index is out of range; sender ids not ascending, or
 equal to the device id; a name empty, longer than 31 bytes or not padded with zeros; two inputs, outputs or feedback
 sources with one name; an output decided by no reader or by two; a source that names a class its output's reader does
-not have, or says "wrong" to an output of more than two classes; a PART section missing, or one that is not a valid
-bundle of its kind; a node without a SAMPLER section.
+not have, or says "wrong" to an output of more than two classes; a source's kind above 2; a press on an output whose
+reader acts, a target or a side on one whose reader decides, a side on one whose ACT section has no side step, a target
+or a side that names a class; a PART section missing, or one that is not a valid bundle of its kind; a node without a
+SAMPLER section.
 
-## 18. Not yet in the format
+## 18. ACT (tag 17) *(experimental)*
+
+In the bundle of a reader that acts (LEARNING kind 2): the value it gives (`arithmetic.md`, 16l; decision 65).
+
+| Size | Field |
+| --- | --- |
+| 4 | low: the least value (int32) |
+| 4 | high: the largest value (int32) |
+| 4 | safe: the value it gives when it hears nothing usable, and before it is taught (int32) |
+| 4 | slew: the most the value moves in a tick (uint32); 0 = no limit |
+| 4 | side step: how far a side moves the value on its recent inputs (uint32); 0 = no side source |
+
+Refused: low not below high, or either beyond ±32,767; safe outside low to high; a slew or a side step above high −
+low.
+
+## 19. Not yet in the format
 
 The calibration to publish, liveness and link configuration (a receiver passes them in code for now),
 a sampler for frames (`docs/architecture.md`, 14.4), provenance records.

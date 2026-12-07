@@ -33,9 +33,12 @@ read it.
    familiar behaviour be taught again, both on the device for the firmware to call (decision 55): a reset that keeps
    the past at a day's weight (decisions 45 and 52, `n3_device_reset`) and a forget back to the bundle's readout
    (`n3_device_forget`).
-   After light-habit, outputs that act (decisions 39 and 40): a value every tick, corrections taken at once, a source
-   that gives only a side, no rebasing by its own codes except behind a gate that opens only while every sensor's
-   codes have moved together.
+   Outputs that act (decisions 39, 40 and 65; `NEXT.md`, stage 1): specified in `arithmetic.md` 16l (7 Dec 2026, a
+   draft for the owner's review): a value every tick within a range, a safe value and a slew; taught by a
+   demonstration on the device and ended by `taught`; targets taken at once and kept as rows, sides along a trace;
+   rebased only behind the gate; no night, mutes taken up by a refit; a copy (16i) given to other units of the same
+   bundle, its gate re-referenced over its first day. Still to come: the copy's host side, `act_v1` vectors, the C
+   runtime and the binding, then `route` and `reroute` on n³'s runtime.
 4. **Relations, re-expressed** (5.3, 8.2, 12.5): one primitive for every relation; peer deviation (identity) and
    cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector

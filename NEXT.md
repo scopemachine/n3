@@ -42,19 +42,32 @@ The largest gap, where the evidence is strongest: decisions 39 and 40 stand on l
 driver's 8.7), and the runtime has no output that acts (an output gets a `uint8_t` decision). Acting is also where
 "adaptive" becomes "intelligent".
 
-1. **Spec.** An output kind that acts in `deployment.md`: a range, a value every tick, a slew limit, a safe value.
-   In `arithmetic.md`: the step at once in integers (decision 39), a source that gives only the side of a mistake
-   (a device call such as `n3_device_side`), the gate (decision 40), and what an acting output does when health mutes
-   its sensors (hold, the safe value, or go on with what is still heard). The output callback takes an `int32_t`.
-2. **Vectors** (`act_v1`), then C, through the binding.
-3. **`route` and `reroute` again, on n³'s own runtime** through `DeviceLoop` instead of the lab's model of it: the
+1. **Spec**: drafted 7 Dec 2026, for the owner's review (decision 65; `arithmetic.md` 16l, `deployment.md`,
+   `bundle.md` 18). The results it waited on are in: `clone` (one day of a person driving is enough, teaching from
+   nothing is not yet, a copy drives once its gate measures against its own first day), `ungated` (the gate is
+   insurance: 1 runaway in 6 without it) and `nights` (with the gate none in 36, so no nightly refit and no carry).
+   The owner's calls: a device call (`taught`) ends the demonstration, and an output that hears nothing goes to its
+   safe value. What the integers change from the lab, which step 3 re-measures: the gate's statistics are a leaky
+   mean and square over 2^r ticks in place of a lap's window, and the step, trace and ridge are integer forms.
+2. **A copy, through the host** (the owner's aim from 6 Dec 2026: what one device learnt, used by many made like it,
+   for mass production; `clone` tested it). The rule is in the spec (`arithmetic.md` 16i, "A copy"): the saved bytes
+   and the kept bytes, checked against the bundle, taken back on any device of that bundle and firmware build, then a
+   reference day for each output that acts. Still to build: a host side that saves a taught device's pair, checks it
+   against its bundle (fingerprint, lengths, the firmware's limits) and gives it to the next units (in `n3` and the
+   Rust binding), and a firmware gesture or command to take one in. Measured only for an output that acts, copied at
+   the end of teaching onto one unit; for outputs that decide (light-habit, the micro:bit), for a copy taken later in
+   a life (carrying the first unit's own corrections), and for a copy of a copy, not yet: step 4 adds the first and
+   the second to its runs.
+3. **Vectors** (`act_v1`), then C, through the binding: the device calls `n3_device_target`, `n3_device_side`,
+   `n3_device_taught` and `n3_device_reference`, and the output callback takes an `int32_t`; and a copy: one device
+   taught, its pair saved and taken back by a second, the second's reference day.
+4. **`route` and `reroute` again, on n³'s own runtime** through `DeviceLoop` instead of the lab's model of it: the
    05 evidence moved onto the product, and the integer step's stability over long lives measured with the real rule
-   (architecture 11).
-4. **Before a robot acts in the world**: learning at once behind the gate (decision 40), with no nightly refit for an
-   acting output and no carry at night: in serial-experiments `nights` (7 Dec 2026) no life ran away in 36 with the
-   gate, so the night had nothing to stop, and carry made dim days worse; the drift stays a named risk the gate
-   covers (1 in 6 without it, `ungated`). Still a job first: self-motion (the output as an input to health's
-   relations).
+   (architecture 11). Also measured here: the leaky gate against the lab's window, a demonstration without the
+   lab demonstrator's dither (a person driving may waver less), and a copy through the host onto other units,
+   including one taken after days of corrections.
+5. **Before a robot acts in the world**: self-motion (the output as an input to health's relations). Teaching from
+   nothing stays open (`clone` bar 1).
 
 Stability at a border belongs here too: the board's flicker is the decision's form of an actuator's chatter, and a
 dead band on a node's code (hysteresis in its quantiser) is a candidate rule for both.
@@ -133,6 +146,6 @@ nodes for sudden stress.
 
 ## Order
 
-Stage 1 now: the acting output's spec, `act_v1`, C, then `route` and `reroute` on n³'s runtime, while light-habit keeps
+Stage 1 now: the acting output's spec (drafted, for review), `act_v1`, C, then `route` and `reroute` on n³'s runtime, while light-habit keeps
 recording real days. Then the one-board robot (stage 3 needs the owner's approval). What is being done across the
 repositories, and what waits, is on the research board (`../board.md`); this file keeps n³'s stages.

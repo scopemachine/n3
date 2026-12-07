@@ -534,3 +534,29 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     confirming presses keep a taught way of holding from flipping near its edges, and at what step (`NEXT.md` in
     `microbit-v2`). Open: a series only if the board shows the problem and no step can be chosen from it; a natural
     reader's confirmation. Refines 63.
+65. **An output that acts is taught by a demonstration on the device, then learns at once behind the gate, with no
+    night** (7 Dec 2026; the owner's calls: a device call ends the demonstration, and an output that hears nothing
+    goes to its safe value; `NEXT.md`, stage 1). An output may act: a whole value every tick within a range the
+    project states, with a safe value and, if stated, a slew limit (`arithmetic.md` 16l). It starts **teaching**: a
+    person drives, the firmware hands the device a target each tick, the device acts it and keeps the tick as a row of
+    statistics; a device call ends the teaching, the readout is refitted from the rows (a ridge on the target) and the
+    gate's reference is taken from the codes the teaching saw. Then it **acts** its readout: a person's target is taken
+    at once (39's normalised step) and kept as a row, and a side source moves the output on its recent inputs the
+    other way (39). It has no nightly refit and no carry at night; a mute or an unmute (34, 38) is taken up by a refit
+    from the rows on what is heard, keeping what was learnt at once. It is rebased only behind the gate (40). A copy of
+    a taught device's bytes may be given to another unit of the same bundle, whose gate then takes its reference again
+    over its first day there. When nothing it hears is usable, it goes to its safe value. Why: put together for the
+    first time, this design drove 71 to 97 % fewer worse events than a fixed driver in every seed, at no cost in calm;
+    one day of demonstration was within three (bar 3); taught from nothing by corrections or a held wheel it was not
+    (bar 1, four arms), so a demonstration made on the device is the start, and none made on the host before it runs
+    (55's line: the owner, 6 Dec 2026); a copy whose gate measured against its own first day drove within a unit taught
+    itself, while a copy carrying its teacher's reference took the other unit for a moved world and rebased on most
+    calm ticks (bars 4 and 5; `clone`, server, 6 seeds). The gate is insurance: without it five seeds drove as well and
+    one ran away for days (`ungated`, local, 6 seeds). With it no life ran away in 36, so a nightly refit had nothing
+    to stop and bought nothing, and carry at night made dim days dearer (`nights`, server, 12 seeds: bar 7 null, bar 8
+    failed). **What the integers change, and step 3 re-measures** (`route` and `reroute` on n³'s runtime): the gate's
+    running statistics are a leaky mean and deviation over about 2^r ticks in place of the lab's window of a lap's
+    codes, which a device cannot hold; the step, the trace and the ridge are integer forms of the lab's; and the lab's
+    demonstrator wavered on purpose (its dither), which a person driving may not. **Open**: teaching from nothing, a
+    reset or forget for an output that acts, the mute within the day (41), and self-motion (the output as an input to
+    health's relations). Refines 26, 36, 39, 40 and 55.

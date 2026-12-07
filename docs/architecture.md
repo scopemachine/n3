@@ -281,8 +281,11 @@ differently:
 | when | on change | every tick |
 | closes a loop? | no: deciding does not change what is sensed | yes: acting changes what its own nodes sense next |
 | rebasing | yes, by the day's moments: a dim day costs a reader 19 points without it in rendered pictures (`transfer`) | only behind a gate, open while every camera's codes have moved together from youth's, mapped back to youth's scale: dim's cost -82 %, nothing lost elsewhere (`reroute`). Always on, it takes its own errors for the world's: +6 to +11 worse events a lap in calm (`route`; decision 40) |
-| a correction | on its mistakes, kept as statistics, the readout refitted from them at once and each night (natural, decisions 36 and 44) | a step at once (decision 39) |
+| its first readout | empty, taught by presses | a demonstration on the device: a person drives, every tick a row, then a refit; one day is enough, taught from nothing is not yet (`clone`; decision 65) |
+| a correction | on its mistakes, kept as statistics, the readout refitted from them at once and each night (natural, decisions 36 and 44) | a target, taken at once by a step and kept as a row (decisions 39 and 65) |
+| the night | refits from the statistics | none: the gate keeps learning at once safe, the night bought nothing and carry cost on dim days (`nights`; decision 65); mutes are taken up at once |
 | a reset | the class's past kept as a day of presses, every moment weighing one after it: a changed habit +29.1, the rest +0.6 (`reteach`; decision 45) | none yet: it learns at once |
+| a copy on another unit | its bytes | its bytes, its gate taking its reference again over its first day there (`clone`; decision 65) |
 | feedback without a person | not yet shown | the side it erred on, from its own sensors (-57 % and -74 % worse events, `route`, `reroute`); beside a person's corrections it adds nothing; "worse" alone teaches nothing |
 
 **Figure 3. The reader's two speeds.** Codes reach the reading through rebasing: always for an output that decides,
@@ -341,22 +344,30 @@ flowchart LR
 - **Outputs that act** learn at once and take sides as feedback (decision 39): 1.4 worse events a lap from 25
   corrections at once, against 6.5 from 137 refitted at night and 2.8 with the right turn at every moment refitted at
   night (`route`); on new seeds -85 % against no feedback, every seed, and the side alone -74 %, adding nothing beside
-  corrections (`reroute`). A reader that learns at once takes a mute up by itself.
+  corrections (`reroute`). It takes a mute up by a refit from its rows on what is heard, keeping what it learnt
+  at once (decision 65).
 - **The gate** (decision 40): an output that acts is rebased only while every camera's codes over the last lap sit
   more than 0.6 youth deviations from youth's (a probe found dim at 0.97 to 1.41, every other day at most 0.37). It cut
   dim's cost 82 % in every seed, cost nothing in calm or on faults, and opened on no tick of any other day; its only
   cost is its lag, the lap after a dim while its window still holds dim (`reroute`).
 - **The whole robot**: the take-up, a mute within the day, corrections at once and the side: 0.6 worse events a lap
-  against the fixed driver's 8.7, every seed (`reroute`).
+  against the fixed driver's 8.7, every seed (`reroute`); with the gate as well, 71 to 97 % fewer than fixed in every
+  seed, nothing lost in calm (`clone`).
+- **No night for outputs that act** (decision 65): learning at once drifted in 6 of 34 lives before the gate
+  (`reroute`), 1 in 6 without it (`ungated`), and in none of 36 with it (`nights`); a nightly refit had nothing to stop
+  and bought nothing, and keeping on top of it what was learnt at once made dim days dearer. The gate, not the night,
+  keeps learning at once safe. Its price: about 0.07 worse events a lap in calm (`ungated`).
+- **The first readout and its copies** (decision 65): one day of a person driving teaches as well as three; corrections
+  or a held wheel from nothing do not yet, losing on dim days where a readout taught on little meets a rebased light. A
+  taught unit's bytes drive another unit of the same bundle as well as its own teaching, once its gate measures
+  against its own first day; a copy carrying its teacher's reference takes the unit's difference for a moved world, and
+  a copy that never adapts keeps a standing offset (`clone`).
 
 ### 6.3 Open
 
-- **Fast learning that drifts.** Learning at once can move a controller where calm days never test it: in 6 of 34
-  lives a controller that learnt only at once turned at its limit when dim came back, never the first time; none of
-  7 that also refitted from its statistics each night did, and theirs were the only known changes that got clearly
-  cheaper the second time. The price: the night undid some of the day's fixes on faults and needed more corrections
-  (`reroute`). Whether the night's consolidation is what keeps fast learning safe, as the biology suggests, needs a
-  world where a known change comes back often.
+- **Teaching from nothing.** A driver taught only by corrections or a held wheel loses on dim days; without the gate
+  it handles them far better on most seeds and runs away on the others (`clone`, `ungated`). What would let an
+  output that acts start empty is open.
 - **The best robot with no person**: the side alone (1.75 a lap) and the gate alone (2.76, no feedback at all) were
   never combined with each other or with the quick hand.
 - **Where the reader sits**: one reader of every code leads in calm, each device reading its own and the devices
@@ -616,7 +627,6 @@ joins it.
 | Question | Unblocks | Decided by |
 | --- | --- | --- |
 | Does it hold on real streams? | everything: all evidence before the board is synthetic or rendered | light-habit's recordings and presses as a recorded result; `long-life`'s real tail |
-| Is fast learning kept safe by the night's consolidation, and at what price? | outputs that act on a long life | a job where a known change comes back often |
 | A code that takes up what its first day never showed, without breaking its readers | the one place representation learning is needed; new nodes for new things | a job on the box: a code that grows units for what it cannot explain, read by a controller |
 | Growth for coverage, spare nodes for sudden stress, where the reader sits | the multi-sensor device | `long-life` |
 | The cost of health on a device's tick, within the day and at night | health on the board | measured with health on the board |

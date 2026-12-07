@@ -480,7 +480,7 @@ scaled up and saturated), for a reader of either kind; a natural reader's statis
 (16f). The rebase means and the last decision are untouched. A reset keeps what was taught at a day's weight (the
 studied default, `reteach`), a forget keeps nothing; a device may offer both.
 
-**Not yet:** keeping what was learnt across a reboot (in flash), and refusing a burst of presses.
+**Not yet:** refusing a burst of presses.
 
 ## 16f. Natural: the readout refitted from kept statistics *(experimental)*
 
@@ -650,8 +650,10 @@ wear's warning (decision 37), relevance and the classes redundant and unrelated.
 ## 16h. The device loop *(experimental)*
 
 What a device does with its device bundle (`bundle.md`, 17), so that a firmware only wires: a **reading** per input
-(a whole number), an **action** per output (its decision, on a change), a **press** per feedback source ("the last
-decision was wrong"). The device keeps its tick counter t, from 0, and per output the decision last acted on.
+(a whole number), an **action** per output (its decision, on a change; for an output that acts, its value every
+tick), and per feedback source a **press** ("the last decision was wrong", or names a class), a **target** ("the value
+should be this now") or a **side** ("it erred high", "it erred low"), as the DEVICE section says. The device keeps its
+tick counter t, from 0, and per output the decision last acted on.
 
 **Sampling.** A node's input byte is its SAMPLER table's entry for the reading, the reading first clamped to the
 table's range: `table[min(max(reading, low), low + n − 1) − low]`.
@@ -667,15 +669,21 @@ table's range: `table[min(max(reading, low), low + n − 1) − low]`.
    asks for which is the firmware's. The tick's report says, per feedback source, which presses were taken and which
    changed the readout (a mistake, or a confirmation with a confirm step, 16e), and which forgets and resets were
    taken.
+   **Targets and sides** likewise, per source in the same order, to an output that acts (16l): the last target given
+   since the last tick, and the last side. Then, per output that acts, a pending **taught** (it ends the teaching)
+   and a pending **reference day** (a copy's gate takes its reference again), each refused with nothing changed when
+   16l refuses it. A forget or a reset for an output that acts is refused when it is called.
 2. **The night,** when the tick's now says it is due (16j), so a night that skipped ticks passed over runs at the
    next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
-   those senders, then every natural reader's nightly refit (16f).
+   those senders (a reader that acts takes a change up at once, 16l), then every natural reader's nightly refit
+   (16f).
 3. **The parts,** as 16c: the Rhythm Machine's tick; every input read once; every node, in ascending sender id, on its
    sampled reading; health observes each node's code (16g); every reader on what the device sent the tick before
    (other than itself) and what its nodes sent this tick; the transmissions; the heartbeat when one is due.
-4. **The actions.** Each output whose reader decided (not 255) and whose decision differs from the one last acted on
-   is acted on, in the DEVICE section's order.
-5. t advances by one. Skipped ticks advance it as 16d says; presses wait for the next tick.
+4. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
+   differs from the one last acted on is acted on; each output that acts is acted on with its value, every tick.
+   The action gets an `int32`: a class or a value.
+5. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick.
 
 A refused node or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
 rest of the tick to run.
@@ -693,6 +701,7 @@ so a reboot does not undo the presses (decision 55). The bytes, little-endian:
 | 2 | 0 |
 | 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
 | per reader, in the device's order | W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0) |
+| per reader that acts, in its place instead | the phase (0 teaching, 1 acting), whether the reference is set, whether a reference day runs (1 byte each, then 1 byte 0), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l) |
 
 A device takes bytes back only when every field matches it: the magic, the version, its readers, the fingerprint of
 the bundle it was opened from and the length these give; otherwise it refuses them and nothing changes, so a firmware
@@ -709,6 +718,15 @@ statistics empty. (A fold keeps |s| ≤ 511 n and |G| ≤ 511^2 n; a reset's rou
 reset beyond them and divides what came before by m ≥ 2 (with m = 1 it changes nothing), so the margin of two rows
 holds for any number of resets.) The device
 says which readers' statistics it took back (decision 61).
+
+**A copy** (decision 65) is what one device learnt, given to another device opened from the same bundle: a unit made
+like it, as on a production line or a second robot of the same make. It is the pair a restart keeps, the bytes above
+and the kept bytes, saved on the taught device; the host keeps them as they are, beside the bundle they belong to,
+and any number of devices take them back as after a restart. Both are checked against the bundle, never the board,
+so nothing in them names a unit. The kept bytes are laid out by the firmware's limits (decision 62), so a copy moves
+only between firmwares compiled with the same limits header. On each new unit the firmware then starts a reference
+day for every output that acts (16l), so that its gate measures against that unit and not the one it was taught on.
+A copy goes on learning as any device does: what was taught travels, and each unit adapts to its own body.
 
 ## 16j. The device's time
 
@@ -788,6 +806,149 @@ tick yet) is kept as it is: its night runs at the next tick, as 16j says. When t
 night (the tick's report says one ran, 16h), and every so often between, which bounds
 how far a restart moves the night.
 
+## 16l. A reader that acts *(experimental)*
+
+A reader whose LEARNING section names the kind **acts** (`bundle.md`, 15) drives an output that acts (decision 65):
+its action changes what its own nodes sense next, as a robot's steering does. It gives a whole value every tick
+within its ACT section's range (`bundle.md`, 18), starts by being taught (a person drives), and then acts its
+readout, learning at once from targets and sides, rebased only behind the gate (decision 40). Its RECEIVER has one
+class and an empty readout; who it hears, its mutes, the known readers and who acts are 16b's. It reads at most 256
+features.
+
+```
+V = 2^8          the readout's fraction: a value in 1/256 of the output's unit
+W_MAX = 2^24;  B_MAX = 2^40;  X_BIAS = 64 (16e's)
+P_A = 1049       the ridge: 0.001 × 64^2 × 2^8 (α = 0.001 of one standard deviation squared, in A's units)
+N_A = 2^24       the rows it keeps at most, and the ticks a reference sums at most
+BAR = 154        the gate: 0.6 of the reference's deviation, in 1/256
+S_MIN = 4 × 256  the least deviation divided by (16e's D_MIN)
+TRACE = 230      the side's trace keeps 230/256 of itself a tick
+```
+
+**State**, besides 16b's: the **phase**, teaching or acting, and whether a reference day runs; the readout W[j]
+(int32) and B (int64), and W°[j], B°, the readout as last refitted (what was learnt at once since is W − W°); the
+**rows** (the device's kept bytes, as natural's statistics, 16f): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
+and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] for i ≤ l, and c[i] = Σ u[i] × t
+(int64); the **gate**: per feature a running mean m[j] (int32) and square v[j] (int64), the ticks since they started,
+and whether it is open; the **reference**, per feature a mean M[j] and deviation S[j] (int32), and whether it is set;
+a reference's sums, per feature Σ f and Σ f² (int64), and their ticks; the **trace** τ[j] (int32); the last tick's
+input x and whether it was usable; the last target given; the value last acted, a.
+
+**A usable tick** is one with a qualifying kept message (16b's step 3; with none, 16b's decision is 255): a tick on
+which every group it hears is muted or expired is not. On a tick that is not, nothing below updates, and the reader
+acts its safe value (below).
+
+**Its input**, each usable tick, from the features f of section 7 (z units, |f| ≤ 511), with F = f × 256:
+
+```
+running:     first tick: m[j] = F;  v[j] = 0
+             m[j] = m[j] + ((F − m[j]) >> r)
+             v[j] = v[j] + (((F − m[j])² − v[j]) >> r)                    (int64; with the new m)
+closed:      x[j] = f[j]
+open:        x[j] = clamp(rdiv(M[j] + div((F − m[j]) × S[j], max(isqrt(v[j]), S_MIN)), 256), −511, 511)
+```
+
+`>>` is the arithmetic shift (16e's), isqrt the integer square root (13), r the LEARNING section's shift. Open, each
+feature is standardised by its running statistics and put back on the reference's scale, which the readout was taught
+on (decision 40). Every product is below 2^37.
+
+**The gate** is looked at every G = 2^max(r − 3, 0) ticks once the running statistics have run 2^r ticks, while the
+reference is set and no reference day runs; otherwise it is closed. Looked at, with `shift[j] = div(|m[j] − M[j]| ×
+256, max(S[j], S_MIN))`, it is open when every **input** the reader hears (its groups' inputs, as the device's parts
+table gives them; a sender not on the device is an input of its own) has `Σ shift[j] > BAR × K` over its K features:
+every sensor's codes have moved together from the reference by more than 0.6 of its deviation (a dimmed world moves
+them all; a broken sensor moves one; the output's own errors move none much).
+
+**The value**, each tick, after its input:
+
+```
+y      = B + Σ over j of W[j] × x[j]                                       (int64, |y| < 2^40 + 2^41)
+asked  = teaching:       the last target given (the safe value before any)
+         acting, usable: clamp(rdiv(y, V), low, high)
+         acting, not usable: the safe value
+a      = clamp(asked, a − slew, a + slew) when slew > 0, else asked        (a starts at the safe value)
+```
+
+So a reader that hears nothing usable moves to its safe value within its slew (decision 65), and the output's
+callback gets a, an `int32`, every tick.
+
+**The trace**, each usable tick while acting, after the value: `τ[j] = rdiv(τ[j] × TRACE, 256) + x[j]`, so |τ| <
+2^13. It starts at 0 when acting starts.
+
+**A target** t (a whole number within the range) says "the value should be t now". It is for the input of the value
+last acted: the last tick's x, as a press is for the last decision. If that tick was usable, the row is kept
+(a reader at N_A rows keeps no more), and while acting the readout takes a step at once (decision 39, 16e's step on
+one output):
+
+```
+n += 1;  s[i] += u[i];  G[i][l] += u[i] × u[l];  c[i] += u[i] × t
+S = Σ over j of x[j]² + X_BIAS²                                            (int64, < 2^27)
+e = t × V − (B + Σ over j of W[j] × x[j])                                 (the last tick's x, |e| < 2^42)
+W[j] = sat(W[j] + rdiv(step × x[j] × e, 256 × S))                          (sat: to ±W_MAX)
+B    = sat(B    + rdiv(step × X_BIAS² × e, 256 × S))                       (sat: to ±B_MAX)
+```
+
+With a step of 256 the moment reads t at once. Every product is below 2^62.
+
+**A side** says which way the output erred: +1 too high, −1 too low (a line sensor's side, a bumper's, decision 39).
+While acting, with the trace up to the last tick, it moves the output on its recent inputs the other way by the ACT
+section's side step σ (in the output's units); while teaching it changes nothing.
+
+```
+S = Σ over j of τ[j]² + X_BIAS²                                            (int64, < 2^35)
+e = −side × σ × V
+W[j] = sat(W[j] + rdiv(τ[j] × e, S));  B = sat(B + rdiv(X_BIAS² × e, S))
+```
+
+**Taught** (a device call, the owner's choice: decision 65) ends the teaching: refused while acting or with no rows
+(n = 0). It refits (below), sets W° and B° to the readout, takes the reference from the sums of the teaching's usable
+ticks (k of them; with none, the reference is not set and the gate stays closed), and starts acting:
+
+```
+M[j] = rdiv(Σ f × 256, k);  S[j] = isqrt(max(rdiv(Σ f² × 2^16, k) − M[j]², 0))
+```
+
+**A reference day** (a device call, while acting) takes the gate's reference again over the device's next day (D
+ticks, 16g), for a copy of a taught device's bytes put to work on another unit of the same bundle (decision 65): the
+gate closes, the sums empty, and for the next D ticks run every usable tick adds to them; then M and S are taken as at
+taught, unless no tick was usable, which leaves the reference as it was. The sums count at most N_A ticks.
+
+**The refit**, at taught and, while acting, whenever the reader's muted set changes (a mute or an unmute, 16g and
+16k, taken up at once). It is 16f's factorisation and solve with one target, from the rows:
+
+```
+A[i][l] = rdiv(G[i][l] × 2^8, n)       i ≤ l; A[l][i] = A[i][l];  A[i][i] += P_A for i ≥ 1 (not the bias)
+b[i]    = rdiv(c[i] × 2^8, n)
+A = L D L^T as 16f's step 3, with P_A in place of P
+z[i] = b[i] − Σ over k < i of rdiv(L[i][k] × z[k], 2^20)
+y[i] = rdiv(z[i] × 2^8, D[i])
+w[i] = y[i] − Σ over k > i of rdiv(L[k][i] × w[k], 2^20)                   i from d − 1 down to 0
+W°[j] = sat(w[j + 1]);  B° = w[0] × X_BIAS
+```
+
+Mutes are taken up as in 16f: a feature of a group whose every sender is muted has A's row and column 0 but for
+A[i][i] = P_A, and b[i] = 0, so its weight comes out 0. While acting, what was learnt at once is kept on what is heard:
+`W[j] = sat(W°[j] + W[j] − W°_before[j])` for every feature heard and `W°[j]` (0) for the others, `B = sat(B° + B −
+B°_before)`; at taught, W = W° and B = B°. Bounds: |u| ≤ 511 and |t| ≤ 2^15, so A's means are below 2^26 and b's
+below 2^32; b^T A^-1 b ≤ 2^8 E[t²] bounds |z[i]| below 2^19 √D[i] < 2^33, and the pivots, at least P_A, bound |L|
+below 256 (in Q20, 2^28). The refit is **refused**, and the readout kept, if D[0] ≤ 0, any later D[j] < P_A / 2, any
+|L| ≥ 2^28, any |z| or |w| ≥ 2^34, or |B°| > B_MAX: within these bounds every product stays below 2^63. Its price is
+natural's: d^3 / 6 multiply-adds (about 500,000 for 144 features).
+
+**No night** (decision 65): a reader that acts takes no refit at night and carries nothing at night; the night
+reaches it only through health's mutes. A **forget** or a **reset** is for outputs that decide: a reader that acts
+refuses them.
+
+**Across restarts** (16i): the rows are kept bytes, as natural's statistics, taken back under 16i's rule with these
+bounds: n ≤ N_A, |s[i]| ≤ 511 n, |G[i][l]| ≤ 511² n, G[i][i] ≥ 0, |c[i]| ≤ 511 × 2^15 n. The phase, the readouts W, B,
+W°, B° and the reference travel in the bytes 16i gives. What a restart drops: the running statistics (the gate is
+closed until they have run 2^r ticks again), the trace, the last tick's input and target, and the sums of a teaching
+or a reference day: a restart while teaching keeps its rows and takes the reference over the teaching ticks after it,
+and a reference day that ran starts again.
+
+**In the report:** the value acted, the phase, whether the gate is open, whether a target and a side were taken, and
+whether a refit ran or was refused.
+
 ## 17. Not yet specified
 
 The compact projected message. Calibration updates at listening nodes and readers. A liveness rule for devices (all of a device's senders
@@ -799,3 +960,6 @@ that has one; until then the night comes D ticks after the last (16j), and a fir
 the place in the day forward with skipped ticks (16k).
 **Sub-rhythms**: nodes that need different tick rates on one device (an audio node at 10 ms beside a camera at
 100 ms) would tick every k device ticks; until then a device's senders share one tick rate.
+**Outputs that act** (16l, decision 65): taught from nothing (by targets and sides alone, with no teaching), a reset or
+a forget, the mute within the day (41), a value given on a period by an output that does not act, and self-motion
+(the output as an input to health's relations).

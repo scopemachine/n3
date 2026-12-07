@@ -37,15 +37,21 @@ the results, in its bundles.
 | `inputs.recording` | text: a path, from the file's folder | readings recorded on this sensor: one whole number within `range` per line; empty lines and lines starting with `#` skipped | what the nodes that read it are fitted on, unless their type says otherwise |
 | `[[outputs]]` | table per output | the decisions the project wants | a reader per output |
 | `outputs.name` | text, required, unique | the name n³ hands the decision to the project under | finding it |
-| `outputs.classes` | list of 2 to 255 texts, required, unique | the decisions it can take | the reader's classes, in this order |
-| `outputs.rebase_s` | number ≥ 0 | about how long a level must last for the reader to take it as the new usual: slower changes are taken away, faster ones read; 0 when the level itself is what the output answers (not rebased) | the reader's rebase shift (`arithmetic.md`, 16e) |
-| `outputs.step` | number, 0 < step ≤ 1 | the share of the error a correction removes, for a reader that learns from corrections alone | the reader's step, round(step × 256) in 1/256, at least 1 (`arithmetic.md`, 16e) |
+| `outputs.classes` | list of 2 to 255 texts, unique; required for an output that decides | the decisions it can take | the reader's classes, in this order |
+| `outputs.acts` | true or false; false when not stated | whether the output acts: its action changes what its own nodes sense next, as a robot's steering does (decision 65) | a reader that acts (`arithmetic.md`, 16l) |
+| `outputs.range` | [low, high], whole numbers within ±32,767, low < high; required for an output that acts | the values it gives, in the output's own unit | the ACT section's range |
+| `outputs.safe` | whole number within `range`; required for an output that acts | the value it gives before it is taught and whenever it hears nothing usable (a turn of 0, motors stopped) | the ACT section's safe value |
+| `outputs.slew_per_s` | number > 0 | the most the value may move in a second; not stated, no limit | the ACT section's slew, ⌊slew_per_s × tick length⌋ a tick, at least 1 |
+| `outputs.rebase_s` | number ≥ 0 | about how long a level must last for the reader to take it as the new usual: slower changes are taken away, faster ones read; 0 when the level itself is what the output answers (not rebased). For an output that acts, more than 0: the gate's window, about how long the world must have moved before the reader rebases (the lab's robot: a lap) | the reader's rebase shift (`arithmetic.md`, 16e and 16l) |
+| `outputs.step` | number, 0 < step ≤ 1 | the share of the error a correction removes, for a reader that learns from corrections alone; for an output that acts, the share a target removes at once (the lab's robot: 0.5) | the reader's step, round(step × 256) in 1/256, at least 1 (`arithmetic.md`, 16e and 16l) |
 | `outputs.confirm_step` | number, 0 ≤ confirm_step ≤ 1; 0 when not stated | the share of the error a press removes when the decision already was the class it names, for a reader that learns from corrections alone; 0: such a press changes nothing | the reader's confirm step, round(confirm_step × 256) in 1/256, at least 1 when not 0 (`arithmetic.md`, 16e); refused on a natural reader (decision 64) |
 | `outputs.reader` | text: `module:Class` | the output's reader type (below, "Reader types"), found from the file's folder; n³'s standard reader when not stated | building its reader |
 | `outputs.reader_args` | table | the arguments the reader type takes, by name | building its reader |
 | `[[feedback]]` | table per source of corrections | what corrects which output | how its reader learns |
 | `feedback.output` | text, required: a stated output | the output it corrects | |
 | `feedback.from` | text, required | the name n³ receives the corrections from the project under (a button) | |
+| `feedback.kind` | `press`, `target` or `side`; `press` when not stated | what the source gives: a press, to an output that decides; a target ("the value should be this now", a person driving or taking the wheel) or a side ("it erred high" or "low", from the device's own sensors, as a line sensor's side), to an output that acts (decision 65) | the DEVICE section's feedback kind (`arithmetic.md`, 16h and 16l) |
+| `feedback.side_step` | number > 0, in the output's unit; required for a side source | how far a side moves the output on its recent inputs (the lab's robot: a twentieth of its range) | the ACT section's side step, rounded, at least 1 |
 | `feedback.class` | text: one of its output's classes | what a press from this source says: "it should be this class now"; not stated, a press says "wrong", which names the other class of an output of two | the correction a press makes (`arithmetic.md`, 16h) |
 | `feedback.per_day` | number > 0 | about how many corrections a day are expected; never a promise | a reset's weight: the past a reset leaves weighs one day of presses (decisions 45 and 52; times `arithmetic.md` 16e and 16f's reset), carried into the generated header by a project's build tool |
 | `health.report` | text | the name n³ hands the health report to the project under | the report (`arithmetic.md`, 16g; its place on the wire not yet specified) |
@@ -64,7 +70,11 @@ the results, in its bundles.
 
 **Refused**, besides a key stated with the wrong type or out of range: a name stated twice among inputs, outputs or
 devices; an output while no input is stated (nothing could serve it); feedback for an output that is not stated, or
-naming a class its output does not have, or with no class for an output of more than two classes; a
+naming a class its output does not have, or with no class for an output of more than two classes; an output that
+acts without `range`, `safe` or a `rebase_s` above 0, or with `classes` or `confirm_step`; `range`, `safe` or
+`slew_per_s` on an output that decides; a press on an output that acts, a target or a side on one that decides; a
+side without `side_step`, two sides for one output, or `class` or `per_day` on a target or a side; an output that acts
+on a device that keeps no bytes for its rows (16l keeps them, decision 65); a
 device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
 none. A node whose front needs a plug-in the runtime does not offer is refused when its bundle is opened
 (`front.md`, 4). A node's name stated twice, or also an output's or a device's; a node on an input that is not
@@ -79,8 +89,9 @@ not read its input's kind and range, a sample outside 0 to 255.
 | Tick length | `board.tick_ms` | as stated; refused when `worst_tick_ms` is larger |
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
-| How an output's reader learns | the `kept_bytes` of the device that decides it | natural when it is more than 0 (`arithmetic.md`, 16f: per class a count and the sum and gram of its rows, `build.natural_bytes`), corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
-| An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`) |
+| How an output's reader learns | `outputs.acts`, the `kept_bytes` of the device that decides it | an output that acts: a reader that acts, its rows in the kept bytes (`arithmetic.md`, 16l: a count and the sums of its rows, their gram and their products with the target), refused when they do not fit; an output that decides: natural when they are more than 0 (16f: per class a count and the sum and gram of its rows, `build.natural_bytes`), corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
+| An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`); for an output that acts, the gate's window |
+| An output that acts | `outputs.range`, `safe`, `slew_per_s`, its side source's `side_step`, the tick length | the ACT section (`bundle.md`, 18): the range and safe value as stated, the slew a tick, the side step rounded (0 without a side source); the reader starts empty and teaching (16l) |
 | A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears and the step a correction takes | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
 | A device's health | `health.commissioning_s`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
 | Ids | the devices, `[[nodes]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its nodes in the order of `[[nodes]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
@@ -181,9 +192,8 @@ each with the part of n³ that uses it:
 
 - the derivation of the representation and learning settings from stated needs (decision 53): front time constants and jitter, the encoding sampler, the corrections step, the rebase time and the heard set; each formula waits on the serial-experiments 03 stage 2 job, and until then the project still states them explicitly;
 - the input kinds a plug-in can serve, and refusing an input that no node type reads (`front.md`, 7);
-- outputs that are values or come on a period, not only classes decided on change, and outputs that act (their
-  action changes what their own nodes sense next): that they act, their range, and feedback sources of a second kind,
-  which say only which way the output erred (decisions 39 and 40);
+- outputs that are values given on a period by an output that does not act (an output that acts gives its value
+  every tick: `outputs.acts`, decision 65);
 - feedback sources of a third kind, a reset: "forget what I taught you about this output" — the reset itself is
   specified in `arithmetic.md` 16e and 16f (decisions 45 and 52), with `feedback.per_day` its weight; what remains
   is naming its source in the file, for the device to call it;

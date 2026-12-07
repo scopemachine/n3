@@ -5,6 +5,8 @@ spec and the code, and how to run things. The README says what n³ is.
 
 ## Read first
 
+0. **`../board.md`**, the research board: what is being done now and what waits, across the repositories; for n³,
+   `NEXT.md` keeps the stages. A session starts there and ends by updating it; a new idea goes to its inbox.
 1. **`README.md`**: what n³ is, its three kinds of part.
 2. **`docs/architecture.md`**: the direction: three layers (perceive, adapt, keep itself), from the units on.
 3. **`docs/decisions.md`**: what was decided and why. Before changing a rule, read the decision the spec names for it.

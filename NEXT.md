@@ -1,7 +1,8 @@
 # NEXT: towards an engine for local adaptive and intelligent systems
 
-The plan across the roadmap, in stages. `docs/ROADMAP.md` keeps what is being done now and what is parked; this file
-says in which order n³ moves from what it is to what it is for. Every stage keeps `AGENTS.md`'s rules: experiments
+The plan across the roadmap, in stages: in which order n³ moves from what it is to what it is for. `docs/ROADMAP.md`
+keeps the v0 architecture's items, what is done and what is parked; the research board (`../board.md`) what is being
+done now across the repositories. Every stage keeps `AGENTS.md`'s rules: experiments
 decide, spec before implementation, tests first, bit for bit.
 
 ## Where n³ stands
@@ -23,77 +24,18 @@ What each word of the aim has to earn:
 
 Until the closed loop and self-motion hold, "adaptive and self-maintaining" is the honest description.
 
-## Stage 0: the current state, said accurately
+## Done: stages 0 and 0.5 (6 Dec 2026)
 
-Small, and mostly with no output changed.
+- **Stage 0, the current state said accurately**: reader and resolver as two concepts (a refactor); heads, canaries
+  and the shadow removed from nodes (decision 58); one design document; the scope of a node's own checks
+  (architecture 5.2-5.3); stale instructions fixed. Left open from it: a covered camera that falls silent is left to
+  liveness, the stuck rule and health, and whether that is enough across devices is a stage 3 question.
+- **Stage 0.5, the device's time**: the Rhythm Machine owns time (decision 59), days kept across restarts (60), natural
+  statistics taken back after a restart (61).
+- **light-habit, when its n³ pin moves**: `reader_from_bundle` in place of `resolver_from_bundle`, no `parts.canaries`,
+  `NO_CLASS` or a report's `cls`, card flags 3 and 4 renamed, `n3_device_press`, and its bundle rebuilt past decision 64.
 
-- **The reader and the resolver, two concepts** (done, a refactor: every vector, the demo and the simulation
-  unchanged bit for bit). The part is a reader everywhere: `n3_reader_t` and `n3_reader_*` in C, `Reader`,
-  `ReaderParts`, `reader_to_bundle` in Python, sender type 5 a reader on the wire. A natural reader's calls on its
-  statistics are `n3_natural_*`. "Resolver" now names only the role (readers of one task settle which of them acts,
-  `arithmetic.md` 16b), its RESOLVER section and the `resolver_v1` set, whose data keys keep their spelling.
-  light-habit's `tools/test_build_node.py` imports `resolver_from_bundle`: rename it to `reader_from_bundle` when its
-  n³ pin moves.
-- **Heads, canaries and the shadow on nodes: removed** (done, the owner's call, decision 58; a change of outputs).
-  Nodes built by the engine carried neither (decision 48); now nothing does. Gone: the HEAD, CANARIES and SHADOW
-  parts of a node bundle, a node's class and confidence, the canary check and rollback, `n3.head` and `n3.maintain`,
-  and the old build path that fitted them. `node_v1`, `node_state_v1` and `resolver_v1` regenerated, the node report
-  and the op codes of the sets changed with them. **Found on the way:** the simulation's covered camera was seen
-  only because its head's class flickered on the dark noise and made it send; on change alone it falls almost
-  silent and its peer alarm and quarantine no longer come; with fewer sends from every camera, their cross-modal
-  alarm on the wrong sound does not fire either. A node's checks see a sensor only when it sends: a sensor that goes
-  quiet is left to liveness, the stuck rule and health. Whether that is enough, or the scenario should change, is
-  open. light-habit, when its n³ pin moves: `tools/test_build_node.py` reads `parts.canaries`, `NO_CLASS` and a
-  report's `cls`, and `tools/night_report.py` names card flags 3 and 4.
-- **One design document** (done). `docs/diagrams.md` removed: it drifted from the code and repeated the spec.
-  `docs/architecture.md` is the only design document, and its diagrams change in place as parts become spec.
-- **The scope of a node's own checks** (done, architecture 5.3 and 5.2): novelty and the alarms watch a node's sensor
-  and its input, not changes in the world; the open front's cost includes fronts that describe nothing (FatigueSet,
-  serial-experiments 07: raw-waveform fronts, while heart and breathing rates went unused).
-- **Stale instructions** (done): `AGENTS.md` ran `n3 check`, the simulation and the demo with `--runtime c`, a flag
-  that left with the Python runtime.
-
-## Stage 0.5: the device's time
-
-Before acting outputs, since an actuator ticking every 100 ms under load is where missed ticks stop being rare.
-
-**Found.** The pacemaker in the port says when a tick happens in real time, and the runtime what a tick means: that
-split is right (decision 22) and stays. Inside the runtime, logical time has no single owner. The device counts ticks
-and nights, the Rhythm Machine its own ticks, missed ticks and silences, health its own tick and nights, every node and
-reader its own counters, and liveness milliseconds of wall time. Two consequences:
-
-1. **Missed ticks reach some clocks only.** `n3_device_missed` advances the device and the Rhythm Machine, not health
-   nor the nodes' and readers' counters. The night still comes by the device's count, so health's day holds fewer
-   ticks than D and its score half shrinks (under 250 ticks, no score that night); nodes judge a peer's message fresh
-   in ticks that stopped; their trace ids and the device's drift apart.
-2. **A restart moves the night.** The night is D ticks after boot, and what a restart keeps (`arithmetic.md` 16i) is
-   the readers only: the night, health's day, its nights and its commissioning and baseline all start again.
-   light-habit's board restarts whenever the serial logger connects.
-
-**To do.** The Rhythm Machine becomes the one owner of a device's logical time, and hands every part one "now" a
-tick: the tick and the ticks missed, the place in the day and whether the night is due, the windows within the day,
-whether a heartbeat is due. Parts read time from it and keep no clock of their own. Each rule says in the spec what a
-missed tick means for it (health: those ticks did not happen and the day still ends; freshness: the time did pass).
-The rhythm's place in the day is kept across restarts with the readers' bytes, and health's nights, commissioning and
-baseline with it. A project may align the night to a real clock it has (an RTC, a gateway's time); unstated, the night
-stays D ticks after the last (decision 21). Liveness stays in milliseconds, the only clock two devices share, with the
-rhythm owning how its ticks relate to them. Sub-rhythms, entrainment between devices and native time get their home
-here.
-
-Spec first: a section on the device's time, a decision, and a vector set that lives a day with missed ticks and a
-restart. With no missed tick and no restart every vector stays the same bit for bit; with them the change is meant,
-and said so in the commit and the roadmap.
-
-**Part 1 done** (6 Dec 2026; decision 59; `arithmetic.md` 16j): the Rhythm Machine owns t, the place in the day and
-the nights, and hands every node, reader and health one now a tick; skipped ticks reach each part as its rule says.
-Every vector and the demo's summary are unchanged. **Part 2 done** (6 Dec 2026; decision 60; `arithmetic.md` 16k):
-a restart keeps the place in the day, the nights run and health's record (commissioning, baselines, mutes, which the
-readers take up again), saved as bytes of their own beside the readers'; health's sums of the day are not kept, so a
-restart costs at most that night's score. `device_time_v1` lives six nights with skipped ticks and a restart. A night
-aligned to a real clock is parked until a project has a clock (the roadmap). Then (decision 61) a device
-opened again on the kept bytes it left takes its natural readers' statistics back.
-
-## Stage 1: outputs that act
+## Stage 1: outputs that act (next)
 
 The largest gap, where the evidence is strongest: decisions 39 and 40 stand on layer 05 (`route`, `reroute`,
 `detour`: -85 % on new seeds, the gate -82 % on dim days, the whole robot 0.6 worse events a lap against the fixed
@@ -108,9 +50,11 @@ driver's 8.7), and the runtime has no output that acts (an output gets a `uint8_
 3. **`route` and `reroute` again, on n³'s own runtime** through `DeviceLoop` instead of the lab's model of it: the
    05 evidence moved onto the product, and the integer step's stability over long lives measured with the real rule
    (architecture 11).
-4. **Two questions before a robot acts in the world**, jobs first: whether the night's refit keeps learning at once
-   safe (a hint so far: 6 of 34 lives drifted, 0 of 7 with the night), and self-motion (the output as an input to
-   health's relations).
+4. **Before a robot acts in the world**: learning at once behind the gate (decision 40), with no nightly refit for an
+   acting output and no carry at night: in serial-experiments `nights` (7 Dec 2026) no life ran away in 36 with the
+   gate, so the night had nothing to stop, and carry made dim days worse; the drift stays a named risk the gate
+   covers (1 in 6 without it, `ungated`). Still a job first: self-motion (the output as an input to health's
+   relations).
 
 Stability at a border belongs here too: the board's flicker is the decision's form of an actuator's chatter, and a
 dead band on a node's code (hysteresis in its quantiser) is a candidate rule for both.
@@ -189,5 +133,6 @@ nodes for sudden stress.
 
 ## Order
 
-Stage 0, then 0.5, then stage 1's spec and `route` on n³'s runtime while light-habit keeps recording real days, then
-the one-board robot. Stages 0 to 1 need nothing new; stage 3 needs the owner's approval.
+Stage 1 now: the acting output's spec, `act_v1`, C, then `route` and `reroute` on n³'s runtime, while light-habit keeps
+recording real days. Then the one-board robot (stage 3 needs the owner's approval). What is being done across the
+repositories, and what waits, is on the research board (`../board.md`); this file keeps n³'s stages.

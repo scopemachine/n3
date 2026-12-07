@@ -81,7 +81,7 @@ firmware on the device loop (done: the firmware holds no n³ logic, every learni
 runtime reached from Python, which reproduces every vector set through the reference's harness, the plug-ins' own
 included, and runs the demo and the simulation (below, Done). The Python runtime is retired (below, Done; decision 49): C is the only runtime, reached in Python through `n3.runtime` over the private `n3._native` binding, with the bundle parts in `n3.parts`. Rust binds the same C (decision 49): `rust/n3` is its public face as `n3.runtime` is Python's (errors, bundles,
 plug-ins, fronts and a device's loop so far, safe and without allocation; what a part was opened from outlives it,
-checked by the compiler), over `rust/n3-sys`, which builds the runtime for the target at a project's limits header and generates its
+checked by the compiler), over `rust/n3-sys`, which builds the runtime for the target and generates its
 bindings; `rust/n3-check` runs vector cases through `n3`, on the host and on a board; the micro:bit v2 is its first board, where every plug-in set holds bit for bit and every struct is laid
 out as the binding expects (`rust/apps/microbit`), and where the first project on it, a device that learns how it is
 held, runs its device loop; safe wrappers come as its firmware needs them. Still open: the
@@ -101,7 +101,7 @@ serial-experiments 03's fold job.
 saved bytes, days and kept bytes: a copy (the readers, for another unit) and a local snapshot (the readers and the
 days, for this unit's own restart), `n3_device_snapshot(scope)` and `n3_device_load` (`DeviceLoop.snapshot`,
 `load`; Rust's `Device::snapshot`, `load`), the load checking everything before it changes anything. The natural
-statistics, the acting rows and the refit's work area live in `n3_device_t`, so `n3_device_open` takes no kept bytes
+statistics, the acting rows and the refit's work area live in the device's block, so `n3_device_open` takes no kept bytes
 and the build refuses a device whose largest local snapshot exceeds `devices.kept_bytes` (0 checks nothing). One kind
 `device` in the harness, with optional given arrays, `acted` as int32 and a manifest's `settings.empty` for outputs a
 set leaves out (the sets stay within the flash partition). **A change of outputs:** `device_time_v1`, reader 0
@@ -124,15 +124,16 @@ ticks), which is why steer hears the quicker views alone; and with the light nod
 slower means, dimming by half opens the gate only on the last 8 of 100 dim ticks (act_v1's node: 87 %). Every earlier
 vector set unchanged.
 
-**A device's limits are its project's** (6 Dec 2026; decision 62; `deployment.md`, "A device's limits"). `n3 build`
-writes `<device>.limits.h` beside each bundle, sized to what it holds (`n3.limits.of`, read from the opened device),
-measures n³'s memory there (`n3.limits.memory`, the host compiler's layout) and refuses a device beyond its
-`devices.bytes`; `n3.h` includes the header a firmware names (`N3_LIMITS`), the defaults otherwise. The host
-library holds any device a bundle can describe (`runtime/lib.limits.h`: 13 parts, 255 nights), and every C test
-also runs at those limits (`make -C runtime test-limits`). n³'s CMake library passes the header to whatever links it,
-and `n3_device_open` refuses a device compiled at other sizes before writing to it; a front plug-in's record carries
-its sizes, and a runtime offers only one compiled at its own (`front.md`, 3). No output changes. The layout in a firmware's buffer is
-the later step.
+**A device is laid out in the block its firmware gives it** (7 Dec 2026; decision 68; `deployment.md`, "A device's
+block"). `n3_device_needs` says what a bundle needs and `n3_device_open` lays the device out in a block of that (8-aligned,
+`N3_DEVICE_BLOCK`), each region sized to the bundle, refusing a short or misaligned block with nothing written; the device is opaque
+and bindings read nothing inside it (the report and calls carry what they used to read). Natural statistics, rows, the
+refit's work area and health are shapes over caller memory. The limits header, `N3_LIMITS`, `test-limits` and the
+fixed array sizes are gone; `devices.bytes` is the block (`n3 build` refuses a device that needs more), and CMake, ESP-IDF
+and `n3-sys` define `N3_DEVICE_BYTES` from `N3_PROJECT` and `N3_DEVICE`. The sources build with `-fno-strict-aliasing`, and
+the sanitised build guards each region (`N3_DEVICE_GUARDS`). A front plug-in's record still carries its sizes
+(`front.md`, 3). No output changes: every vector is byte for byte the same. `device_v1` takes 129,312 bytes, where the
+fixed device took 1,656,592 at the host's limits.
 
 **A device takes its natural readers' statistics back after a restart** (6 Dec 2026; decision 61; `arithmetic.md`
 16i and 16f). `n3_device_open` marks the kept bytes as the device's (a mark, their length, its bundle's fingerprint)

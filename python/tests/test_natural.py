@@ -33,14 +33,21 @@ def rows(n, features, classes, rng, mean=0.0):
     return x, y
 
 
+def kept_arrays(stats):
+    """The sums (a row a class) and grams (a row a class) over the memory the statistics are laid in."""
+    d = stats.d
+    pairs = d * (d + 1) // 2
+    return (np.frombuffer(ffi.buffer(stats.sum, 8 * stats.n_classes * d), np.int64).reshape(stats.n_classes, d),
+            np.frombuffer(ffi.buffer(stats.gram, 8 * stats.n_classes * pairs), np.int64).reshape(stats.n_classes, pairs))
+
+
 def kept(x, y, classes, counted=False, senders=None):
     """A natural reader of x's features whose kept statistics (the device's kept bytes, 16f) hold the rows of x, class
     y each: per class the count, and the sum and gram (its upper triangle, row by row) of [X_BIAS, x]."""
     reader = on_runtime(fed_parts([0] * x.shape[1], [0] * x.shape[1], natural(), classes) if senders is None
                         else senders)
     stats, u = reader._natural, np.hstack([np.full((len(x), 1), X_BIAS), x]).astype(np.int64)
-    sums = np.frombuffer(ffi.buffer(stats.sum), np.int64).reshape(len(stats.sum), -1)
-    grams = np.frombuffer(ffi.buffer(stats.gram), np.int64).reshape(len(stats.gram), -1)
+    sums, grams = kept_arrays(stats)
     upper = np.triu_indices(u.shape[1])
     for c in range(classes):
         uc = u[y == c]
@@ -113,7 +120,7 @@ def test_folding_keeps_each_class_count_sum_and_gram_of_its_rows_with_the_bias_f
         classes_in.append(right)
     u, y = np.hstack([np.full((50, 1), X_BIAS), np.array(rows_in)]), np.array(classes_in)
     stats = reader._natural
-    grams = np.frombuffer(ffi.buffer(stats.gram), np.int64).reshape(len(stats.gram), -1)
+    _, grams = kept_arrays(stats)
     for c in range(3):
         uc = u[y == c]
         assert reader.statistics.count[c] == len(uc)

@@ -17,6 +17,8 @@ enum { OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT };
 static const char *const standard_sets[] = {SET, "reader_v1", "natural_v1"};
 static n3_natural_t natural;
 static n3_natural_work_t work;
+/* The memory of a natural reader's statistics and of the refit's work area, at the largest a reader has. */
+static uint64_t natural_memory[10240], work_memory[4096];
 static int32_t expected_readout[MAX_TICKS * READOUT];
 static uint32_t bundle_words[4096], replay_words[4096];
 static uint8_t ops[MAX_TICKS], heard[MAX_TICKS * MAX_SLOTS * SLOT], expected_out[MAX_TICKS * SLOT];
@@ -49,6 +51,13 @@ static void apply_op(uint8_t op, long muted)
     } else if (op == OP_NIGHT) {
         CHECK(n3_natural_night(&reader, &state, &natural, &work) >= 0);
     }
+}
+
+/* The statistics and the work area of the natural reader just opened, empty over the test's memory. */
+static void start_natural(const n3_reader_t *r)
+{
+    CHECK(n3_natural_start(r, &natural, natural_memory, sizeof natural_memory) == N3_OK);
+    CHECK(n3_natural_work_start(&work, (uint16_t)(r->receiver.n_features + 1u), work_memory, sizeof work_memory) == N3_OK);
 }
 
 /* A natural reader's readout after the tick against the set's: its weights (features x classes), then its biases. */
@@ -86,7 +95,9 @@ static void test_the_reader_reproduces_a_golden_stream(const char *root, const c
               ticks * ((size_t)reader.receiver.n_features + 1) * reader.receiver.n_classes * sizeof(int32_t));
     }
     n3_reader_start(&reader, &state);
-    n3_natural_start(&reader, &natural);
+    if (reader.kind == N3_LEARN_NATURAL) {
+        start_natural(&reader);
+    }
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, reader.heartbeat_ticks, reader.period_tenths,
                           &reader.sender_id, &sender_type, 1, 0) == N3_OK);
     CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, 0, out, 20, &written, &report) == N3_ERR_BUFFER);
@@ -252,7 +263,8 @@ static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const 
     len = load_bundle(root, "reader_v1", "resolver.n3b", words, sizeof words);
     CHECK(n3_reader_open(&corrections, data, len) == N3_OK && corrections.kind == N3_LEARN_CORRECTIONS);
     n3_reader_start(&corrections, &state);
-    n3_natural_start(&corrections, &natural);
+    CHECK(n3_natural_start(&corrections, &natural, natural_memory, sizeof natural_memory) == N3_ERR_MISSING);
+    CHECK(n3_natural_bytes(&corrections) == 0 && n3_natural_bytes(NULL) == 0);
     CHECK(n3_natural_correct(&corrections, &state, &natural, &work, 1) == N3_ERR_MISSING); /* it steps, keeps nothing */
     CHECK(n3_natural_night(&corrections, &state, &natural, &work) == N3_ERR_MISSING);
 
@@ -267,13 +279,34 @@ static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const 
     CHECK(n3_natural_night(&reader, &state, &blank_natural, &work) == N3_ERR_STATE);
     CHECK(n3_natural_wrong(&reader, &state, NULL, &work) == N3_ERR_ARGUMENT);
     CHECK(n3_natural_wrong(&reader, &state, &natural, NULL) == N3_ERR_ARGUMENT);
-    n3_natural_start(&reader, &natural);
+    start_natural(&reader);
     CHECK(n3_natural_correct(&reader, &state, &natural, &work, 2) == N3_ERR_ARGUMENT);
     CHECK(n3_natural_wrong(&reader, &state, &natural, &work) == 0); /* no decision yet */
     CHECK(n3_natural_night(&reader, &state, &natural, &work) == 0);   /* nothing kept: no refit */
     CHECK(natural.count[0] == 0 && natural.count[1] == 0);
-    n3_natural_start(NULL, &natural);
-    n3_natural_start(&reader, NULL);
+    CHECK(n3_natural_start(NULL, &natural, natural_memory, sizeof natural_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_natural_start(&reader, NULL, natural_memory, sizeof natural_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_natural_start(&reader, &natural, NULL, sizeof natural_memory) == N3_ERR_ARGUMENT);
+
+    /* memory too short or misaligned is refused with nothing written; a work area must serve the statistics' d */
+    {
+        n3_natural_t other;
+        const size_t bytes = n3_natural_bytes(&reader), d = reader.receiver.n_features + 1u;
+        CHECK(bytes == (reader.receiver.n_classes * (8u * (d + d * (d + 1u) / 2u) + 4u) + 7u) / 8u * 8u);
+        memset(&other, 0x77, sizeof other);
+        memset(natural_memory, 0x5A, sizeof natural_memory);
+        CHECK(n3_natural_start(&reader, &other, natural_memory, bytes - 1) == N3_ERR_BUFFER);
+        CHECK(n3_natural_start(&reader, &other, (uint8_t *)natural_memory + 4, bytes) == N3_ERR_ARGUMENT);
+        CHECK(other.mark == 0x77777777u && ((uint8_t *)natural_memory)[0] == 0x5A);
+        CHECK(n3_natural_start(&reader, &other, natural_memory, bytes) == N3_OK && other.n_classes == 2 && other.d == d);
+        CHECK(((uint8_t *)natural_memory)[bytes] == 0x5A); /* none beyond them */
+        CHECK(n3_natural_work_start(&work, 0, work_memory, sizeof work_memory) == N3_ERR_ARGUMENT);
+        CHECK(n3_natural_work_start(&work, (uint16_t)d, work_memory, n3_natural_work_bytes((uint16_t)d) - 1) ==
+              N3_ERR_BUFFER);
+        CHECK(n3_natural_work_start(&work, (uint16_t)(d - 1u), work_memory, sizeof work_memory) == N3_OK);
+        CHECK(n3_natural_night(&reader, &state, &natural, &work) == N3_ERR_STATE); /* its d is one short */
+        start_natural(&reader);
+    }
 
     learning = data + len - 8; /* LEARNING is the last section: shift, kind, step, confirm, reserved */
     CHECK(learning[0] == 8 && learning[1] == N3_LEARN_NATURAL);
@@ -310,7 +343,6 @@ static void test_a_reset_scales_the_past_to_one_day_of_presses(const char *root)
     CHECK(n3_reader_reset(NULL, &state, 2) == N3_ERR_ARGUMENT);
     n3_reader_start(&reader, &state);
     CHECK(n3_reader_reset(&reader, &state, 0) == N3_ERR_ARGUMENT);
-    n3_natural_start(&reader, &natural);
     CHECK(n3_natural_reset(&reader, &state, &natural, &work, 2) == N3_ERR_MISSING); /* it steps, keeps nothing */
 
     CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, sizeof heard) % SLOT == 0);
@@ -339,7 +371,7 @@ static void test_a_reset_scales_the_past_to_one_day_of_presses(const char *root)
     CHECK(n3_reader_open(&reader, (const uint8_t *)words, len) == N3_OK);
     n3_reader_start(&reader, &state);
     CHECK(n3_reader_reset(&reader, &state, 2) == N3_ERR_MISSING); /* natural needs its statistics */
-    n3_natural_start(&reader, &natural);
+    start_natural(&reader);
     CHECK(n3_natural_reset(&reader, &state, &natural, &work, 0) == N3_ERR_ARGUMENT);
     CHECK(natural.counted == 0);
     CHECK(n3_natural_reset(&reader, &state, &natural, &work, 4) == 1);
@@ -360,7 +392,7 @@ static void test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(c
     int64_t lowest = INT64_MAX, widest = 0;
     CHECK(n3_reader_open(&reader, (const uint8_t *)words, len) == N3_OK);
     n3_reader_start(&reader, &state);
-    n3_natural_start(&reader, &natural);
+    start_natural(&reader);
     d = natural.d;
     CHECK(d >= 4);
     for (row = 0; row < 400; row++) {
@@ -374,9 +406,10 @@ static void test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(c
         c = (uint8_t)((seed >> 16) & 1);
         natural.count[c]++;
         for (i = 0; i < d; i++) {
-            natural.sum[c][i] += u[i];
+            natural.sum[(size_t)c * d + i] += u[i];
             for (l = i; l < d; l++) {
-                natural.gram[c][(size_t)i * d - (size_t)i * (i - 1u) / 2u + (l - i)] += u[i] * u[l];
+                natural.gram[(size_t)c * ((size_t)d * (d + 1u) / 2u) + (size_t)i * d - (size_t)i * (i - 1u) / 2u +
+                             (l - i)] += u[i] * u[l];
             }
         }
     }

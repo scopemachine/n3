@@ -37,10 +37,15 @@ impl Words {
     }
 }
 
-/// A room on the heap, never through the stack: at a large header's limits they pass a test thread's.
+/// A room on the heap, never through the stack: a test thread's is small.
 fn zeroed<T>() -> Box<T> {
     // SAFETY: DeviceRoom is plain C data whose all-zero value is valid, as its `new` says.
     unsafe { Box::new_zeroed().assume_init() }
+}
+
+/// The block the bundle needs, as the runtime says: a Vec of u64 is aligned to 8.
+fn block_for(bundle: &Words) -> Vec<u64> {
+    vec![0; Device::needs(bundle.get(), Plugins::standard()).unwrap().div_ceil(8)]
 }
 
 fn readings() -> Vec<[i32; 2]> {
@@ -57,7 +62,8 @@ fn readings_of(set: &str) -> Vec<[i32; 2]> {
 fn every_tick_decides_and_acts_as_the_vectors() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| device.input(name).unwrap());
     let outputs = OUTPUTS.map(|name| device.output(name).unwrap());
     let feedback = FEEDBACK.map(|name| device.feedback(name).unwrap());
@@ -86,7 +92,8 @@ fn every_tick_decides_and_acts_as_the_vectors() {
 fn a_press_is_reported_on_the_next_tick() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     for name in INPUTS {
         device.input(name).unwrap();
     }
@@ -101,7 +108,8 @@ fn a_press_is_reported_on_the_next_tick() {
 fn names_the_device_does_not_have_are_missing() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     assert_eq!(device.input("light-door").err(), Some(Error::Missing));
     assert_eq!(device.input("night-light").err(), Some(Error::Missing));
     assert_eq!(device.output("light-lamp").err(), Some(Error::Missing));
@@ -114,7 +122,8 @@ fn names_the_device_does_not_have_are_missing() {
 fn a_tick_waits_for_every_input_to_be_wired() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     device.input("light-lamp").unwrap();
     assert_eq!(device.tick().err(), Some(Error::State));
     device.input("light-window").unwrap();
@@ -125,7 +134,8 @@ fn a_tick_waits_for_every_input_to_be_wired() {
 fn a_device_ticks_at_its_bundles_pace() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
-    let device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut block = block_for(&bundle);
+    let device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     assert_eq!(device.tick_us(), 100_000);
 }
 
@@ -133,14 +143,15 @@ fn a_device_ticks_at_its_bundles_pace() {
 fn a_room_opens_again_with_nothing_wired() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
+    let mut block = block_for(&bundle);
     {
-        let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+        let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
         for name in INPUTS {
             device.input(name).unwrap();
         }
         device.tick().unwrap();
     }
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     assert_eq!(device.tick().err(), Some(Error::State));
 }
 
@@ -149,7 +160,8 @@ fn presses_that_name_their_class_decide_as_the_vectors() {
     const SOURCES: [&str; 5] = ["button-dark", "button-dim", "button-bright", "button-1", "button-on"];
     let bundle = Words::of("device_label_v1");
     let mut room = zeroed::<DeviceRoom>();
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| device.input(name).unwrap());
     let outputs = ["scene", "night-light"].map(|name| device.output(name).unwrap());
     let sources = SOURCES.map(|name| device.feedback(name).unwrap());
@@ -177,7 +189,8 @@ fn presses_that_name_their_class_decide_as_the_vectors() {
 fn a_snapshot_carries_what_one_unit_learnt_to_another() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
-    let mut taught = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut block = block_for(&bundle);
+    let mut taught = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| taught.input(name).unwrap());
     let button = taught.feedback(FEEDBACK[0]).unwrap();
     for reading in readings().iter().take(60) {
@@ -194,7 +207,8 @@ fn a_snapshot_carries_what_one_unit_learnt_to_another() {
     assert!(taught.snapshot_len(Scope::Local).unwrap() > len);
 
     let mut other_room = zeroed::<DeviceRoom>();
-    let mut unit = Device::open(bundle.get(), Plugins::standard(), &mut other_room).unwrap();
+    let mut other_block = block_for(&bundle);
+    let mut unit = Device::open(&mut other_block, bundle.get(), Plugins::standard(), &mut other_room).unwrap();
     let mut damaged = snapshot.clone();
     damaged[30] ^= 1;
     assert_eq!(unit.load(&damaged), Err(Error::Bundle));
@@ -224,8 +238,9 @@ fn an_output_that_acts_replays_the_vectors_through_a_restart_and_a_copy() {
     let (want_local, want_copy) = (set("local.bin"), set("copy.bin"));
     let bundle = Words::of(SET);
     let mut room = zeroed::<DeviceRoom>();
+    let mut block = block_for(&bundle);
     let (mut local, mut copy) = (Vec::new(), Vec::new());
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     let mut saved = 0;
     for (t, reading) in readings_of(SET).iter().enumerate() {
         if saves[t] != 0 {
@@ -241,7 +256,7 @@ fn an_output_that_acts_replays_the_vectors_through_a_restart_and_a_copy() {
             if restarts[t] == COPY {
                 room = zeroed::<DeviceRoom>(); /* another unit */
             }
-            device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+            device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
             device.load(if restarts[t] == COPY { &copy } else { &local }).unwrap();
         }
         let inputs = ["light-left", "light-right"].map(|name| device.input(name).unwrap());
@@ -291,7 +306,8 @@ fn an_output_that_acts_replays_the_vectors_through_a_restart_and_a_copy() {
 fn feedback_of_another_kind_and_taught_on_an_output_that_decides_are_refused() {
     let bundle = Words::of("device_act_v1");
     let mut room = zeroed::<DeviceRoom>();
-    let mut device = Device::open(bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
     let (hand, line, button) =
         (device.feedback("hand").unwrap(), device.feedback("line").unwrap(), device.feedback("button-1").unwrap());
     assert_eq!(device.target(button, 1), Err(Error::Argument));

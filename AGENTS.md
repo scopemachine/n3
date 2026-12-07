@@ -134,7 +134,7 @@ bundles it did not build.
 | The tick (`n3_node_step`, or `n3_node_sense`, `_listen` and `_finish`; `NodeRuntime`) | Arguments before anything changes; buffer sizes; the state's start mark; the three calls in their order, a tick opened once and finished once (`N3_ERR_STATE`); NULL slots in the heard list are skipped; the frame's shape and type (Python) |
 | Maintenance (`mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
 | Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, an exact length of 9 + 18 n bytes, no sender listed twice. A node or reader reads entries only from a checked heartbeat |
-| A device bundle (`n3_device_open`, `n3.bundle.read_device_bundle`) | The size the caller compiled the device at, against the runtime's (`N3_ERR_UNSUPPORTED`, nothing written); counts within the limits (`N3_ERR_UNSUPPORTED` beyond the runtime's), names of 1 to 31 bytes padded with zeros and distinct, parts in ascending sender id and none the device's, every output decided by exactly one reader, every PART a valid bundle of its kind and its sender, every node with its SAMPLER |
+| A device bundle (`n3_device_needs`, `n3_device_open`, `n3.bundle.read_device_bundle`) | The block the caller gives: shorter than the bundle needs (`N3_ERR_BUFFER`) or not aligned to 8 (`N3_ERR_ARGUMENT`), refused with nothing written and `*device` unchanged; counts within the format's limits (`N3_ERR_UNSUPPORTED` beyond them), names of 1 to 31 bytes padded with zeros and distinct, parts in ascending sender id and none the device's, every output decided by exactly one reader, every PART a valid bundle of its kind and its sender, every node with its SAMPLER |
 | A snapshot (`n3_device_snapshot`, `n3_device_load`, `DeviceLoop.snapshot`, `DeviceLoop.load`, `n3.snapshot`) | A scope of 0 or 1 and an `out` long enough (`N3_ERR_ARGUMENT`). A load of either scope checks, before anything is taken: the length, the SHA-256 of the whole, the magic, the version, the scope, the reader and node counts, the bundle's fingerprint, every readout's weights, biases and rebasing within their ranges and its zeros, every reader's statistics of their shape and within 16f's and 16l's bounds, and for a local snapshot every field of the days within what health's record can give (`arithmetic.md`, 16i and 16k). A refused snapshot changes nothing. The statistics a device refits from live in the device, empty at open; the refit refuses a solve that leaves its bound (16f) |
 | The device loop (`n3_device_tick`, `DeviceLoop`) | Every input wired before a tick (`N3_ERR_STATE`); a feedback handle within range, and of the call's kind (a press, a target or a side); `taught` and a reference day only for an output that acts; a feedback source of the wrong kind for its output in the DEVICE section (`N3_ERR_BUNDLE`); a refused part's tick sends nothing and the rest of the tick runs; an acting reader's block within 16l's bounds, or the whole load is refused |
 | A reader that acts (`n3_acting_*`, `n3_rows_check`, `Reader`) | An ACT section only beside LEARNING's kind acts, with a gate's window, one class, an empty readout and at most 256 features; a range within ±32,767, a safe value within it, a slew and a side step within it (`N3_ERR_BUNDLE`); a target within the range, a side of ±1, taught only while teaching and with rows, a reference day only while acting; kept rows of its shape and within what folds give (`arithmetic.md`, 16l), or they start empty; a refit that leaves its bounds is refused and the readout kept |
@@ -144,14 +144,16 @@ bundles it did not build.
 
 ### How they are checked
 
-Every change runs these checks, all in the project's podman image without network (`tools/run.sh`).
+Every change runs these checks, the C and Python ones in the project's podman image without network (`tools/run.sh`),
+the Rust ones on the host. `tools/check.sh` runs them all and prints a line for each, its log in `out/logs`
+(`tools/check.sh quick` leaves out the long fuzz and the micro:bit build; in a git worktree, set `N3_EVIDENCE`).
 
 | Check | Command | What it catches |
 | --- | --- | --- |
 | Golden vectors | `make -C runtime test`, `pytest python/tests` (the reference, and the C runtime through the binding) | Any difference from the reference, bit for bit |
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
-| The Rust binding | `cargo test` in `rust/`, also with `N3_LIMITS=<absolute path of a limits header>` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a plug-in set that differs through the binding |
-| Limits | `make -C runtime test-limits`: every C test at the host library's limits (`runtime/lib.limits.h`) | Any vector that changes with a device's limits (decision 62) |
+| The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a plug-in set that differs through the binding |
+| Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, signed integer overflow, misaligned or NULL access |
 | Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
 | Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged reader bundles of each kind (an acting one ticked, given targets and sides, taught and refitted), for two devices (`device_v1`'s, and `device_act_v1`'s with an output that acts), each given presses, targets, sides, taught and reference days between ticks: 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged snapshots of each scope (half resealed, so a good digest hides the damage, a third of the local ones damaged in the days alone) taken back or refused with nothing changed; 300 sets of natural statistics within their bounds but of no rows taken back through a snapshot and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
@@ -168,6 +170,7 @@ on the Python path; `n3._native` builds the shared library it loads (`make -C ru
 
 ```
 podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only step that downloads
+tools/check.sh                                                 # every check below and the Rust ones, a line each
 tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
 tools/run.sh c_tests make -C runtime test                      # also: make -C runtime analyze, make -C runtime fuzz
 tools/run.sh check python -m n3 check                          # the vectors on the C runtime, through the binding
@@ -230,7 +233,7 @@ python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project bui
              host tools: recorder
 python/tests/
 rust/        the Rust binding over the C runtime: n3 (the public face, as n3.runtime is in Python: safe, no
-             allocation), n3-sys (underneath, as n3._native: the runtime built for the target at a limits header, its
+             allocation), n3-sys (underneath, as n3._native: the runtime built for the target, with the device's block from N3_PROJECT and N3_DEVICE, its
              bindings generated from n3.h), n3-check (vector cases through n3, no allocation, host and boards),
              apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)

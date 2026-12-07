@@ -8,6 +8,7 @@
  */
 #include "check.h"
 #include "n3.h"
+#include "n3_device.h"
 #include "n3_internal.h"
 #include "n3_plugins.h"
 
@@ -24,6 +25,7 @@
 #define MESSAGE_MUTATIONS 20000
 #endif
 #define MAX_MESSAGE 300
+#define SNAPSHOT_MAX 32768 /* room for any snapshot of the fuzzed devices */
 
 static uint32_t bundle_words[16384], mutated_words[16384], resolver_set_words[4096], reader_words[1024], natural_words[1024];
 static uint32_t acting_words[1024];
@@ -31,6 +33,8 @@ static n3_acting_t acting;
 static n3_rows_t rows;
 static n3_natural_t natural;
 static n3_natural_work_t natural_work;
+/* A reader's statistics, rows and refit work area, at the largest a reader has. */
+static uint64_t natural_memory[10240], rows_memory[2400], work_memory[4096];
 static uint32_t state_bundle_words[1024];
 static uint8_t inputs[TICKS][INPUT], heard[TICKS][SLOTS][SLOT];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
@@ -58,7 +62,8 @@ static fuzzed_device_t acting_device = {(const uint8_t *)acting_device_words, 0,
                                         {"steer", "night-light"}};
 static const uint8_t *device_bundle = (const uint8_t *)device_words;
 static size_t device_len;
-static n3_device_t device;
+static uint64_t block[TEST_DEVICE_BYTES / 8]; /* the block a device lives in */
+static n3_device_t *device;                    /* the device that opened last */
 static n3_device_report_t device_report;
 static uint32_t rng = 2463534242u;
 
@@ -279,6 +284,21 @@ static void act_after(int t, int k)
     CHECK(n3_rows_check(&reader, &rows) == N3_OK);
 }
 
+/* The statistics of a natural reader, or the rows of one that acts, and the work area for their refit, over the
+ * tests' memory: each starts whatever the damaged bundle said, since it opened. */
+static void start_statistics(void)
+{
+    const uint16_t d = (uint16_t)(reader.receiver.n_features + 1u);
+    if (reader.learns && reader.kind == N3_LEARN_NATURAL) {
+        CHECK(n3_natural_start(&reader, &natural, natural_memory, sizeof natural_memory) == N3_OK);
+        CHECK(n3_natural_work_start(&natural_work, d, work_memory, sizeof work_memory) == N3_OK);
+    }
+    if (reader.learns && reader.kind == N3_LEARN_ACTS) {
+        CHECK(n3_rows_start(&reader, &rows, rows_memory, sizeof rows_memory) == N3_OK);
+        CHECK(n3_natural_work_start(&natural_work, d, work_memory, sizeof work_memory) == N3_OK);
+    }
+}
+
 /* A reader's corrections too (arithmetic.md, 16e): a press after each tick. */
 static void test_damaged_reader_bundles_are_refused_or_run_safely(const uint8_t *original, size_t original_len)
 {
@@ -299,9 +319,8 @@ static void test_damaged_reader_bundles_are_refused_or_run_safely(const uint8_t 
         }
         opened++;
         n3_reader_start(&reader, &reader_state);
-        n3_natural_start(&reader, &natural);
+        start_statistics();
         n3_acting_start(&reader, &acting, NULL);
-        n3_rows_start(&reader, &rows);
         for (t = 0; t < 3; t++) {
             const uint8_t *messages[SLOTS];
             size_t lengths[SLOTS], s;
@@ -407,19 +426,73 @@ static int32_t read_constant(void *context)
 static void give_any_feedback(const fuzzed_device_t *d)
 {
     const int source = (int)(next() % 4u);
-    (void)n3_device_press(&device, source);
-    (void)n3_device_target(&device, source, (int32_t)(next() % 2400u) - 1200);
-    (void)n3_device_side(&device, source, next() & 1 ? 1 : -1);
+    (void)n3_device_press(device, source);
+    (void)n3_device_target(device, source, (int32_t)(next() % 2400u) - 1200);
+    (void)n3_device_side(device, source, next() & 1 ? 1 : -1);
     if (next() % 4 == 0) {
-        (void)n3_device_taught(&device, d->outputs[next() & 1]);
+        (void)n3_device_taught(device, d->outputs[next() & 1]);
     }
     if (next() % 8 == 0) {
-        (void)n3_device_reference(&device, d->outputs[next() & 1]);
+        (void)n3_device_reference(device, d->outputs[next() & 1]);
     }
 }
 
+#define FILL 0x5A
+#define MARGIN 64 /* bytes beyond what a device needs that must stay as they were */
+
+/* Whether the block's first `bytes` bytes are still the fill. */
+static int block_filled(size_t bytes)
+{
+    const uint8_t *at = (const uint8_t *)block;
+    size_t k;
+    for (k = 0; k < bytes; k++) {
+        if (at[k] != FILL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* A damaged device bundle opened, and the layout's contract checked on the way: n3_device_needs and n3_device_open agree,
+ * a block one byte short is refused with nothing written, one exactly as long opens and writes nothing beyond it.
+ * Returns the status of the last open, with the device in `device` when it opened. */
+static int open_damaged(const uint8_t *data, size_t len)
+{
+    size_t need = 0, span;
+    const int wanted = n3_device_needs(data, len, &n3_standard_plugins, &need);
+    int status;
+    CHECK(wanted == N3_OK || is_error(wanted));
+    if (wanted != N3_OK) {
+        memset(block, FILL, MARGIN);
+        status = n3_device_open(block, sizeof block, data, len, &n3_standard_plugins, &device);
+        CHECK(status == wanted && block_filled(MARGIN)); /* the same refusal, and nothing written */
+        return status;
+    }
+    if (need > sizeof block) {
+        CHECK(n3_device_open(block, sizeof block, data, len, &n3_standard_plugins, &device) == N3_ERR_BUFFER);
+        return N3_ERR_BUFFER;
+    }
+    span = need + MARGIN < sizeof block ? need + MARGIN : sizeof block;
+    memset(block, FILL, span);
+    CHECK(n3_device_open(block, need - 1, data, len, &n3_standard_plugins, &device) == N3_ERR_BUFFER);
+    CHECK(block_filled(span)); /* a block one byte short: refused, nothing written */
+    status = n3_device_open(block, need, data, len, &n3_standard_plugins, &device);
+    CHECK(status == N3_OK);
+    if (span > need) {
+        size_t k;
+        for (k = need; k < span; k++) {
+            CHECK(((const uint8_t *)block)[k] == FILL); /* nothing beyond what needs said */
+            if (((const uint8_t *)block)[k] != FILL) {
+                break;
+            }
+        }
+    }
+    return status;
+}
+
 /* Damage anywhere in a device bundle, half the time in its DEVICE section (the first section, where the parser of
- * bundle.md 17 reads), the rest in its parts: refused, or opened and ticked safely with any feedback. */
+ * bundle.md 17 reads), the rest in its parts: refused, or opened (in a block of exactly the length it needs, and
+ * refused one byte short) and ticked safely with any feedback. */
 static void test_damaged_device_bundles_are_refused_or_run_safely(const fuzzed_device_t *d)
 {
     const size_t device_section = 16u + n3_rd32_test(d->bundle + 12u);
@@ -436,18 +509,18 @@ static void test_damaged_device_bundles_are_refused_or_run_safely(const fuzzed_d
         if (next() % 8 == 0) {
             len = next() % d->len;
         }
-        status = n3_device_open(&device, mutated, len, &n3_standard_plugins);
+        status = open_damaged(mutated, len);
         CHECK(status == N3_OK || is_error(status));
         if (status != N3_OK) {
             refused++;
             continue;
         }
         opened++;
-        (void)n3_device_input(&device, d->inputs[0], read_constant, NULL);
-        (void)n3_device_input(&device, d->inputs[1], read_constant, NULL);
+        (void)n3_device_input(device, d->inputs[0], read_constant, NULL);
+        (void)n3_device_input(device, d->inputs[1], read_constant, NULL);
         for (t = 0; t < 3; t++) {
             give_any_feedback(d);
-            status = n3_device_tick(&device, &device_report);
+            status = n3_device_tick(device, &device_report);
             CHECK(status == N3_OK || is_error(status));
         }
     }
@@ -458,40 +531,19 @@ static void test_damaged_device_bundles_are_refused_or_run_safely(const fuzzed_d
 static void open_taught(const fuzzed_device_t *d)
 {
     int t;
-    CHECK(n3_device_open(&device, d->bundle, d->len, &n3_standard_plugins) == N3_OK);
-    CHECK(n3_device_input(&device, d->inputs[0], read_constant, NULL) == N3_OK);
-    CHECK(n3_device_input(&device, d->inputs[1], read_constant, NULL) == N3_OK);
+    CHECK(n3_device_open(block, sizeof block, d->bundle, d->len, &n3_standard_plugins, &device) == N3_OK);
+    CHECK(n3_device_input(device, d->inputs[0], read_constant, NULL) == N3_OK);
+    CHECK(n3_device_input(device, d->inputs[1], read_constant, NULL) == N3_OK);
     for (t = 0; t < 8; t++) {
-        (void)n3_device_press(&device, t & 1);
-        (void)n3_device_press(&device, 2);
-        (void)n3_device_target(&device, 0, (int32_t)(next() % 1600u) - 800);
+        (void)n3_device_press(device, t & 1);
+        (void)n3_device_press(device, 2);
+        (void)n3_device_target(device, 0, (int32_t)(next() % 1600u) - 800);
         if (t == 6) {
-            (void)n3_device_taught(&device, d->outputs[0]);
+            (void)n3_device_taught(device, d->outputs[0]);
         }
-        CHECK(n3_device_tick(&device, &device_report) == N3_OK);
+        CHECK(n3_device_tick(device, &device_report) == N3_OK);
     }
-    CHECK(d != &acting_device || device.acting[0].phase == 1); /* its saved block and rows are an acting reader's */
-}
-
-/* A firmware whose files see other limits than the runtime's (deployment.md, "A device's block"): its device has
- * another size, refused before one byte of it is written. */
-static void test_a_device_compiled_at_other_limits_is_refused_untouched(void)
-{
-    const uint8_t *d = (const uint8_t *)&device;
-    size_t i, written = 0;
-
-    memset(&device, 0xA5, sizeof device);
-    CHECK(n3_device_open_sized(&device, sizeof device - 4, device_bundle, device_len, &n3_standard_plugins) ==
-          N3_ERR_UNSUPPORTED);
-    CHECK(n3_device_open_sized(&device, sizeof device + 4, device_bundle, device_len, &n3_standard_plugins) ==
-          N3_ERR_UNSUPPORTED);
-    for (i = 0; i < sizeof device; i++) {
-        written += d[i] != 0xA5;
-    }
-    CHECK(written == 0);
-    CHECK(n3_device_open_sized(NULL, sizeof device - 4, device_bundle, device_len, &n3_standard_plugins) ==
-          N3_ERR_ARGUMENT);
-    CHECK(n3_device_open(&device, device_bundle, device_len, &n3_standard_plugins) == N3_OK);
+    CHECK(d != &acting_device || device->acting[0].phase == 1); /* its saved block and rows are an acting reader's */
 }
 
 /* Damaged snapshots of both scopes (arithmetic.md, 16i and 16k), as a flash or a link could give them back, half of
@@ -499,15 +551,15 @@ static void test_a_device_compiled_at_other_limits_is_refused_untouched(void)
  * refused with the device unchanged, or taken whole and ticked safely. */
 static void test_damaged_snapshots_are_refused_or_taken_safely(const fuzzed_device_t *d)
 {
-    static uint8_t snapshot[2][N3_DEVICE_SNAPSHOT_MAX], damaged[N3_DEVICE_SNAPSHOT_MAX];
-    static n3_device_t before;
-    size_t len[2] = {0, 0}, days;
+    static uint8_t snapshot[2][SNAPSHOT_MAX], damaged[SNAPSHOT_MAX], before[TEST_DEVICE_BYTES];
+    size_t len[2] = {0, 0}, days, need = 0;
     uint8_t scope;
     int k, t, taken[2] = {0, 0}, refused[2] = {0, 0};
 
     open_taught(d);
+    CHECK(n3_device_needs(d->bundle, d->len, &n3_standard_plugins, &need) == N3_OK && need <= sizeof block);
     for (scope = N3_SNAPSHOT_COPY; scope <= N3_SNAPSHOT_LOCAL; scope++) {
-        CHECK(n3_device_snapshot(&device, scope, snapshot[scope], sizeof snapshot[scope], &len[scope]) == N3_OK);
+        CHECK(n3_device_snapshot(device, scope, snapshot[scope], sizeof snapshot[scope], &len[scope]) == N3_OK);
     }
     days = len[N3_SNAPSHOT_LOCAL] - len[N3_SNAPSHOT_COPY]; /* local = copy + days */
     for (k = 0; k < BUNDLE_MUTATIONS; k++) {
@@ -527,18 +579,18 @@ static void test_damaged_snapshots_are_refused_or_taken_safely(const fuzzed_devi
         if (next() % 16 == 0) {
             cut = next() % len[of];
         }
-        memcpy(&before, &device, sizeof device);
-        status = n3_device_load(&device, damaged, cut);
+        memcpy(before, block, need);
+        status = n3_device_load(device, damaged, cut);
         CHECK(status == N3_OK || status == N3_ERR_BUNDLE);
         if (status != N3_OK) {
-            CHECK(memcmp(&before, &device, sizeof device) == 0); /* a refusal changed nothing */
+            CHECK(memcmp(before, block, need) == 0); /* a refusal changed nothing */
             refused[of]++;
             continue;
         }
         taken[of]++;
         for (t = 0; t < 3; t++) {
             give_any_feedback(d);
-            status = n3_device_tick(&device, &device_report);
+            status = n3_device_tick(device, &device_report);
             CHECK(status == N3_OK || is_error(status));
         }
     }
@@ -559,39 +611,46 @@ static int64_t within(int64_t bound, int square)
 static void test_statistics_within_their_bounds_refit_safely(void)
 {
     static const char *const names[] = {"light-window", "light-lamp"};
-    static uint8_t snapshot[N3_DEVICE_SNAPSHOT_MAX];
-    static n3_device_t source;
+    static uint8_t snapshot[SNAPSHOT_MAX];
+    static uint64_t source_block[TEST_DEVICE_BYTES / 8];
+    n3_device_t *source = NULL;
     size_t len = 0;
     int k, t, taken = 0;
-    CHECK(n3_device_open(&source, device_bundle, device_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_device_open(source_block, sizeof source_block, device_bundle, device_len, &n3_standard_plugins,
+                         &source) == N3_OK);
     for (k = 0; k < BUNDLE_MUTATIONS / 10; k++) {
         uint8_t r;
-        for (r = 0; r < N3_DEVICE_MAX_NATURAL; r++) {
-            n3_natural_t *s = &source.natural[r];
+        for (r = 0; r < source->n_readers; r++) {
+            n3_natural_t *s;
             uint8_t c;
             uint16_t i, l;
+            if (source->reader_kept[r] == N3_DEVICE_NO_SLOT) {
+                continue;
+            }
+            s = &source->natural[source->reader_kept[r]];
             s->counted = (uint8_t)(next() & 1u);
             for (c = 0; c < s->n_classes; c++) {
                 const uint32_t n = next() % 4u == 0 ? next() % 0x80000000u : next() % 4u;
+                int64_t *sum = s->sum + (size_t)c * s->d, *gram = s->gram + (size_t)c * ((size_t)s->d * (s->d + 1u) / 2u);
                 s->count[c] = n;
                 for (i = 0; i < s->d; i++) {
-                    s->sum[c][i] = within(512 * ((int64_t)n + 2), 0);
+                    sum[i] = within(512 * ((int64_t)n + 2), 0);
                     for (l = i; l < s->d; l++) {
-                        s->gram[c][n3_pair(i, l, s->d)] = within(262144 * ((int64_t)n + 2), i == l);
+                        gram[n3_pair(i, l, s->d)] = within(262144 * ((int64_t)n + 2), i == l);
                     }
                 }
             }
         }
-        CHECK(n3_device_snapshot(&source, k & 1 ? N3_SNAPSHOT_LOCAL : N3_SNAPSHOT_COPY, snapshot, sizeof snapshot,
+        CHECK(n3_device_snapshot(source, k & 1 ? N3_SNAPSHOT_LOCAL : N3_SNAPSHOT_COPY, snapshot, sizeof snapshot,
                                  &len) == N3_OK);
-        CHECK(n3_device_open(&device, device_bundle, device_len, &n3_standard_plugins) == N3_OK);
-        taken += n3_device_load(&device, snapshot, len) == N3_OK;
-        (void)n3_device_input(&device, names[0], read_constant, NULL);
-        (void)n3_device_input(&device, names[1], read_constant, NULL);
+        CHECK(n3_device_open(block, sizeof block, device_bundle, device_len, &n3_standard_plugins, &device) == N3_OK);
+        taken += n3_device_load(device, snapshot, len) == N3_OK;
+        (void)n3_device_input(device, names[0], read_constant, NULL);
+        (void)n3_device_input(device, names[1], read_constant, NULL);
         for (t = 0; t < 3; t++) {
             int status;
-            (void)n3_device_press(&device, t & 1);
-            status = n3_device_tick(&device, &device_report);
+            (void)n3_device_press(device, t & 1);
+            status = n3_device_tick(device, &device_report);
             CHECK(status == N3_OK || is_error(status));
         }
     }
@@ -629,7 +688,6 @@ int main(int argc, char **argv)
     test_any_message_is_heard_safely();
     test_damaged_device_bundles_are_refused_or_run_safely(&demo_device);
     test_damaged_device_bundles_are_refused_or_run_safely(&acting_device);
-    test_a_device_compiled_at_other_limits_is_refused_untouched();
     test_damaged_snapshots_are_refused_or_taken_safely(&demo_device);
     test_damaged_snapshots_are_refused_or_taken_safely(&acting_device);
     test_statistics_within_their_bounds_refit_safely();

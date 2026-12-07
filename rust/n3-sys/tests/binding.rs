@@ -23,9 +23,15 @@ fn open_node(bytes: &[u8]) -> i32 {
 
 #[test]
 fn every_struct_has_the_c_compilers_size_and_alignment() {
-    for name in
-        ["n3_node_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t", "n3_device_t", "n3_pace_t"]
-    {
+    for name in [
+        "n3_node_t",
+        "n3_node_state_t",
+        "n3_reader_state_t",
+        "n3_natural_t",
+        "n3_health_t",
+        "n3_device_report_t",
+        "n3_pace_t",
+    ] {
         assert!(layout::NAMES.contains(&name), "{name} is not probed");
     }
     for ((name, rust), compiled) in layout::NAMES.iter().zip(layout::RUST).zip(layout::compiled()) {
@@ -37,19 +43,6 @@ fn every_struct_has_the_c_compilers_size_and_alignment() {
 fn the_constants_are_the_headers() {
     assert_eq!((N3_OK, N3_ERR_BUNDLE, N3_MAX_HOSTED, N3_CARD_BYTES), (0, -1, 13, 16));
     assert_eq!(N3_NATURAL_PAIRS, 65 * 66 / 2);
-}
-
-#[test]
-fn the_device_limits_are_the_named_headers() {
-    let header = env!("N3_SYS_LIMITS");
-    let expected = if header.is_empty() {
-        4
-    } else {
-        let text = std::fs::read_to_string(header).unwrap();
-        let line = text.lines().find(|l| l.starts_with("#define N3_DEVICE_MAX_NODES ")).unwrap();
-        line.split_whitespace().nth(2).unwrap().parse().unwrap()
-    };
-    assert_eq!(N3_DEVICE_MAX_NODES, expected);
 }
 
 #[test]
@@ -65,20 +58,23 @@ fn the_runtime_offers_graph_alone() {
 }
 
 #[test]
-fn a_device_compiled_at_other_limits_is_refused_untouched() {
+fn a_device_block_that_does_not_fit_is_refused_untouched() {
     let data = std::fs::read(vectors().join("device_v1/device.n3b")).unwrap();
     let bundle = aligned(&data);
-    let mut device = unsafe { Box::<n3_device_t>::new_zeroed().assume_init() };
-    let device_bytes = size_of::<n3_device_t>();
-    unsafe { std::ptr::write_bytes(&mut *device as *mut n3_device_t as *mut u8, 0xA5, device_bytes) };
-    let open = |device: &mut n3_device_t, bytes: usize| unsafe {
-        n3_device_open_sized(device, bytes, bundle.as_ptr().cast(), data.len(), &n3_standard_plugins)
+    let mut needs = 0usize;
+    assert_eq!(unsafe { n3_device_needs(bundle.as_ptr().cast(), data.len(), &n3_standard_plugins, &mut needs) }, N3_OK);
+    let mut block = vec![0xA5A5_A5A5_A5A5_A5A5u64; needs / 8 + 1];
+    let mut device: *mut n3_device_t = std::ptr::null_mut();
+    let open = |block: *mut u8, bytes: usize, device: &mut *mut n3_device_t| unsafe {
+        n3_device_open(block.cast(), bytes, bundle.as_ptr().cast(), data.len(), &n3_standard_plugins, device)
     };
-    assert_eq!(open(&mut device, device_bytes + 4), N3_ERR_UNSUPPORTED);
-    assert_eq!(open(&mut device, device_bytes - 8), N3_ERR_UNSUPPORTED);
-    let bytes = unsafe { std::slice::from_raw_parts(&*device as *const n3_device_t as *const u8, device_bytes) };
-    assert!(bytes.iter().all(|&b| b == 0xA5), "a refused open wrote to the device");
-    assert_eq!(open(&mut device, device_bytes), N3_OK);
+    let at = block.as_mut_ptr().cast::<u8>();
+    assert_eq!(open(at, needs - 8, &mut device), N3_ERR_BUFFER);
+    assert_eq!(open(unsafe { at.add(4) }, needs, &mut device), N3_ERR_ARGUMENT);
+    assert!(block.iter().all(|&w| w == 0xA5A5_A5A5_A5A5_A5A5), "a refused open wrote to the block");
+    assert!(device.is_null());
+    assert_eq!(open(at, needs, &mut device), N3_OK);
+    assert!(!device.is_null());
 }
 
 #[test]

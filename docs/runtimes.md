@@ -33,11 +33,19 @@ Its rules come from the spec (`arithmetic.md`, `protocol.md`, `bundle.md`, `fron
 sections it implements. About 5,000 lines of C99.
 
 **How it holds memory.** The runtime has no heap and calls no OS. Every state is a struct the caller places (a
-static, PSRAM, the stack) and hands in. Arrays are sized when the firmware compiles, from a limits header:
-- A project's build writes `<device>.limits.h` sized to its bundle, and the firmware compiles n³ with it, named by its
-  absolute path (`-DN3_LIMITS=<path>`; decision 62, `deployment.md`, "A device's limits").
-- Unnamed, n³'s defaults stand.
-- The host library is built at `runtime/lib.limits.h` (13 parts), so the host opens any bundle up to that size.
+static, PSRAM, the stack) and hands in. A device is laid out at run time in one block the firmware gives it
+(decision 68, `deployment.md`, "A device's block"):
+- `n3_device_needs` gives the bytes a bundle needs; `n3_device_open` lays the device out in a block of at least that
+  (aligned to 8, `N3_DEVICE_BLOCK`), each region sized to the bundle, and refuses a short block (`N3_ERR_BUFFER`) or a
+  misaligned one (`N3_ERR_ARGUMENT`) with nothing written. The device is opaque (`n3_device_t`); a firmware reaches it
+  by calls alone.
+- A project's `devices.bytes` is the block's length: `n3 build` refuses a device that needs more, and the CMake library
+  and ESP-IDF component (`N3_PROJECT`, `N3_DEVICE`) and `n3-sys`'s build script (the same environment variables) define
+  `N3_DEVICE_BYTES` from it.
+- The shapes that hold statistics, rows, a refit's work area and health are structs over memory the caller gives, each
+  with a `*_bytes` function. The sources build with `-fno-strict-aliasing`, since they lay these over a block.
+- The sanitised build adds `N3_DEVICE_GUARDS`: 64 guard bytes between the device's regions and after the last, looked
+  at by every `n3_device_*` call, which aborts on damage. `n3_device_needs` counts them in that build.
 
 **How it reads a bundle.** In place, at a 4-byte aligned address, without copying. Whatever opened from a bundle
 points into it, so the bundle must outlive it. Every reader of a bundle or a message checks what it reads itself,
@@ -56,7 +64,7 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 | The device loop | `n3_device.c` | `arithmetic.md` 16h to 16k, `bundle.md` 17 |
 
 **The device loop** is what a firmware calls (`n3.h`, `n3_device_*`):
-1. It opens a device bundle into a `n3_device_t`.
+1. It opens a device bundle in a block (`n3_device_needs`, `n3_device_open`), and gets an opaque `n3_device_t`.
 2. The firmware wires inputs and outputs by name, as callbacks with a context, and takes a handle per feedback source.
 3. Each tick it reads every input, takes the presses that came since the last tick, steps every node and reader, and
    acts on new decisions.
@@ -67,8 +75,8 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 n³ (`front.md`, 3).
 
 **Sizes are checked at the boundary,** after Linux's sized structs:
-- `n3_device_open` passes the caller's size of `n3_device_t`. A device compiled at other
-  limits is refused before anything is written.
+- `n3_device_open` takes the block's length, and a block shorter than `n3_device_needs` says is refused before
+  anything is written.
 - A plug-in record starts with its own size and its declarations' size, and the runtime offers only records of its
   own sizes.
 
@@ -91,16 +99,15 @@ A binding replaces `n3._native`, never `n3.runtime`'s API (decision 49). Its pub
 and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
 
 **Python** (`n3.runtime` over `n3._native`):
-- `make -C runtime lib` builds `libn3.so` at the host's limits. `n3._native` declares `n3.h` to cffi in ABI mode, as
+- `make -C runtime lib` builds `libn3.so`. `n3._native` declares `n3.h` to cffi in ABI mode, as
   the compiler reads it (the preprocessor's output, its constants evaluated), and loads the library.
 - `n3.runtime` gives the classes: `Node`, `Reader`, `DeviceLoop`, `Front`, `Health`, `Liveness`, `Rhythm`, `offer`
   (an outside plug-in's shared library), `N3Error`.
 - `test_binding.py` checks that every struct cffi lays out is gcc's, and every constant the header's.
 
 **Rust** (`n3` over `n3-sys`):
-- `n3-sys`'s build script compiles the runtime, the plug-in set and `n3_port` with the `cc` crate, at the header
-  `N3_LIMITS` names (absolute, or n³'s defaults when unset). bindgen then generates the bindings from `n3.h` at the
-  same limits.
+- `n3-sys`'s build script compiles the runtime, the plug-in set and `n3_port` with the `cc` crate. bindgen then generates the bindings from
+  `n3.h`. With `N3_PROJECT` and `N3_DEVICE` set it also exposes the device's `bytes` as `N3_DEVICE_BYTES`.
 - It also generates a layout probe per struct, so a test (or a board's firmware) checks that the C compiler and
   bindgen agree on every size and offset.
 - `n3` is the safe face, `no_std` and without allocation, so a board's firmware and a host tool write the same code:
@@ -131,8 +138,8 @@ and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
 - `rust/apps/microbit` runs every plug-in set from flash, bit for bit, and checks every struct's layout as the board's
   compiler gives it. `probe-rs` flashes it and returns its exit code.
 - Timings: a conv step takes 57.7 ms, a leaky-bank probe step 3.2 ms.
-- At the defaults, `n3_device_t` is 116,552 bytes on ARM, which is why the board compiles at its project's limits.
-  `held` needs about 52 KB at its own limits.
+- A device takes the block its bundle needs: 129,312 bytes for `device_v1` and 124,176 for `device_act_v1` on the host's
+  layout (`n3_device_report_t` is 1,824 bytes, apart).
 - A natural reader's statistics (70,744 bytes at 64 features) do not fit, so readers there learn from corrections
   alone until per-part limits exist.
 
@@ -144,16 +151,16 @@ checked". The ones that matter when touching a runtime:
 | Check | Catches |
 | --- | --- |
 | `make -C runtime test` (also with sanitizers) | Any vector the C gets wrong; out-of-bounds, overflow, misaligned access |
-| `make -C runtime test-limits` | A vector that changes with a device's limits (it must not) |
+| `make -C runtime test`, also with `N3_DEVICE_GUARDS` | A write past a region of a device's block |
 | `pytest python/tests` | The vectors through the Python binding; struct layouts and constants against gcc |
-| `cargo test` in `rust/`, also with `N3_LIMITS` | The vectors through the Rust binding (the plug-in sets; `device_v1`, `device_label_v1` and `device_act_v1` replayed tick by tick); layouts against the C compiler |
+| `cargo test` in `rust/` | The vectors through the Rust binding (the plug-in sets; `device_v1`, `device_label_v1` and `device_act_v1` replayed tick by tick); layouts against the C compiler |
 | Board conformance (`N3_APP=conformance`, `rust/apps/microbit`) | The same vectors on the board's compiler and CPU |
 | Fuzzing and misuse tests (`test_robust.c`, `make -C runtime fuzz`) | Damaged bundles, forged fronts, damaged snapshots of both scopes, hostile messages, refused with nothing changed |
 
 ## Adding a binding, a board or a port
 
 **A binding for another language:**
-1. Bind `n3.h` as the compiler reads it at the limits in use. Never copy struct layouts by hand.
+1. Bind `n3.h` as the compiler reads it. Never copy struct layouts by hand.
 2. Check every struct's size and offset against the C compiler, and every constant against the header, as
    `test_binding.py` and `n3-sys`'s layout probes do.
 3. Give a public face that mirrors `n3.runtime`'s names and reads like the language. Open from bundle bytes alone,
@@ -161,8 +168,8 @@ checked". The ones that matter when touching a runtime:
 4. Run the vectors through it: at least the plug-in sets, `device_v1` and `device_act_v1`.
 
 **A board:**
-1. Compile the runtime with the project's limits header. A firmware that cannot be rebuilt when its bundle grows needs
-   the later run-time layout (decision 62).
+1. Compile the runtime with `-fno-strict-aliasing`, and give the device a block of the project's `devices.bytes`
+   (`N3_DEVICE_BYTES`, from `N3_PROJECT` and `N3_DEVICE`); check it against `n3_device_needs` at start.
 2. Run the plug-in sets and the layout check on the board before any project does (the conformance firmware).
 3. Measure the worst tick with the project's own bundle, and state `board.tick_ms` from it.
 4. Pace the ticks through `n3_port`, so missed ticks reach the device.
@@ -175,10 +182,8 @@ against the vectors only, and would double the cost of every rule.
 
 ## Open work
 
-- **Per-part limits:** a node's units, a reader's features and classes, sized to the bundle. They decide whether a
-  natural reader fits the micro:bit.
-- **A device laid out at run time**, in memory the firmware gives it: one firmware for any bundle that fits (decision
-  62's later step).
+- **Per-part limits:** a node's units, a reader's features, sized to the bundle. They decide whether a natural
+  reader fits the micro:bit.
 - **The micro:bit's port:** `n3_pace_*` from Rust, and missed ticks passed to the device.
 - **Rust:** `offer` for outside plug-ins, and save and restore for the device, when a firmware needs them.
 - **Candidates**, each waiting on a project that needs it:
@@ -190,9 +195,9 @@ against the vectors only, and would double the cost of every rule.
 
 **In this repository:**
 - `spec/arithmetic.md` (the rules a runtime computes), `spec/bundle.md`, `spec/front.md` (the plug-in contract),
-  `spec/deployment.md` ("A device's limits"), `spec/vectors/README.md`.
+  `spec/deployment.md` ("A device's block"), `spec/vectors/README.md`.
 - `docs/decisions.md`: 22 (one portable library), 30 and 32 (plug-ins), 46 (one engine, many languages), 49 (C is the
-  only runtime), 57 (the standard set), 62 (limits; sized structs).
+  only runtime), 57 (the standard set), 62 (limits; sized structs), 68 (a device laid out in the block its firmware gives it).
 - AGENTS.md: robustness principles, the checks, running on the boards.
 
 **Elsewhere:**

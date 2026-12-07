@@ -716,8 +716,8 @@ The bytes, little-endian:
 **Taking one back** (`n3_device_load`), on any device opened from the same bundle, whole or not at all: its length
 and the length it states, the digest, the magic, the version, the scope and the zeros, the fingerprint of the bundle
 the device was opened from, its readers and health's nodes as this device has them, each readout as 16e can give
-it (W within ±W_MAX, B any int32 as 16f's refit gives it, m within ±511 × 256, d within 0 and 2 × 511 × 256, whether rebasing started 0 or 1),
-each acting reader's block within 16l's bounds, each reader's statistics of its shape (its classes and d,
+it (W within ±W_MAX, B any int32 as 16f's refit gives it, m within ±511 × 256, d within 0 and 2 × 511 × 256,
+whether rebasing started 0 or 1), each acting reader's block within 16l's bounds, each reader's statistics of its shape (its classes and d,
 a weighing even or counted) and within what folds, resets and rows give: for each class, n ≤ N_MAX, |s[i]| ≤ 2^9
 (n + 2), |G[i][l]| ≤ 2^18 (n + 2) and G[i][i] ≥ 0 (16f); the rows within 16l's; and, local, the days as 16k checks
 them. Otherwise it refuses it and nothing changes. (A fold keeps |s| ≤ 511 n and |G| ≤ 511^2 n; a reset's rounding

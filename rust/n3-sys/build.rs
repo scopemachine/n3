@@ -1,12 +1,21 @@
 //! n³'s C runtime and the plug-ins it ships, compiled for the target with n³'s warnings, and the bindings generated
-//! from the same headers at the same limits: a project's header named by N3_LIMITS (deployment.md, "A device's
-//! limits").
+//! from the same headers; and N3_DEVICE_BYTES, the block of the device N3_DEVICE names in the project N3_PROJECT
+//! (deployment.md, "A device's block"), when both are set.
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const WARNINGS: [&str; 8] =
-    ["-std=c99", "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wstrict-prototypes", "-Wcast-qual", "-Werror"];
+const WARNINGS: [&str; 9] = [
+    "-std=c99",
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-Wshadow",
+    "-Wstrict-prototypes",
+    "-Wcast-qual",
+    "-Werror",
+    "-fno-strict-aliasing",
+];
 const INCLUDES: [&str; 4] = ["n3/include", "n3/src", "n3_plugins", "ports/n3_port"];
 const SOURCES: [&str; 3] = ["n3/src", "n3_plugins", "ports/n3_port"];
 const HEADERS: [&str; 3] = ["n3/include/n3.h", "n3_plugins/n3_plugins.h", "ports/n3_port/n3_port.h"];
@@ -14,8 +23,7 @@ const HEADERS: [&str; 3] = ["n3/include/n3.h", "n3_plugins/n3_plugins.h", "ports
 fn main() {
     let runtime = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../runtime").canonicalize().unwrap();
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let limits = limits_header();
-    let limits_define = limits.as_ref().map(|header| format!("\"{}\"", header.display()));
+    device_bytes();
 
     let structs = public_structs(&runtime);
     fs::write(out.join("layout.c"), layout_c(&structs)).unwrap();
@@ -26,12 +34,9 @@ fn main() {
     WARNINGS.iter().for_each(|flag| {
         c.flag(flag);
     });
-    if let Some(define) = &limits_define {
-        c.define("N3_LIMITS", define.as_str());
-    }
     c.files(c_files(&runtime)).file(out.join("layout.c")).compile("n3");
 
-    let mut bindings = bindgen::Builder::default()
+    let bindings = bindgen::Builder::default()
         .header_contents("n3_sys.h", &HEADERS.map(|h| format!("#include \"{}\"\n", runtime.join(h).display())).concat())
         .clang_args(INCLUDES.map(|dir| format!("-I{}", runtime.join(dir).display())))
         .clang_arg("-std=c99")
@@ -39,27 +44,60 @@ fn main() {
         .use_core()
         .default_macro_constant_type(bindgen::MacroTypeVariation::Signed)
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()));
-    if let Some(define) = &limits_define {
-        bindings = bindings.clang_arg(format!("-DN3_LIMITS={define}"));
-    }
     bindings.generate().expect("n3.h binds").write_to_file(out.join("bindings.rs")).unwrap();
 
     SOURCES.iter().chain(&HEADERS).for_each(|p| println!("cargo:rerun-if-changed={}", runtime.join(p).display()));
 }
 
-/// The header N3_LIMITS names, also handed to the tests (N3_SYS_LIMITS, empty for n³'s defaults).
-fn limits_header() -> Option<PathBuf> {
-    println!("cargo:rerun-if-env-changed=N3_LIMITS");
-    let header = env::var("N3_LIMITS").ok().filter(|p| !p.is_empty()).map(|p| {
-        // A build script runs in its own crate's folder, so a relative path would not be the caller's.
-        assert!(Path::new(&p).is_absolute(), "N3_LIMITS must be an absolute path, not {p}");
-        PathBuf::from(&p).canonicalize().unwrap_or_else(|_| panic!("N3_LIMITS names {p}, which does not exist"))
-    });
-    if let Some(h) = &header {
-        println!("cargo:rerun-if-changed={}", h.display());
+/// `pub const N3_DEVICE_BYTES` for the device N3_DEVICE names in the project file N3_PROJECT: its `bytes` in its
+/// `[[devices]]` table, read strictly (`name = "..."` and `bytes = <integer>` lines). Both unset: nothing is defined;
+/// a file, a device or a `bytes` that is missing is refused.
+fn device_bytes() {
+    println!("cargo:rerun-if-env-changed=N3_PROJECT");
+    println!("cargo:rerun-if-env-changed=N3_DEVICE");
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("device_bytes.rs");
+    let (project, device) = (env::var("N3_PROJECT").unwrap_or_default(), env::var("N3_DEVICE").unwrap_or_default());
+    if project.is_empty() && device.is_empty() {
+        fs::write(out, "").unwrap();
+        return;
     }
-    println!("cargo:rustc-env=N3_SYS_LIMITS={}", header.as_ref().map_or(String::new(), |h| h.display().to_string()));
-    header
+    assert!(Path::new(&project).is_absolute(), "N3_PROJECT must be the absolute path of an n3.toml, not {project:?}");
+    assert!(!device.is_empty(), "N3_PROJECT is set without N3_DEVICE");
+    println!("cargo:rerun-if-changed={project}");
+    let text = fs::read_to_string(&project).unwrap_or_else(|e| panic!("N3_PROJECT {project}: {e}"));
+    let bytes = device_bytes_in(&text, &device).unwrap_or_else(|why| panic!("N3_PROJECT {project}: {why}"));
+    fs::write(out, format!("/// The bytes of the block device {device:?} is given (deployment.md).\npub const N3_DEVICE_BYTES: usize = {bytes};\n"))
+        .unwrap();
+}
+
+/// The `bytes` of the `[[devices]]` table named `device`.
+fn device_bytes_in(text: &str, device: &str) -> Result<u64, String> {
+    let (mut in_devices, mut named, mut bytes, mut found) = (false, false, None, false);
+    for line in text.lines().map(|l| l.split('#').next().unwrap_or("").trim()).filter(|l| !l.is_empty()) {
+        if line.starts_with('[') {
+            if found && named {
+                break;
+            }
+            in_devices = line == "[[devices]]";
+            (named, bytes) = (false, None);
+        } else if in_devices {
+            let Some((key, value)) = line.split_once('=') else { continue };
+            match key.trim() {
+                "name" => named = value.trim().trim_matches('"') == device,
+                "bytes" => bytes = Some(value.trim().replace('_', "")),
+                _ => {}
+            }
+        }
+        found = found || (named && in_devices);
+        if named && in_devices && bytes.is_some() {
+            break;
+        }
+    }
+    if !found {
+        return Err(format!("no [[devices]] named {device:?}"));
+    }
+    let value = bytes.ok_or_else(|| format!("device {device:?} has no bytes"))?;
+    value.parse().map_err(|_| format!("device {device:?}: bytes = {value} is not an integer"))
 }
 
 fn c_files(runtime: &Path) -> Vec<PathBuf> {

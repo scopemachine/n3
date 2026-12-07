@@ -87,14 +87,47 @@ void n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, const uint8
     }
 }
 
-void n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows)
+static size_t triangle(uint16_t d)
 {
-    if (reader == NULL || rows == NULL || !acts(reader)) {
-        return;
+    return (size_t)d * (d + 1u) / 2u;
+}
+
+size_t n3_rows_bytes(const n3_reader_t *reader)
+{
+    const size_t d = reader != NULL ? reader->receiver.n_features + 1u : 0;
+    return reader == NULL || !acts(reader) || d > N3_NATURAL_D ? 0 : 8u * (2u * d + triangle((uint16_t)d));
+}
+
+void n3_rows_clear(const n3_reader_t *reader, n3_rows_t *rows)
+{
+    memset(rows->sum, 0, n3_rows_bytes(reader));
+    rows->count = 0;
+}
+
+int n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows, void *memory, size_t bytes)
+{
+    size_t need;
+    if (reader == NULL || rows == NULL || memory == NULL || !n3_aligned8(memory)) {
+        return N3_ERR_ARGUMENT;
     }
+    if (!acts(reader)) {
+        return N3_ERR_MISSING;
+    }
+    need = n3_rows_bytes(reader);
+    if (need == 0) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    if (bytes < need) {
+        return N3_ERR_BUFFER;
+    }
+    memset(memory, 0, need);
     memset(rows, 0, sizeof *rows);
     rows->mark = ROWS_MARK;
     rows->d = (uint16_t)(reader->receiver.n_features + 1u);
+    rows->sum = memory;
+    rows->cross = rows->sum + rows->d;
+    rows->gram = rows->cross + rows->d;
+    return N3_OK;
 }
 
 static int64_t entry(const uint8_t *at, size_t k)
@@ -102,11 +135,6 @@ static int64_t entry(const uint8_t *at, size_t k)
     int64_t v;
     memcpy(&v, at + 8u * k, 8u);
     return v;
-}
-
-static size_t triangle(uint16_t d)
-{
-    return (size_t)d * (d + 1u) / 2u;
 }
 
 /* 16l's bounds on rows, read through bytes: the kept rows and a snapshot's lie alike. */
@@ -149,7 +177,7 @@ int n3_rows_check(const n3_reader_t *reader, const n3_rows_t *rows)
 
 /* --- a snapshot's rows (16i): d, 2 bytes 0, the count, s, the cross and G's upper triangle ------------------------ */
 
-size_t n3_rows_bytes(const n3_reader_t *reader)
+size_t n3_rows_snapshot_bytes(const n3_reader_t *reader)
 {
     const uint16_t d = (uint16_t)(reader->receiver.n_features + 1u);
     return 8u + 8u * (2u * d + triangle(d));
@@ -181,7 +209,7 @@ int n3_rows_valid(const n3_reader_t *reader, const uint8_t *in)
 
 void n3_rows_take(const n3_reader_t *reader, n3_rows_t *rows, const uint8_t *in)
 {
-    n3_rows_start(reader, rows);
+    n3_rows_clear(reader, rows);
     memcpy(&rows->count, in + 4, 4u);
     memcpy(rows->sum, in + 8, 8u * rows->d);
     memcpy(rows->cross, in + 8 + 8u * rows->d, 8u * rows->d);
@@ -522,8 +550,8 @@ int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_act
     if (rows == NULL || work == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    if (acting->phase != N3_PHASE_TEACHING || !rows_ours(reader, rows) || rows->count == 0 ||
-        !refit(reader, state, acting, rows, work, 0)) {
+    if (acting->phase != N3_PHASE_TEACHING || !rows_ours(reader, rows) || !n3_work_serves(work, rows->d) ||
+        rows->count == 0 || !refit(reader, state, acting, rows, work, 0)) {
         return N3_ERR_STATE;
     }
     take_reference(reader, acting);
@@ -566,7 +594,7 @@ int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acti
     if (rows == NULL || work == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    if (!rows_ours(reader, rows)) {
+    if (!rows_ours(reader, rows) || !n3_work_serves(work, rows->d)) {
         return N3_ERR_STATE;
     }
     if (acting->phase != N3_PHASE_ACTING) {

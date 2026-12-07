@@ -142,9 +142,9 @@ def layout_value(type_name, field):
 
 
 def include_flags():
-    """What a C compiler needs to read n3.h as the library was built: its folders and its limits (lib.limits.h)."""
-    return [f"-I{ROOT / 'runtime' / 'n3' / 'include'}", f"-I{ROOT / 'runtime' / 'n3_plugins'}",
-            f"-DN3_LIMITS=\"{ROOT / 'runtime' / 'lib.limits.h'}\""]
+    """What a C compiler needs to read n3.h as the library was built: its folders, and no strict aliasing (n3 lays
+    its state over memory it is given)."""
+    return [f"-I{ROOT / 'runtime' / 'n3' / 'include'}", f"-I{ROOT / 'runtime' / 'n3_plugins'}", "-fno-strict-aliasing"]
 
 
 # --- buffers ----------------------------------------------------------------------------------------------------
@@ -163,6 +163,16 @@ class _Messages:
         self.pointers = ffi.new("const uint8_t *[]", self.buffers or [ffi.NULL])
         self.lengths = ffi.new("size_t[]", [len(b) for b in self.buffers] or [0])
         self.count = len(self.buffers)
+
+
+def _words(n):
+    """Zeroed memory of at least n bytes, aligned to 8 (n3.h): what a shape over caller memory is given."""
+    return ffi.new("uint64_t[]", max(1, (n + 7) // 8))
+
+
+def _span(words):
+    """(pointer, bytes) of memory from _words, as n3.h's start functions take it."""
+    return ffi.cast("void *", words), ffi.sizeof(words)
 
 
 def _bytes(array, n):

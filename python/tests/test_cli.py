@@ -74,10 +74,9 @@ def test_build_writes_each_devices_bundles(tmp_path, capsys):
                     .replace("rebase_s = 0", "rebase_s = 0\nstep = 1") + NODE)
     sys.modules.pop("lights", None)
     assert main(["build", str(toml), "--out", str(tmp_path / "out")]) == 0
-    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["board.limits.h", "board.n3b"]
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["board.n3b"]
     out = capsys.readouterr().out
-    assert "board.n3b" in out and "board.limits.h" in out and "bytes of memory" in out
-    assert "#define N3_DEVICE_MAX_NODES 1" in (tmp_path / "out" / "board.limits.h").read_text()
+    assert "board.n3b" in out and "a block of" in out
     assert main(["inspect", str(tmp_path / "out" / "board.n3b")]) == 0
     out = capsys.readouterr().out
     assert out.startswith("device 1, 2 parts") and "node light-slow" not in out and "node 2 reads light" in out

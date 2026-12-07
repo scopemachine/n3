@@ -6,12 +6,11 @@ import struct
 import pytest
 
 from n3.cli import main
-from n3.runtime import DeviceLoop, N3Error
+from n3.runtime import DeviceLoop, N3Error, Reader
 from n3.snapshot import HEAD, Snapshot, check
 from tests.test_acting import DEVICE_V1, WHEEL, acting_device, run, wired_loop
 
 DIGEST = 32
-NOT_KEPT = 255
 
 
 def taught(loop, clock):
@@ -32,13 +31,14 @@ def resealed(data):
 def sections(loop):
     """Where each reader's readout and statistics lie in a snapshot (16i's table), by reader in the device's order:
     [(readout_at, statistics_at, statistics_end, acts, features)], and where the days begin (the end of the readers')."""
-    device, at, out = loop._device, HEAD, []
-    for k in range(device.n_readers):
-        f, c = device.readers[k].receiver.n_features, device.readers[k].receiver.n_classes
-        d, acts = f + 1, device.reader_acting[k] != NOT_KEPT
+    at, out = HEAD, []
+    for part in (p for p in loop.bundle.parts if p.kind == "reader"):
+        reader = Reader(part.bundle)
+        f, c = reader._reader.receiver.n_features, reader._reader.receiver.n_classes
+        d, acts = f + 1, reader.acts
         readout = 4 + 16 * f + 16 if acts else 4 * (f * c + c + 2 * f) + 4
         statistics = 8 + 8 * (2 * d + d * (d + 1) // 2) if acts else (
-            4 + c * (4 + 8 * (d + d * (d + 1) // 2)) if device.reader_kept[k] != NOT_KEPT else 0)
+            4 + c * (4 + 8 * (d + d * (d + 1) // 2)) if reader.learns_naturally else 0)
         out.append((at, at + readout, at + readout + statistics, acts, f))
         at += readout + statistics
     return out, at
@@ -64,7 +64,7 @@ def test_a_snapshot_is_laid_out_as_16i_says(source):
     parts, readers_end = sections(loop)
     for data, scope in ((local, 1), (copy, 0)):
         assert data[:4] == b"n3sn" and data[4] == 2 and data[5] == scope and data[6] == len(parts)
-        assert data[7] == (loop._device.health.n_nodes if loop.bundle.commissioning_nights else 0)
+        assert data[7] == (sum(p.kind == "node" for p in loop.bundle.parts) if loop.bundle.commissioning_nights else 0)
         assert data[8:12] == hashlib.sha256(acting_device()).digest()[:4]
         assert struct.unpack_from("<I", data, 12)[0] == len(data) - DIGEST
         assert data[-DIGEST:] == hashlib.sha256(data[:-DIGEST]).digest()
@@ -72,7 +72,8 @@ def test_a_snapshot_is_laid_out_as_16i_says(source):
     assert local[HEAD:readers_end] == copy[HEAD:readers_end]
     days = local[readers_end:-DIGEST]                     # 16k: commissioning, zeros, the place, the nights run
     assert days[0] == loop.bundle.commissioning_nights and days[1:4] == bytes(3)
-    assert struct.unpack_from("<II", days, 4) == (loop._device.rhythm.day, loop._device.rhythm.nights)
+    day, nights = struct.unpack_from("<II", days, 4)
+    assert 0 < day < loop.bundle.day_ticks and nights < 2 ** 16
 
 
 def test_the_statistics_are_each_reader_s_field_by_field(source):

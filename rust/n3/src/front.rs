@@ -7,7 +7,7 @@ use crate::{Bundle, Error, Plugin, Result};
 const MAX_PORTS: usize = N3_MAX_PORTS as usize;
 const MAX_STATE: usize = N3_MAX_FRONT_STATE as usize;
 const MAX_UNITS: usize = N3_MAX_UNITS as usize;
-const SCRATCH: usize = N3_DEVICE_SCRATCH as usize;
+const SCRATCH: usize = 4096; /* the largest scratch a front a room serves may declare */
 
 /// What a front declares for one port (front.md, 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -95,7 +95,7 @@ impl<'a> Front<'a> {
     }
 }
 
-/// The memory a run steps in: a device's scratch (`N3_DEVICE_SCRATCH`), two states and the units, about 5.6 KB. The
+/// The memory a run steps in: a front's scratch (`SCRATCH`), two states and the units, about 5.6 KB. The
 /// caller owns it, a static on a board, so nothing this size moves; one room serves any number of runs in turn.
 pub struct Room {
     scratch: [u8; SCRATCH],

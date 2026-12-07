@@ -15,6 +15,8 @@
 
 static n3_health_t health;
 static n3_health_work_t work;
+/* Health's memory at its largest: 13 nodes and 255 nights of commissioning. */
+static uint64_t health_memory[(13 * (sizeof(n3_health_node_t) + 4 * 255) + 8) / 8];
 static uint8_t ops[EVENTS];
 static int16_t codes[EVENTS * NODES * UNITS];
 static int32_t expected[NIGHTS * NODES * FIELDS];
@@ -53,7 +55,8 @@ static int start_health(n3_health_t *h, uint8_t n_nodes, const uint8_t *senders,
                  uint32_t day_ticks, uint32_t commissioning_nights)
 {
     memset(&day_at, 0, sizeof day_at);
-    return n3_health_start(h, n_nodes, senders, inputs, units, day_ticks, commissioning_nights);
+    return n3_health_start(h, health_memory, sizeof health_memory, n_nodes, senders, inputs, units, day_ticks,
+                           commissioning_nights);
 }
 
 static int observe_tick(n3_health_t *h, const int16_t *const *rows)
@@ -119,8 +122,8 @@ static void test_health_refuses_misuse(void)
     CHECK(start_health(&health, 3, senders, inputs, empty, 600, 1) == N3_ERR_ARGUMENT);
     CHECK(start_health(&health, 3, senders, inputs, units, 1, 1) == N3_ERR_ARGUMENT);
     CHECK(start_health(&health, 3, senders, inputs, many, 600, 1) == N3_ERR_UNSUPPORTED);
-    CHECK(start_health(&health, N3_MAX_HEALTH_NODES + 1, senders, inputs, units, 600, 1) == N3_ERR_UNSUPPORTED);
-    CHECK(start_health(&health, 3, senders, inputs, units, 600, N3_MAX_COMMISSIONING + 1) == N3_ERR_UNSUPPORTED);
+    CHECK(start_health(&health, N3_MAX_HOSTED + 1, senders, inputs, units, 600, 1) == N3_ERR_UNSUPPORTED);
+    CHECK(start_health(&health, 3, senders, inputs, units, 600, N3_MAX_NIGHTS + 1) == N3_ERR_UNSUPPORTED);
 
     memset(&blank, 0, sizeof blank);
     CHECK(observe_tick(&blank, row) == N3_ERR_STATE);
@@ -139,6 +142,37 @@ static void test_health_refuses_misuse(void)
     CHECK(observe_tick(&health, row) == N3_OK);
     CHECK(run_night(&health, &work, &report) == N3_OK); /* too short a day: nobody scored, nothing changed */
     CHECK(report.nodes[0].worth == N3_HEALTH_NONE && report.nodes[0].flags == 0);
+}
+
+/* Health lives in the memory it is given, sized to its nodes and its nights of commissioning: short or misaligned memory
+ * is refused with nothing written, exactly enough works, and every night of the format fits. */
+static void test_health_lives_in_the_memory_it_is_given(void)
+{
+    const uint8_t senders[] = {4, 5, 6}, inputs[] = {0, 0, 1}, units[] = {8, 8, 8};
+    static n3_health_t other;
+    static uint64_t memory[sizeof health_memory / 8];
+    const size_t bytes = n3_health_bytes(3, 2);
+    size_t k;
+
+    CHECK(bytes == 3 * sizeof(n3_health_node_t) + 24 && bytes % 8 == 0);
+    CHECK(n3_health_bytes(0, 2) == 0 && n3_health_bytes(N3_MAX_HOSTED + 1, 2) == 0 && n3_health_bytes(3, 256) == 0);
+    CHECK(n3_health_bytes(3, 255) == 3 * sizeof(n3_health_node_t) + 3064); /* 12 bytes a night, to 8 */
+    memset(memory, 0x5A, sizeof memory);
+    memset(&other, 0x77, sizeof other);
+    CHECK(n3_health_start(&other, memory, bytes - 1, 3, senders, inputs, units, 600, 2) == N3_ERR_BUFFER);
+    CHECK(n3_health_start(&other, (uint8_t *)memory + 4, bytes, 3, senders, inputs, units, 600, 2) == N3_ERR_ARGUMENT);
+    CHECK(n3_health_start(&other, NULL, bytes, 3, senders, inputs, units, 600, 2) == N3_ERR_ARGUMENT);
+    CHECK(other.mark == 0x77777777u && ((uint8_t *)memory)[0] == 0x5A && ((uint8_t *)memory)[bytes - 1] == 0x5A);
+    CHECK(n3_health_start(&other, memory, bytes, 3, senders, inputs, units, 600, 2) == N3_OK);
+    for (k = bytes; k < sizeof memory; k++) {
+        CHECK(((uint8_t *)memory)[k] == 0x5A); /* nothing beyond what it said */
+        if (((uint8_t *)memory)[k] != 0x5A) {
+            break;
+        }
+    }
+    CHECK(other.nodes[0].commissioned != other.nodes[1].commissioned &&
+          other.nodes[1].commissioned == other.nodes[0].commissioned + 2);
+    CHECK(start_health(&health, 3, senders, inputs, units, 600, N3_MAX_NIGHTS) == N3_OK); /* the format's nights fit */
 }
 
 /* 16j: the halves follow the place in the day, and a tick after skipped ones pairs with nothing. */
@@ -232,6 +266,7 @@ int main(int argc, char **argv)
     }
     test_health_reproduces_the_golden_nights(argv[1]);
     test_health_refuses_misuse();
+    test_health_lives_in_the_memory_it_is_given();
     test_health_reads_the_place_in_the_day_and_skips_the_gap();
     test_health_holds_its_bounds_on_extreme_codes();
     test_health_sums_stay_exact_and_stop_at_their_limit();

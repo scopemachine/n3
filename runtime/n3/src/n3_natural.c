@@ -5,6 +5,7 @@
 #include "n3_internal.h"
 
 #define NATURAL_MARK 0x6E33A7B5u
+#define WORK_MARK 0x6E33C0DEu
 #define X_BIAS 64
 #define W_MAX (1L << 22)
 #define B_MAX 2147483647LL
@@ -22,15 +23,101 @@ static size_t pairs(uint16_t d)
     return (size_t)d * (d + 1u) / 2u;
 }
 
-void n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural)
+static size_t round8(size_t n)
 {
-    if (reader == NULL || natural == NULL || !reader->learns || reader->kind != N3_LEARN_NATURAL) {
-        return;
+    return (n + 7u) & ~(size_t)7u;
+}
+
+static int natural_reader(const n3_reader_t *reader)
+{
+    return reader->learns && reader->kind == N3_LEARN_NATURAL;
+}
+
+static int64_t *sum_of(const n3_natural_t *natural, uint8_t c)
+{
+    return natural->sum + (size_t)c * natural->d;
+}
+
+static int64_t *gram_of(const n3_natural_t *natural, uint8_t c)
+{
+    return natural->gram + (size_t)c * pairs(natural->d);
+}
+
+size_t n3_natural_bytes(const n3_reader_t *reader)
+{
+    const size_t d = reader != NULL ? reader->receiver.n_features + 1u : 0;
+    if (reader == NULL || !natural_reader(reader) || d > N3_NATURAL_D || reader->receiver.n_classes > N3_MAX_CLASSES) {
+        return 0;
     }
+    return round8(reader->receiver.n_classes * (8u * (d + pairs((uint16_t)d)) + 4u));
+}
+
+void n3_natural_clear(const n3_reader_t *reader, n3_natural_t *natural)
+{
+    const uint8_t c = reader->receiver.n_classes;
+    memset(natural->sum, 0, c * 8u * ((size_t)natural->d + pairs(natural->d)));
+    memset(natural->count, 0, c * 4u);
+    natural->counted = 0;
+}
+
+int n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural, void *memory, size_t bytes)
+{
+    size_t need;
+    if (reader == NULL || natural == NULL || memory == NULL || !n3_aligned8(memory)) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!natural_reader(reader)) {
+        return N3_ERR_MISSING;
+    }
+    need = n3_natural_bytes(reader);
+    if (need == 0) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    if (bytes < need) {
+        return N3_ERR_BUFFER;
+    }
+    memset(memory, 0, need);
     memset(natural, 0, sizeof *natural);
     natural->mark = NATURAL_MARK;
     natural->n_classes = reader->receiver.n_classes;
     natural->d = (uint16_t)(reader->receiver.n_features + 1u);
+    natural->sum = memory;
+    natural->gram = natural->sum + (size_t)natural->n_classes * natural->d;
+    natural->count = (uint32_t *)(void *)(natural->gram + (size_t)natural->n_classes * pairs(natural->d));
+    return N3_OK;
+}
+
+size_t n3_natural_work_bytes(uint16_t d)
+{
+    return d == 0 || d > N3_NATURAL_D ? 0 : round8(8u * (pairs(d) + 4u * d) + 4u * pairs(d) + d);
+}
+
+int n3_natural_work_start(n3_natural_work_t *work, uint16_t d, void *memory, size_t bytes)
+{
+    const size_t need = n3_natural_work_bytes(d);
+    if (work == NULL || memory == NULL || !n3_aligned8(memory) || need == 0) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (bytes < need) {
+        return N3_ERR_BUFFER;
+    }
+    memset(memory, 0, need);
+    memset(work, 0, sizeof *work);
+    work->mark = WORK_MARK;
+    work->d = d;
+    work->a = memory;
+    work->pivot = work->a + pairs(d);
+    work->v = work->pivot + d;
+    work->z = work->v + d;
+    work->w = work->z + d;
+    work->l = (int32_t *)(void *)(work->w + d);
+    work->heard = (uint8_t *)(work->l + pairs(d));
+    return N3_OK;
+}
+
+int n3_work_serves(const n3_natural_work_t *work, uint16_t d)
+{
+    return work->mark == WORK_MARK && work->d >= d;
 }
 
 static int64_t entry(const uint8_t *at, size_t k)
@@ -66,12 +153,7 @@ static int class_within(uint32_t count, const uint8_t *sum, const uint8_t *gram,
 static int shape_ours(const n3_reader_t *reader, uint8_t counted, uint8_t n_classes, uint16_t d)
 {
     return n_classes == reader->receiver.n_classes && d == reader->receiver.n_features + 1u && counted <= 1 &&
-           n_classes <= N3_MAX_NATURAL_CLASSES && d <= N3_NATURAL_D;
-}
-
-static int natural_reader(const n3_reader_t *reader)
-{
-    return reader->learns && reader->kind == N3_LEARN_NATURAL;
+           d <= N3_NATURAL_D;
 }
 
 int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural)
@@ -87,7 +169,7 @@ int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural)
         return N3_ERR_STATE;
     }
     for (c = 0; c < natural->n_classes; c++) {
-        if (!class_within(natural->count[c], (const uint8_t *)natural->sum[c], (const uint8_t *)natural->gram[c],
+        if (!class_within(natural->count[c], (const uint8_t *)sum_of(natural, c), (const uint8_t *)gram_of(natural, c),
                           natural->d)) {
             return N3_ERR_STATE;
         }
@@ -102,7 +184,7 @@ static size_t class_bytes(uint16_t d)
     return 4u + 8u * (d + pairs(d));
 }
 
-size_t n3_natural_bytes(const n3_reader_t *reader)
+size_t n3_natural_snapshot_bytes(const n3_reader_t *reader)
 {
     return 4u + reader->receiver.n_classes * class_bytes((uint16_t)(reader->receiver.n_features + 1u));
 }
@@ -116,8 +198,8 @@ uint8_t *n3_natural_put(const n3_natural_t *natural, uint8_t *out)
     out += 4;
     for (c = 0; c < natural->n_classes; c++) {
         memcpy(out, &natural->count[c], 4u);
-        memcpy(out + 4, natural->sum[c], 8u * natural->d);
-        memcpy(out + 4 + 8u * natural->d, natural->gram[c], 8u * pairs(natural->d));
+        memcpy(out + 4, sum_of(natural, c), 8u * natural->d);
+        memcpy(out + 4 + 8u * natural->d, gram_of(natural, c), 8u * pairs(natural->d));
         out += class_bytes(natural->d);
     }
     return out;
@@ -143,12 +225,12 @@ int n3_natural_valid(const n3_reader_t *reader, const uint8_t *in)
 void n3_natural_take(const n3_reader_t *reader, n3_natural_t *natural, const uint8_t *in)
 {
     uint8_t c;
-    n3_natural_start(reader, natural);
+    n3_natural_clear(reader, natural);
     natural->counted = in[0];
     for (c = 0, in += 4; c < natural->n_classes; c++, in += class_bytes(natural->d)) {
         memcpy(&natural->count[c], in, 4u);
-        memcpy(natural->sum[c], in + 4, 8u * natural->d);
-        memcpy(natural->gram[c], in + 4 + 8u * natural->d, 8u * pairs(natural->d));
+        memcpy(sum_of(natural, c), in + 4, 8u * natural->d);
+        memcpy(gram_of(natural, c), in + 4 + 8u * natural->d, 8u * pairs(natural->d));
     }
 }
 
@@ -167,7 +249,7 @@ static int checked(const n3_reader_t *reader, const n3_reader_state_t *state, co
         return N3_ERR_MISSING;
     }
     if (natural->mark != NATURAL_MARK || natural->n_classes != reader->receiver.n_classes ||
-        natural->d != reader->receiver.n_features + 1u) {
+        natural->d != reader->receiver.n_features + 1u || !n3_work_serves(work, natural->d)) {
         return N3_ERR_STATE;
     }
     return N3_OK;
@@ -181,6 +263,7 @@ static int64_t row_entry(const n3_reader_state_t *state, uint16_t i)
 static void fold(const n3_reader_state_t *state, n3_natural_t *natural, uint8_t k)
 {
     const uint16_t d = natural->d;
+    int64_t *sum = sum_of(natural, k), *gram = gram_of(natural, k);
     uint16_t i, l;
     if (natural->count[k] >= N_MAX) {
         return;
@@ -188,9 +271,9 @@ static void fold(const n3_reader_state_t *state, n3_natural_t *natural, uint8_t 
     natural->count[k]++;
     for (i = 0; i < d; i++) {
         const int64_t ui = row_entry(state, i);
-        natural->sum[k][i] += ui;
+        sum[i] += ui;
         for (l = i; l < d; l++) {
-            natural->gram[k][n3_pair(i, l, d)] += ui * row_entry(state, l);
+            gram[n3_pair(i, l, d)] += ui * row_entry(state, l);
         }
     }
 }
@@ -201,7 +284,7 @@ void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3
     const n3_receiver_t *r = &reader->receiver;
     uint8_t g, s;
     uint16_t u;
-    memset(work->heard, 0, sizeof work->heard);
+    memset(work->heard, 0, work->d);
     work->heard[0] = 1;
     for (s = 0; s < r->n_senders; s++) {
         if (!(state->muted & ((uint32_t)1 << s))) {
@@ -235,7 +318,7 @@ static int system(const n3_natural_t *natural, n3_natural_work_t *work)
         int64_t acc = 0;
         for (c = 0; c < natural->n_classes; c++) {
             if (natural->count[c] != 0) {
-                acc += work->share[c] * n3_rdiv(natural->gram[c][k] * 256, natural->count[c]);
+                acc += work->share[c] * n3_rdiv(gram_of(natural, c)[k] * 256, natural->count[c]);
             }
         }
         work->a[k] = n3_rdiv(acc, 65536);
@@ -291,7 +374,7 @@ static int solve(const n3_natural_t *natural, n3_natural_work_t *work, uint8_t c
     uint16_t i, k;
     for (i = 0; i < d; i++) {
         int64_t z = n == 0 || !work->heard[i] ? 0
-                                               : n3_rdiv(work->share[c] * n3_rdiv(natural->sum[c][i] * 256, n), 65536) * 4096;
+                                               : n3_rdiv(work->share[c] * n3_rdiv(sum_of(natural, c)[i] * 256, n), 65536) * 4096;
         for (k = 0; k < i; k++) {
             z -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->z[k], ONE_Q);
         }
@@ -395,12 +478,13 @@ int n3_natural_reset(const n3_reader_t *reader, n3_reader_state_t *state, n3_nat
     }
     pairs = (size_t)natural->d * (natural->d + 1u) / 2u;
     for (c = 0; c < natural->n_classes; c++) {
+        int64_t *sum = sum_of(natural, c), *gram = gram_of(natural, c);
         natural->count[c] = (uint32_t)n3_rdiv(natural->count[c], day);
         for (k = 0; k < natural->d; k++) {
-            natural->sum[c][k] = n3_rdiv(natural->sum[c][k], day);
+            sum[k] = n3_rdiv(sum[k], day);
         }
         for (k = 0; k < pairs; k++) {
-            natural->gram[c][k] = n3_rdiv(natural->gram[c][k], day);
+            gram[k] = n3_rdiv(gram[k], day);
         }
     }
     natural->counted = 1;

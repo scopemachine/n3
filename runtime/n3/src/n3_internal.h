@@ -14,6 +14,9 @@ static inline int64_t n3_rdiv(int64_t n, int64_t d)
     return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
 }
 
+/* Memory the caller gave must be aligned for the 8-byte words n3 keeps in it. */
+static inline int n3_aligned8(const void *memory) { return ((uintptr_t)memory & 7u) == 0; }
+
 /* Entry (i, l), i <= l, of a d x d symmetric matrix kept by its upper triangle. */
 static inline size_t n3_pair(uint16_t i, uint16_t l, uint16_t d)
 {
@@ -74,17 +77,28 @@ int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
 void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work);
 int n3_ldl(uint16_t d, n3_natural_work_t *work, int64_t ridge, int64_t l_limit);
 
+/* Whether a work area serves a refit at d (started, and at least that large). */
+int n3_work_serves(const n3_natural_work_t *work, uint16_t d);
+/* A natural reader's statistics, emptied in the memory they already have. */
+void n3_natural_clear(const n3_reader_t *reader, n3_natural_t *natural);
+
 /* arithmetic.md, 16i: a snapshot's statistics, field by field: their length for a reader, written from a device's
  * statistics (returning past them), N3_OK when `in` is of the reader's shape and within its bounds (16f, 16l), else
  * N3_ERR_BUNDLE, and taken into them. */
-size_t n3_natural_bytes(const n3_reader_t *reader);
+size_t n3_natural_snapshot_bytes(const n3_reader_t *reader);
 uint8_t *n3_natural_put(const n3_natural_t *natural, uint8_t *out);
 int n3_natural_valid(const n3_reader_t *reader, const uint8_t *in);
 void n3_natural_take(const n3_reader_t *reader, n3_natural_t *natural, const uint8_t *in);
-size_t n3_rows_bytes(const n3_reader_t *reader);
+size_t n3_rows_snapshot_bytes(const n3_reader_t *reader);
 uint8_t *n3_rows_put(const n3_rows_t *rows, uint8_t *out);
 int n3_rows_valid(const n3_reader_t *reader, const uint8_t *in);
 void n3_rows_take(const n3_reader_t *reader, n3_rows_t *rows, const uint8_t *in);
+/* Rows emptied in the memory they already have. */
+void n3_rows_clear(const n3_reader_t *reader, n3_rows_t *rows);
+
+/* What n3_health_start checks of its arguments, without any memory: its errors, in its order. */
+int n3_health_check(uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs, const uint8_t *units,
+                    uint32_t day_ticks, uint32_t commissioning_nights);
 
 /* arithmetic.md, 16k: health's record of its nights, N3_DEVICE_DAYS_NODE(commissioning) bytes a node in id order;
  * whether `in` is one 16g can give after `nights`; and taking it back, the day's sums emptied. */

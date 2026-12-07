@@ -377,9 +377,9 @@ def test_what_an_acting_output_learnt_comes_back_after_a_restart_with_its_rows()
     assert again.snapshot() == saved                   # the readout, the reference and the rows (16l) all came back
     tick = run(again, clock2, 1)[0]
     assert tick.acting["wheel"].phase == 1             # taught, across the restart
-    copy, device = loop.snapshot("copy"), loop._device
-    features = next(device.readers[k].receiver.n_features for k in range(device.n_readers)
-                    if device.reader_acting[k] != 255)
+    copy = loop.snapshot("copy")
+    features = next(r._reader.receiver.n_features for r in map(Reader, (p.bundle for p in loop.bundle.parts
+                                                                       if p.kind == "reader")) if r.acts)
     d = features + 1
     end = len(copy) - 32 - (8 + 8 * (2 * d + d * (d + 1) // 2))           # the rows follow the readout (16i)
     damaged = bytearray(copy[:-32])

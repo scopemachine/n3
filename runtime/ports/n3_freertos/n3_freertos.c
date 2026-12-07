@@ -49,7 +49,8 @@ int n3_device_run(n3_device_t *device, n3_after_tick_t after, void *context)
 {
     n3_pacemaker_t pacemaker;
     n3_device_report_t report;
-    if (device == NULL || device->tick_us % 1000u != 0 || n3_pacemaker_start(&pacemaker, device->tick_us / 1000u) != 0) {
+    const uint32_t tick_us = n3_device_tick_us(device);
+    if (tick_us == 0 || tick_us % 1000u != 0 || n3_pacemaker_start(&pacemaker, tick_us / 1000u) != 0) {
         return -1;
     }
     for (;;) {

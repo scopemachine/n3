@@ -50,14 +50,45 @@ static int64_t entry(const int64_t *upper, uint16_t k, uint16_t l, uint16_t d)
     return upper[k <= l ? n3_pair(k, l, d) : n3_pair(l, k, d)];
 }
 
-int n3_health_start(n3_health_t *health, uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs,
-                    const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights)
+/* Each node's others (mates, then the lowest ids of other inputs, in id order) as indices, their count and units. */
+typedef struct {
+    uint8_t others[N3_MAX_HOSTED][N3_MAX_HOSTED], n_others[N3_MAX_HOSTED], others_units[N3_MAX_HOSTED];
+} relations_t;
+
+static int plan_others(uint8_t n_nodes, const uint8_t *inputs, const uint8_t *units, relations_t *plan)
 {
     uint8_t k, j;
-    if (health == NULL || senders == NULL || inputs == NULL || units == NULL || n_nodes == 0 || day_ticks < 2) {
+    memset(plan, 0, sizeof *plan);
+    for (k = 0; k < n_nodes; k++) {
+        uint8_t relations = 0;
+        if (units[k] > N3_MAX_HEALTH_UNITS) {
+            return N3_ERR_UNSUPPORTED;
+        }
+        for (j = 0; j < n_nodes; j++) {
+            const int mate = j != k && inputs[j] == inputs[k];
+            const int relation = inputs[j] != inputs[k] && relations < RELATIONS;
+            relations = (uint8_t)(relations + relation);
+            if (mate || relation) {
+                if (plan->others_units[k] + units[j] > N3_MAX_HEALTH_OTHERS) {
+                    return N3_ERR_UNSUPPORTED;
+                }
+                plan->others[k][plan->n_others[k]++] = j;
+                plan->others_units[k] = (uint8_t)(plan->others_units[k] + units[j]);
+            }
+        }
+    }
+    return N3_OK;
+}
+
+int n3_health_check(uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs, const uint8_t *units,
+                    uint32_t day_ticks, uint32_t commissioning_nights)
+{
+    relations_t plan;
+    uint8_t k;
+    if (senders == NULL || inputs == NULL || units == NULL || n_nodes == 0 || day_ticks < 2) {
         return N3_ERR_ARGUMENT;
     }
-    if (n_nodes > N3_MAX_HEALTH_NODES || commissioning_nights > N3_MAX_COMMISSIONING) {
+    if (n_nodes > N3_MAX_HOSTED || commissioning_nights > N3_MAX_NIGHTS) {
         return N3_ERR_UNSUPPORTED;
     }
     for (k = 0; k < n_nodes; k++) {
@@ -65,29 +96,48 @@ int n3_health_start(n3_health_t *health, uint8_t n_nodes, const uint8_t *senders
             return N3_ERR_ARGUMENT;
         }
     }
+    return plan_others(n_nodes, inputs, units, &plan);
+}
+
+size_t n3_health_bytes(uint8_t n_nodes, uint32_t commissioning_nights)
+{
+    if (n_nodes == 0 || n_nodes > N3_MAX_HOSTED || commissioning_nights > N3_MAX_NIGHTS) {
+        return 0;
+    }
+    return n_nodes * sizeof(n3_health_node_t) + (4u * n_nodes * commissioning_nights + 7u) / 8u * 8u;
+}
+
+int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_nodes, const uint8_t *senders,
+                    const uint8_t *inputs, const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights)
+{
+    relations_t plan;
+    int32_t *worths;
+    uint8_t k;
+    int status;
+    if (health == NULL || memory == NULL || !n3_aligned8(memory)) {
+        return N3_ERR_ARGUMENT;
+    }
+    status = n3_health_check(n_nodes, senders, inputs, units, day_ticks, commissioning_nights);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (bytes < n3_health_bytes(n_nodes, commissioning_nights)) {
+        return N3_ERR_BUFFER;
+    }
+    (void)plan_others(n_nodes, inputs, units, &plan);
+    memset(memory, 0, n3_health_bytes(n_nodes, commissioning_nights));
     memset(health, 0, sizeof *health);
+    health->nodes = memory;
+    worths = (int32_t *)(void *)(health->nodes + n_nodes);
     for (k = 0; k < n_nodes; k++) {
         n3_health_node_t *node = &health->nodes[k];
-        uint8_t relations = 0, others_units = 0;
-        if (units[k] > N3_MAX_HEALTH_UNITS) {
-            return N3_ERR_UNSUPPORTED;
-        }
         node->sender = senders[k];
         node->input = inputs[k];
         node->units = units[k];
-        for (j = 0; j < n_nodes; j++) { /* mates, and the lowest ids of other inputs: in id order, as the nodes are */
-            const int mate = j != k && inputs[j] == inputs[k];
-            const int relation = inputs[j] != inputs[k] && relations < RELATIONS;
-            relations = (uint8_t)(relations + relation);
-            if (mate || relation) {
-                if (others_units + units[j] > N3_MAX_HEALTH_OTHERS) {
-                    return N3_ERR_UNSUPPORTED;
-                }
-                node->others[node->n_others++] = j;
-                others_units = (uint8_t)(others_units + units[j]);
-            }
-        }
-        node->others_units = others_units;
+        node->n_others = plan.n_others[k];
+        memcpy(node->others, plan.others[k], sizeof node->others);
+        node->others_units = plan.others_units[k];
+        node->commissioned = worths + (size_t)k * commissioning_nights;
     }
     health->n_nodes = n_nodes;
     health->day_ticks = day_ticks;
@@ -101,8 +151,8 @@ static int usable(const n3_health_t *health)
     if (health == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    return health->mark == HEALTH_MARK && health->n_nodes > 0 && health->n_nodes <= N3_MAX_HEALTH_NODES ? N3_OK
-                                                                                                    : N3_ERR_STATE;
+    return health->mark == HEALTH_MARK && health->n_nodes > 0 && health->n_nodes <= N3_MAX_HOSTED ? N3_OK
+                                                                                                : N3_ERR_STATE;
 }
 
 static void add(const n3_health_t *health, n3_health_node_t *node, n3_health_half_t *half,
@@ -360,7 +410,7 @@ static void reinstate(n3_health_t *health, n3_health_report_t *report)
 
 static int32_t lower_median(const int32_t *values, uint8_t n)
 {
-    int32_t sorted[N3_MAX_COMMISSIONING];
+    int32_t sorted[N3_MAX_NIGHTS];
     uint8_t i, j;
     for (i = 0; i < n; i++) {
         const int32_t v = values[i];
@@ -518,7 +568,7 @@ void n3_health_take_record(n3_health_t *health, const uint8_t *in, uint32_t nigh
         node->n_commissioned = at[4];
         node->last_worth = record_word(at + 8);
         node->baseline = record_word(at + 12);
-        memset(node->commissioned, 0, sizeof node->commissioned);
+        memset(node->commissioned, 0, 4u * health->commissioning);
         for (i = 0; i < node->n_commissioned; i++) {
             node->commissioned[i] = record_word(at + RECORD_WORTHS + 4u * i);
         }

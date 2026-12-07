@@ -3,8 +3,8 @@
     n3 derive  <deployment.toml>                          what n³ derives from a project's file
     n3 inspect <bundle.n3b>                               what a bundle holds
     n3 check   [<set> ...]                                the golden vectors on the runtime (all of spec/vectors by default)
-    n3 build   <n3.toml> [--out <folder>]                 a project's device bundles, <folder>/<device>.n3b, and
-                                                         each one's limits for its firmware, <device>.limits.h
+    n3 build   <n3.toml> [--out <folder>]                 a project's device bundles, <folder>/<device>.n3b, with the
+                                                         block each one needs
 
 A project's node types are classes inheriting n3.v1.NodeV1, which its deployment file names per node instance; n³
 derives the rest (spec/deployment.md, "Node types"). Nothing is written unless every part builds.
@@ -129,19 +129,17 @@ def build_command(args):
         built = []
         for device in build_project(args.deployment):
             data = device.device_bundle()
-            sized = limits.of(data)
-            built.append((device, data, sized, limits.check(sized, device.name, device.bytes)))
+            built.append((device, data, limits.check(data, device.name, device.bytes)))
     except (NotStated, ValueError, OSError) as refused:
         print(f"nothing written: {refused}")
         return 1
     Path(args.out).mkdir(parents=True, exist_ok=True)
-    for device, data, sized, memory in built:
-        path, header = Path(args.out) / f"{device.name}.n3b", Path(args.out) / f"{device.name}.limits.h"
+    for device, data, need in built:
+        path = Path(args.out) / f"{device.name}.n3b"
         path.write_bytes(data)
-        header.write_text(sized.header(device.name))
         parts = ", ".join(f"{p.name} {p.sender_id}" for p in (*device.nodes, *device.readers))
         print(f"{path}: {len(data)} bytes; device {device.device_id}; {parts}")
-        print(f"{header}: n3 takes {memory:,} bytes of memory at these limits (the host's layout)")
+        print(f"{path}: n3 needs a block of {need:,} bytes for it (the host's layout)")
     return 0
 
 

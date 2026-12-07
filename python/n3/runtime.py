@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bytes, _check, _ids, ffi,
+from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bytes, _check, _ids, _span, _words, ffi,
                         include_flags, layout_expression, layout_probes, layout_value, lib, offer,
                         offered)
 from n3.bundle import read_bundle, read_device_bundle
@@ -231,14 +231,19 @@ class Reader:
         self.learns_naturally = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_NATURAL
         self.acts = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_ACTS
         self._natural = self._work = self._acting = self._rows = None
+        d = self._reader.receiver.n_features + 1             # the rows are [X_BIAS, input]
         if self.learns_naturally:
             self._natural, self._work = ffi.new("n3_natural_t *"), ffi.new("n3_natural_work_t *")
-            lib.n3_natural_start(self._reader, self._natural)
+            self._memory = [_words(lib.n3_natural_bytes(self._reader)), _words(lib.n3_natural_work_bytes(d))]
+            _check(lib.n3_natural_start(self._reader, self._natural, *_span(self._memory[0])), "n3_natural_start")
+            _check(lib.n3_natural_work_start(self._work, d, *_span(self._memory[1])), "n3_natural_work_start")
         if self.acts:
             self._acting, self._rows = ffi.new("n3_acting_t *"), ffi.new("n3_rows_t *")
             self._work = ffi.new("n3_natural_work_t *")
+            self._memory = [_words(lib.n3_rows_bytes(self._reader)), _words(lib.n3_natural_work_bytes(d))]
             lib.n3_acting_start(self._reader, self._acting, ffi.NULL)
-            lib.n3_rows_start(self._reader, self._rows)
+            _check(lib.n3_rows_start(self._reader, self._rows, *_span(self._memory[0])), "n3_rows_start")
+            _check(lib.n3_natural_work_start(self._work, d, *_span(self._memory[1])), "n3_natural_work_start")
         self._out = ffi.new("uint8_t[]", C.N3_DECISION_BYTES)
 
     @classmethod
@@ -365,7 +370,7 @@ class Reader:
             return None
         k, d = self._natural.n_classes, self._natural.d
         return SimpleNamespace(count=np.array([self._natural.count[c] for c in range(k)], np.int64),
-                               sum=np.array([[self._natural.sum[c][j] for j in range(d)] for c in range(k)], np.int64))
+                               sum=np.array([[self._natural.sum[c * d + j] for j in range(d)] for c in range(k)], np.int64))
 
 
 # --- a device -----------------------------------------------------------------------------------------------------
@@ -599,8 +604,9 @@ class Health:
         self._inputs = list(dict.fromkeys(i for _, i, _ in nodes))
         self._senders = [s for s, _, _ in nodes]
         self._health, self._work = ffi.new("n3_health_t *"), ffi.new("n3_health_work_t *")
+        self._memory = _words(lib.n3_health_bytes(len(nodes), commissioning_nights))
         self._observed, self._day = 0, 0                 # the caller's time when it gives none (16j)
-        _check(lib.n3_health_start(self._health, len(nodes), ffi.new("uint8_t[]", self._senders),
+        _check(lib.n3_health_start(self._health, *_span(self._memory), len(nodes), ffi.new("uint8_t[]", self._senders),
                                    ffi.new("uint8_t[]", [self._inputs.index(i) for _, i, _ in nodes]),
                                    ffi.new("uint8_t[]", [u for _, _, u in nodes]), day_ticks, commissioning_nights),
                "n3_health_start")
@@ -678,10 +684,14 @@ class DeviceLoop:
         bundle = _bundle_bytes(bundle, "DeviceLoop")
         self.bundle = read_device_bundle(bundle)
         self._bundle = _Bundle(bundle)
-        self._device = ffi.new("n3_device_t *")
-        _check(lib.n3_device_open_sized(self._device, ffi.sizeof("n3_device_t"), self._bundle.data, self._bundle.length,
-                                        plugins or offered()),
-               "n3_device_open")
+        plugins = plugins or offered()
+        needs = ffi.new("size_t *")
+        _check(lib.n3_device_needs(self._bundle.data, self._bundle.length, plugins, needs), "n3_device_needs")
+        self.needs = needs[0]
+        self._block, self._device = _words(self.needs), ffi.new("n3_device_t **")
+        _check(lib.n3_device_open(self._block, ffi.sizeof(self._block), self._bundle.data, self._bundle.length, plugins,
+                                  self._device), "n3_device_open")
+        self._device = self._device[0]
         self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
 
     def _wired(self, status, what, name):
@@ -754,21 +764,20 @@ class DeviceLoop:
         _check(lib.n3_device_missed(self._device, n), "n3_device_missed")
 
     def tick(self):
-        status, r, d = lib.n3_device_tick(self._device, self._report), self._report, self._device
+        status, r = lib.n3_device_tick(self._device, self._report), self._report
         if status == C.N3_ERR_STATE:
             unwired = [n for n in self.bundle.inputs if n not in self._inputs]
             raise RuntimeError(f"no reading wired for {', '.join(unwired)}")
         _check(status, "n3_device_tick")
-        side = d.now ^ 1                                # the buffer this tick sent from
 
         def sent(slot):
-            return _bytes(d.sent[side][slot], d.sent_len[side][slot])
+            return _bytes(r.sent[slot], r.sent_len[slot]) if r.sent_len[slot] else b""
 
-        nodes = {d.nodes[k].sender_id: NodeReport(n.sent, n.valid, n.fired, n.novelty,
+        nodes = {r.node_sender[k]: NodeReport(n.sent, n.valid, n.fired, n.novelty,
                                                   n.peer_deviation, n.cross_distance, _bytes(n.card, C.N3_CARD_BYTES),
                                                   sent(k))
                  for k, n in ((k, r.nodes[k]) for k in range(r.n_nodes))}
-        readers = {d.readers[k].sender_id: ReaderReport(n.decision, n.role, n.used, n.sent,
+        readers = {r.reader_sender[k]: ReaderReport(n.decision, n.role, n.used, n.sent,
                                                           _bytes(n.card, C.N3_CARD_BYTES), sent(r.n_nodes + k))
                    for k, n in ((k, r.readers[k]) for k in range(r.n_readers))}
         night = None

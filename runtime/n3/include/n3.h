@@ -20,12 +20,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* A project's limits for one device, written by n3 build beside its bundle (spec/deployment.md, "A device's limits"):
- * a firmware names the header, e.g. -DN3_LIMITS='"board.limits.h"'. Unnamed, the defaults below stand. */
-#ifdef N3_LIMITS
-#include N3_LIMITS
-#endif
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -515,9 +509,6 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 #ifndef N3_MAX_READER_WEIGHTS
 #define N3_MAX_READER_WEIGHTS 256 /* its features x classes */
 #endif
-#ifndef N3_MAX_NATURAL_CLASSES
-#define N3_MAX_NATURAL_CLASSES 4 /* classes a natural reader keeps statistics for (arithmetic.md, 16f) */
-#endif
 #define N3_LEARN_CORRECTIONS 0 /* LEARNING's kind (bundle.md, 15): a step on each mistake (arithmetic.md, 16e) */
 #define N3_LEARN_NATURAL 1     /* a refit from kept statistics (16f) */
 #define N3_LEARN_ACTS 2        /* an output that acts (16l) */
@@ -598,28 +589,42 @@ int n3_reader_forget(const n3_reader_t *reader, n3_reader_state_t *state);
 /* --- natural: a reader refitted from the statistics it keeps (arithmetic.md, 16f) ------------------------------- */
 
 /* What a natural reader keeps across nights (in a device, and in its snapshot, 16i): per class its count, and the sum and gram (by
- * its upper triangle) of its rows [X_BIAS, input]; even until a reset. About 17.7 KB a class at 64 features. */
+ * its upper triangle) of its rows [X_BIAS, input]; even until a reset. A shape over memory the caller gives
+ * (n3_natural_bytes of it, 8-aligned): the sums, then the grams, then the counts. */
 typedef struct {
     uint32_t mark;
     uint8_t counted, n_classes;
     uint16_t d;
-    uint32_t count[N3_MAX_NATURAL_CLASSES];
-    int64_t sum[N3_MAX_NATURAL_CLASSES][N3_NATURAL_D];
-    int64_t gram[N3_MAX_NATURAL_CLASSES][N3_NATURAL_PAIRS];
+    int64_t *sum;   /* class c's: [c * d] */
+    int64_t *gram;  /* class c's: [c * d (d + 1) / 2] */
+    uint32_t *count;
 } n3_natural_t;
 
-/* A refit's scratch, kept by no one between refits (about 27 KB at 64 features). */
+/* A refit's scratch, kept by no one between refits: arrays over memory the caller gives for a largest d
+ * (n3_natural_work_bytes of it), and the refit's readout before it is taken. */
 typedef struct {
-    int64_t a[N3_NATURAL_PAIRS];
-    int32_t l[N3_NATURAL_PAIRS]; /* L below the diagonal, in Q20 */
-    int64_t pivot[N3_NATURAL_D], v[N3_NATURAL_D], z[N3_NATURAL_D], w[N3_NATURAL_D];
-    int64_t share[N3_MAX_NATURAL_CLASSES];
-    int32_t weights[N3_MAX_READER_WEIGHTS], bias[N3_MAX_NATURAL_CLASSES]; /* the refit, before it is taken */
-    uint8_t heard[N3_NATURAL_D]; /* per row entry: 0 for a feature of a group whose every sender is muted */
+    uint32_t mark;
+    uint16_t d; /* the largest d it serves */
+    int64_t *a, *pivot, *v, *z, *w;
+    int32_t *l; /* L below the diagonal, in Q20 */
+    uint8_t *heard; /* per row entry: 0 for a feature of a group whose every sender is muted */
+    int64_t share[N3_MAX_CLASSES];
+    int32_t weights[N3_MAX_READER_WEIGHTS], bias[N3_MAX_CLASSES];
 } n3_natural_work_t;
 
-/* Empty statistics for a natural reader (nothing when either is NULL or the reader is not natural). */
-void n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural);
+/* The bytes a natural reader's statistics need, a refit at a largest d needs, and a reader that acts's rows need
+ * (arithmetic.md, 16f and 16l): 0 for a reader of another kind, or for d of 0 or beyond N3_NATURAL_D. */
+size_t n3_natural_bytes(const n3_reader_t *reader);
+size_t n3_natural_work_bytes(uint16_t d);
+size_t n3_rows_bytes(const n3_reader_t *reader);
+/* The work area over `memory` (`bytes` long, 8-aligned): N3_ERR_ARGUMENT for NULL, a misaligned address or a d of 0 or
+ * beyond N3_NATURAL_D, N3_ERR_BUFFER for short memory, and then nothing is written. */
+int n3_natural_work_start(n3_natural_work_t *work, uint16_t d, void *memory, size_t bytes);
+
+/* Empty statistics for a natural reader over `memory` (`bytes` long, at least n3_natural_bytes, 8-aligned):
+ * N3_ERR_ARGUMENT for NULL or a misaligned address, N3_ERR_MISSING for a reader that is not natural, N3_ERR_BUFFER for
+ * short memory, and then nothing is written. Starting again over the same memory empties them. */
+int n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural, void *memory, size_t bytes);
 /* Whether statistics can be this reader's (arithmetic.md, 16i): N3_OK when they are of its shape and within what
  * folds and resets give; N3_ERR_STATE otherwise, N3_ERR_MISSING for a reader that is not natural. */
 int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural);
@@ -646,13 +651,13 @@ void n3_reader_card(const n3_reader_t *reader, const n3_reader_state_t *state, u
 #define N3_PHASE_ACTING 1
 
 /* Its rows, kept across nights and restarts (in a device, and in its snapshot, 16i): over [X_BIAS, input] and a target, the count,
- * the sum, the gram (by its upper triangle) and the products with the target. */
+ * the sum, the gram (by its upper triangle) and the products with the target; a shape over memory the caller gives
+ * (n3_rows_bytes of it, 8-aligned): the sum, the cross, then the gram. */
 typedef struct {
     uint32_t mark;
     uint16_t d, reserved;
     uint32_t count;
-    int64_t sum[N3_NATURAL_D], cross[N3_NATURAL_D];
-    int64_t gram[N3_NATURAL_PAIRS];
+    int64_t *sum, *cross, *gram;
 } n3_rows_t;
 
 /* What 16l keeps between ticks beside the reader's state: the phase, the readout's bias and its last refit, the gate's
@@ -680,10 +685,12 @@ typedef struct {
     uint8_t phase, gate_open, usable;
 } n3_acting_report_t;
 
-/* Teaching, at the safe value, with no rows; `group_input` gives each group's input (NULL: each group its own). Nothing
- * when an argument is NULL or the reader does not act. */
+/* Teaching, at the safe value; `group_input` gives each group's input (NULL: each group its own). Nothing when an
+ * argument is NULL or the reader does not act. */
 void n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, const uint8_t *group_input);
-void n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows);
+/* Rows, empty, over `memory` (`bytes` long, at least n3_rows_bytes, 8-aligned): the errors and the guarantee of
+ * n3_natural_start, N3_ERR_MISSING for a reader that does not act. */
+int n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows, void *memory, size_t bytes);
 /* Whether rows can be this reader's (16l, "Across restarts"): N3_OK, N3_ERR_STATE, or N3_ERR_MISSING for a reader
  * that does not act. */
 int n3_rows_check(const n3_reader_t *reader, const n3_rows_t *rows);
@@ -710,18 +717,9 @@ int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acti
 
 /* --- health on the device: the nightly score, the report and the mute (arithmetic.md, 16g) ---------------------- */
 
-#ifndef N3_MAX_HEALTH_NODES
-#define N3_MAX_HEALTH_NODES 4 /* nodes a device's health scores */
-#endif
-#ifndef N3_MAX_HEALTH_UNITS
-#define N3_MAX_HEALTH_UNITS 8 /* units of one of them */
-#endif
-#ifndef N3_MAX_HEALTH_OTHERS
+#define N3_MAX_HEALTH_UNITS 8   /* units of one node health scores */
 #define N3_MAX_HEALTH_OTHERS 24 /* units of its others: its mates and relations (16g allows 64) */
-#endif
-#ifndef N3_MAX_COMMISSIONING
-#define N3_MAX_COMMISSIONING 32 /* nights of commissioning */
-#endif
+#define N3_MAX_NIGHTS 255       /* nights of commissioning: bundle.md, 17 */
 #define N3_HEALTH_OWN_PAIRS (N3_MAX_HEALTH_UNITS * (N3_MAX_HEALTH_UNITS + 1) / 2)
 #define N3_HEALTH_OTHERS_PAIRS (N3_MAX_HEALTH_OTHERS * (N3_MAX_HEALTH_OTHERS + 1) / 2)
 #define N3_HEALTH_NONE (-1)       /* a report's value that is not known: no score, no baseline */
@@ -742,18 +740,20 @@ typedef struct {
 } n3_health_half_t;
 
 typedef struct {
-    uint8_t sender, input, units, n_others, others[N3_MAX_HEALTH_NODES]; /* others: node indices, in id order */
+    uint8_t sender, input, units, n_others, others[N3_MAX_HOSTED]; /* others: node indices, in id order */
     uint8_t others_units, muted, good_nights, has_last, has_baseline, n_commissioned;
-    int32_t last_worth, baseline, commissioned[N3_MAX_COMMISSIONING];
+    int32_t last_worth, baseline;
+    int32_t *commissioned; /* one worth a night of commissioning, in the health's memory */
     int16_t prev[N3_MAX_HEALTH_UNITS];
     n3_health_half_t half[2]; /* fit, score */
 } n3_health_node_t;
 
-/* A device's health between ticks and across nights (about 10 KB a node at the default limits). */
+/* A device's health between ticks and across nights (about 10 KB a node): a shape over memory the caller gives
+ * (n3_health_bytes of it, 8-aligned): the nodes, then their commissioning worths. */
 typedef struct {
     uint32_t mark, day_ticks, nights, commissioning;
     uint8_t n_nodes, has_prev;
-    n3_health_node_t nodes[N3_MAX_HEALTH_NODES];
+    n3_health_node_t *nodes;
 } n3_health_t;
 
 /* A night's scratch, kept by no one between nights. */
@@ -762,7 +762,7 @@ typedef struct {
     int32_t l[N3_HEALTH_OTHERS_PAIRS]; /* L below the diagonal, in Q20 */
     int64_t mx[N3_MAX_HEALTH_OTHERS], ex[N3_MAX_HEALTH_OTHERS], my[N3_MAX_HEALTH_UNITS], ey[N3_MAX_HEALTH_UNITS];
     int64_t w[N3_MAX_HEALTH_OTHERS * N3_MAX_HEALTH_UNITS]; /* the forward solve, then W in Q16 */
-    uint8_t damaged[N3_MAX_HEALTH_NODES];
+    uint8_t damaged[N3_MAX_HOSTED];
 } n3_health_work_t;
 
 typedef struct {
@@ -772,14 +772,18 @@ typedef struct {
 
 typedef struct {
     uint8_t n_nodes;
-    n3_health_line_t nodes[N3_MAX_HEALTH_NODES]; /* in sender-id order */
+    n3_health_line_t nodes[N3_MAX_HOSTED]; /* in sender-id order */
 } n3_health_report_t;
 
-/* Health for the nodes a device hosts: their sender ids (ascending), the input (sensor) each reads and its units; the
- * day's ticks (at least 2) and the nights of commissioning. N3_ERR_ARGUMENT for NULL, no node, ids not ascending, a
- * node of no units or a day under 2 ticks; N3_ERR_UNSUPPORTED beyond the limits above. */
-int n3_health_start(n3_health_t *health, uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs,
-                    const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights);
+/* The bytes health needs for n nodes (1 to N3_MAX_HOSTED) and nights of commissioning (up to N3_MAX_NIGHTS): 0 beyond
+ * them. */
+size_t n3_health_bytes(uint8_t n_nodes, uint32_t commissioning_nights);
+/* Health for the nodes a device hosts, over `memory` (`bytes` long, 8-aligned): their sender ids (ascending), the
+ * input (sensor) each reads and its units; the day's ticks (at least 2) and the nights of commissioning.
+ * N3_ERR_ARGUMENT for NULL, a misaligned address, no node, ids not ascending, a node of no units or a day under 2
+ * ticks; N3_ERR_UNSUPPORTED beyond the limits above; N3_ERR_BUFFER for short memory. Nothing is written when refused. */
+int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_nodes, const uint8_t *senders,
+                    const uint8_t *inputs, const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights);
 /* One tick: codes[k], node k's z (its units), at `now` (its place in the day, whether the tick before was skipped);
  * N3_ERR_ARGUMENT, with nothing changed, for a code beyond ±511. */
 int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *now);
@@ -803,26 +807,11 @@ uint8_t n3_sample(const n3_sampler_t *sampler, int32_t reading);
 
 /* --- the device loop (bundle.md, 17; arithmetic.md, 16h) --------------------------------------------------------- */
 
-#ifndef N3_DEVICE_MAX_NODES
-#define N3_DEVICE_MAX_NODES 4
-#endif
-#ifndef N3_DEVICE_MAX_READERS
-#define N3_DEVICE_MAX_READERS 4
-#endif
-#ifndef N3_DEVICE_MAX_NATURAL
-#define N3_DEVICE_MAX_NATURAL 2 /* natural readers whose statistics a device holds */
-#endif
-#ifndef N3_DEVICE_MAX_ACTING
-#define N3_DEVICE_MAX_ACTING 1 /* readers that act whose rows a device holds (arithmetic.md, 16l) */
-#endif
-#ifndef N3_DEVICE_SCRATCH
-#define N3_DEVICE_SCRATCH 4096 /* the largest scratch a node of the device may need */
-#endif
-#ifndef N3_DEVICE_MAX_NAMES
-#define N3_DEVICE_MAX_NAMES 16 /* inputs, outputs and feedback sources, each */
-#endif
+/* What a bundle fixes, not a project's limits: 16 inputs, outputs and feedback sources each (bundle.md, 17), and what
+ * one tick sends at most, a frame for each of 13 parts and a heartbeat. */
+#define N3_DEVICE_MAX_NAMES 16
 #define N3_DEVICE_NAME_BYTES 32
-#define N3_DEVICE_SLOTS (N3_DEVICE_MAX_NODES + N3_DEVICE_MAX_READERS + 1) /* what a tick sends: nodes, readers, beat */
+#define N3_DEVICE_SLOTS (N3_MAX_HOSTED + 1)
 
 typedef int32_t (*n3_read_t)(void *context);              /* an input's reading */
 typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decision, or an acting output's value */
@@ -830,61 +819,18 @@ typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decis
 #define N3_DEVICE_FINGERPRINT 4
 #define N3_SNAPSHOT_COPY 0  /* a snapshot's scope: what the readers learnt, for another unit (arithmetic.md, 16i) */
 #define N3_SNAPSHOT_LOCAL 1 /* the same and the unit's own days (16k), for the firmware to keep across restarts */
-/* A snapshot's pieces (arithmetic.md, 16i, 16k) at the compiled limits: its head, a reader's readout (an acting reader's
- * if larger), a natural reader's and an acting reader's statistics at most, the days' head and a health node's record. */
+/* A snapshot's pieces (arithmetic.md, 16i, 16k): its head, the days' head and a health node's record. The length of a
+ * device's own snapshot is probed with n3_device_snapshot. */
 #define N3_DEVICE_SNAPSHOT_HEAD 16
-#define N3_DEVICE_SNAPSHOT_READOUT (4 * (N3_MAX_READER_WEIGHTS + N3_MAX_CLASSES + 4 * N3_MAX_READER_FEATURES) + 24)
-#define N3_DEVICE_SNAPSHOT_NATURAL (4 + N3_MAX_NATURAL_CLASSES * (4 + 8 * (N3_NATURAL_D + N3_NATURAL_PAIRS)))
-#define N3_DEVICE_SNAPSHOT_ROWS (8 + 8 * (2 * N3_NATURAL_D + N3_NATURAL_PAIRS))
 #define N3_DEVICE_DAYS_HEAD 12
 #define N3_DEVICE_DAYS_NODE(nights) (16 + 4 * (nights))
-/* The most a local snapshot can be (what n3_device_snapshot writes at most). */
-#define N3_DEVICE_SNAPSHOT_MAX                                                                                      \
-    (N3_DEVICE_SNAPSHOT_HEAD + N3_DEVICE_MAX_READERS * N3_DEVICE_SNAPSHOT_READOUT +                                 \
-     N3_DEVICE_MAX_NATURAL * N3_DEVICE_SNAPSHOT_NATURAL + N3_DEVICE_MAX_ACTING * N3_DEVICE_SNAPSHOT_ROWS +          \
-     N3_DEVICE_DAYS_HEAD + N3_MAX_HEALTH_NODES * N3_DEVICE_DAYS_NODE(N3_MAX_COMMISSIONING) + N3_DIGEST_BYTES)
 
-/* A device and its loop's state, opened from a device bundle that must outlive it. */
-typedef struct {
-    uint32_t mark;
-    uint8_t device_id, n_nodes, n_readers, n_inputs, n_outputs, n_feedback, commissioning, now;
-    uint32_t tick_us, day_ticks;
-    const uint8_t *names; /* the DEVICE section's inputs, outputs and feedback entries, in the bundle */
-    n3_node_t nodes[N3_DEVICE_MAX_NODES];
-    n3_node_state_t node_states[N3_DEVICE_MAX_NODES];
-    n3_sampler_t samplers[N3_DEVICE_MAX_NODES];
-    uint8_t node_input[N3_DEVICE_MAX_NODES], node_part[N3_DEVICE_MAX_NODES];
-    n3_reader_t readers[N3_DEVICE_MAX_READERS];
-    n3_reader_state_t reader_states[N3_DEVICE_MAX_READERS];
-    uint8_t reader_part[N3_DEVICE_MAX_READERS], reader_kept[N3_DEVICE_MAX_READERS]; /* 255: not natural */
-    uint8_t reader_acting[N3_DEVICE_MAX_READERS];                                    /* 255: does not act */
-    n3_acting_t acting[N3_DEVICE_MAX_ACTING];
-    uint8_t output_reader[N3_DEVICE_MAX_NAMES], feedback_output[N3_DEVICE_MAX_NAMES], shown[N3_DEVICE_MAX_NAMES];
-    uint8_t feedback_class[N3_DEVICE_MAX_NAMES]; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
-    uint8_t feedback_kind[N3_DEVICE_MAX_NAMES];  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
-    n3_read_t read[N3_DEVICE_MAX_NAMES];
-    void *read_context[N3_DEVICE_MAX_NAMES];
-    n3_act_t act[N3_DEVICE_MAX_NAMES];
-    void *act_context[N3_DEVICE_MAX_NAMES];
-    volatile uint8_t pressed[N3_DEVICE_MAX_NAMES];
-    volatile uint32_t reset_day[N3_DEVICE_MAX_NAMES]; /* a pending reset's day weight, 0 for none */
-    volatile uint8_t forget[N3_DEVICE_MAX_NAMES];     /* a pending forget */
-    volatile int32_t target[N3_DEVICE_MAX_NAMES];     /* a target source's last target, while has_target */
-    volatile uint8_t has_target[N3_DEVICE_MAX_NAMES];
-    volatile int8_t side[N3_DEVICE_MAX_NAMES];        /* a side source's last side, 0 for none */
-    volatile uint8_t taught[N3_DEVICE_MAX_NAMES];     /* per output: a pending taught */
-    volatile uint8_t referenced[N3_DEVICE_MAX_NAMES]; /* per output: a pending reference day */
-    uint8_t fingerprint[N3_DEVICE_FINGERPRINT];       /* the bundle's, for what is saved (16i) */
-    n3_rhythm_t rhythm;
-    n3_health_t health;
-    n3_health_work_t health_work;
-    n3_natural_t natural[N3_DEVICE_MAX_NATURAL];   /* each natural reader's statistics (16f) */
-    n3_rows_t rows[N3_DEVICE_MAX_ACTING];          /* each reader that acts's rows (16l) */
-    n3_natural_work_t work;                        /* a refit's scratch */
-    uint8_t scratch[N3_DEVICE_SCRATCH];
-    uint8_t sent[2][N3_DEVICE_SLOTS][N3_RADIO_FRAME_BYTES]; /* this tick's and the tick before's, by `now` */
-    size_t sent_len[2][N3_DEVICE_SLOTS];
-} n3_device_t;
+/* A device and its loop's state, laid out by n3_device_open in the block its firmware gives it: opaque, so that no
+ * layout of n3's reaches a firmware (deployment.md, "A device's block"). */
+typedef struct n3_device n3_device_t;
+
+/* A static block for a device of `bytes` (n3_device_needs, or devices.bytes in the project's file): aligned to 8. */
+#define N3_DEVICE_BLOCK(name, bytes) uint64_t name[((bytes) + 7u) / 8u]
 
 /* What one tick of the loop did. */
 typedef struct {
@@ -897,11 +843,16 @@ typedef struct {
     uint8_t decisions[N3_DEVICE_MAX_NAMES]; /* per output, its reader's decision this tick (N3_NO_DECISION: none) */
     uint16_t targets, sides;                /* a bit per feedback source whose target (kept as a row) or side was taken */
     uint16_t taught, referenced;            /* a bit per output whose taught or reference day was taken */
+    uint16_t acts;                          /* a bit per output that acts (16l): its `acting` entry is then the tick's */
     n3_acting_report_t acting[N3_DEVICE_MAX_NAMES]; /* per output that acts, its tick (16l); zero for the others */
-    n3_report_t nodes[N3_DEVICE_MAX_NODES];             /* in ascending sender id */
-    n3_reader_report_t readers[N3_DEVICE_MAX_READERS]; /* in ascending sender id */
-    int node_status[N3_DEVICE_MAX_NODES], reader_status[N3_DEVICE_MAX_READERS]; /* a refused tick's error, else 0 */
+    n3_report_t nodes[N3_MAX_HOSTED];             /* in ascending sender id */
+    n3_reader_report_t readers[N3_MAX_HOSTED];    /* in ascending sender id */
+    uint8_t node_sender[N3_MAX_HOSTED], reader_sender[N3_MAX_HOSTED]; /* their sender ids */
+    int node_status[N3_MAX_HOSTED], reader_status[N3_MAX_HOSTED];     /* a refused tick's error, else 0 */
     n3_health_report_t health;
+    /* what the device sent, by slot (the nodes, then the readers, then the heartbeat): NULL and 0 where it sent nothing */
+    const uint8_t *sent[N3_DEVICE_SLOTS];
+    size_t sent_len[N3_DEVICE_SLOTS];
     const uint8_t *frames[N3_DEVICE_SLOTS]; /* what the device sent, in order: nodes, readers, the heartbeat */
     size_t frame_len[N3_DEVICE_SLOTS];
     const uint8_t *heartbeat; /* NULL when none was due */
@@ -909,17 +860,26 @@ typedef struct {
     int32_t readings[N3_DEVICE_MAX_NAMES]; /* per input, the reading this tick, 0 for no wired input */
 } n3_device_report_t;
 
-/* Opens a device bundle (bundle.md, 17) with the plug-ins its nodes may name: N3_ERR_BUNDLE for one that cannot run,
- * N3_ERR_UNSUPPORTED beyond the limits above. Every reader starts as its bundle gives it and its statistics empty.
- * `device_bytes` is the size the caller compiled n3_device_t at, which the macro n3_device_open passes:
- * N3_ERR_UNSUPPORTED, with nothing written, when it is not the runtime's (deployment.md, "A device's block"). */
-int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t *bundle, size_t len,
-                         const n3_plugins_t *plugins);
-#define n3_device_open(device, bundle, len, plugins) \
-    n3_device_open_sized((device), sizeof(n3_device_t), (bundle), (len), (plugins))
+/* The block a device bundle (bundle.md, 17) needs, in bytes, with the plug-ins its nodes may name: every check
+ * n3_device_open makes, and nothing written. N3_ERR_BUNDLE for a bundle that cannot run, N3_ERR_UNSUPPORTED beyond what
+ * n3 supports for one part or the formats (13 parts, 255 nights), N3_ERR_ARGUMENT for a NULL argument. */
+int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugins, size_t *bytes);
+/* Opens a device bundle in `block`, `block_bytes` long and aligned to 8 (N3_DEVICE_BLOCK): lays the device out in it,
+ * each region at the bundle's own size, every reader as its bundle gives it and its statistics empty, and gives the
+ * device in `*device`. The bundle must outlive the device. Refused with nothing written, and `*device` unchanged: as
+ * n3_device_needs for the bundle, N3_ERR_BUFFER for a block shorter than it says, N3_ERR_ARGUMENT for a NULL argument
+ * or a block not aligned to 8. A longer block leaves the rest unused. */
+int n3_device_open(void *block, size_t block_bytes, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
+                   n3_device_t **device);
 /* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have. */
 int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context);
 int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context);
+/* Where an input or an output is in the report (its readings and decisions), by its name: >= 0, N3_ERR_MISSING for a
+ * name the device does not have. A binding asks instead of reading the device. */
+int n3_device_input_index(const n3_device_t *device, const char *name);
+int n3_device_output_index(const n3_device_t *device, const char *name);
+/* The tick its bundle was built for, in microseconds; 0 for no device. */
+uint32_t n3_device_tick_us(const n3_device_t *device);
 /* A feedback source's handle (>= 0) for n3_device_press, _target or _side. */
 int n3_device_feedback(n3_device_t *device, const char *name);
 #define N3_FEEDBACK_PRESS 0 /* a feedback source's kind (bundle.md, 17) */
@@ -949,7 +909,7 @@ int n3_device_forget(n3_device_t *device, int feedback);
 /* What the device learnt as a snapshot (arithmetic.md 16i, decisions 67 and 69): N3_SNAPSHOT_COPY, the readers'
  * readouts and statistics, for another unit; N3_SNAPSHOT_LOCAL, the same and the device's days and health's record
  * (16k), for the firmware to keep across restarts. Every field is written one by one and a SHA-256 seals the whole.
- * `out` may be NULL to probe the length (at most N3_DEVICE_SNAPSHOT_MAX), which `written` receives; N3_ERR_ARGUMENT
+ * `out` may be NULL to probe the length, which `written` receives; N3_ERR_ARGUMENT
  * for another scope or a short `len`. */
 int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, size_t len, size_t *written);
 /* Takes a snapshot of either scope back, on a device opened from the same bundle, whole or not at all:

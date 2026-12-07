@@ -10,13 +10,11 @@ const NAMES: usize = N3_DEVICE_MAX_NAMES as usize;
 const NAME_BYTES: usize = N3_DEVICE_NAME_BYTES as usize;
 const NO_DECISION: u8 = N3_NO_DECISION as u8;
 const NOT_ACTED: i32 = i32::MIN; /* no action this tick: an output that decides kept its decision */
-const NOT_KEPT: u8 = 255; /* n3_device_t's reader_acting for a reader that does not act */
 
-/// What a device's loop runs in: the device, a tick's report and the readings and actions it is wired to. Its size
-/// follows the limits n³ was compiled with (deployment.md, "A device's limits"). The caller owns it, a static on a
-/// board, so nothing this size moves; a device borrows it while open.
+/// What a device's loop reports into: a tick's report and the readings and actions it is wired to, at the format's
+/// maxima. The device itself lives in the block its bundle needs (`Device::needs`, deployment.md, "A device's
+/// block"). The caller owns both, statics on a board, so nothing this size moves; a device borrows them while open.
 pub struct DeviceRoom {
-    device: n3_device_t,
     report: n3_device_report_t,
     readings: [i32; NAMES],
     acted: [i32; NAMES],
@@ -149,50 +147,57 @@ fn decided(decision: u8) -> Option<u8> {
 /// A device's loop opened from its device bundle (bundle.md, 17), as Python's DeviceLoop: its inputs read what the
 /// caller sets, its outputs act on its readers' decisions, its feedback sources take presses.
 pub struct Device<'a, 'r> {
+    device: NonNull<n3_device_t>,
     room: NonNull<DeviceRoom>,
-    _borrows: PhantomData<(&'a [u8], &'r mut DeviceRoom)>,
+    _borrows: PhantomData<(&'a [u8], &'a mut [u64], &'r mut DeviceRoom)>,
 }
 
 impl<'a, 'r> Device<'a, 'r> {
-    /// `Error::Bundle` for a bundle that cannot run, `Error::Unsupported` beyond the limits n³ was compiled with,
-    pub fn open(bundle: Bundle<'a>, plugins: Plugins, room: &'r mut DeviceRoom) -> Result<Self> {
-        let room = NonNull::from(room);
+    /// The bytes of block a device bundle needs, as the C runtime lays it out. `Error::Bundle` for a bundle that
+    /// cannot run, `Error::Unsupported` beyond the format's 13 parts and 255 nights.
+    pub fn needs(bundle: Bundle<'_>, plugins: Plugins) -> Result<usize> {
         let bytes = bundle.bytes();
-        // SAFETY: the room is borrowed for 'r and the bundle for 'a, as long as the device.
+        let mut needs = 0usize;
+        // SAFETY: the bundle's bytes are read within their length; `needs` is written once.
+        Error::check(unsafe { n3_device_needs(bytes.as_ptr(), bytes.len(), plugins.raw(), &mut needs) })?;
+        Ok(needs)
+    }
+
+    /// Opens the bundle in `block` (at least `needs` bytes; a `[u64]` is aligned to 8). `Error::Buffer` for a block
+    /// that is short, `Error::Bundle` for a bundle that cannot run; then nothing was written.
+    pub fn open(block: &'a mut [u64], bundle: Bundle<'a>, plugins: Plugins, room: &'r mut DeviceRoom) -> Result<Self> {
+        let bytes = bundle.bytes();
+        let mut device: *mut n3_device_t = core::ptr::null_mut();
+        // SAFETY: the block and the bundle are borrowed for 'a, as long as the device.
         let code = unsafe {
-            n3_device_open_sized(
-                addr_of_mut!((*room.as_ptr()).device),
-                size_of::<n3_device_t>(),
+            n3_device_open(
+                block.as_mut_ptr().cast(),
+                core::mem::size_of_val(block),
                 bytes.as_ptr(),
                 bytes.len(),
                 plugins.raw(),
+                &mut device,
             )
         };
         Error::check(code)?;
-        Ok(Self { room, _borrows: PhantomData })
+        let device = NonNull::new(device).ok_or(Error::State)?;
+        Ok(Self { device, room: NonNull::from(room), _borrows: PhantomData })
     }
 
     fn device(&mut self) -> *mut n3_device_t {
-        // SAFETY: the room is borrowed for the device's life, and reached only through this pointer.
-        unsafe { addr_of_mut!((*self.room.as_ptr()).device) }
+        self.device.as_ptr()
     }
 
     fn device_ref(&self) -> *const n3_device_t {
-        // SAFETY: the room is borrowed for the device's life; a read-only view of it.
-        unsafe { addr_of!((*self.room.as_ptr()).device) }
+        self.device.as_ptr()
     }
 
     /// Wires `name` to a reading set by `set`; 0 until set. `Error::Missing` for a name the device does not have.
     pub fn input(&mut self, name: &str) -> Result<Input> {
         let name = c_name(name)?;
         let device = self.device();
-        let k = self.wired(
-            |context| {
-                // SAFETY: an opened device; the name is NUL-terminated.
-                unsafe { n3_device_input(device, name.as_ptr().cast(), Some(read_reading), context) }
-            },
-            |d| &d.read_context,
-        )?;
+        // SAFETY: an opened device; the name is NUL-terminated.
+        let k = Error::check(unsafe { n3_device_input_index(device, name.as_ptr().cast()) })? as usize;
         // SAFETY: k is an input of the device (below N3_DEVICE_MAX_NAMES), its reading a field of the room.
         let reading = unsafe { addr_of_mut!((*self.room.as_ptr()).readings[k]) };
         Error::check(unsafe { n3_device_input(device, name.as_ptr().cast(), Some(read_reading), reading.cast()) })?;
@@ -203,13 +208,8 @@ impl<'a, 'r> Device<'a, 'r> {
     pub fn output(&mut self, name: &str) -> Result<Output> {
         let name = c_name(name)?;
         let device = self.device();
-        let k = self.wired(
-            |context| {
-                // SAFETY: an opened device; the name is NUL-terminated.
-                unsafe { n3_device_output(device, name.as_ptr().cast(), Some(act_decision), context) }
-            },
-            |d| &d.act_context,
-        )?;
+        // SAFETY: an opened device; the name is NUL-terminated.
+        let k = Error::check(unsafe { n3_device_output_index(device, name.as_ptr().cast()) })? as usize;
         // SAFETY: k is an output of the device, its action a field of the room.
         let acted = unsafe { addr_of_mut!((*self.room.as_ptr()).acted[k]) };
         Error::check(unsafe { n3_device_output(device, name.as_ptr().cast(), Some(act_decision), acted.cast()) })?;
@@ -223,24 +223,10 @@ impl<'a, 'r> Device<'a, 'r> {
         Error::check(unsafe { n3_device_feedback(self.device(), name.as_ptr().cast()) }).map(|k| Feedback(k as usize))
     }
 
-    /// Wires with the device's own address, a context no reading or action of the room has, and finds the input or
-    /// output it went to: the C runtime wires by name and gives no index back.
-    fn wired(
-        &mut self,
-        wire: impl FnOnce(*mut c_void) -> i32,
-        contexts: fn(&n3_device_t) -> &[*mut c_void; NAMES],
-    ) -> Result<usize> {
-        let marker = self.device().cast::<c_void>();
-        Error::check(wire(marker))?;
-        // SAFETY: a plain read of the device's contexts.
-        let device = unsafe { &*addr_of!((*self.room.as_ptr()).device) };
-        contexts(device).iter().position(|&c| c == marker).ok_or(Error::State)
-    }
-
     /// The tick its bundle was built for (bundle.md, 17), in microseconds: the pace the firmware keeps.
     pub fn tick_us(&self) -> u32 {
-        // SAFETY: a plain read of the opened device.
-        unsafe { (*self.room.as_ptr()).device.tick_us }
+        // SAFETY: an opened device.
+        unsafe { n3_device_tick_us(self.device_ref()) }
     }
 
     /// The reading the input gives at the next tick.
@@ -324,12 +310,8 @@ impl<'a, 'r> Device<'a, 'r> {
         // SAFETY: the room's fields, apart; the C runtime acts through the contexts the room's own fields gave.
         unsafe {
             (*room).acted = [NOT_ACTED; NAMES];
-            Error::check(n3_device_tick(addr_of_mut!((*room).device), addr_of_mut!((*room).report)))?;
+            Error::check(n3_device_tick(self.device.as_ptr(), addr_of_mut!((*room).report)))?;
             let report = &*addr_of!((*room).report);
-            let device = &*addr_of!((*room).device);
-            let acts = (0..device.n_outputs as usize)
-                .filter(|&k| device.reader_acting[device.output_reader[k] as usize] != NOT_KEPT)
-                .fold(0u16, |bits, k| bits | 1 << k);
             Ok(Tick {
                 decisions: report.decisions,
                 acted: (*room).acted,
@@ -339,7 +321,7 @@ impl<'a, 'r> Device<'a, 'r> {
                     gate_open: a.gate_open != 0,
                     usable: a.usable != 0,
                 }),
-                acts,
+                acts: report.acts,
                 presses: report.presses,
                 learnt: report.learnt,
                 targets: report.targets,

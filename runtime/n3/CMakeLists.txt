@@ -2,8 +2,9 @@
 #   ESP-IDF, any ESP chip:  a component named after this folder, n3 (EXTRA_COMPONENT_DIRS <n3>/runtime/n3, or a path
 #                           dependency in idf_component.yml); the chip comes from idf.py set-target
 #   any other CMake build:  add_subdirectory(<n3>/runtime/n3), then link the static library n3; or build this folder alone
-# A project's limits header (deployment.md, "A device's limits"): -DN3_LIMITS=<its absolute path>, which every target
-# that links n3 compiles with too, so a firmware's files and the runtime lay a device out alike.
+# A device's block (deployment.md, "A device's block"): -DN3_PROJECT=<absolute path of the project's n3.toml>
+# -DN3_DEVICE=<the device's name> define N3_DEVICE_BYTES for every target that links n3, for the firmware's static
+# N3_DEVICE_BLOCK; with neither set nothing is defined.
 # Zephyr comes here too when it is needed (decision 18). The runtime has no static RAM and no platform code: its
 # states live wherever the caller puts them, and the platform's part is the port layer's.
 if(NOT ESP_PLATFORM AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -12,9 +13,7 @@ if(NOT ESP_PLATFORM AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../n3_flags.cmake)
 file(GLOB n3_sources ${N3_RUNTIME}/src/*.c)
-if(N3_LIMITS AND NOT IS_ABSOLUTE "${N3_LIMITS}")
-    message(FATAL_ERROR "N3_LIMITS must be an absolute path, not ${N3_LIMITS}")
-endif()
+n3_device_bytes()
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${n3_sources} INCLUDE_DIRS include PRIV_INCLUDE_DIRS src)
     set(n3_target ${COMPONENT_LIB})
@@ -24,6 +23,6 @@ else()
     set(n3_target n3)
 endif()
 target_compile_options(${n3_target} PRIVATE ${N3_WARNINGS})
-if(N3_LIMITS)
-    target_compile_definitions(${n3_target} PUBLIC "N3_LIMITS=\"${N3_LIMITS}\"")
+if(DEFINED N3_DEVICE_BYTES)
+    target_compile_definitions(${n3_target} PUBLIC N3_DEVICE_BYTES=${N3_DEVICE_BYTES})
 endif()

@@ -6,6 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The block a device lives in, in the tests: room for any device of the golden vectors (the largest needs about
+ * 130 kB), and its guards in a sanitised build. */
+#define TEST_DEVICE_BYTES (192u * 1024u)
+
 static int n3_checks = 0, n3_failures = 0;
 
 #define CHECK(condition)                                                              \

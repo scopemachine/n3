@@ -76,16 +76,16 @@ of v1 already stands on evidence and a decision (34, 38, 39, 40, 41, 65), where 
    a longer window, or the node's unquantised units, each against its cost in first-day protection), then the spec
    (16g), vectors and C.
 5. **`route`, `reroute` and `detour` on n³'s own runtime**, through `DeviceLoop` instead of the lab's model of it, on
-   the rendered lattice: the camera nodes as node types of that project, a limits header for about 144 reader
-   features. Bars fixed before the run, against the lab: the composed robot (`reroute`: 0.6 worse events a lap
+   the rendered lattice: the camera nodes as node types of that project, a reader of about 144 features (above
+   today's cap of 64). Bars fixed before the run, against the lab: the composed robot (`reroute`: 0.6 worse events a lap
    against the fixed driver's 8.7), the copy (`clone`), a road of another shape (`detour`). Also measured: the leaky
    gate against the lab's window, the integer step's stability over long lives (architecture 11), a demonstration
    without the lab demonstrator's dither, and copies onto other units, one taken after days of corrections and a copy
    of a copy.
 6. **The final milestone: one robot in Webots** (a new series in serial-experiments). Webots (open source, Cyberbotics;
    R2025a, from a search on 7 Dec 2026: check the version and licence before installing) runs a robot's controller
-   in C, so n³ links into it as into a firmware: the generated limits header, a static device, the kept bytes in a
-   file standing for flash, restarts. What it adds to the road: rendering live at any pose (no lattice), several kinds
+   in C, so n³ links into it as into a firmware: its block, a local snapshot in a file standing for flash,
+   restarts. What it adds to the road: rendering live at any pose (no lattice), several kinds
    of sensor on one device (a camera, proximity, ground and light sensors, an IMU, as on a small teaching robot) and
    health across them, two outputs that act (the wheels, or a turn and a speed), the world's changes from a supervisor
    (the light, obstacles, sensor noise; a stuck or blind sensor injected at the reading), and a fleet: one robot
@@ -148,49 +148,21 @@ nodes for sudden stress.
   (memory for n³, bytes kept across restarts, the tick), and **`n3 build` derives what each device needs** from its
   bundle and refuses, with the reason, a project that does not fit. Still no heap, and always an upper limit.
 
-  **Settled: a generated header** (6 Dec 2026, the owner's call; decision 62; `deployment.md`, "A device's limits").
-  `n3 build` writes `<device>.limits.h` sized to the bundle, measures n³'s memory there and refuses a device beyond
-  its `bytes`; a firmware compiles n³ with it (`N3_LIMITS`), unnamed the defaults stand; the host library holds any
-  device a bundle can describe (`runtime/lib.limits.h`), and every C test also runs at those limits
-  (`make -C runtime test-limits`). The limit is in parts, and a bundle that grows past them needs the firmware
-  rebuilt. The micro:bit v2 is the first board that needs it: at the defaults one `n3_device_t` takes 118,776 of its
-  131,072 bytes of RAM (a 32-bit layout). Next: light-habit's firmware names its header when its pin moves.
-
-  **Later: a buffer sized from the bundle's bytes**, when a project changes its bundle's shape without rebuilding
-  firmware. The firmware gives `n3_device_open` one static buffer, which the runtime lays the device out in from the
-  bundle: a limit in bytes, the budget itself, and one firmware for any bundle that fits. It keeps the deployment
-  keys, the needs and the check, and replaces the header. What it costs besides that work, and what it gains:
-  - *Speed*: about nothing. The layout is made once, when the device opens; in a tick an array is reached through a
-    pointer, one load beside a node's work or a refit's solve, and loops already run to the bundle's counts. The
-    board's `bench` before and after would confirm it.
-  - *Testing*, the real cost: one buffer hides an overflow from one part's region into the next, since that memory
-    is still valid; AddressSanitizer and the compiler's bounds no longer see it. A test build would place each region
-    apart, or leave guard bytes between them and check them.
-  - *Robustness*: opening computes sizes from a bundle's counts, so that arithmetic must refuse overflow, and the
-    fuzzing of `n3_device_open` covers the layout. The counts stay bounded by the format (13 parts, 16 names, 255
-    nights), but a layout bug corrupts a neighbouring part instead of failing visibly.
-  - *A C rule*: treating a declared byte array as typed parts is, strictly read, undefined in C99 (strict aliasing);
-    embedded libraries do it widely (FreeRTOS's static allocation, lwIP's pools). n³ would state its rule: a
-    declaration macro that aligns the buffer, and a layout within what the rule allows, or `-fno-strict-aliasing`.
-    MISRA allows it, nothing being allocated after start, though reviewers look at it closer.
-  - *One number at compile time*: a static buffer still needs its size when the firmware compiles; the build writes
-    the bytes the bundle needs, or the firmware takes its stated budget. The header shrinks to one optional number.
-  - *Gains beyond one firmware for any bundle that fits*: each part sized to its own bundle once per-part limits come
-    (with a header every part gets the largest's), and kept bytes laid out by the bundle alone, so they move between
-    any two firmwares that run it (with the header only between those compiled with the same limits).
-
-  What either leaves: per-part limits (a node's units, a reader's features), and a tick's work against the tick
-  length. The micro:bit v2 shows why per-part limits matter: at 64 reader features one natural reader's statistics
-  take 70,744 bytes, and the kept bytes at the default two 170,472, more than its 131,072 bytes of RAM; its readers
-  learn from corrections alone until a reader's features follow its bundle.
+  **Settled: one block laid out from the bundle** (7 Dec 2026, the owner's go; decision 68; `deployment.md`, "A
+  device's block"). The firmware gives `n3_device_open` one aligned block; n³ lays the device out in it, each part
+  sized to its own bundle, and `n3 build` refuses a device whose needs exceed its `bytes`. The build integrations
+  read that number from the project's file, so a firmware handles no header; a test build checks guard bytes between
+  the regions. The demo's devices need 43 to 129 KB on a 64-bit host, against 1.66 MB at the old host limits. Still
+  fixed: n³'s caps for one part (a node's units 256, a reader's features 64 and weights 256), raised when a project
+  needs more.
 - The `n3-engine` package.
 - A second project built from the documents alone: the test of "engine", and a list of what the documents still
   leave unsaid.
 
 ## Order
 
-v1 on `v1-next` (decision 66): the copy and the device-level set done; next, proposed after the v1 review, one
-block laid out from the bundle and one snapshot (decisions 68 and 69, before step 6 needs a second output that
-acts), then the mute within the day (its serial-experiments job first), `route`, `reroute` and `detour` on n³'s runtime, then the robot in Webots;
+v1 on `v1-next` (decision 66): the copy, the device-level set, one block laid out from the bundle and one snapshot
+(decisions 68 and 69) done; next held and light-habit moved onto them, then the mute within the day (its
+serial-experiments job first), `route`, `reroute` and `detour` on n³'s runtime, then the robot in Webots;
 light-habit keeps recording real days. Then v2, the body, research first. What is being done across the
 repositories, and what waits, is on the research board (`../board.md`); this file keeps n³'s versions and stages.

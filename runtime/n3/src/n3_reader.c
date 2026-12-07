@@ -75,8 +75,7 @@ static int open_learning(n3_reader_t *reader, const uint8_t *bundle, size_t len)
     reader->step = n3_rd16(f + 2);
     reader->confirm = n3_rd16(f + 4);
     if (reader->receiver.n_features > N3_MAX_READER_FEATURES ||
-        (uint32_t)reader->receiver.n_features * reader->receiver.n_classes > N3_MAX_READER_WEIGHTS ||
-        (reader->kind == N3_LEARN_NATURAL && reader->receiver.n_classes > N3_MAX_NATURAL_CLASSES)) {
+        (uint32_t)reader->receiver.n_features * reader->receiver.n_classes > N3_MAX_READER_WEIGHTS) {
         return N3_ERR_UNSUPPORTED;
     }
     return N3_OK;

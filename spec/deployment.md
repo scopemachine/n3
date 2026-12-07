@@ -123,7 +123,8 @@ bundle its block holds.
 **What still fixes a limit**: the formats (13 parts a device, ids to 254, names of 31 bytes, 16 inputs, outputs and
 feedback sources, a heartbeat per 250-byte frame, 255 nights of commissioning), and n³'s caps for one part, the same
 for every project, not yet sized by the bundle: a node's units (256), the senders it keeps (8), its front's state
-(256 bytes), a reader's features (64). A part beyond them is refused when the device opens (`N3_ERR_UNSUPPORTED`).
+(256 bytes), a reader's features (64) and its weights (256, features × classes). A part beyond them is refused when
+the device opens (`N3_ERR_UNSUPPORTED`).
 
 ## Node types
 

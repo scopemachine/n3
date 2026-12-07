@@ -720,13 +720,38 @@ holds for any number of resets.) The device
 says which readers' statistics it took back (decision 61).
 
 **A copy** (decision 65) is what one device learnt, given to another device opened from the same bundle: a unit made
-like it, as on a production line or a second robot of the same make. It is the pair a restart keeps, the bytes above
-and the kept bytes, saved on the taught device; the host keeps them as they are, beside the bundle they belong to,
-and any number of devices take them back as after a restart. Both are checked against the bundle, never the board,
-so nothing in them names a unit. The kept bytes are laid out by the firmware's limits (decision 62), so a copy moves
-only between firmwares compiled with the same limits header. On each new unit the firmware then starts a reference
-day for every output that acts (16l), so that its gate measures against that unit and not the one it was taught on.
-A copy goes on learning as any device does: what was taught travels, and each unit adapts to its own body.
+like it, as on a production line or a second robot of the same make. It travels as a snapshot (below): the device
+writes one when its firmware asks, the firmware carries it over whatever link it has to whatever keeps it, and any
+number of devices of that bundle take it back. It is checked against the bundle, never the board, so nothing in it
+names a unit, and its statistics are written field by field, not as the kept bytes lie, so it moves between any two
+firmwares that run the bundle, whatever their limits header (decision 62). The device takes a snapshot back the same
+way on the unit it came from and on another: on a new unit the firmware then starts a reference day for every output
+that acts (16l), so that its gate measures against that unit and not the one it was taught on. A copy goes on learning
+as any device does: what was taught travels, and each unit adapts to its own body.
+
+**A snapshot** (decision 67), little-endian:
+
+| Bytes | Field |
+| --- | --- |
+| 4 | `n3sn` |
+| 1 | version, 1 |
+| 3 | 0 |
+| 4 | the bundle's fingerprint (as above) |
+| 4 | 0 |
+| 4 | S, the length of the saved bytes |
+| 4 | T, the length of the statistics |
+| S | the saved bytes (above) |
+| T | each reader with statistics, in the device's order: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64) (16l) |
+| 32 | the SHA-256 of every byte before it |
+
+A device takes a snapshot back only whole: its length, the digest, the magic, the version and the zeros, the
+fingerprint of the bundle it was opened from, S and T as this device's saved bytes and statistics give them, the saved
+bytes as a restore checks them, and each reader's statistics of its shape (its classes and d, a weighing even or
+counted) and within what folds, resets and rows give (16f, 16l: the bounds a restart's take-back checks). Otherwise it
+refuses it and nothing changes. Taken, the statistics replace the readers' kept statistics and the saved bytes are
+restored as after a restart. Health's record (16k) and the device's time are not in it: they are the unit's own (its
+sensors' nights, its place in the day), and a unit given a copy commissions its own sensors. A snapshot's digest says
+it arrived whole, not who wrote it: a maker's signature comes with the bundle's, in the hardening phase.
 
 ## 16j. The device's time
 

@@ -498,6 +498,54 @@ static void test_damaged_kept_bytes_are_refused_or_taken_safely(void)
     CHECK(refused > 0 && taken > 0);
 }
 
+/* Damaged snapshots (arithmetic.md 16i), half of them resealed so that a good digest hides the damage: refused with
+ * nothing changed, or taken whole and ticked safely. */
+static void test_damaged_snapshots_are_refused_or_taken_safely(void)
+{
+    static const char *const names[] = {"light-window", "light-lamp"};
+    static uint8_t snapshot[N3_DEVICE_SNAPSHOT_MAX], copy[N3_DEVICE_SNAPSHOT_MAX];
+    static uint8_t before[N3_DEVICE_SNAPSHOT_MAX], after[N3_DEVICE_SNAPSHOT_MAX];
+    size_t len = 0, before_len = 0, after_len = 0;
+    int k, t, taken = 0, refused = 0;
+
+    CHECK(n3_device_open(&device, device_bundle, device_len, &n3_standard_plugins, &kept) == N3_OK);
+    CHECK(n3_device_input(&device, names[0], read_constant, NULL) == N3_OK);
+    CHECK(n3_device_input(&device, names[1], read_constant, NULL) == N3_OK);
+    for (t = 0; t < 5; t++) {
+        (void)n3_device_press(&device, t & 1);
+        CHECK(n3_device_tick(&device, &device_report) == N3_OK);
+    }
+    CHECK(n3_device_snapshot(&device, snapshot, sizeof snapshot, &len) == N3_OK);
+    for (k = 0; k < BUNDLE_MUTATIONS; k++) {
+        size_t cut = len;
+        int status;
+        memcpy(copy, snapshot, len);
+        mutate(copy + N3_DEVICE_SNAPSHOT_HEAD, len - N3_DEVICE_SNAPSHOT_HEAD - N3_DIGEST_BYTES);
+        if (k & 1) {
+            n3_sha256(copy, len - N3_DIGEST_BYTES, copy + len - N3_DIGEST_BYTES);
+        }
+        if (next() % 16 == 0) {
+            cut = next() % len;
+        }
+        CHECK(n3_device_snapshot(&device, before, sizeof before, &before_len) == N3_OK);
+        status = n3_device_load(&device, copy, cut);
+        CHECK(status == N3_OK || status == N3_ERR_BUNDLE);
+        if (status != N3_OK) {
+            CHECK(n3_device_snapshot(&device, after, sizeof after, &after_len) == N3_OK);
+            CHECK(after_len == before_len && memcmp(after, before, before_len) == 0);
+            refused++;
+            continue;
+        }
+        taken++;
+        for (t = 0; t < 3; t++) {
+            (void)n3_device_press(&device, t & 1);
+            status = n3_device_tick(&device, &device_report);
+            CHECK(status == N3_OK || is_error(status));
+        }
+    }
+    CHECK(refused > 0 && taken > 0);
+}
+
 /* A bound within [-bound, bound], or [0, bound] for a square's sum. */
 static int64_t within(int64_t bound, int square)
 {
@@ -575,6 +623,7 @@ int main(int argc, char **argv)
     test_damaged_device_bundles_are_refused_or_run_safely();
     test_a_device_compiled_at_other_limits_is_refused_untouched();
     test_damaged_kept_bytes_are_refused_or_taken_safely();
+    test_damaged_snapshots_are_refused_or_taken_safely();
     test_kept_statistics_within_their_bounds_refit_safely();
     return report("test_robust");
 }

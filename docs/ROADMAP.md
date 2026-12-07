@@ -46,11 +46,11 @@ into a firmware. The list and its order: `NEXT.md`, v1. Bodies and messages betw
    demonstration on the device and ended by `taught`; targets taken at once and kept as rows, sides along a trace;
    rebased only behind the gate; no night, mutes taken up by a refit; a copy (16i) given to other units of the same
    bundle, its gate re-referenced over its first day. Built (7 Dec 2026, `a7e90f2` on `v1-next`): `act_v1`, the C
-   reader and device loop, the Python and Rust bindings, the deployment keys and the build. Still to come, as v1
-   (`NEXT.md`): the copy's host side, a device-level golden set with an output that acts, then `route`, `reroute` and
-   `detour` on n³'s runtime and the robot in Webots. Meant to change
-   outputs: the action callback takes an `int32_t`, and the DEVICE section's feedback entries carry a kind (0, a
-   press, for every bundle built before); every earlier vector set is unchanged.
+   reader and device loop, the Python and Rust bindings, the deployment keys and the build. The copy, built as a
+   snapshot (decision 67). Still to come, as v1 (`NEXT.md`): a device-level golden set with an output that acts,
+   then `route`, `reroute` and `detour` on n³'s runtime and the robot in Webots. Meant to change outputs: the action
+   callback takes an `int32_t`, and the DEVICE section's feedback entries carry a kind (0, a press, for every bundle
+   built before); every earlier vector set is unchanged.
 4. **Relations, re-expressed** (5.3, 8.2, 12.5): one primitive for every relation; peer deviation (identity) and
    cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector
@@ -58,9 +58,10 @@ into a firmware. The list and its order: `NEXT.md`, v1. Bodies and messages betw
 5. **Health and membership** (7.1, 7.2, 12.6): the nightly score, the report, the mute and the reinstatement are done
    (below, Done); still to come, the mute within the day where the budget covers it (decision 41, part of v1: its
    window's rule on published codes waits on a serial-experiments job; until then a device mutes at night), the
-   score's halves on a daily rhythm and what the mute buys a natural reader (the demo, below), wear's warning (decision 37), the classes
-   redundant and unrelated, and the report's place on the wire (the node card is full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
-   machinery, no swaps. New nodes for new things wait for something new to the nodes, not only to the names.
+   score's halves on a daily rhythm and what the mute buys a natural reader (the demo, below), wear's warning
+   (decision 37), the classes redundant and unrelated, and the report's place on the wire (the node card is full);
+   membership grows for coverage over candidates from `propose`, one step a night, through the safety machinery, no
+   swaps. New nodes for new things wait for something new to the nodes, not only to the names.
 6. **The network** (8.2, 12.7): links drawn at random and kept; where the reader sits waits for serial-experiments
    `long-life` (a factor).
 

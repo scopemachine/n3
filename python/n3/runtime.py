@@ -763,6 +763,15 @@ class DeviceLoop:
         """Takes saved bytes back, on a device of the same bundle (arithmetic.md, 16i)."""
         _check(lib.n3_device_restore(self._device, saved, len(saved)), "n3_device_restore")
 
+    def snapshot(self):
+        """What the device learnt, as a snapshot to carry to this device or another of its bundle (16i, decision 67)."""
+        return self._saved("n3_device_snapshot")
+
+    def load(self, snapshot):
+        """Takes a snapshot back whole, or refuses it and changes nothing (16i). On another unit, follow it with a
+        reference day for each output that acts."""
+        _check(lib.n3_device_load(self._device, snapshot, len(snapshot)), "n3_device_load")
+
     def save_days(self):
         """The place in the day, the nights run and health's record, as bytes to keep (arithmetic.md, 16k)."""
         return self._saved("n3_device_save_days")

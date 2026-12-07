@@ -58,7 +58,12 @@ of v1 already stands on evidence and a decision (34, 38, 39, 40, 41, 65), where 
    and the kept bytes, checked against the bundle, taken back on any device of that bundle and firmware build, then a
    reference day for each output that acts. To build: a host side that saves a taught device's pair, checks it
    against its bundle (fingerprint, lengths, the firmware's limits) and gives it to the next units (in `n3` and the
-   Rust binding), and a firmware gesture or command to take one in. (owner note, written by him here, ask them when relevant: the idea is to have some snapshot method that gets triggered and sends what should be sent somewhere that receives it (we shall decide what's the most flexible and secure process) and that should be able to be set again on the same device or another)
+   Rust binding), and a firmware gesture or command to take one in. **Built** (7 Dec 2026, decision 67, 16i "A
+   snapshot"; the owner's calls: a device call, n³'s format over the firmware's link, integrity now and a signature in
+   the hardening phase, the same load on any unit): `n3_device_snapshot` and `n3_device_load` (statistics field by
+   field, so a copy moves between firmwares of other limits; checked whole, refused with nothing changed),
+   `DeviceLoop.snapshot`/`load`, `n3.snapshot` and `n3 snapshot <bundle> <snapshot>` on the host, Rust's
+   `Device::snapshot`/`load`; the gesture or command that triggers it is each project's. (owner note, written by him here, ask them when relevant: the idea is to have some snapshot method that gets triggered and sends what should be sent somewhere that receives it (we shall decide what's the most flexible and secure process) and that should be able to be set again on the same device or another)
 3. **A device-level golden set with an output that acts** (Python tests cover the loop today).
 4. **A dead sensor muted within the day** (decision 41; architecture 7.1). In the lab, muting after half a lap instead
    of at night took 83-85 % off a dead camera's first day, every seed halved (`reroute`). Open: its window rule on

@@ -306,6 +306,61 @@ static void test_what_the_readers_learnt_is_saved_and_restored(void)
     }
 }
 
+static int kept_alike(const n3_device_kept_t *a, const n3_device_kept_t *b, uint8_t natural)
+{
+    const n3_natural_t *x = &a->natural[natural], *y = &b->natural[natural];
+    return x->counted == y->counted && memcmp(x->count, y->count, sizeof x->count) == 0 &&
+           memcmp(x->sum, y->sum, sizeof x->sum) == 0 && memcmp(x->gram, y->gram, sizeof x->gram) == 0;
+}
+
+/* arithmetic.md 16i, "A snapshot" (decision 67): written on a call, taken back whole on another unit of the bundle,
+ * refused with nothing changed when any byte is damaged or cut. */
+static void test_what_a_device_learnt_travels_as_a_snapshot(void)
+{
+    static n3_device_t copy, blank;
+    static n3_device_kept_t copy_kept;
+    static uint8_t snapshot[N3_DEVICE_SNAPSHOT_MAX], again[N3_DEVICE_SNAPSHOT_MAX], bad[N3_DEVICE_SNAPSHOT_MAX];
+    size_t len = 0, probed = 0, again_len = 0, at;
+    uint8_t k;
+
+    CHECK(open_fresh() == N3_OK);
+    wire();
+    teach(n3_device_feedback(&device, feedback_names[0]), 40);
+    teach(n3_device_feedback(&device, feedback_names[1]), 40);
+    CHECK(n3_device_snapshot(&blank, snapshot, sizeof snapshot, &len) == N3_ERR_STATE);
+    CHECK(n3_device_snapshot(&device, snapshot, sizeof snapshot, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_snapshot(&device, NULL, 0, &probed) == N3_OK && probed > N3_DEVICE_SNAPSHOT_HEAD);
+    CHECK(probed <= N3_DEVICE_SNAPSHOT_MAX);
+    CHECK(n3_device_snapshot(&device, snapshot, probed - 1, &len) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_snapshot(&device, snapshot, sizeof snapshot, &len) == N3_OK && len == probed);
+    CHECK(memcmp(snapshot, "n3sn", 4) == 0 && snapshot[4] == 1);
+
+    memset(&copy_kept, 0, sizeof copy_kept);
+    CHECK(n3_device_open(&copy, bundle, bundle_len, &n3_standard_plugins, &copy_kept) == N3_OK);
+    CHECK(n3_device_load(&blank, snapshot, len) == N3_ERR_STATE);
+    CHECK(n3_device_load(&copy, NULL, len) == N3_ERR_ARGUMENT);
+    for (at = 0; at < len; at += 1 + at / 3) {
+        memcpy(bad, snapshot, len);
+        bad[at] ^= 0x40u;
+        CHECK(n3_device_load(&copy, bad, len) == N3_ERR_BUNDLE);
+    }
+    CHECK(n3_device_load(&copy, snapshot, len - 1) == N3_ERR_BUNDLE);
+    CHECK(n3_device_load(&copy, snapshot, len + 1) == N3_ERR_BUNDLE);
+    CHECK(n3_device_load(&copy, snapshot, N3_DEVICE_SNAPSHOT_HEAD) == N3_ERR_BUNDLE);
+    for (k = 0; k < device.n_readers; k++) {
+        CHECK(!same_readout(&copy, &device, k)); /* every refusal left the fresh unit as it was */
+    }
+    CHECK(!kept_alike(&copy_kept, &kept, 0) && !kept_alike(&copy_kept, &kept, 1));
+
+    CHECK(n3_device_load(&copy, snapshot, len) == N3_OK);
+    for (k = 0; k < device.n_readers; k++) {
+        CHECK(same_readout(&copy, &device, k));
+    }
+    CHECK(kept_alike(&copy_kept, &kept, 0) && kept_alike(&copy_kept, &kept, 1));
+    CHECK(n3_device_snapshot(&copy, again, sizeof again, &again_len) == N3_OK);
+    CHECK(again_len == len && memcmp(again, snapshot, len) == 0);
+}
+
 /* arithmetic.md, 16i (decision 61): opened again on the kept bytes it left, a device takes its natural readers'
  * statistics back; kept bytes of another bundle, or a reader's statistics beyond what folds and resets give, start
  * that reader empty. */
@@ -715,6 +770,7 @@ int main(int argc, char **argv)
     test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed();
     test_a_forget_goes_back_to_the_bundles_readout();
     test_what_the_readers_learnt_is_saved_and_restored();
+    test_what_a_device_learnt_travels_as_a_snapshot();
     test_kept_statistics_come_back_after_a_restart();
     test_the_device_reproduces_its_days_across_a_restart(root);
     test_the_days_come_back_after_a_restart();

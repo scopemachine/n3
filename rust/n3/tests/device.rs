@@ -175,3 +175,35 @@ fn presses_that_name_their_class_decide_as_the_vectors() {
         }
     }
 }
+
+/// arithmetic.md 16i, "A snapshot" (decision 67): what one unit learnt, taken whole by another of its bundle.
+#[test]
+fn a_snapshot_carries_what_one_unit_learnt_to_another() {
+    let bundle = Words::bundle();
+    let (mut room, mut kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
+    let mut taught = Device::open(bundle.get(), Plugins::standard(), &mut room, Some(&mut kept)).unwrap();
+    let inputs = INPUTS.map(|name| taught.input(name).unwrap());
+    let button = taught.feedback(FEEDBACK[0]).unwrap();
+    for reading in readings().iter().take(60) {
+        for (input, value) in inputs.iter().zip(reading) {
+            taught.set(*input, *value);
+        }
+        taught.press(button).unwrap();
+        taught.tick().unwrap();
+    }
+    let len = taught.snapshot_len().unwrap();
+    let mut snapshot = vec![0u8; len];
+    assert_eq!(taught.snapshot(&mut snapshot[..len - 1]), Err(Error::Argument));
+    assert_eq!(taught.snapshot(&mut snapshot), Ok(len));
+
+    let (mut other_room, mut other_kept) = (zeroed::<DeviceRoom>(), zeroed::<Kept>());
+    let mut unit = Device::open(bundle.get(), Plugins::standard(), &mut other_room, Some(&mut other_kept)).unwrap();
+    let mut damaged = snapshot.clone();
+    damaged[30] ^= 1;
+    assert_eq!(unit.load(&damaged), Err(Error::Bundle));
+    assert_eq!(unit.load(&snapshot[..len - 1]), Err(Error::Bundle));
+    unit.load(&snapshot).unwrap();
+    let mut again = vec![0u8; unit.snapshot_len().unwrap()];
+    assert_eq!(unit.snapshot(&mut again), Ok(len));
+    assert_eq!(again, snapshot);
+}

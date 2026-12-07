@@ -575,3 +575,18 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     considered (series 08's table): a controller in C tests the path a robot maker takes, not a binding; MuJoCo's
     strength is bodies, kept for v2; Gymnasium's worlds hold no real sensor kinds; MiniGrid tests memory; Godot's
     physics is less exact; PyBullet is no longer actively released. The list and its order: `NEXT.md`, v1.
+67. **What a device learnt travels as a snapshot it writes on a device call** (7 Dec 2026; the owner's calls, from
+    their aim for a copy: "some snapshot method that gets triggered and sends what should be sent somewhere that
+    receives it, and that should be able to be set again on the same device or another"). The firmware asks for a
+    snapshot by a device call (`n3_device_snapshot`), mapped to a gesture or command of its own, as `taught`, reset
+    and forget are; n³ defines the snapshot's bytes and their checks, and the firmware carries it over whatever link it
+    has (USB serial now, a network later), as gestures, storage and logs are the project's (55). A snapshot holds the
+    saved bytes and the readers' statistics, written field by field, and a SHA-256 of the whole: it arrived whole, but
+    nothing says who wrote it; a maker's signature comes with the bundle's in the hardening phase. Taking one back
+    (`n3_device_load`) is the same on the unit it came from and on another: the firmware starts a reference day on a
+    new unit (65), and nothing in a snapshot names a unit. Health's record and the device's time stay out: they are
+    the unit's own. Why field by field and not the kept bytes as they lie: the kept bytes are laid out by a firmware's
+    limits header (62), so a copy of them moves only between firmwares built alike, and checking them where they lie
+    would read a struct out of a byte buffer; written by field, a copy moves to any firmware that runs the bundle, and
+    the device checks it whole before anything changes. The host checks a snapshot against its bundle by taking it
+    back on a device opened from that bundle in the host library: one runtime (49). `arithmetic.md` 16i.

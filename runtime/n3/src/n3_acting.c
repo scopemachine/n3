@@ -97,32 +97,95 @@ void n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows)
     rows->d = (uint16_t)(reader->receiver.n_features + 1u);
 }
 
+static int64_t entry(const uint8_t *at, size_t k)
+{
+    int64_t v;
+    memcpy(&v, at + 8u * k, 8u);
+    return v;
+}
+
+static size_t triangle(uint16_t d)
+{
+    return (size_t)d * (d + 1u) / 2u;
+}
+
+/* 16l's bounds on rows, read through bytes: the kept rows and a snapshot's lie alike. */
+static int rows_within(uint32_t count, const uint8_t *sum, const uint8_t *cross, const uint8_t *gram, uint16_t d)
+{
+    const int64_t n = count;
+    uint16_t i, l;
+    if (count > N_ROWS || d > N3_NATURAL_D) {
+        return 0;
+    }
+    for (i = 0; i < d; i++) {
+        const int64_t s = entry(sum, i), x = entry(cross, i);
+        if (s > S_ROW * n || s < -S_ROW * n || x > VALUE_ROW * n || x < -VALUE_ROW * n) {
+            return 0;
+        }
+        for (l = i; l < d; l++) {
+            const int64_t g = entry(gram, n3_pair(i, l, d));
+            if (g > S_ROW * S_ROW * n || g < (i == l ? 0 : -S_ROW * S_ROW * n)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 int n3_rows_check(const n3_reader_t *reader, const n3_rows_t *rows)
 {
-    const int64_t n = rows == NULL ? 0 : rows->count;
-    uint16_t i, l;
     if (reader == NULL || rows == NULL) {
         return N3_ERR_ARGUMENT;
     }
     if (!acts(reader)) {
         return N3_ERR_MISSING;
     }
-    if (!rows_ours(reader, rows) || rows->d > N3_NATURAL_D || rows->count > N_ROWS) {
+    if (!rows_ours(reader, rows) || !rows_within(rows->count, (const uint8_t *)rows->sum,
+                                                 (const uint8_t *)rows->cross, (const uint8_t *)rows->gram, rows->d)) {
         return N3_ERR_STATE;
     }
-    for (i = 0; i < rows->d; i++) {
-        if (rows->sum[i] > S_ROW * n || rows->sum[i] < -S_ROW * n || rows->cross[i] > VALUE_ROW * n ||
-            rows->cross[i] < -VALUE_ROW * n) {
-            return N3_ERR_STATE;
-        }
-        for (l = i; l < rows->d; l++) {
-            const int64_t g = rows->gram[n3_pair(i, l, rows->d)];
-            if (g > S_ROW * S_ROW * n || g < (i == l ? 0 : -S_ROW * S_ROW * n)) {
-                return N3_ERR_STATE;
-            }
-        }
+    return N3_OK;
+}
+
+/* --- a snapshot's rows (16i): d, 2 bytes 0, the count, s, the cross and G's upper triangle ------------------------ */
+
+size_t n3_rows_bytes(const n3_reader_t *reader)
+{
+    const uint16_t d = (uint16_t)(reader->receiver.n_features + 1u);
+    return 8u + 8u * (2u * d + triangle(d));
+}
+
+uint8_t *n3_rows_put(const n3_rows_t *rows, uint8_t *out)
+{
+    memcpy(out, &rows->d, 2u);
+    out[2] = 0;
+    out[3] = 0;
+    memcpy(out + 4, &rows->count, 4u);
+    memcpy(out + 8, rows->sum, 8u * rows->d);
+    memcpy(out + 8 + 8u * rows->d, rows->cross, 8u * rows->d);
+    memcpy(out + 8 + 16u * rows->d, rows->gram, 8u * triangle(rows->d));
+    return out + 8 + 8u * (2u * rows->d + triangle(rows->d));
+}
+
+int n3_rows_valid(const n3_reader_t *reader, const uint8_t *in)
+{
+    const uint16_t d = n3_rd16(in);
+    uint32_t count;
+    memcpy(&count, in + 4, 4u);
+    if (!acts(reader) || d != reader->receiver.n_features + 1u || in[2] != 0 || in[3] != 0 ||
+        !rows_within(count, in + 8, in + 8 + 8u * d, in + 8 + 16u * d, d)) {
+        return N3_ERR_BUNDLE;
     }
     return N3_OK;
+}
+
+void n3_rows_take(const n3_reader_t *reader, n3_rows_t *rows, const uint8_t *in)
+{
+    n3_rows_start(reader, rows);
+    memcpy(&rows->count, in + 4, 4u);
+    memcpy(rows->sum, in + 8, 8u * rows->d);
+    memcpy(rows->cross, in + 8 + 8u * rows->d, 8u * rows->d);
+    memcpy(rows->gram, in + 8 + 16u * rows->d, 8u * triangle(rows->d));
 }
 
 /* --- the tick ---------------------------------------------------------------------------------------------------- */

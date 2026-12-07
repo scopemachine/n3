@@ -33,39 +33,123 @@ void n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural)
     natural->d = (uint16_t)(reader->receiver.n_features + 1u);
 }
 
+static int64_t entry(const uint8_t *at, size_t k)
+{
+    int64_t v;
+    memcpy(&v, at + 8u * k, 8u);
+    return v;
+}
+
+/* 16f's bounds on one class's statistics, read through bytes: the kept statistics and a snapshot's lie alike. */
+static int class_within(uint32_t count, const uint8_t *sum, const uint8_t *gram, uint16_t d)
+{
+    const int64_t rows = (int64_t)count + 2; /* two rows of margin for a reset's rounding */
+    uint16_t i, l;
+    if (count > N_MAX) {
+        return 0;
+    }
+    for (i = 0; i < d; i++) {
+        const int64_t s = entry(sum, i);
+        if (s > S_ROW * rows || s < -S_ROW * rows) {
+            return 0;
+        }
+        for (l = i; l < d; l++) {
+            const int64_t g = entry(gram, n3_pair(i, l, d));
+            if (g > S_ROW * S_ROW * rows || g < (i == l ? 0 : -S_ROW * S_ROW * rows)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+static int shape_ours(const n3_reader_t *reader, uint8_t counted, uint8_t n_classes, uint16_t d)
+{
+    return n_classes == reader->receiver.n_classes && d == reader->receiver.n_features + 1u && counted <= 1 &&
+           n_classes <= N3_MAX_NATURAL_CLASSES && d <= N3_NATURAL_D;
+}
+
+static int natural_reader(const n3_reader_t *reader)
+{
+    return reader->learns && reader->kind == N3_LEARN_NATURAL;
+}
+
 int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural)
 {
     uint8_t c;
-    uint16_t i, l;
     if (reader == NULL || natural == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    if (!reader->learns || reader->kind != N3_LEARN_NATURAL) {
+    if (!natural_reader(reader)) {
         return N3_ERR_MISSING;
     }
-    if (natural->mark != NATURAL_MARK || natural->n_classes != reader->receiver.n_classes ||
-        natural->d != reader->receiver.n_features + 1u || natural->counted > 1 ||
-        natural->n_classes > N3_MAX_NATURAL_CLASSES || natural->d > N3_NATURAL_D) {
+    if (natural->mark != NATURAL_MARK || !shape_ours(reader, natural->counted, natural->n_classes, natural->d)) {
         return N3_ERR_STATE;
     }
     for (c = 0; c < natural->n_classes; c++) {
-        const int64_t rows = (int64_t)natural->count[c] + 2; /* two rows of margin for a reset's rounding */
-        if (natural->count[c] > N_MAX) {
+        if (!class_within(natural->count[c], (const uint8_t *)natural->sum[c], (const uint8_t *)natural->gram[c],
+                          natural->d)) {
             return N3_ERR_STATE;
-        }
-        for (i = 0; i < natural->d; i++) {
-            if (natural->sum[c][i] > S_ROW * rows || natural->sum[c][i] < -S_ROW * rows) {
-                return N3_ERR_STATE;
-            }
-            for (l = i; l < natural->d; l++) {
-                const int64_t g = natural->gram[c][n3_pair(i, l, natural->d)];
-                if (g > S_ROW * S_ROW * rows || g < (i == l ? 0 : -S_ROW * S_ROW * rows)) {
-                    return N3_ERR_STATE;
-                }
-            }
         }
     }
     return N3_OK;
+}
+
+/* --- a snapshot's statistics (16i): counted, classes, d, then per class n, s and G's upper triangle ------------- */
+
+static size_t class_bytes(uint16_t d)
+{
+    return 4u + 8u * (d + pairs(d));
+}
+
+size_t n3_natural_bytes(const n3_reader_t *reader)
+{
+    return 4u + reader->receiver.n_classes * class_bytes((uint16_t)(reader->receiver.n_features + 1u));
+}
+
+uint8_t *n3_natural_put(const n3_natural_t *natural, uint8_t *out)
+{
+    uint8_t c;
+    out[0] = natural->counted;
+    out[1] = natural->n_classes;
+    memcpy(out + 2, &natural->d, 2u);
+    out += 4;
+    for (c = 0; c < natural->n_classes; c++) {
+        memcpy(out, &natural->count[c], 4u);
+        memcpy(out + 4, natural->sum[c], 8u * natural->d);
+        memcpy(out + 4 + 8u * natural->d, natural->gram[c], 8u * pairs(natural->d));
+        out += class_bytes(natural->d);
+    }
+    return out;
+}
+
+int n3_natural_valid(const n3_reader_t *reader, const uint8_t *in)
+{
+    const uint16_t d = n3_rd16(in + 2);
+    uint8_t c;
+    if (!natural_reader(reader) || !shape_ours(reader, in[0], in[1], d)) {
+        return N3_ERR_BUNDLE;
+    }
+    for (c = 0, in += 4; c < reader->receiver.n_classes; c++, in += class_bytes(d)) {
+        uint32_t count;
+        memcpy(&count, in, 4u);
+        if (!class_within(count, in + 4, in + 4 + 8u * d, d)) {
+            return N3_ERR_BUNDLE;
+        }
+    }
+    return N3_OK;
+}
+
+void n3_natural_take(const n3_reader_t *reader, n3_natural_t *natural, const uint8_t *in)
+{
+    uint8_t c;
+    n3_natural_start(reader, natural);
+    natural->counted = in[0];
+    for (c = 0, in += 4; c < natural->n_classes; c++, in += class_bytes(natural->d)) {
+        memcpy(&natural->count[c], in, 4u);
+        memcpy(natural->sum[c], in + 4, 8u * natural->d);
+        memcpy(natural->gram[c], in + 4 + 8u * natural->d, 8u * pairs(natural->d));
+    }
 }
 
 /* Arguments, then the reader's kind, then the statistics: the checks every entry point makes, in this order. */

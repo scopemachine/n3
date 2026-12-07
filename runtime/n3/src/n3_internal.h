@@ -74,6 +74,18 @@ int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
 void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work);
 int n3_ldl(uint16_t d, n3_natural_work_t *work, int64_t ridge, int64_t l_limit);
 
+/* arithmetic.md, 16i: a snapshot's statistics, field by field: their length for a reader, written from the kept
+ * statistics (returning past them), N3_OK when `in` is of the reader's shape and within its bounds (16f, 16l), else
+ * N3_ERR_BUNDLE, and taken into the kept statistics. */
+size_t n3_natural_bytes(const n3_reader_t *reader);
+uint8_t *n3_natural_put(const n3_natural_t *natural, uint8_t *out);
+int n3_natural_valid(const n3_reader_t *reader, const uint8_t *in);
+void n3_natural_take(const n3_reader_t *reader, n3_natural_t *natural, const uint8_t *in);
+size_t n3_rows_bytes(const n3_reader_t *reader);
+uint8_t *n3_rows_put(const n3_rows_t *rows, uint8_t *out);
+int n3_rows_valid(const n3_reader_t *reader, const uint8_t *in);
+void n3_rows_take(const n3_reader_t *reader, n3_rows_t *rows, const uint8_t *in);
+
 /* arithmetic.md, 16k: health's record of its nights, N3_DEVICE_DAYS_NODE(commissioning) bytes a node in id order;
  * whether `in` is one 16g can give after `nights`; and taking it back, the day's sums emptied. */
 void n3_health_record(const n3_health_t *health, uint8_t *out);

@@ -150,6 +150,11 @@ impl<'a, 'r> Device<'a, 'r> {
         unsafe { addr_of_mut!((*self.room.as_ptr()).device) }
     }
 
+    fn device_ref(&self) -> *const n3_device_t {
+        // SAFETY: the room is borrowed for the device's life; a read-only view of it.
+        unsafe { addr_of!((*self.room.as_ptr()).device) }
+    }
+
     /// Wires `name` to a reading set by `set`; 0 until set. `Error::Missing` for a name the device does not have.
     pub fn input(&mut self, name: &str) -> Result<Input> {
         let name = c_name(name)?;
@@ -228,6 +233,30 @@ impl<'a, 'r> Device<'a, 'r> {
     pub fn forget(&mut self, source: Feedback) -> Result<()> {
         // SAFETY: an opened device.
         Error::check(unsafe { n3_device_forget(self.device(), source.0 as i32) }).map(drop)
+    }
+
+    /// The length of a snapshot of what the device learnt now (arithmetic.md 16i).
+    pub fn snapshot_len(&self) -> Result<usize> {
+        let mut written = 0usize;
+        // SAFETY: an opened device; a NULL output only probes the length.
+        Error::check(unsafe { n3_device_snapshot(self.device_ref(), core::ptr::null_mut(), 0, &mut written) })?;
+        Ok(written)
+    }
+
+    /// What the device learnt as a snapshot (16i, decision 67), for the firmware to carry to this unit or another of
+    /// its bundle: the bytes written into `out`. `Error::Argument` when `out` is shorter than `snapshot_len`.
+    pub fn snapshot(&self, out: &mut [u8]) -> Result<usize> {
+        let mut written = 0usize;
+        // SAFETY: an opened device; the runtime writes within `out`'s length.
+        Error::check(unsafe { n3_device_snapshot(self.device_ref(), out.as_mut_ptr(), out.len(), &mut written) })?;
+        Ok(written)
+    }
+
+    /// Takes a snapshot back whole (16i): `Error::Bundle` for a damaged one, another bundle's or another version's,
+    /// and then nothing changes. On another unit, the firmware then starts a reference day for each output that acts.
+    pub fn load(&mut self, snapshot: &[u8]) -> Result<()> {
+        // SAFETY: an opened device; the runtime reads within the snapshot's length.
+        Error::check(unsafe { n3_device_load(self.device(), snapshot.as_ptr(), snapshot.len()) }).map(drop)
     }
 
     /// One tick. `Error::State` while an input is not wired.

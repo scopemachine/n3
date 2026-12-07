@@ -986,19 +986,12 @@ int n3_device_save(const n3_device_t *device, uint8_t *out, size_t len, size_t *
     return N3_OK;
 }
 
-int n3_device_restore(n3_device_t *device, const uint8_t *in, size_t len)
+/* 16i: saved bytes of this device's bundle, version and length, each acting block within what 16l gives. */
+static int saved_valid(const n3_device_t *device, const uint8_t *in, size_t len)
 {
-    const int status = usable(device);
     uint32_t magic;
     const uint8_t *at;
     uint8_t k;
-
-    if (status != N3_OK) {
-        return status;
-    }
-    if (in == NULL) {
-        return N3_ERR_ARGUMENT;
-    }
     if (len < N3_DEVICE_SAVE_HEAD || len != save_bytes(device)) {
         return N3_ERR_BUNDLE;
     }
@@ -1009,10 +1002,16 @@ int n3_device_restore(n3_device_t *device, const uint8_t *in, size_t len)
     }
     for (at = in + N3_DEVICE_SAVE_HEAD, k = 0; k < device->n_readers; at += reader_save_bytes(device, k), k++) {
         if (device->reader_acting[k] != NOT_KEPT && !acting_valid(device, k, at)) {
-            return N3_ERR_BUNDLE; /* checked whole before anything is taken */
+            return N3_ERR_BUNDLE;
         }
     }
-    at = in + N3_DEVICE_SAVE_HEAD;
+    return N3_OK;
+}
+
+static void take_saved(n3_device_t *device, const uint8_t *in)
+{
+    const uint8_t *at = in + N3_DEVICE_SAVE_HEAD;
+    uint8_t k;
     for (k = 0; k < device->n_readers; k++) {
         n3_reader_state_t *s = &device->reader_states[k];
         const size_t f = device->readers[k].receiver.n_features, c = device->readers[k].receiver.n_classes;
@@ -1027,6 +1026,154 @@ int n3_device_restore(n3_device_t *device, const uint8_t *in, size_t len)
         s->rebase_started = at[0];
         at += 4;
     }
+}
+
+int n3_device_restore(n3_device_t *device, const uint8_t *in, size_t len)
+{
+    int status = usable(device);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (in == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    status = saved_valid(device, in, len); /* checked whole before anything is taken */
+    if (status == N3_OK) {
+        take_saved(device, in);
+    }
+    return status;
+}
+
+/* --- a snapshot (arithmetic.md 16i, decision 67) ------------------------------------------------------------------ */
+
+#define SNAPSHOT_MAGIC 0x6e73336eu /* "n3sn" */
+#define SNAPSHOT_VERSION 1u
+
+static size_t statistics_bytes(const n3_device_t *d)
+{
+    size_t total = 0;
+    uint8_t k;
+    for (k = 0; k < d->n_readers; k++) {
+        if (d->reader_kept[k] != NOT_KEPT) {
+            total += n3_natural_bytes(&d->readers[k]);
+        } else if (d->reader_acting[k] != NOT_KEPT) {
+            total += n3_rows_bytes(&d->readers[k]);
+        }
+    }
+    return total;
+}
+
+int n3_device_snapshot(const n3_device_t *device, uint8_t *out, size_t len, size_t *written)
+{
+    const int status = usable(device);
+    const uint32_t magic = SNAPSHOT_MAGIC;
+    uint32_t saved, statistics;
+    size_t need, ignored;
+    uint8_t *at;
+    uint8_t k;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (written == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    saved = (uint32_t)save_bytes(device);
+    statistics = (uint32_t)statistics_bytes(device);
+    need = N3_DEVICE_SNAPSHOT_HEAD + (size_t)saved + statistics + N3_DIGEST_BYTES;
+    *written = need;
+    if (out == NULL) {
+        return N3_OK;
+    }
+    if (len < need) {
+        return N3_ERR_ARGUMENT;
+    }
+    memset(out, 0, N3_DEVICE_SNAPSHOT_HEAD);
+    memcpy(out, &magic, 4u);
+    out[4] = SNAPSHOT_VERSION;
+    memcpy(out + 8, device->fingerprint, N3_DEVICE_FINGERPRINT);
+    memcpy(out + 16, &saved, 4u);
+    memcpy(out + 20, &statistics, 4u);
+    (void)n3_device_save(device, out + N3_DEVICE_SNAPSHOT_HEAD, saved, &ignored);
+    at = out + N3_DEVICE_SNAPSHOT_HEAD + saved;
+    for (k = 0; k < device->n_readers; k++) {
+        if (device->reader_kept[k] != NOT_KEPT) {
+            at = n3_natural_put(&device->kept->natural[device->reader_kept[k]], at);
+        } else if (device->reader_acting[k] != NOT_KEPT) {
+            at = n3_rows_put(&device->kept->rows[device->reader_acting[k]], at);
+        }
+    }
+    n3_sha256(out, (size_t)(at - out), at);
+    return N3_OK;
+}
+
+/* Every check of 16i before anything is taken: the length, the digest, the head, the saved bytes, the statistics. */
+static int snapshot_valid(const n3_device_t *device, const uint8_t *in, size_t len)
+{
+    uint8_t digest[N3_DIGEST_BYTES];
+    uint32_t magic, saved, statistics;
+    const uint8_t *at;
+    uint8_t k;
+    if (len < N3_DEVICE_SNAPSHOT_HEAD + N3_DIGEST_BYTES) {
+        return N3_ERR_BUNDLE;
+    }
+    memcpy(&magic, in, 4u);
+    memcpy(&saved, in + 16, 4u);
+    memcpy(&statistics, in + 20, 4u);
+    if (saved != save_bytes(device) || statistics != statistics_bytes(device) ||
+        len != N3_DEVICE_SNAPSHOT_HEAD + (size_t)saved + statistics + N3_DIGEST_BYTES) {
+        return N3_ERR_BUNDLE;
+    }
+    n3_sha256(in, len - N3_DIGEST_BYTES, digest);
+    if (memcmp(digest, in + len - N3_DIGEST_BYTES, N3_DIGEST_BYTES) != 0 || magic != SNAPSHOT_MAGIC ||
+        in[4] != SNAPSHOT_VERSION || in[5] != 0 || in[6] != 0 || in[7] != 0 ||
+        memcmp(in + 8, device->fingerprint, N3_DEVICE_FINGERPRINT) != 0 ||
+        memcmp(in + 12, "\0\0\0\0", 4u) != 0 ||
+        saved_valid(device, in + N3_DEVICE_SNAPSHOT_HEAD, saved) != N3_OK) {
+        return N3_ERR_BUNDLE;
+    }
+    for (at = in + N3_DEVICE_SNAPSHOT_HEAD + saved, k = 0; k < device->n_readers; k++) {
+        if (device->reader_kept[k] != NOT_KEPT) {
+            if (n3_natural_valid(&device->readers[k], at) != N3_OK) {
+                return N3_ERR_BUNDLE;
+            }
+            at += n3_natural_bytes(&device->readers[k]);
+        } else if (device->reader_acting[k] != NOT_KEPT) {
+            if (n3_rows_valid(&device->readers[k], at) != N3_OK) {
+                return N3_ERR_BUNDLE;
+            }
+            at += n3_rows_bytes(&device->readers[k]);
+        }
+    }
+    return N3_OK;
+}
+
+int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len)
+{
+    int status = usable(device);
+    const uint8_t *at;
+    uint8_t k;
+    if (status != N3_OK) {
+        return status;
+    }
+    if (in == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    status = snapshot_valid(device, in, len);
+    if (status != N3_OK) {
+        return status;
+    }
+    at = in + N3_DEVICE_SNAPSHOT_HEAD + save_bytes(device);
+    for (k = 0; k < device->n_readers; k++) {
+        if (device->reader_kept[k] != NOT_KEPT) {
+            n3_natural_take(&device->readers[k], &device->kept->natural[device->reader_kept[k]], at);
+            at += n3_natural_bytes(&device->readers[k]);
+        } else if (device->reader_acting[k] != NOT_KEPT) {
+            n3_rows_take(&device->readers[k], &device->kept->rows[device->reader_acting[k]], at);
+            at += n3_rows_bytes(&device->readers[k]);
+        }
+    }
+    take_saved(device, in + N3_DEVICE_SNAPSHOT_HEAD);
     return N3_OK;
 }
 

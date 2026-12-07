@@ -145,6 +145,18 @@ def build_command(args):
     return 0
 
 
+def snapshot_command(args):
+    from n3.snapshot import check
+    try:
+        snapshot = check(Path(args.bundle).read_bytes(), Path(args.snapshot).read_bytes())
+    except (ValueError, OSError) as refused:
+        print(f"{args.snapshot}: refused, {refused}")
+        return 1
+    print(f"{args.snapshot}: a device of {args.bundle} takes it ({len(snapshot.saved)} bytes saved, "
+          f"{len(snapshot.statistics)} of statistics)")
+    return 0
+
+
 def parser():
     top = argparse.ArgumentParser(prog="n3", description="n³, an engine for local adaptive systems")
     commands = top.add_subparsers(dest="command", required=True)
@@ -161,6 +173,10 @@ def parser():
     p.add_argument("deployment")
     p.add_argument("--out", default="build")
     p.set_defaults(run=build_command)
+    p = commands.add_parser("snapshot", help="whether a device of a bundle takes a snapshot of what one learnt")
+    p.add_argument("bundle")
+    p.add_argument("snapshot")
+    p.set_defaults(run=snapshot_command)
     return top
 
 

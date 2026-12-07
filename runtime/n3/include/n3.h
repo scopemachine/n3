@@ -835,6 +835,14 @@ typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decis
 #define N3_DEVICE_SAVE_MAX (N3_DEVICE_SAVE_HEAD + N3_DEVICE_MAX_READERS * N3_DEVICE_SAVE_READER)
 #define N3_DEVICE_DAYS_HEAD (16 + N3_DEVICE_FINGERPRINT)
 #define N3_DEVICE_DAYS_NODE(nights) (16 + 4 * (nights)) /* a node's record, with its nights of commissioning */
+/* A snapshot (arithmetic.md, 16i): its head, a natural reader's and a reader that acts's statistics at most, and the
+ * most n3_device_snapshot writes. */
+#define N3_DEVICE_SNAPSHOT_HEAD 24
+#define N3_DEVICE_SNAPSHOT_NATURAL (4 + N3_MAX_NATURAL_CLASSES * (4 + 8 * (N3_NATURAL_D + N3_NATURAL_PAIRS)))
+#define N3_DEVICE_SNAPSHOT_ROWS (8 + 8 * (2 * N3_NATURAL_D + N3_NATURAL_PAIRS))
+#define N3_DEVICE_SNAPSHOT_MAX                                                                                      \
+    (N3_DEVICE_SNAPSHOT_HEAD + N3_DEVICE_SAVE_MAX + N3_DEVICE_MAX_NATURAL * N3_DEVICE_SNAPSHOT_NATURAL +           \
+     N3_DEVICE_MAX_ACTING * N3_DEVICE_SNAPSHOT_ROWS + N3_DIGEST_BYTES)
 /* The most n3_device_save_days writes (arithmetic.md, 16k). */
 #define N3_DEVICE_DAYS_MAX (N3_DEVICE_DAYS_HEAD + N3_MAX_HEALTH_NODES * N3_DEVICE_DAYS_NODE(N3_MAX_COMMISSIONING))
 
@@ -960,6 +968,15 @@ int n3_device_save(const n3_device_t *device, uint8_t *out, size_t len, size_t *
 /* Takes saved bytes back, on a device opened from the same bundle: N3_ERR_BUNDLE for bytes of another bundle, another
  * version or another length, and then nothing changes. */
 int n3_device_restore(n3_device_t *device, const uint8_t *in, size_t len);
+/* What the device learnt as a snapshot (arithmetic.md 16i, decision 67), for the firmware to carry to whatever keeps
+ * it and give back to this device or another of the same bundle: the saved bytes, each reader's statistics field by
+ * field, a SHA-256 of the whole. `out` may be NULL to probe the length (at most N3_DEVICE_SNAPSHOT_MAX), which
+ * `written` receives; N3_ERR_ARGUMENT when `len` is short. Health's record and the device's time are not in it. */
+int n3_device_snapshot(const n3_device_t *device, uint8_t *out, size_t len, size_t *written);
+/* Takes a snapshot back, whole or not at all: N3_ERR_BUNDLE for a damaged one, one of another bundle or version, or
+ * statistics beyond their reader's shape or bounds, and then nothing changes. On another unit the firmware then
+ * starts a reference day for each output that acts (n3_device_reference). */
+int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len);
 /* The device's days as bytes to keep across restarts (arithmetic.md, 16k): the place in the day, the nights run and
  * health's record; `out` and `len` as for n3_device_save (at most N3_DEVICE_DAYS_MAX). Save after each night and
  * every so often between: what a restart loses is the time since. */

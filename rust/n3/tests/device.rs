@@ -324,3 +324,12 @@ fn feedback_of_another_kind_and_taught_on_an_output_that_decides_are_refused() {
         assert_eq!(device.snapshot(scope, &mut short), Err(Error::Argument));
     }
 }
+
+#[test]
+fn a_block_of_whole_words_holds_any_number_of_bytes() {
+    assert_eq!(n3::block_words(0), 0);
+    assert_eq!(n3::block_words(1), 1);
+    assert_eq!(n3::block_words(8), 1);
+    assert_eq!(n3::block_words(65_537), 8193);
+    let _: usize = n3::DEVICE_BYTES; // the project's devices.bytes (N3_PROJECT, N3_DEVICE), 0 when none is named
+}

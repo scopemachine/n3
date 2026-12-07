@@ -50,15 +50,19 @@ fn main() {
 }
 
 /// `pub const N3_DEVICE_BYTES` for the device N3_DEVICE names in the project file N3_PROJECT: its `bytes` in its
-/// `[[devices]]` table, read strictly (`name = "..."` and `bytes = <integer>` lines). Both unset: nothing is defined;
-/// a file, a device or a `bytes` that is missing is refused.
+/// `[[devices]]` table, read strictly (`name = "..."` and `bytes = <integer>` lines). Both unset: 0; a file, a
+/// device or a `bytes` that is missing is refused.
 fn device_bytes() {
     println!("cargo:rerun-if-env-changed=N3_PROJECT");
     println!("cargo:rerun-if-env-changed=N3_DEVICE");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("device_bytes.rs");
     let (project, device) = (env::var("N3_PROJECT").unwrap_or_default(), env::var("N3_DEVICE").unwrap_or_default());
     if project.is_empty() && device.is_empty() {
-        fs::write(out, "").unwrap();
+        fs::write(
+            out,
+            "/// No project named (N3_PROJECT, N3_DEVICE): no block's bytes.\npub const N3_DEVICE_BYTES: usize = 0;\n",
+        )
+        .unwrap();
         return;
     }
     assert!(Path::new(&project).is_absolute(), "N3_PROJECT must be the absolute path of an n3.toml, not {project:?}");

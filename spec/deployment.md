@@ -61,7 +61,7 @@ the results, in its bundles.
 | `devices.inputs`, `devices.outputs` | lists of stated inputs and outputs | what this device senses and decides | where nodes and readers run |
 | `devices.bytes` | whole number > 0 | the block n³ gets on this device: its parts' states, statistics and scratch | refused when what the device's bundle needs is more (below, "A device's block") |
 | `devices.tick_share` | number, 0 < share ≤ 1 | the share of each tick n³ may use | which candidates fit (not derived yet) |
-| `devices.kept_bytes` | whole number ≥ 0 | what the firmware keeps for n³ across restarts (flash): a local snapshot (`arithmetic.md`, 16i) | how its readers learn (decision 36): natural with some, corrections alone with 0; a device whose largest local snapshot does not fit is refused (with 0 nothing is kept and nothing is checked) |
+| `devices.kept_bytes` | whole number ≥ 0 | what the firmware keeps for n³ across restarts (flash): a local snapshot (`arithmetic.md`, 16i) | how its readers learn (decision 36): natural with some, corrections alone with 0; a device whose largest local snapshot does not fit is refused; with 0 the build checks none, and what the firmware keeps (a corrections reader's readout, the days) is its own |
 | `[[nodes]]` | table per node | the nodes n³ builds, each an instance of a node type (below, "Node types") | the device's nodes |
 | `nodes.name` | text, required, unique among nodes, outputs and devices | the node's name, and its bundle's | finding it |
 | `nodes.type` | text, required: `module:Class` | the node type, a class in a module of the project, found from the file's folder | building the node |

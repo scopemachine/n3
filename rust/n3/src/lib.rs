@@ -24,3 +24,12 @@ pub use device::{Acting, Device, DeviceRoom, Feedback, Input, Output, Scope, Tic
 pub use error::{Error, Result};
 pub use front::{Front, Port, Room, Run};
 pub use plugin::{Plugin, Plugins};
+
+/// The bytes of the device's block, from the project's `devices.bytes` for the device the build names (`N3_PROJECT`, the
+/// absolute path of its n3.toml, and `N3_DEVICE`); 0 when none is named (deployment.md, "A device's block").
+pub const DEVICE_BYTES: usize = n3_sys::N3_DEVICE_BYTES;
+
+/// The `u64` words a block of `bytes` takes, for a static block: `[0u64; n3::block_words(n3::DEVICE_BYTES)]`.
+pub const fn block_words(bytes: usize) -> usize {
+    bytes.div_ceil(8)
+}

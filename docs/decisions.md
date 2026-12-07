@@ -560,3 +560,18 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     demonstrator wavered on purpose (its dither), which a person driving may not. **Open**: teaching from nothing, a
     reset or forget for an output that acts, the mute within the day (41), and self-motion (the output as an input to
     health's relations). Refines 26, 36, 39, 40 and 55.
+66. **v1 is one robot that acts, simulated, on n³'s own runtime** (7 Dec 2026; the owner's scope, after 20 set v0's).
+    v1 is feature-complete when one device drives a simulated robot through what the lab showed: taught by a
+    demonstration on the device, corrected at once, stepping away from the side it erred by (39), rebased only while
+    the world has moved (40), a dead sensor muted within the day (41) and taken up (38), what it learnt copied to other
+    units of its bundle (65). Two worlds prove it: series 06's road (`route`, `reroute`, `detour`) through the device
+    loop, then a robot in Webots as the final milestone, n³ linked into its controller in C as into a firmware, with
+    several kinds of sensor, two outputs that act, restarts and a fleet given one robot's copy; each against bars fixed
+    before its run. Messages between devices, bodies (the walker, the owner's body graph), readers per mode and
+    self-motion are v2's. Why: every piece of the one robot stands on evidence at layer 05 and a decision, so v1
+    moves evidence onto the product without research on its path, but for one rule (41's window on published codes,
+    a serial-experiments job first); the walker needs research first (series 08: no layout walks without a reader
+    per stride step, and no fixed memory of the body keeps the stride, `remember`). Webots over the other worlds
+    considered (series 08's table): a controller in C tests the path a robot maker takes, not a binding; MuJoCo's
+    strength is bodies, kept for v2; Gymnasium's worlds hold no real sensor kinds; MiniGrid tests memory; Godot's
+    physics is less exact; PyBullet is no longer actively released. The list and its order: `NEXT.md`, v1.

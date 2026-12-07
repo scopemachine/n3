@@ -36,45 +36,75 @@ Until the closed loop and self-motion hold, "adaptive and self-maintaining" is t
   `NO_CLASS` or a report's `cls`, card flags 3 and 4 renamed, `n3_device_press`, its bundle rebuilt past decision 64,
   and its action callback taking an `int32_t` (decision 65).
 
-## Stage 1: outputs that act (next)
+## v1: one robot that acts, simulated (branch `v1-next`)
 
-The largest gap, where the evidence is strongest: decisions 39 and 40 stand on layer 05 (`route`, `reroute`,
-`detour`: -85 % on new seeds, the gate -82 % on dim days, the whole robot 0.6 worse events a lap against the fixed
-driver's 8.7), and the runtime has no output that acts (an output gets a `uint8_t` decision). Acting is also where
-"adaptive" becomes "intelligent".
+Decision 66 (7 Dec 2026, the owner's): v1 is feature-complete when one device drives a simulated robot on n³'s own
+runtime through what the lab showed: taught by a demonstration, corrected at once, stepping away from the side it
+erred by, a dead sensor muted within the day and taken up, rebased only while the world has moved, and what it learnt
+copied to other units made like it. Two worlds prove it: series 06's road (`route`, `reroute`, `detour`) through
+`DeviceLoop`, then a Webots world as the final milestone, n³ compiled into the robot's controller as into a firmware.
+One device: messages between devices, bodies and readers per mode are v2's. Why this and not the walker: every piece
+of v1 already stands on evidence and a decision (34, 38, 39, 40, 41, 65), where the walker needs research first
+(series 08: no layout walks without a reader per stride step, and the stride's state is not n³'s yet).
 
-1. **Spec**: committed 7 Dec 2026 (`6d5b05d`; decision 65; `arithmetic.md` 16l, `deployment.md`, `bundle.md` 18). The results it waited on are in: `clone` (one day of a person driving is enough, teaching from
-   nothing is not yet, a copy drives once its gate measures against its own first day), `ungated` (the gate is
-   insurance: 1 runaway in 6 without it) and `nights` (with the gate none in 36, so no nightly refit and no carry).
-   The owner's calls: a device call (`taught`) ends the demonstration, and an output that hears nothing goes to its
-   safe value. What the integers change from the lab, which step 3 re-measures: the gate's statistics are a leaky
-   mean and square over 2^r ticks in place of a lap's window, and the step, trace and ridge are integer forms.
+1. **The output that acts, specified and built**: done (`6d5b05d` the spec, `a7e90f2` the build; decision 65,
+   `arithmetic.md` 16l, `bundle.md` 18). `act_v1`, `n3_acting.c`, the device loop (`n3_device_target`, `_side`,
+   `_taught`, `_reference`; the action takes an `int32_t`; rows in the kept bytes; the saved block; mutes taken up),
+   the Python and Rust bindings, the deployment keys and the build, fuzzing; every test passes at both limits. What
+   the integers change from the lab, which step 5 re-measures: the gate's statistics are a leaky mean and square over
+   2^r ticks in place of a lap's window, and the step, trace and ridge are integer forms.
 2. **A copy, through the host** (the owner's aim from 6 Dec 2026: what one device learnt, used by many made like it,
    for mass production; `clone` tested it). The rule is in the spec (`arithmetic.md` 16i, "A copy"): the saved bytes
    and the kept bytes, checked against the bundle, taken back on any device of that bundle and firmware build, then a
-   reference day for each output that acts. Still to build: a host side that saves a taught device's pair, checks it
+   reference day for each output that acts. To build: a host side that saves a taught device's pair, checks it
    against its bundle (fingerprint, lengths, the firmware's limits) and gives it to the next units (in `n3` and the
-   Rust binding), and a firmware gesture or command to take one in. Measured only for an output that acts, copied at
-   the end of teaching onto one unit; for outputs that decide (light-habit, the micro:bit), for a copy taken later in
-   a life (carrying the first unit's own corrections), and for a copy of a copy, not yet: step 4 adds the first and
-   the second to its runs.
-3. **Vectors and C, through the bindings**: built 7 Dec 2026, uncommitted, for the owner's review. `act_v1` (a reader
-   that acts on two light nodes: taught, corrected, sides, a dim, a mute, a reference day; the C reproduces it bit
-   for bit), `n3_acting.c`, the device loop (`n3_device_target`, `_side`, `_taught`, `_reference`; the action takes
-   an `int32_t`; rows in the kept bytes; the saved block; mutes taken up), the Python and Rust bindings, the
-   deployment keys and the build, fuzzing; every C, Python and Rust test passes, at both limits. Still to come: a
-   device-level golden set with an output that acts (Python tests cover the loop today), and the copy's host side
-   (step 2).
-4. **`route` and `reroute` again, on n³'s own runtime** through `DeviceLoop` instead of the lab's model of it: the
-   05 evidence moved onto the product, and the integer step's stability over long lives measured with the real rule
-   (architecture 11). Also measured here: the leaky gate against the lab's window, a demonstration without the
-   lab demonstrator's dither (a person driving may waver less), and a copy through the host onto other units,
-   including one taken after days of corrections.
-5. **Before a robot acts in the world**: self-motion (the output as an input to health's relations). Teaching from
-   nothing stays open (`clone` bar 1).
+   Rust binding), and a firmware gesture or command to take one in. (owner note, written by him here, ask them when relevant: the idea is to have some snapshot method that gets triggered and sends what should be sent somewhere that receives it (we shall decide what's the most flexible and secure process) and that should be able to be set again on the same device or another)
+3. **A device-level golden set with an output that acts** (Python tests cover the loop today).
+4. **A dead sensor muted within the day** (decision 41; architecture 7.1). In the lab, muting after half a lap instead
+   of at night took 83-85 % off a dead camera's first day, every seed halved (`reroute`). Open: its window rule on
+   published codes. On a still view a healthy camera's codes are constant for half a lap, as a stuck camera's are
+   (06, `probes/health_codes.py`: 2-3 false windows in seed 0). A serial-experiments job first (two windows in a row,
+   a longer window, or the node's unquantised units, each against its cost in first-day protection), then the spec
+   (16g), vectors and C.
+5. **`route`, `reroute` and `detour` on n³'s own runtime**, through `DeviceLoop` instead of the lab's model of it, on
+   the rendered lattice: the camera nodes as node types of that project, a limits header for about 144 reader
+   features. Bars fixed before the run, against the lab: the composed robot (`reroute`: 0.6 worse events a lap
+   against the fixed driver's 8.7), the copy (`clone`), a road of another shape (`detour`). Also measured: the leaky
+   gate against the lab's window, the integer step's stability over long lives (architecture 11), a demonstration
+   without the lab demonstrator's dither, and copies onto other units, one taken after days of corrections and a copy
+   of a copy.
+6. **The final milestone: one robot in Webots** (a new series in serial-experiments). Webots (open source, Cyberbotics;
+   R2025a, from a search on 7 Dec 2026: check the version and licence before installing) runs a robot's controller
+   in C, so n³ links into it as into a firmware: the generated limits header, a static device, the kept bytes in a
+   file standing for flash, restarts. What it adds to the road: rendering live at any pose (no lattice), several kinds
+   of sensor on one device (a camera, proximity, ground and light sensors, an IMU, as on a small teaching robot) and
+   health across them, two outputs that act (the wheels, or a turn and a speed), the world's changes from a supervisor
+   (the light, obstacles, sensor noise; a stuck or blind sensor injected at the reading), and a fleet: one robot
+   taught, its copy given to the others, each with its reference day. Installed in a podman container, run offline (the
+   owner's condition, 7 Dec 2026), after a probe of its speed on this machine's CPU and of whether a seed repeats.
+   Needs from n³ on the way: several outputs that act on one device, tested (16l allows them); node types for the new
+   kinds of sensor, built from n³'s operations in that project, with no change to n³'s source.
+7. **The release**: light-habit's pin move (the list under "Done"), the documents and the ROADMAP said as v1.
 
 Stability at a border belongs here too: the board's flicker is the decision's form of an actuator's chatter, and a
 dead band on a node's code (hysteresis in its quantiser) is a candidate rule for both.
+
+**Not in v1**: messages between devices, bodies and the owner's body graph (v2); readers per mode and a rhythm kept
+by the device (series 08); self-motion, needed before a robot acts in the world (v2, before hardware: `route`'s probe
+found the robot's own wobble moves its codes little); teaching from nothing (`clone` bar 1); learning from
+consequences (rung 4); health taking a sensor back by forecast (the owner's detect-then-decide); the buffer sized from
+the bundle; the `n3-engine` package and a second project built from the documents alone.
+
+## v2: a body (after v1)
+
+Research first, in serial-experiments, before anything enters n³. A robot made of devices: the walker (series 08) or a
+MuJoCo body (open source, actively released through 2026: bodies with joints and contacts). Devices per part, with
+messages between them: the protocol, heartbeats, liveness and the election exist; the device loop's sending and
+receiving do not. **The owner's body graph** (7 Dec 2026): each device a node of the body's graph and the body's
+junctions its edges, an edge carrying weight, since what happens below a junction moves what is above it: a damaged
+leg is felt first by its direct neighbours, which balance it out (more force, a different balance), and the whole
+body coordinates over the graph. With it: readers per mode and a rhythm the device keeps itself (series 08,
+`remember`), self-motion, relations and health across devices.
 
 ## Stage 2: real streams, chosen for what n³ claims
 
@@ -150,6 +180,7 @@ nodes for sudden stress.
 
 ## Order
 
-Stage 1 now: the acting output's spec (committed), `act_v1` and C (built, for review), then `route` and `reroute` on n³'s runtime, while light-habit keeps
-recording real days. Then the one-board robot (stage 3 needs the owner's approval). What is being done across the
-repositories, and what waits, is on the research board (`../board.md`); this file keeps n³'s stages.
+v1 on `v1-next` (decision 66): the copy's host side next, a device-level set, the mute within the day (its
+serial-experiments job first), `route`, `reroute` and `detour` on n³'s runtime, then the robot in Webots;
+light-habit keeps recording real days. Then v2, the body, research first. What is being done across the
+repositories, and what waits, is on the research board (`../board.md`); this file keeps n³'s versions and stages.

@@ -17,6 +17,14 @@ Every item below passes decision 29's test: it makes a node more flexible alone 
 runs on a device or ends on real data, it is new or a step something new needs, and it is measured as a device would
 read it.
 
+## v1 is ready when one robot acts on n³'s own runtime
+
+Decision 66 (7 Dec 2026, the owner's scope; branch `v1-next`): one device drives a simulated robot through what the
+lab showed (taught by a demonstration, corrected at once, the side of its mistakes, a dead sensor muted within the day
+and taken up, rebased only while the world has moved, a copy given to other units). Proved on series 06's road
+(`route`, `reroute`, `detour`) through the device loop, then by a robot in Webots, n³ linked into its controller as
+into a firmware. The list and its order: `NEXT.md`, v1. Bodies and messages between devices are v2's.
+
 ## Now
 
 1. **The project boundary** (3, 12.2): read and checked, and a node built from it (below, Done); still to come, the
@@ -33,13 +41,14 @@ read it.
    familiar behaviour be taught again, both on the device for the firmware to call (decision 55): a reset that keeps
    the past at a day's weight (decisions 45 and 52, `n3_device_reset`) and a forget back to the bundle's readout
    (`n3_device_forget`).
-   Outputs that act (decisions 39, 40 and 65; `NEXT.md`, stage 1): specified in `arithmetic.md` 16l (7 Dec 2026, a
-   draft for the owner's review): a value every tick within a range, a safe value and a slew; taught by a
+   Outputs that act (decisions 39, 40 and 65; `NEXT.md`, stage 1): specified in `arithmetic.md` 16l (7 Dec 2026,
+   `6d5b05d`): a value every tick within a range, a safe value and a slew; taught by a
    demonstration on the device and ended by `taught`; targets taken at once and kept as rows, sides along a trace;
    rebased only behind the gate; no night, mutes taken up by a refit; a copy (16i) given to other units of the same
-   bundle, its gate re-referenced over its first day. Built (7 Dec 2026, uncommitted): `act_v1`, the C reader and
-   device loop, the Python and Rust bindings, the deployment keys and the build. Still to come: the copy's host side,
-   a device-level golden set with an output that acts, then `route` and `reroute` on n³'s runtime. Meant to change
+   bundle, its gate re-referenced over its first day. Built (7 Dec 2026, `a7e90f2` on `v1-next`): `act_v1`, the C
+   reader and device loop, the Python and Rust bindings, the deployment keys and the build. Still to come, as v1
+   (`NEXT.md`): the copy's host side, a device-level golden set with an output that acts, then `route`, `reroute` and
+   `detour` on n³'s runtime and the robot in Webots. Meant to change
    outputs: the action callback takes an `int32_t`, and the DEVICE section's feedback entries carry a kind (0, a
    press, for every bundle built before); every earlier vector set is unchanged.
 4. **Relations, re-expressed** (5.3, 8.2, 12.5): one primitive for every relation; peer deviation (identity) and
@@ -47,9 +56,9 @@ read it.
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector
    set unchanged bit for bit. Learned relations are parked (below) until a run shows they pay.
 5. **Health and membership** (7.1, 7.2, 12.6): the nightly score, the report, the mute and the reinstatement are done
-   (below, Done); still to come, the mute within the day where the budget covers it (decision 41: its window's rule on
-   published codes waits on a serial-experiments job; until then a device mutes at night), the score's halves on a
-   daily rhythm and what the mute buys a natural reader (the demo, below), wear's warning (decision 37), the classes
+   (below, Done); still to come, the mute within the day where the budget covers it (decision 41, part of v1: its
+   window's rule on published codes waits on a serial-experiments job; until then a device mutes at night), the
+   score's halves on a daily rhythm and what the mute buys a natural reader (the demo, below), wear's warning (decision 37), the classes
    redundant and unrelated, and the report's place on the wire (the node card is full); membership grows for coverage over candidates from `propose`, one step a night, through the safety
    machinery, no swaps. New nodes for new things wait for something new to the nodes, not only to the names.
 6. **The network** (8.2, 12.7): links drawn at random and kept; where the reader sits waits for serial-experiments

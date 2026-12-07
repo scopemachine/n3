@@ -101,6 +101,7 @@ class Node:
 class Health(Stated):
     report: str = None
     commissioning_s: float = None
+    mute: str = None
     _prefix = "health."
 
 
@@ -328,11 +329,20 @@ def _feedback(table):
                     per_day=_positive(table, "per_day", where), class_=named, kind=kind, side_step=side_step)
 
 
+HEALTH_MUTES = ("night", "day")
+
+
 def _health(table):
     report = table.get("report")
     if report is not None:
         report = _text(table, "report", "health.")
-    return Health(report=report, commissioning_s=_positive(table, "commissioning_s", "health."))
+    mute = table.get("mute")
+    if mute is not None:
+        if mute not in HEALTH_MUTES:
+            raise ValueError(f'health.mute must be "night" or "day", not {mute!r}')
+        if table.get("commissioning_s") is None:
+            raise ValueError("health.mute is a mute without health: health.commissioning_s is not stated")
+    return Health(report=report, commissioning_s=_positive(table, "commissioning_s", "health."), mute=mute)
 
 
 def _device(table):

@@ -25,11 +25,12 @@
    ]
   ],
   "day_ticks": 600,
-  "commissioning_nights": 2
+  "commissioning_nights": 2,
+  "mute": 1
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-06",
+  "date": "2026-12-07",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -62,6 +63,14 @@
     6
    ],
    "sha256": "a61d1786249e952924e786f60c991aa9807e3d6f119c49e34affbe626cdab07f"
+  },
+  "windows": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    6
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  }
 }

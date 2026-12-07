@@ -15,6 +15,8 @@
 #define NOT_KEPT N3_DEVICE_NO_SLOT
 #define SLOT_NONE 255
 
+static void take_up_mutes(n3_device_t *d);
+
 /* A name of the DEVICE section: 1 to 31 bytes, then zeros to 32. */
 static int name_valid(const uint8_t *name)
 {
@@ -84,7 +86,7 @@ static const uint8_t *feedback_entries(const uint8_t *names, uint8_t n_inputs, u
 /* The DEVICE section and what each part of the bundle turns out to be, as far as the layout and the checks need. */
 typedef struct {
     const uint8_t *rows, *names;
-    uint8_t device_id, n_parts, n_inputs, n_outputs, n_feedback, commissioning, n_nodes, n_readers;
+    uint8_t device_id, n_parts, n_inputs, n_outputs, n_feedback, commissioning, mute, n_nodes, n_readers;
     uint8_t n_natural, n_acting;
     uint32_t tick_us, day_ticks;
     uint8_t part_type[N3_MAX_HOSTED], part_ticks[N3_MAX_HOSTED], part_tenths[N3_MAX_HOSTED]; /* the Rhythm Machine's */
@@ -118,11 +120,12 @@ static int read_device_section(plan_t *p, const uint8_t *bundle, size_t len)
     p->n_outputs = head[3];
     p->n_feedback = head[4];
     p->commissioning = head[5];
+    p->mute = head[6];
     p->tick_us = n3_rd32(head + 8);
     p->day_ticks = n3_rd32(head + 12);
     if (p->n_parts < 1 || p->n_parts > N3_MAX_HOSTED || p->n_inputs < 1 || p->n_inputs > N3_DEVICE_MAX_NAMES ||
-        p->n_outputs > N3_DEVICE_MAX_NAMES || p->n_feedback > N3_DEVICE_MAX_NAMES || head[6] != 0 || head[7] != 0 ||
-        p->tick_us < 1 || p->day_ticks < 2) {
+        p->n_outputs > N3_DEVICE_MAX_NAMES || p->n_feedback > N3_DEVICE_MAX_NAMES || p->mute > N3_HEALTH_MUTE_DAY ||
+        (p->mute != 0 && p->commissioning == 0) || head[7] != 0 || p->tick_us < 1 || p->day_ticks < 2) {
         return N3_ERR_BUNDLE;
     }
     p->rows = n3_take(&c, (size_t)p->n_parts * ROW_BYTES, 4);
@@ -346,7 +349,8 @@ static int survey(plan_t *p, const uint8_t *bundle, size_t len, const n3_plugins
     }
     if (status == N3_OK && p->commissioning > 0) {
         health_args(p, senders, inputs);
-        status = n3_health_check(p->n_nodes, senders, inputs, p->node_units, p->day_ticks, p->commissioning);
+        status = n3_health_check(p->n_nodes, senders, inputs, p->node_units, p->day_ticks, p->commissioning,
+                                 p->mute);
     }
     return status;
 }
@@ -417,7 +421,7 @@ static int lay_out(const plan_t *p, layout_t *l)
     }
     l->work = carve(&c, n3_natural_work_bytes(p->refit_d), 1);
     if (p->commissioning > 0) {
-        l->health = carve(&c, n3_health_bytes(p->n_nodes, p->commissioning), 1);
+        l->health = carve(&c, n3_health_bytes(p->n_nodes, p->commissioning, p->mute), 1);
         l->health_work = carve(&c, 1, sizeof(n3_health_work_t));
     }
     l->scratch = carve(&c, p->scratch_bytes > 0 ? p->scratch_bytes : 1, 1);
@@ -518,6 +522,7 @@ static void place(n3_device_t *d, const plan_t *p, const layout_t *l, void *bloc
 {
     d->device_id = p->device_id;
     d->commissioning = p->commissioning;
+    d->mute = p->mute;
     d->tick_us = p->tick_us;
     d->day_ticks = p->day_ticks;
     d->n_inputs = p->n_inputs;
@@ -603,8 +608,8 @@ static int build(void *block, const plan_t *p, const layout_t *l, const uint8_t 
     }
     if (status == N3_OK && p->commissioning > 0) {
         health_args(p, senders, inputs);
-        status = n3_health_start(&d->health, region(block, l->health), n3_health_bytes(p->n_nodes, p->commissioning),
-                                 p->n_nodes, senders, inputs, p->node_units, p->day_ticks, p->commissioning);
+        status = n3_health_start(&d->health, region(block, l->health), n3_health_bytes(p->n_nodes, p->commissioning, p->mute),
+                                 p->n_nodes, senders, inputs, p->node_units, p->day_ticks, p->commissioning, p->mute);
     }
     if (status == N3_OK && p->refit_d > 0) {
         status = n3_natural_work_start(&d->work, p->refit_d, region(block, l->work),
@@ -974,6 +979,21 @@ static void run_night(n3_device_t *d, n3_device_report_t *report)
     report->night = 1;
 }
 
+/* The window after health observes, on a device that mutes day: when it closes every reader takes the mute up at
+ * once (arithmetic.md, 16g). */
+static void run_window(n3_device_t *d, n3_device_report_t *report)
+{
+    int closed;
+    if (d->commissioning == 0 || d->mute != N3_HEALTH_MUTE_DAY) {
+        return;
+    }
+    closed = n3_health_window(&d->health, d->health_work, &report->window);
+    if (closed == 1) {
+        report->window_closed = 1;
+        take_up_mutes(d);
+    }
+}
+
 static size_t *sent_len_at(const n3_device_t *d, uint8_t side, uint8_t slot)
 {
     return d->sent_len + (size_t)side * d->slots + slot;
@@ -1021,6 +1041,7 @@ static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t
     }
     if (d->commissioning > 0) {
         (void)n3_health_observe(&d->health, codes, at);
+        run_window(d, report);
     }
     for (k = 0; k < d->n_readers; k++) {
         const uint8_t slot = (uint8_t)(d->n_nodes + k);

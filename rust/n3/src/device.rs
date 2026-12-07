@@ -80,6 +80,16 @@ pub struct Tick {
     taught: u16,
     referenced: u16,
     night: bool,
+    window_closed: bool,
+    window_n_inputs: u8,
+    window: [WindowLine; NAMES],
+}
+
+/// What one input's window did (arithmetic.md, 16g).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WindowLine {
+    pub named: bool,
+    pub muted: bool,
 }
 
 impl Tick {
@@ -137,6 +147,16 @@ impl Tick {
     /// A night ran before the tick.
     pub fn night(&self) -> bool {
         self.night
+    }
+
+    /// A window closed after health observed this tick.
+    pub fn window_closed(&self) -> bool {
+        self.window_closed
+    }
+
+    /// The closed window's per-input lines, if it closed this tick.
+    pub fn window(&self) -> Option<&[WindowLine]> {
+        self.window_closed.then_some(&self.window[..self.window_n_inputs as usize])
     }
 }
 
@@ -312,6 +332,17 @@ impl<'a, 'r> Device<'a, 'r> {
             (*room).acted = [NOT_ACTED; NAMES];
             Error::check(n3_device_tick(self.device.as_ptr(), addr_of_mut!((*room).report)))?;
             let report = &*addr_of!((*room).report);
+            let closed = report.window_closed != 0;
+            let mut window = [WindowLine::default(); NAMES];
+            if closed {
+                let n = (report.window.n_inputs as usize).min(NAMES);
+                for (i, line) in report.window.inputs.iter().enumerate().take(n) {
+                    window[i] = WindowLine {
+                        named: line.flags & (N3_HEALTH_WINDOW_NAMED as u8) != 0,
+                        muted: line.flags & (N3_HEALTH_WINDOW_MUTED as u8) != 0,
+                    };
+                }
+            }
             Ok(Tick {
                 decisions: report.decisions,
                 acted: (*room).acted,
@@ -329,6 +360,9 @@ impl<'a, 'r> Device<'a, 'r> {
                 taught: report.taught,
                 referenced: report.referenced,
                 night: report.night != 0,
+                window_closed: closed,
+                window_n_inputs: if closed { report.window.n_inputs } else { 0 },
+                window,
             })
         }
     }

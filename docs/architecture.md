@@ -116,7 +116,7 @@ seconds, never ticks; what is not stated is absent, never defaulted; n³ reads o
 | **outputs**: each decision or action wanted, its classes or range, when it is needed, where it goes; where the health report goes | LED 1 on or off, on change, to its pin; a turn rate every tick; the report to the USB log | a reader per output, of the kind it needs (6.1); the report (7.1) |
 | **feedback**: which sources exist, for which output, of which kind (a correction, or only the side of a mistake), about how often | button 1 corrects LED 1, a few presses a day; a line sensor gives the side for the steering | how the reader learns: at night, at once, or both (section 6) |
 | **commissioning**: when its sensors are known to be good | the first 7 days after installation | each node's healthy baseline, against which the report measures severity (7.1) |
-| **health**: when a dead sensor is muted, `day` or `night` | `day` | the quick hand within the day, or the night only (7.1); unstated, from the budget |
+| **health**: whether a dead sensor is muted, `night` or `day` | `day` | the mute at night, or within the day too (7.1); unstated, health reports and mutes nothing |
 | **timing**: reaction time, tick | confirm a change within 30 s; 100 ms ticks | alarm windows, step budgets |
 | **budget**, per device: bytes, operations per tick (later energy), bytes kept across nights | 64 KB, 20 ms of 100, 128 KB of flash | how many nodes, which candidates fit; natural or corrections alone; the mute within the day (8.1) |
 | **devices**: which board has which inputs, outputs and feedback | board A: light, LED 1, LED 2, two buttons | where nodes and readers run |
@@ -124,8 +124,7 @@ seconds, never ticks; what is not stated is absent, never defaulted; n³ reads o
 
 A project may design node types (section 14): what a node reads, its sampler and its front, from plug-ins. n³
 derives everything after the units, gives the parts their ids and wires them. A project may offer a plug-in of its
-own (an encoder trained on its data, say) as one more front; n³ treats it as any other. The keys not built yet (outputs that act, sources of the
-side, `health.mute`) are listed in `spec/deployment.md`, "Planned".
+own (an encoder trained on its data, say) as one more front; n³ treats it as any other. The keys not built yet are listed in `spec/deployment.md`, "Planned".
 
 ## 4. Where learning lives
 
@@ -399,24 +398,27 @@ predict anything they will send. The scores feed:
   at a level two nights running) a week before a sensor is useless (Spearman 0.94, `wear`). It names a dead camera the
   night it fails, raises no false sensor report in calm, clears the night it is repaired, and names a flickering one
   on every bout (`health`, `wear`);
-- **the remedy**: the device mutes a dead sensor at once and listens to it again when its nodes score again, and every
+- **the remedy**, where the project asks for it (decision 70): the device mutes a dead sensor at once and listens to it again when its nodes score again, and every
   reader takes the mute up. +2.5 over a life under every reader a device can have, 10 of 10 seeds; waiting two nights
   loses most of it (`health`). Wear is reported, not muted (decision 37); nobody stands in for a muted sensor
   (stand-ins, successors and swaps cost more than they saved, `health`, `wear`, `succession`, `newcomers`), and
   replacing it is the maintainer's. A relapse is trusted again as quickly, since each is named the night it begins;
-- **within the day** (decision 41): the device also scores each window of 250 moments and mutes a sensor at the first
-  window in which two of its nodes score zero; it listens again by the nightly rule. A fault's first day fell 83 to
-  85 %, halved in every seed, with no false mute; an oracle muting from the first moment took all of it: **a fault's
-  whole cost is listening to the dead sensor** (`reroute`). Shorter windows score healthy nodes at zero too. A
-  project states `health.mute` as `day` or `night`; unstated, n³ mutes within the day where the budget covers the
-  scoring.
+- **within the day** (decisions 41 and 70): the device also scores each window of 250 moments and mutes a sensor
+  named in two windows in a row; it listens again by the nightly rule. Muted after one window in the lab, a fault's
+  first day fell 83 to 85 %, halved in every seed; an oracle muting from the first moment took all of it: **a fault's
+  whole cost is listening to the dead sensor** (`reroute`). On published codes one window also names a healthy camera
+  on a still stretch, which looks frozen for half a lap; two in a row named none (06, `day_mute`). Shorter windows
+  score healthy nodes at zero too.
+- **reported by default, muted on request** (decision 70): health's first use is the report, for whoever repairs the
+  device, where a few false suspicions cost little; the mute paid on a robot's dead camera, and a project states
+  `health.mute` as `night` or `day` where it wants one. Unstated, the device reports and mutes nothing.
 
 Muting by the device beat muting node by node, a little: +0.2 to +0.4, every seed but one (`health`). The alarm rule,
 liveness, the stuck rule, quarantine and blame stay as specified, on codes and gaps (5.3).
 
-**Figure 4. The health loop.** On the codes alone: every night, and within the day on each window of 250 moments,
-where the budget covers it (decision 41). The report always goes out; the mute happens only for a dead sensor; the
-readers always hear about it.
+**Figure 4. The health loop.** On the codes alone: every night, and within the day on each window of 250 moments
+where the project mutes `day` (decision 70). The report always goes out; the mute happens only for a dead sensor on a
+device that mutes; the readers always hear about it.
 
 ```mermaid
 flowchart LR
@@ -425,7 +427,7 @@ flowchart LR
     flag -- no --> fine["nothing"]
     flag -- "yes: damage" --> dev{"two nodes of<br/>one sensor?"}
     flag -- "yes: redundant<br/>or unrelated" --> rep
-    dev -- yes --> mute["the device<br/>mutes the sensor"]
+    dev -- "yes, and the<br/>project mutes" --> mute["the device<br/>mutes the sensor"]
     dev -- no --> rep
     mute --> rep["the report<br/>sensor, class, severity"]
     rep --> maint["to the maintainer"]
@@ -559,10 +561,10 @@ A project states its budget and n³ fits the system to it, never substituting a 
 | --- | --- | --- | --- |
 | memory and operations per tick | a few untrained fronts (a leaky bank, random features) per sensor | many views per sensor, frozen conv fronts where a project brings them | n³ derives the count; more different views pay (`scaling`) |
 | storage kept across nights | corrections alone: the reader keeps only its readout | natural: statistics refitted each night, classes × (units + 1)² numbers per output | settled (decision 36) |
-| nodes per sensor | one: the sensor still serves its readers, but health cannot name it, since a sensor is named when two of its nodes are damaged | two or more: the report names the sensor and the device mutes it | settled (decision 34) |
+| nodes per sensor | one: the sensor still serves its readers, but health cannot name it, since a sensor is named when two of its nodes are damaged | two or more: the report names the sensor, and the device mutes it where the project asks | settled (decisions 34, 70) |
 | readers' scope | a reader per device, its statistics smaller by the square of the share of units it reads | one reader of every code | which reads better where is open (`long-life`) |
 | feedback | none after youth; or the side of a mistake from the device's own sensors | a few corrections a day, taken at once or folded | settled for both speeds (`meaning`, `overnight`, `route`, `reroute`) |
-| operations for health | the mute waits for the night | a dead sensor muted within the day (decision 41) | settled (`reroute`); its cost on a device to measure |
+| operations for health | the mute waits for the night | a dead sensor muted within the day, on two windows in a row (decisions 41, 70) | settled (`reroute`); its cost on a device to measure |
 | spare room | the colony stays as built | growth for coverage when a missing view or sensor arrives | open (`long-life`) |
 
 Fixed fronts also widen what perception can run on: a leaky bank or random projections need no training and little
@@ -595,7 +597,7 @@ flowchart LR
 | Clock | What changes | Stands |
 | --- | --- | --- |
 | tick | nothing lasting, except a reader's refit or step on a correction, or a reset | the protocol as it is; decisions 39, 44 and 45 |
-| day | the readers' rebasing; corrections kept; a dead sensor muted within the day | settled (`meaning`, `transfer`, `reroute`) |
+| day | the readers' rebasing; corrections kept; a dead sensor muted within the day, where the project asks | settled (`meaning`, `transfer`, `reroute`) |
 | night | readers refitted and take-ups; health, the report, mutes and reinstatements; growth for coverage | settled except growth (open) |
 | install | a front, a plug-in or a calibration, through the guard | settled machinery (7.3) |
 
@@ -646,8 +648,7 @@ deployment file.
 1. **The front contract and its registry** (5.2): done; conv the first plug-in, the leaky bank the first that keeps a
    state.
 2. **The project boundary** (section 3): read and checked, a node and a reader built from it; still to come, the
-   input kinds a plug-in can serve, outputs that act, feedback sources of the side, `health.mute`, and the device
-   built from it.
+   input kinds a plug-in can serve, and the device built from it.
 3. **The standard plug-ins that need no training** (5.2): the leaky bank (done), random features, the standard
    samplers, with `propose`.
 4. **The reader** (section 6): rebasing and corrections on mistakes (done); its state kept across restarts, natural
@@ -657,7 +658,7 @@ deployment file.
 5. **Relations, re-expressed** (5.3, 8.2): the fixed kinds as one primitive (identity and the published projection,
    d = 0, and a node's code as last sent); a refactor, every output of every vector set unchanged bit for bit.
 6. **Health and growth** (section 7): the nightly scores over a node's device-mates and two relations, the report,
-   the mute and reinstatement, the mute within the day where the budget covers it, and the report's place on the wire
+   the mute and reinstatement where the project asks, within the day on two windows in a row, and the report's place on the wire
    (section 9); then growth for coverage over candidates from `propose`, one step a night, through the guard.
 7. **Several devices** (section 8): links drawn at random and kept, the radio, only for sensors that sit apart; where
    the reader sits waits for `long-life`.

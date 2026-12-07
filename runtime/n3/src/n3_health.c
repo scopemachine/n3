@@ -81,11 +81,12 @@ static int plan_others(uint8_t n_nodes, const uint8_t *inputs, const uint8_t *un
 }
 
 int n3_health_check(uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs, const uint8_t *units,
-                    uint32_t day_ticks, uint32_t commissioning_nights)
+                    uint32_t day_ticks, uint32_t commissioning_nights, uint8_t mute)
 {
     relations_t plan;
     uint8_t k;
-    if (senders == NULL || inputs == NULL || units == NULL || n_nodes == 0 || day_ticks < 2) {
+    if (senders == NULL || inputs == NULL || units == NULL || n_nodes == 0 || day_ticks < 2 ||
+        mute > N3_HEALTH_MUTE_DAY) {
         return N3_ERR_ARGUMENT;
     }
     if (n_nodes > N3_MAX_HOSTED || commissioning_nights > N3_MAX_NIGHTS) {
@@ -99,16 +100,25 @@ int n3_health_check(uint8_t n_nodes, const uint8_t *senders, const uint8_t *inpu
     return plan_others(n_nodes, inputs, units, &plan);
 }
 
-size_t n3_health_bytes(uint8_t n_nodes, uint32_t commissioning_nights)
+/* Health's memory: the nodes, their commissioning worths, then with a day mute each node's window (two halves). */
+static size_t window_offset(uint8_t n_nodes, uint32_t commissioning_nights)
 {
-    if (n_nodes == 0 || n_nodes > N3_MAX_HOSTED || commissioning_nights > N3_MAX_NIGHTS) {
-        return 0;
-    }
     return n_nodes * sizeof(n3_health_node_t) + (4u * n_nodes * commissioning_nights + 7u) / 8u * 8u;
 }
 
+size_t n3_health_bytes(uint8_t n_nodes, uint32_t commissioning_nights, uint8_t mute)
+{
+    if (n_nodes == 0 || n_nodes > N3_MAX_HOSTED || commissioning_nights > N3_MAX_NIGHTS ||
+        mute > N3_HEALTH_MUTE_DAY) {
+        return 0;
+    }
+    return window_offset(n_nodes, commissioning_nights) +
+           (mute == N3_HEALTH_MUTE_DAY ? (size_t)n_nodes * 2u * sizeof(n3_health_half_t) : 0u);
+}
+
 int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_nodes, const uint8_t *senders,
-                    const uint8_t *inputs, const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights)
+                    const uint8_t *inputs, const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights,
+                    uint8_t mute)
 {
     relations_t plan;
     int32_t *worths;
@@ -117,15 +127,15 @@ int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_n
     if (health == NULL || memory == NULL || !n3_aligned8(memory)) {
         return N3_ERR_ARGUMENT;
     }
-    status = n3_health_check(n_nodes, senders, inputs, units, day_ticks, commissioning_nights);
+    status = n3_health_check(n_nodes, senders, inputs, units, day_ticks, commissioning_nights, mute);
     if (status != N3_OK) {
         return status;
     }
-    if (bytes < n3_health_bytes(n_nodes, commissioning_nights)) {
+    if (bytes < n3_health_bytes(n_nodes, commissioning_nights, mute)) {
         return N3_ERR_BUFFER;
     }
     (void)plan_others(n_nodes, inputs, units, &plan);
-    memset(memory, 0, n3_health_bytes(n_nodes, commissioning_nights));
+    memset(memory, 0, n3_health_bytes(n_nodes, commissioning_nights, mute));
     memset(health, 0, sizeof *health);
     health->nodes = memory;
     worths = (int32_t *)(void *)(health->nodes + n_nodes);
@@ -142,6 +152,10 @@ int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_n
     health->n_nodes = n_nodes;
     health->day_ticks = day_ticks;
     health->commissioning = commissioning_nights;
+    health->mute = mute;
+    if (mute == N3_HEALTH_MUTE_DAY) {
+        health->window = (n3_health_half_t *)(void *)((uint8_t *)memory + window_offset(n_nodes, commissioning_nights));
+    }
     health->mark = HEALTH_MARK;
     return N3_OK;
 }
@@ -153,6 +167,20 @@ static int usable(const n3_health_t *health)
     }
     return health->mark == HEALTH_MARK && health->n_nodes > 0 && health->n_nodes <= N3_MAX_HOSTED ? N3_OK
                                                                                                 : N3_ERR_STATE;
+}
+
+/* The window starts again empty; with `forget`, the names of the window before are forgotten too (arithmetic.md,
+ * 16g: at night and after a restart). */
+static void empty_window(n3_health_t *health, int forget)
+{
+    if (health->window == NULL) {
+        return;
+    }
+    memset(health->window, 0, (size_t)health->n_nodes * 2u * sizeof(n3_health_half_t));
+    health->window_count = 0;
+    if (forget) {
+        memset(health->named_before, 0, sizeof health->named_before);
+    }
 }
 
 static void add(const n3_health_t *health, n3_health_node_t *node, n3_health_half_t *half,
@@ -213,9 +241,16 @@ int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3
             }
         }
     }
-    for (k = 0; k < health->n_nodes && health->has_prev && !now->skipped; k++) {
-        n3_health_node_t *node = &health->nodes[k];
-        add(health, node, &node->half[(uint64_t)now->day * 2u < health->day_ticks ? 0 : 1], codes, k);
+    if (health->has_prev && !now->skipped) {
+        for (k = 0; k < health->n_nodes; k++) {
+            n3_health_node_t *node = &health->nodes[k];
+            add(health, node, &node->half[(uint64_t)now->day * 2u < health->day_ticks ? 0 : 1], codes, k);
+            if (health->window != NULL) {
+                const size_t half = health->window_count < N3_HEALTH_WINDOW_HALF ? 0u : 1u;
+                add(health, node, &health->window[(size_t)k * 2u + half], codes, k);
+            }
+        }
+        health->window_count = (uint16_t)(health->window_count + (health->window != NULL));
     }
     for (k = 0; k < health->n_nodes; k++) {
         memcpy(health->nodes[k].prev, codes[k], health->nodes[k].units * sizeof(int16_t));
@@ -329,14 +364,11 @@ static int32_t r2(const sums_t *f, const sums_t *s, uint16_t d, uint16_t units, 
     return (int32_t)(ratio < 0 ? 0 : ratio > ONE ? ONE : ratio);
 }
 
-static void score(const n3_health_node_t *node, n3_health_work_t *work, n3_health_line_t *line)
+static void score_halves(const n3_health_node_t *node, const n3_health_half_t *f, const n3_health_half_t *s,
+                         n3_health_work_t *work, n3_health_line_t *line)
 {
-    const n3_health_half_t *f = &node->half[0], *s = &node->half[1];
     sums_t fit_own, score_own, fit_others, score_others;
     line->worth = line->inward = line->between = N3_HEALTH_NONE;
-    if (f->n < N_MIN || s->n < N_MIN) {
-        return;
-    }
     fit_own = own_sums(f);
     score_own = own_sums(s);
     fit_others = others_sums(f);
@@ -344,6 +376,16 @@ static void score(const n3_health_node_t *node, n3_health_work_t *work, n3_healt
     line->inward = r2(&fit_own, &score_own, node->units, node->units, work);
     line->between = node->others_units ? r2(&fit_others, &score_others, node->others_units, node->units, work) : 0;
     line->worth = (int32_t)n3_rdiv((int64_t)line->inward * (ONE - line->between), ONE);
+}
+
+static void score(const n3_health_node_t *node, n3_health_work_t *work, n3_health_line_t *line)
+{
+    const n3_health_half_t *f = &node->half[0], *s = &node->half[1];
+    line->worth = line->inward = line->between = N3_HEALTH_NONE;
+    if (f->n < N_MIN || s->n < N_MIN) {
+        return;
+    }
+    score_halves(node, f, s, work, line);
 }
 
 static int first_of_input(const n3_health_t *health, uint8_t k)
@@ -357,10 +399,12 @@ static int first_of_input(const n3_health_t *health, uint8_t k)
     return 1;
 }
 
-/* Each input with two or more damaged nodes is named; its nodes are muted unless nobody would be heard. */
+/* Each input with two or more damaged nodes is named; where the device mutes, its nodes are muted unless nobody
+ * would be heard. */
 static void mute(n3_health_t *health, const n3_health_work_t *work, n3_health_report_t *report)
 {
     uint8_t k, j;
+    const int mutes = health->mute != N3_HEALTH_MUTE_NONE;
     for (k = 0; k < health->n_nodes; k++) {
         const uint8_t input = health->nodes[k].input;
         uint8_t damaged = 0, heard_after = 0;
@@ -379,7 +423,7 @@ static void mute(n3_health_t *health, const n3_health_work_t *work, n3_health_re
                 continue;
             }
             report->nodes[j].flags |= N3_HEALTH_NAMED;
-            if (heard_after && !health->nodes[j].muted) {
+            if (mutes && heard_after && !health->nodes[j].muted) {
                 health->nodes[j].muted = 1;
                 report->nodes[j].flags |= N3_HEALTH_MUTED_TONIGHT;
             }
@@ -484,7 +528,87 @@ int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_repor
     }
     health->nights += health->nights < UINT32_MAX;
     health->has_prev = 0;
+    empty_window(health, 1);
     return N3_OK;
+}
+
+/* The inputs health hosts, in ascending number; returns how many. */
+static uint8_t inputs_in_order(const n3_health_t *health, uint8_t *inputs)
+{
+    uint8_t n = 0, k, i;
+    for (k = 0; k < health->n_nodes; k++) {
+        const uint8_t input = health->nodes[k].input;
+        i = 0;
+        while (i < n && inputs[i] < input) {
+            i++;
+        }
+        if (i == n || inputs[i] != input) {
+            memmove(&inputs[i + 1u], &inputs[i], (size_t)(n - i));
+            inputs[i] = input;
+            n++;
+        }
+    }
+    return n;
+}
+
+/* Two or more of the input's nodes not muted scored a worth of 0 on the window. */
+static int named_in_window(const n3_health_t *health, const int32_t *worth, uint8_t input)
+{
+    uint8_t zeros = 0, j;
+    for (j = 0; j < health->n_nodes; j++) {
+        zeros = (uint8_t)(zeros + (health->nodes[j].input == input && !health->nodes[j].muted && worth[j] == 0));
+    }
+    return zeros >= 2;
+}
+
+/* The input's nodes muted, unless no other input's node would be heard; 1 when muted. */
+static int mute_input(n3_health_t *health, uint8_t input)
+{
+    uint8_t j, heard_after = 0;
+    for (j = 0; j < health->n_nodes; j++) {
+        heard_after = (uint8_t)(heard_after || (health->nodes[j].input != input && !health->nodes[j].muted));
+    }
+    for (j = 0; heard_after && j < health->n_nodes; j++) {
+        health->nodes[j].muted = (uint8_t)(health->nodes[j].muted || health->nodes[j].input == input);
+    }
+    return heard_after;
+}
+
+int n3_health_window(n3_health_t *health, n3_health_work_t *work, n3_health_window_t *report)
+{
+    const int status = usable(health);
+    int32_t worth[N3_MAX_HOSTED];
+    uint8_t inputs[N3_MAX_HOSTED], k, i;
+    if (status != N3_OK || work == NULL || report == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    if (health->window == NULL || health->window_count != N3_HEALTH_WINDOW) {
+        return 0;
+    }
+    for (k = 0; k < health->n_nodes; k++) {
+        n3_health_line_t line;
+        worth[k] = N3_HEALTH_NONE;
+        if (!health->nodes[k].muted) {
+            score_halves(&health->nodes[k], &health->window[(size_t)k * 2u], &health->window[(size_t)k * 2u + 1u],
+                         work, &line);
+            worth[k] = line.worth;
+        }
+    }
+    memset(report, 0, sizeof *report);
+    report->n_inputs = inputs_in_order(health, inputs);
+    for (i = 0; i < report->n_inputs; i++) { /* every input named before any is muted: the names are this window's */
+        report->inputs[i].input = inputs[i];
+        report->inputs[i].flags = named_in_window(health, worth, inputs[i]) ? N3_HEALTH_WINDOW_NAMED : 0;
+    }
+    for (i = 0; i < report->n_inputs; i++) {
+        const int named = report->inputs[i].flags != 0;
+        if (named && health->named_before[i] && mute_input(health, inputs[i])) {
+            report->inputs[i].flags |= N3_HEALTH_WINDOW_MUTED;
+        }
+        health->named_before[i] = (uint8_t)named;
+    }
+    empty_window(health, 0);
+    return 1;
 }
 
 /* --- the record of its nights, kept across restarts (arithmetic.md, 16k) ----------------------------------------- */
@@ -576,4 +700,5 @@ void n3_health_take_record(n3_health_t *health, const uint8_t *in, uint32_t nigh
     }
     health->nights = nights;
     health->has_prev = 0;
+    empty_window(health, 1);
 }

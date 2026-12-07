@@ -19,7 +19,7 @@
 
 struct n3_device {
     uint32_t mark;
-    uint8_t device_id, n_nodes, n_readers, n_inputs, n_outputs, n_feedback, commissioning, now;
+    uint8_t device_id, n_nodes, n_readers, n_inputs, n_outputs, n_feedback, commissioning, mute, now;
     uint8_t slots; /* what a tick sends: its nodes, its readers and the heartbeat */
     uint32_t tick_us, day_ticks;
     const uint8_t *names; /* the DEVICE section's inputs, outputs and feedback entries, in the bundle */

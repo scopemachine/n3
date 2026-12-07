@@ -11,7 +11,7 @@
   "device": "tools/demo built on a day of 600 ticks: four leaky-bank graph nodes, two natural readers, health after two nights; the lamp's sensor reads 0 from tick 900 to 1499; button-1 pressed every 97 ticks, button-2 every 131"
  },
  "bundles": {
-  "device.n3b": "8690cdd9b36063c34cc18e276bf1b01e48d6f8d24a368ac26c4715f51828d1d0"
+  "device.n3b": "bcaa095667641284a65101f3da5877c87058cb9f9e6f64a8fd44b78afd5e259b"
  },
  "files": {
   "readings": {
@@ -97,6 +97,14 @@
     6
    ],
    "sha256": "5f275c788b2e102fa063dda36f676b22045876bd63971c7754c3151234a6944f"
+  },
+  "windows": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    6
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "local": {
    "dtype": "u1",

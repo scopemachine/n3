@@ -729,6 +729,13 @@ int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acti
 #define N3_HEALTH_NAMED 8         /* its input was named tonight */
 #define N3_HEALTH_MUTED_TONIGHT 16
 #define N3_HEALTH_UNMUTED_TONIGHT 32
+#define N3_HEALTH_MUTE_NONE 0     /* bundle.md, 17: the device names a dead sensor and mutes nothing */
+#define N3_HEALTH_MUTE_NIGHT 1    /* it mutes at night (arithmetic.md, 16g) */
+#define N3_HEALTH_MUTE_DAY 2      /* it also mutes within the day (its windows, arithmetic.md, 16g) */
+#define N3_HEALTH_WINDOW 250      /* counted ticks in one window within the day (arithmetic.md, 16g) */
+#define N3_HEALTH_WINDOW_HALF 125 /* a window's fit and score half ticks */
+#define N3_HEALTH_WINDOW_NAMED 1  /* a window line's flags (arithmetic.md, 16g) */
+#define N3_HEALTH_WINDOW_MUTED 2  /* the input was muted on this window's close */
 
 /* One half of a node's day: y its code, p its code the tick before, o its others' codes; symmetric sums by their upper
  * triangle. */
@@ -749,10 +756,14 @@ typedef struct {
 } n3_health_node_t;
 
 /* A device's health between ticks and across nights (about 10 KB a node): a shape over memory the caller gives
- * (n3_health_bytes of it, 8-aligned): the nodes, then their commissioning worths. */
+ * (n3_health_bytes of it, 8-aligned): the nodes, then their commissioning worths, then when the mute is day each
+ * node's window of two halves (arithmetic.md, 16g). */
 typedef struct {
     uint32_t mark, day_ticks, nights, commissioning;
-    uint8_t n_nodes, has_prev;
+    uint8_t n_nodes, has_prev, mute;
+    uint16_t window_count; /* counted ticks in the current window (arithmetic.md, 16g) */
+    uint8_t named_before[N3_MAX_HOSTED]; /* whether the window before named each input, in ascending number */
+    n3_health_half_t *window; /* each node's two window halves, NULL unless the mute is day */
     n3_health_node_t *nodes;
 } n3_health_t;
 
@@ -775,21 +786,38 @@ typedef struct {
     n3_health_line_t nodes[N3_MAX_HOSTED]; /* in sender-id order */
 } n3_health_report_t;
 
-/* The bytes health needs for n nodes (1 to N3_MAX_HOSTED) and nights of commissioning (up to N3_MAX_NIGHTS): 0 beyond
- * them. */
-size_t n3_health_bytes(uint8_t n_nodes, uint32_t commissioning_nights);
+typedef struct {
+    uint8_t input; /* its health number (arithmetic.md, 16g) */
+    uint8_t flags; /* N3_HEALTH_WINDOW_NAMED and N3_HEALTH_WINDOW_MUTED */
+} n3_health_window_line_t;
+
+typedef struct {
+    uint8_t n_inputs;
+    n3_health_window_line_t inputs[N3_MAX_HOSTED]; /* in ascending input number (arithmetic.md, 16g) */
+} n3_health_window_t;
+
+/* The bytes health needs for n nodes (1 to N3_MAX_HOSTED) and nights of commissioning (up to N3_MAX_NIGHTS) with a
+ * mute (0 none, 1 at night, 2 within the day); 0 beyond them. */
+size_t n3_health_bytes(uint8_t n_nodes, uint32_t commissioning_nights, uint8_t mute);
 /* Health for the nodes a device hosts, over `memory` (`bytes` long, 8-aligned): their sender ids (ascending), the
- * input (sensor) each reads and its units; the day's ticks (at least 2) and the nights of commissioning.
- * N3_ERR_ARGUMENT for NULL, a misaligned address, no node, ids not ascending, a node of no units or a day under 2
- * ticks; N3_ERR_UNSUPPORTED beyond the limits above; N3_ERR_BUFFER for short memory. Nothing is written when refused. */
+ * input (sensor) each reads and its units; the day's ticks (at least 2), the nights of commissioning and the mute
+ * (N3_HEALTH_MUTE_NONE, _NIGHT or _DAY).
+ * N3_ERR_ARGUMENT for NULL, a misaligned address, no node, ids not ascending, a node of no units, a day under 2
+ * ticks or a mute above N3_HEALTH_MUTE_DAY; N3_ERR_UNSUPPORTED beyond the limits above; N3_ERR_BUFFER for short
+ * memory. Nothing is written when refused. */
 int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_nodes, const uint8_t *senders,
-                    const uint8_t *inputs, const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights);
+                    const uint8_t *inputs, const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights,
+                    uint8_t mute);
 /* One tick: codes[k], node k's z (its units), at `now` (its place in the day, whether the tick before was skipped);
  * N3_ERR_ARGUMENT, with nothing changed, for a code beyond ±511. */
 int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *now);
 /* The night: scores, flags, mutes and reinstates; the next day starts. The device then mutes and unmutes the senders
  * flagged N3_HEALTH_MUTED_TONIGHT and N3_HEALTH_UNMUTED_TONIGHT in its readers, and refits its natural readers. */
 int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_report_t *report);
+/* The window after a tick's observe, on a device that mutes day (arithmetic.md, 16g): 1 when the tick closed a
+ * window and `report` holds its per-input flags and the mutes are applied, 0 when no window closed, N3_ERR_* for
+ * misuse. */
+int n3_health_window(n3_health_t *health, n3_health_work_t *work, n3_health_window_t *report);
 
 /* --- a node's sampler (bundle.md, 16; arithmetic.md, 16h) -------------------------------------------------------- */
 
@@ -850,6 +878,8 @@ typedef struct {
     uint8_t node_sender[N3_MAX_HOSTED], reader_sender[N3_MAX_HOSTED]; /* their sender ids */
     int node_status[N3_MAX_HOSTED], reader_status[N3_MAX_HOSTED];     /* a refused tick's error, else 0 */
     n3_health_report_t health;
+    uint8_t window_closed; /* 1 when a window closed this tick (arithmetic.md, 16g) */
+    n3_health_window_t window;
     /* what the device sent, by slot (the nodes, then the readers, then the heartbeat): NULL and 0 where it sent nothing */
     const uint8_t *sent[N3_DEVICE_SLOTS];
     size_t sent_len[N3_DEVICE_SLOTS];

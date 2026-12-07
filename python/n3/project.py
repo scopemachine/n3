@@ -63,7 +63,8 @@ class DeviceBuild:
         parts += [DevicePart("reader", p.sender_id, self.outputs.index(p.name), bundles[p.name]) for p in self.readers]
         data = write_device_bundle(DeviceBundle(
             self.device_id, self.tick_us, self.day_ticks, 0 if self.health is None else self.health.commissioning_nights,
-            tuple(sorted(parts, key=lambda p: p.sender_id)), self.inputs, self.outputs, self.feedback))
+            tuple(sorted(parts, key=lambda p: p.sender_id)), self.inputs, self.outputs, self.feedback,
+            0 if self.health is None else self.health.mute))
         limits.check_kept(data, self.name, self.kept_bytes)
         return data
 

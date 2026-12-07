@@ -69,12 +69,12 @@ of v1 already stands on evidence and a decision (34, 38, 39, 40, 41, 65), where 
    with its reference day; replayed by Python, C (both limits) and Rust (whose `Device` gained the acting calls and
    save/restore), and fuzzed. Seen in it, for step 5's measurements: the gate opens on calm ticks when a slower view
    still settles while a person drives, and barely under dimming on views made mostly of changes.
-4. **A dead sensor muted within the day** (decision 41; architecture 7.1). In the lab, muting after half a lap instead
-   of at night took 83-85 % off a dead camera's first day, every seed halved (`reroute`). Open: its window rule on
-   published codes. On a still view a healthy camera's codes are constant for half a lap, as a stuck camera's are
-   (06, `probes/health_codes.py`: 2-3 false windows in seed 0). A serial-experiments job first (two windows in a row,
-   a longer window, or the node's unquantised units, each against its cost in first-day protection), then the spec
-   (16g), vectors and C.
+4. **Health reports by default; the mute on request** (decisions 41 and 70; architecture 7.1; spec 16g). Settled
+   and built: unstated, health reports and mutes nothing; `health.mute = "night"` mutes by the nightly rule, `"day"`
+   also scores each window of 250 counted ticks and mutes a sensor named in two windows in a row (06,
+   `probes/day_mute.py`: one window named a healthy camera on a still stretch, two in a row none). The DEVICE
+   section's mute byte, `n3_health_window` and the device's window report (C, Python, Rust); `health_day_v1` and
+   `device_day_v1` (the lamp muted within day 2); the ESP32 vectors partition grown to the flash's end (6.9 MB).
 5. **`route`, `reroute` and `detour` on n³'s own runtime**, through `DeviceLoop` instead of the lab's model of it, on
    the rendered lattice: the camera nodes as node types of that project, a reader of about 144 features (above
    today's cap of 64). Bars fixed before the run, against the lab: the composed robot (`reroute`: 0.6 worse events a lap

@@ -131,6 +131,18 @@ def test_a_boundary_not_stated_is_absent():
         d.health.require("commissioning_s", "each node's healthy baseline")
 
 
+def test_health_mute_is_night_or_day_and_needs_health():
+    assert parse(BOUNDARY.replace('commissioning_s = 604800', 'commissioning_s = 604800\nmute = "night"')).health.mute == "night"
+    assert parse(BOUNDARY.replace('commissioning_s = 604800', 'commissioning_s = 604800\nmute = "day"')).health.mute == "day"
+    assert parse(BOUNDARY).health.mute is None
+    with pytest.raises(ValueError, match="health.mute"):
+        parse(BOUNDARY.replace('commissioning_s = 604800', 'commissioning_s = 604800\nmute = "sometimes"'))
+    with pytest.raises(ValueError, match="health.mute"):
+        parse(BOUNDARY.replace("commissioning_s = 604800\n", 'mute = "night"\n'))
+    with pytest.raises(ValueError, match="health.mute"):
+        parse(BOUNDARY.replace('commissioning_s = 604800', 'commissioning_s = 604800\nmute = 1'))
+
+
 def test_what_is_not_stated_of_a_device_names_the_device():
     d = parse(BOUNDARY.replace("kept_bytes = 131072\n", ""))
     with pytest.raises(NotStated, match=r"devices\.board-a\.kept_bytes"):

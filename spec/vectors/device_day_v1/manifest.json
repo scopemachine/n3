@@ -1,0 +1,132 @@
+{
+ "format": 2,
+ "kind": "device",
+ "settings": {
+  "empty": [
+   "nodes",
+   "heartbeat",
+   "acting"
+  ]
+ },
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-12-07",
+  "data": "procedural (tools/make_vectors.py, readings)",
+  "arithmetic": "spec/arithmetic.md draft 3",
+  "pipeline": "int8",
+  "device": "tools/demo/day.toml built on a day of 600 ticks: four leaky-bank graph nodes, two natural readers, health after two nights with mute day; the lamp's sensor reads 0 from tick 600; button-1 pressed every 97 ticks, button-2 every 131"
+ },
+ "bundles": {
+  "device.n3b": "6ef847001a697e84c111ec985c601589b4c274365be9383e7aa564c530dff2be"
+ },
+ "files": {
+  "readings": {
+   "dtype": "<i4",
+   "shape": [
+    1801,
+    2
+   ],
+   "sha256": "b2b8577e2eddbfbfb3291f48a996d75e3c09285a9fab70f2f8865c8680af71f8"
+  },
+  "presses": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    2
+   ],
+   "sha256": "54cefb808d3a38012c1f647662f4fa446c460aff59bf777e96e7024de3462d4e"
+  },
+  "decisions": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    2
+   ],
+   "sha256": "91892ef69c25d32626c90d2d77ff5450ee7075d695e906564eb5e5523fa889c0"
+  },
+  "acted": {
+   "dtype": "<i4",
+   "shape": [
+    1801,
+    2
+   ],
+   "sha256": "3fad524155636f2d61f0199d50605680a063a737a6bca150e38d0f940e2c2d8a"
+  },
+  "taken": {
+   "dtype": "<u2",
+   "shape": [
+    1801,
+    8
+   ],
+   "sha256": "05f2d1a59ae594fbf337297a1bd707004acfb7055807601df905d023d495d069"
+  },
+  "acting": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    2,
+    8
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "nodes": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    4,
+    32
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "readers": {
+   "dtype": "u1",
+   "shape": [
+    1801,
+    2,
+    20
+   ],
+   "sha256": "2c178d781bdc31b052199514ebe2d40c8297c1099f273e299a71139c5c97045e"
+  },
+  "heartbeat": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    140
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "nights": {
+   "dtype": "<i4",
+   "shape": [
+    3,
+    4,
+    6
+   ],
+   "sha256": "a1c389d33266187b7fcebf396b9bb000b01551e32770de1779101e3659a4dede"
+  },
+  "windows": {
+   "dtype": "u1",
+   "shape": [
+    6,
+    6
+   ],
+   "sha256": "bef0582fa3b93ad75d29deb24296ffabbf25c4cc5285842ee2065ecf541fbdc6"
+  },
+  "local": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    0
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "copy": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    0
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ }
+}

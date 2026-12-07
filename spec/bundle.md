@@ -263,7 +263,8 @@ feedback by them.
 | 1 | outputs O, 0 to 16 |
 | 1 | feedback sources F, 0 to 16 |
 | 1 | commissioning nights, 0 to 255: 0 = no health |
-| 2 | reserved = 0 |
+| 1 | mute: 0 none (health reports only), 1 at night, 2 within the day too (`arithmetic.md` 16g; decision 70) |
+| 1 | reserved = 0 |
 | 4 | tick length, microseconds (uint32, at least 1) |
 | 4 | day: ticks from one night to the next (uint32, at least 2) |
 | 4 × P | per part, in ascending sender id: kind (1 node, 2 reader), sender id, its input's index (a node) or its output's (a reader), reserved = 0 |
@@ -271,7 +272,7 @@ feedback by them.
 | 32 × O | the outputs' names, each output decided by exactly one reader |
 | 36 × F | per feedback source: its name (32), the index of the output it corrects (1), what a press names (1: 0 for "wrong", c + 1 for the output's class c; 0 for a target or a side), its kind (1: 0 a press, 1 a target, 2 a side), reserved = 0 (1) |
 
-Refused: counts out of range; a part whose kind, input or output index is out of range; sender ids not ascending, or
+Refused: counts out of range; a mute above 2, or a mute without health; a part whose kind, input or output index is out of range; sender ids not ascending, or
 equal to the device id; a name empty, longer than 31 bytes or not padded with zeros; two inputs, outputs or feedback
 sources with one name; an output decided by no reader or by two; a source that names a class its output's reader does
 not have, or says "wrong" to an output of more than two classes; a source's kind above 2; a press on an output whose

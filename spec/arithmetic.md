@@ -580,8 +580,9 @@ classes × (d (d + 1) / 2 + d) int64 and a count (17.7 KB a class for 64 feature
 
 ## 16g. Health on the device: the nightly score, the report and the mute *(experimental)*
 
-A device scores every node it hosts each night on the codes the node publishes (decision 34), names a dead sensor and
-mutes its nodes, and reinstates them when they score again; its readers take the mute up (16f).
+A device scores every node it hosts each night on the codes the node publishes (decision 34) and names a dead sensor
+in its report. Where its project states `health.mute` (decision 70; `bundle.md` 17) it also mutes the sensor's nodes,
+at night or within the day, and reinstates them when they score again; its readers take the mute up (16f, 16l).
 
 **What is scored.** Each tick, each hosted node's z codes (section 7 through its own table: |z| ≤ 511, 1/64 of a
 standard deviation; a code beyond it is refused with nothing changed). A node's **mates** are the device's other nodes of the same input (a sensor); its **relations**
@@ -629,8 +630,9 @@ no score tonight is neither flagged nor reinstated, and its last scored night st
 
 - **flagged**: a node not muted is flagged when its worth is 0, or below PRUNE = 3277 (0.05) this night and the night
   before; it is **damaged** when its inward R², r2(p → y), is below PRUNE too;
-- **muted**: an input with two or more damaged flagged nodes is named in the report and all its nodes are muted, unless
-  that would leave the device with none heard; a node flagged alone is reported, not muted;
+- **muted**: an input with two or more damaged flagged nodes is named in the report; on a device that mutes (`night` or
+  `day`) all its nodes are muted, unless that would leave the device with none heard; a node flagged alone is
+  reported, not muted;
 - **reinstated**: a node muted before tonight scores on; a night it is not damaged and its worth is above 0 and at
   least half its baseline (2 × worth ≥ baseline; worth ≥ GROW = 6554, 0.1, while it has none) is a good night, and
   after two good nights running it is heard again;
@@ -643,9 +645,21 @@ no score tonight is neither flagged nor reinstated, and its last scored night st
 **severity** = clamp(rdiv((baseline − worth) × 256, baseline), 0, 255) once a baseline is known (0 when the baseline
 is 0); per input, whether it was named. Where it goes is the project's (`health.report`): its place on the wire is not yet specified.
 
-Not yet: the mute within the day (decision 41: its window's rule on published codes waits on a job, since a still
-view's codes can stay constant for half a lap, as a stuck camera's do), relations to nodes on other devices,
-wear's warning (decision 37), relevance and the classes redundant and unrelated.
+**Within the day** (decisions 41 and 70), only on a device that mutes `day`. Each node also keeps a **window**: the
+day's counted ticks (those with a previous code) taken in runs of W = 250, the first 125 its fit half and the next 125
+its score half, with sums as the day's halves. When a window's 250th tick is counted, every node not muted is scored
+on it by the r2 and the worth above, the window's halves in place of the day's (N_MIN is the day's; a window's halves
+are always scored). An input is **named in the window** when two or more of its nodes score a worth of 0. An input
+named in this window and in the window before it, of the same day, has all its nodes muted, unless that would leave
+the device with none heard; every reader that hears them takes the mute up at once (16f, 16l). The window then
+starts again empty. The night drops an unfinished window and forgets the window before; so does a restart, since a
+snapshot keeps no window (16i). A node muted within the day is reinstated only by the night's rule, and the night's
+report marks it muted. **The window's report**, on the tick a window closes: per input, whether the window named it
+and whether it was muted then. Why two windows: on a still stretch a healthy camera's codes stay constant for half a
+lap, as a stuck camera's do, and one window names it (decision 70).
+
+Not yet: relations to nodes on other devices, wear's warning (decision 37), relevance and the classes redundant and
+unrelated.
 
 ## 16h. The device loop *(experimental)*
 

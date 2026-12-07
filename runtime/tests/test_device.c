@@ -93,27 +93,30 @@ static int open_fresh(void)
  * files are empty, and a replay does not compare them. */
 typedef struct {
     const char *name;
-    size_t ticks, feedback, nights, saves, local, copy, nodes; /* nodes: 0 when the set leaves out their reports */
+    size_t ticks, feedback, nights, saves, local, copy, nodes, windows; /* nodes: 0 when the set leaves out their reports */
     int has_acting;
     const char *inputs[INPUTS], *outputs[OUTPUTS], *sources[MAX_SOURCES];
     uint8_t kinds[MAX_SOURCES];
 } set_t;
 
-static const set_t device_v1 = {SET, TICKS, FEEDBACK, NIGHTS, 0, 0, 0, NODES, 1, {"light-window", "light-lamp"},
+static const set_t device_v1 = {SET, TICKS, FEEDBACK, NIGHTS, 0, 0, 0, NODES, 0, 1, {"light-window", "light-lamp"},
                                 {"night-light", "reading-light"}, {"button-1", "button-2"},
                                 {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
-static const set_t device_time_v1 = {"device_time_v1", 3600, FEEDBACK, 6, 5, 20236, 20128, 0, 0,
+static const set_t device_time_v1 = {"device_time_v1", 3600, FEEDBACK, 6, 5, 20236, 20128, 0, 0, 0,
                                      {"light-window", "light-lamp"}, {"night-light", "reading-light"},
                                      {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
-static const set_t device_label_v1 = {"device_label_v1", 1201, 5, 0, 0, 0, 0, 2, 1, {"light-window", "light-lamp"},
+static const set_t device_label_v1 = {"device_label_v1", 1201, 5, 0, 0, 0, 0, 2, 0, 1, {"light-window", "light-lamp"},
                                       {"scene", "night-light"},
                                       {"button-dark", "button-dim", "button-bright", "button-1", "button-on"},
                                       {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS,
                                        N3_FEEDBACK_PRESS}};
-static const set_t device_act_v1 = {"device_act_v1", 2820, 3, 4, 3, 11976, 11868, 0, 1,
+static const set_t device_act_v1 = {"device_act_v1", 2820, 3, 4, 3, 11976, 11868, 0, 0, 1,
                                     {"light-left", "light-right"}, {"steer", "night-light"},
                                     {"hand", "line", "button-1"},
                                     {N3_FEEDBACK_TARGET, N3_FEEDBACK_SIDE, N3_FEEDBACK_PRESS}};
+static const set_t device_day_v1 = {"device_day_v1", 1801, FEEDBACK, 3, 0, 0, 0, 0, 6, 0,
+                                    {"light-window", "light-lamp"}, {"night-light", "reading-light"},
+                                    {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
 
 /* Every file of the biggest set, so one buffer set serves all. */
 static int32_t given_readings[MAX_TICKS * INPUTS], given_values[MAX_TICKS * MAX_SOURCES];
@@ -127,6 +130,7 @@ static int32_t want_acted[MAX_TICKS * OUTPUTS], want_nights[MAX_NIGHTS * NODES *
 static uint16_t want_taken[MAX_TICKS * TAKEN];
 static uint8_t want_local[MAX_SAVES * MAX_SNAPSHOT], want_copy[MAX_SAVES * MAX_SNAPSHOT];
 static uint8_t last_local[MAX_SNAPSHOT], last_copy[MAX_SNAPSHOT];
+static uint8_t want_windows[16 * 6]; /* windows rows, 4 + INPUTS bytes each */
 
 static int32_t read_given(void *context)
 {
@@ -223,6 +227,7 @@ static void load_set(const char *root, const set_t *s)
     load_file(root, s->name, "nights.bin", want_nights, s->nights * NODES * FIELDS * 4);
     load_file(root, s->name, "local.bin", want_local, s->saves * s->local);
     load_file(root, s->name, "copy.bin", want_copy, s->saves * s->copy);
+    load_file(root, s->name, "windows.bin", want_windows, s->windows * (4u + INPUTS));
 }
 
 /* Opened afresh and wired by the names of the set (a new unit, or a restarted one). */
@@ -295,10 +300,25 @@ static void check_tick(const set_t *s, size_t t)
     }
 }
 
+static void check_window(size_t t, size_t *window)
+{
+    uint8_t k;
+    const uint8_t *row = want_windows + *window * (4u + INPUTS);
+    const uint32_t event = (uint32_t)row[0] | ((uint32_t)row[1] << 8) | ((uint32_t)row[2] << 16) |
+                           ((uint32_t)row[3] << 24);
+    CHECK(event == t);
+    CHECK(tick.window.n_inputs == INPUTS || tick.window.n_inputs == 2);
+    for (k = 0; k < tick.window.n_inputs && k < INPUTS; k++) {
+        CHECK(tick.window.inputs[k].flags == row[4u + k]);
+    }
+    (*window)++;
+}
+
 /* Before each tick, in this order: a save, a restart, skipped ticks, the feedback sources, then the calls. */
 static void replay(const char *root, const set_t *s)
 {
     size_t night = 0, save = 0, local_len = 0, copy_len = 0, t;
+    size_t window = 0;
     load_set(root, s);
     open_wired(s);
     for (t = 0; t < s->ticks; t++) {
@@ -329,9 +349,15 @@ static void replay(const char *root, const set_t *s)
             check_night(&tick.health, want_nights + night * NODES * FIELDS);
             night++;
         }
+        if (tick.window_closed) {
+            CHECK(window < s->windows);
+            if (window < s->windows) {
+                check_window(t, &window);
+            }
+        }
         check_tick(s, t);
     }
-    CHECK(night == s->nights && save == s->saves);
+    CHECK(night == s->nights && save == s->saves && window == s->windows);
 }
 
 /* --- the wiring, what the device refuses, a reset and a forget ---------------------------------------------------- */
@@ -1048,6 +1074,45 @@ static void test_a_damaged_guard_stops_the_next_call(void)
 }
 #endif
 
+/* The day mute grows the block by each node's two halves over the night (arithmetic.md, 16g). */
+static void test_a_day_bundle_needs_more_than_night_by_each_nodes_two_halves(const char *root)
+{
+    static uint32_t day_words[8192];
+    const uint8_t *day_bundle = (const uint8_t *)day_words;
+    size_t day_len, need_night = 0, need_day = 0;
+    day_len = load_bundle(root, "device_day_v1", "device.n3b", day_words, sizeof day_words);
+    CHECK(n3_device_needs(bundle, bundle_len, &n3_standard_plugins, &need_night) == N3_OK);
+    CHECK(n3_device_needs(day_bundle, day_len, &n3_standard_plugins, &need_day) == N3_OK);
+    CHECK(need_day > need_night);
+    CHECK(need_day - need_night == (size_t)4 * 2u * sizeof(n3_health_half_t));
+}
+
+/* The DEVICE section's mute (bundle.md, 17): above two, or without health, is refused as any other refusal there. */
+static void test_a_mute_is_refused_above_two_and_without_health(void)
+{
+    static uint32_t copy[sizeof bundle_words / 4];
+    uint8_t *data = (uint8_t *)copy;
+    const uint8_t *head;
+    size_t head_len;
+    CHECK(n3_bundle_section(bundle, bundle_len, (uint16_t)N3_TAG_DEVICE, &head, &head_len) == N3_OK);
+    {
+        const size_t at = (size_t)(head - bundle);
+        unit_t m ;
+        memcpy(copy, bundle_words, sizeof copy);
+        CHECK(data[at + 6] == N3_HEALTH_MUTE_NIGHT && data[at + 7] == 0);
+        CHECK(open_on(&m, data) == N3_OK && m.device->mute == N3_HEALTH_MUTE_NIGHT);
+        data[at + 6] = N3_HEALTH_MUTE_DAY + 1;
+        CHECK(open_on(&m, data) == N3_ERR_BUNDLE);
+        data[at + 6] = N3_HEALTH_MUTE_DAY;
+        CHECK(open_on(&m, data) == N3_OK); /* within the day behaves at night as at night in this stage */
+        data[at + 5] = 0;
+        CHECK(open_on(&m, data) == N3_ERR_BUNDLE);
+        data[at + 5] = 2;
+        data[at + 7] = 1;
+        CHECK(open_on(&m, data) == N3_ERR_BUNDLE);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *root = argc > 1 ? argv[1] : "../spec/vectors";
@@ -1067,6 +1132,8 @@ int main(int argc, char **argv)
     test_a_device_answers_what_a_binding_asks();
     test_a_sampler_clamps_its_readings();
     test_a_senders_counters_wrap_and_count_its_transmissions();
+    test_a_day_bundle_needs_more_than_night_by_each_nodes_two_halves(root);
+    test_a_mute_is_refused_above_two_and_without_health();
     test_a_device_lives_in_the_block_its_bundle_needs();
 #ifdef N3_DEVICE_GUARDS
     test_a_damaged_guard_stops_the_next_call();
@@ -1075,6 +1142,7 @@ int main(int argc, char **argv)
     replay(root, &device_label_v1);
     test_a_press_names_only_a_class_its_reader_has();
     CHECK(needs_now() < need_v1); /* two nodes and no health: a smaller device */
+    replay(root, &device_day_v1);
     replay(root, &device_act_v1);
     CHECK(needs_now() != need_v1);
     return report("test_device");

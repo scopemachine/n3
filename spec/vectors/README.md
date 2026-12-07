@@ -218,13 +218,32 @@ muted, since nobody would be heard. Two good days hear the second sensor again (
 so nobody is scored. The set checks the score's arithmetic alone: the codes are given, not the nodes.
 
 Given: `ops.bin`, `codes.bin`. Settings: `nodes` = [[sender, input, units], ...] in sender-id order (8 units each),
-`day_ticks` = 600, `commissioning_nights` = 2. Kind: `health`.
+`day_ticks` = 600, `commissioning_nights` = 2, `mute` = 1. Kind: `health`.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
 | `ops.bin` | uint8 | 4508 | 0: a tick, whose codes the event's row holds; 5: a night (its row is zeros) |
 | `codes.bin` | int16 | 4508 × 4 × 8 | Per node, its z codes of the tick (`arithmetic.md`, section 7) |
 | `report.bin` | int32 | 8 × 4 × 6 | Per night and node: worth, r2(p → y), r2(o → y) (Q16), baseline, severity, flags; -1 for none. Flags: 1 flagged, 2 damaged, 4 muted (after the night), 8 its input named tonight, 16 muted tonight, 32 heard again tonight |
+| `windows.bin` | uint8 | 0 × 6 | Empty: the mute is at night, so no window closes |
+
+## health_day_v1
+
+Health within the day (`arithmetic.md`, 16g "Within the day"): two sensors of two nodes each, as `health_v1`, on a day
+of 1000 ticks (W = 250: three windows a day), one night of commissioning. On day 1 input 0's codes are constant from
+tick 10, so it is named in the windows closing at events 1251 and 1501 and muted at 1501 within the day; input 1's
+codes are constant over ticks 376 to 500 (window 1's score half), so it is named only at 1501 and not muted. Healthy
+days hear input 0 again at the fourth night, after two good nights.
+
+Given: `ops.bin`, `codes.bin`. Settings: `nodes` as `health_v1`, `day_ticks` = 1000, `commissioning_nights` = 1,
+`mute` = 2. Kind: `health`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `ops.bin` | uint8 | 4004 | As in `health_v1` |
+| `codes.bin` | int16 | 4004 × 4 × 8 | As in `health_v1` |
+| `report.bin` | int32 | 4 × 4 × 6 | As in `health_v1` |
+| `windows.bin` | uint8 | 12 × 6 | One row per closed window: event index (uint32) and per input its flags (1 named, 2 muted), in health-number order |
 
 ## device_v1
 
@@ -256,6 +275,29 @@ which keeps the sets within a board's flash partition.
 | `readers.bin` | uint8 | 1801 × 2 × 20 | Each reader's report of the tick, packed as in `resolver_v1` |
 | `heartbeat.bin` | uint8 | 1801 × 140 | The device's heartbeat at the tick, as a slot (length byte, bytes, zeros); length 0 when none was due |
 | `nights.bin` | int32 | 3 × 4 × 6 | Health's report each night, as in `health_v1` |
+| `windows.bin` | uint8 | 0 × 6 | Empty: the mute is at night, so no window closes |
+| `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |
+
+## device_day_v1
+
+The device loop with `health.mute = "day"`: the demo project as `device_v1` (`tools/demo/day.toml`, which differs
+only in the mute) for three days and a tick, the lamp's sensor reading 0 from tick 600. Day 1's windows do not name it
+(its slower means still move); day 2's name it at ticks 1450 and 1700 and mute it at 1700, rather than at the third
+night, and both readers take it up on that tick. Its nodes', heartbeat and acting reports are left out
+(`settings.empty`), to keep the sets within the board's partition.
+
+Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `readings.bin` | int32 | 1801 × 2 | As in `device_v1` |
+| `presses.bin` | uint8 | 1801 × 2 | As in `device_v1` |
+| `decisions.bin` | uint8 | 1801 × 2 | As in `device_v1` |
+| `acted.bin` | int32 | 1801 × 2 | As in `device_v1` |
+| `taken.bin` | uint16 | 1801 × 8 | As in `device_v1` |
+| `readers.bin` | uint8 | 1801 × 2 × 20 | As in `device_v1` |
+| `nights.bin` | int32 | 3 × 4 × 6 | As in `health_v1` |
+| `windows.bin` | uint8 | 6 × 6 | One row per closed window: tick (uint32) and per input its flags (1 named, 2 muted), in device input order |
 | `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |
 
 ## device_time_v1
@@ -286,6 +328,7 @@ Left out (`settings.empty`): `nodes`, `heartbeat`, `acting`.
 | `taken.bin` | uint16 | 3600 × 8 | As in `device_v1` |
 | `readers.bin` | uint8 | 3600 × 2 × 20 | As in `device_v1`: their cards carry the device's t, counted again from the restart |
 | `nights.bin` | int32 | 6 × 4 × 6 | Health's report each night, as in `health_v1` |
+| `windows.bin` | uint8 | 0 × 6 | Empty: the mute is at night, so no window closes |
 | `local.bin` | uint8 | 5 × 20236 | The local snapshot at each save (16i, "A snapshot") |
 | `copy.bin` | uint8 | 5 × 20128 | The copy snapshot at each save |
 
@@ -315,6 +358,7 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
 | `readers.bin` | uint8 | 1201 × 2 × 20 | As in `device_v1` |
 | `heartbeat.bin` | uint8 | 1201 × 140 | As in `device_v1` |
 | `nights.bin` | int32 | 0 × 2 × 6 | Empty: no health |
+| `windows.bin` | uint8 | 0 × 6 | Empty: no window closes |
 | `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |
 
 ## device_act_v1
@@ -358,5 +402,6 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `
 | `acting.bin` | uint8 | 2820 × 2 × 8 | Per output, its acting report as in `act_v1`; zeros for an output that decides |
 | `readers.bin` | uint8 | 2820 × 2 × 20 | As in `device_v1` |
 | `nights.bin` | int32 | 4 × 4 × 6 | Health's report each night, as in `health_v1` |
+| `windows.bin` | uint8 | 0 × 6 | Empty: the mute is at night, so no window closes |
 | `local.bin` | uint8 | 3 × 11976 | The local snapshot at each save (16i, "A snapshot"), steer's readout in its acting layout |
 | `copy.bin` | uint8 | 3 × 11868 | The copy snapshot at each save |

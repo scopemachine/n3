@@ -448,6 +448,7 @@ class LoopTick:
     nodes: dict
     readers: dict
     heartbeat: bytes
+    window: object = None   # the window that closed on this tick's observe, or None (arithmetic.md, 16g)
     targets: tuple = ()     # the target sources whose target was kept as a row (arithmetic.md, 16l)
     sides: tuple = ()       # the side sources whose side moved the readout
     taught: tuple = ()      # the outputs whose teaching ended before the tick
@@ -480,7 +481,7 @@ class Device:
         if set(settings.inputs) != set(self.nodes):
             raise ValueError(f"health names an input for each node: {sorted(self.nodes)}")
         return Health([(s, settings.inputs[s], n.units) for s, n in self.nodes.items()], settings.day_ticks,
-                      settings.commissioning_nights)
+                      settings.commissioning_nights, settings.mute)
 
     def sense(self, inputs):
         """inputs: node sender id -> its sensor frame. Starts the tick; returns the nodes' ports messages."""
@@ -580,6 +581,24 @@ class HealthNight:
         return next(n for n in self.nodes if n.sender == sender)
 
 
+@dataclass(frozen=True)
+class HealthWindowLine:
+    input: object
+    named: bool
+    muted: bool
+
+
+@dataclass(frozen=True)
+class HealthWindow:
+    inputs: tuple
+
+    def named_inputs(self):
+        return [line.input for line in self.inputs if line.named]
+
+    def muted_inputs(self):
+        return [line.input for line in self.inputs if line.muted]
+
+
 def _known(value):
     return None if value == C.N3_HEALTH_NONE else value
 
@@ -596,19 +615,28 @@ def _health_night(report, inputs):
                        [n.sender for n in lines if n.flags & C.N3_HEALTH_UNMUTED_TONIGHT])
 
 
+def _health_window(report, inputs):
+    lines = tuple(HealthWindowLine(inputs[report.inputs[k].input], bool(report.inputs[k].flags & C.N3_HEALTH_WINDOW_NAMED),
+                                   bool(report.inputs[k].flags & C.N3_HEALTH_WINDOW_MUTED))
+                  for k in range(report.n_inputs))
+    return HealthWindow(lines)
+
+
 class Health:
-    def __init__(self, nodes, day_ticks, commissioning_nights):
+    def __init__(self, nodes, day_ticks, commissioning_nights, mute=0):
         """nodes: (sender id, input, units) each, in ascending sender id; an input is any value, the runtime numbers
-        them in their order."""
+        them in their order. `mute` is 0 none, 1 at night, 2 within the day too (bundle.md, 17)."""
         nodes = [tuple(n) for n in nodes]
         self._inputs = list(dict.fromkeys(i for _, i, _ in nodes))
         self._senders = [s for s, _, _ in nodes]
+        self.mute = mute
         self._health, self._work = ffi.new("n3_health_t *"), ffi.new("n3_health_work_t *")
-        self._memory = _words(lib.n3_health_bytes(len(nodes), commissioning_nights))
+        self._memory = _words(lib.n3_health_bytes(len(nodes), commissioning_nights, mute))
         self._observed, self._day = 0, 0                 # the caller's time when it gives none (16j)
         _check(lib.n3_health_start(self._health, *_span(self._memory), len(nodes), ffi.new("uint8_t[]", self._senders),
                                    ffi.new("uint8_t[]", [self._inputs.index(i) for _, i, _ in nodes]),
-                                   ffi.new("uint8_t[]", [u for _, _, u in nodes]), day_ticks, commissioning_nights),
+                                   ffi.new("uint8_t[]", [u for _, _, u in nodes]), day_ticks, commissioning_nights,
+                                   mute),
                "n3_health_start")
 
     def observe(self, z, now=None):
@@ -628,6 +656,14 @@ class Health:
         _check(lib.n3_health_night(self._health, self._work, report), "n3_health_night")
         self._day = 0
         return _health_night(report, self._inputs)
+
+    def window(self):
+        """The window after the last observe (arithmetic.md, 16g): None when no window closed, else its report."""
+        report = ffi.new("n3_health_window_t *")
+        closed = _check(lib.n3_health_window(self._health, self._work, report), "n3_health_window")
+        if closed == 0:
+            return None
+        return _health_window(report, self._inputs)
 
     def _node(self, sender):
         return self._health.nodes[self._senders.index(sender)]
@@ -783,6 +819,7 @@ class DeviceLoop:
         night = None
         if r.night:
             night = Night(_health_night(r.health, self.bundle.inputs) if self.bundle.commissioning_nights else None)
+        window = _health_window(r.window, self.bundle.inputs) if r.window_closed else None
         feedback, outputs = [name for name, *_ in self.bundle.feedback], self.bundle.outputs
         acts = {o for p in self.bundle.parts if p.kind == "reader" and read_bundle(p.bundle).act is not None
                 for o in (self.bundle.outputs[p.index],)}
@@ -797,6 +834,7 @@ class DeviceLoop:
                         frames=tuple(_bytes(r.frames[k], r.frame_len[k]) for k in range(r.n_frames)),
                         nodes=nodes, readers=readers,
                         heartbeat=_bytes(r.heartbeat, r.heartbeat_len) if r.heartbeat_len else b"",
+                        window=window,
                         targets=tuple(n for k, n in enumerate(feedback) if r.targets >> k & 1),
                         sides=tuple(n for k, n in enumerate(feedback) if r.sides >> k & 1),
                         taught=tuple(n for k, n in enumerate(outputs) if r.taught >> k & 1),

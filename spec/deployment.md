@@ -55,6 +55,7 @@ the results, in its bundles.
 | `feedback.class` | text: one of its output's classes | what a press from this source says: "it should be this class now"; not stated, a press says "wrong", which names the other class of an output of two | the correction a press makes (`arithmetic.md`, 16h) |
 | `feedback.per_day` | number > 0 | about how many corrections a day are expected; never a promise | a reset's weight: the past a reset leaves weighs one day of presses (decisions 45 and 52; times `arithmetic.md` 16e and 16f's reset), carried into the generated header by a project's build tool |
 | `health.report` | text | the name n³ hands the health report to the project under | the report (`arithmetic.md`, 16g; its place on the wire not yet specified) |
+| `health.mute` | `"night"` or `"day"` | whether the device mutes a dead sensor, and when: at night, or also within the day on two windows in a row; not stated, health reports and mutes nothing (decision 70) | the mute (`arithmetic.md`, 16g; `bundle.md` 17); `day` doubles health's memory per node |
 | `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | the nights of commissioning that set each node's baseline, against which the report measures severity (`arithmetic.md`, 16g; not derived yet) |
 | `[[devices]]` | table per device | which board senses and decides what, within what budget | where nodes and readers run |
 | `devices.name` | text, required, unique | the device's name | finding it |
@@ -93,7 +94,7 @@ not read its input's kind and range, a sample outside 0 to 255.
 | An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`); for an output that acts, the gate's window |
 | An output that acts | `outputs.range`, `safe`, `slew_per_s`, its side source's `side_step`, the tick length | the ACT section (`bundle.md`, 18): the range and safe value as stated, the slew a tick, the side step rounded (0 without a side source); the reader starts empty and teaching (16l) |
 | A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears and the step a correction takes | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
-| A device's health | `health.commissioning_s`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
+| A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
 | Ids | the devices, `[[nodes]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its nodes in the order of `[[nodes]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
 | The nodes a reader hears | its device's nodes, its reader type | the nodes its type's `hears` names, one group each in that order; by default every node on its device, in ascending sender id (`project.build_project`) |
 | A node's input bytes | the node type's `sample`, `inputs.range` | the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`) |
@@ -179,10 +180,7 @@ each with the part of n³ that uses it:
   specified in `arithmetic.md` 16e and 16f (decisions 45 and 52), with `feedback.per_day` its weight; what remains
   is naming its source in the file, for the device to call it;
 - refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
-- what `feedback.per_day` sets;
-- `health.mute`, `day` or `night` (decision 41): when a dead sensor is muted; unstated, n³ derives it from the
-  device's budget of operations. Until a job settles the within-day window's rule on published codes, a device mutes
-  at night (`arithmetic.md`, 16g), whatever is stated.
+- what `feedback.per_day` sets.
 
 The boundary as a whole, for one board (the keys above; the project's own keys left out):
 
@@ -214,6 +212,7 @@ per_day = 3
 
 [health]
 report = "usb-log"
+mute = "night"                    # not stated: health reports, mutes nothing
 commissioning_s = 604800          # the first week after installation
 
 [[devices]]

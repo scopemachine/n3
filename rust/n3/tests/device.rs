@@ -1,8 +1,8 @@
-//! A device's loop through n3, as Python's DeviceLoop (arithmetic.md, 16h): device_v1's, device_label_v1's and
-//! device_act_v1's ticks replayed.
+//! A device's loop through n3, as Python's DeviceLoop (arithmetic.md, 16h): device_v1's, device_label_v1's,
+//! device_day_v1's and device_act_v1's ticks replayed.
 use std::path::PathBuf;
 
-use n3::{Bundle, Device, DeviceRoom, Error, Plugins, Scope};
+use n3::{Bundle, Device, DeviceRoom, Error, Plugins, Scope, WindowLine};
 
 const INPUTS: [&str; 2] = ["light-window", "light-lamp"];
 const OUTPUTS: [&str; 2] = ["night-light", "reading-light"];
@@ -86,6 +86,41 @@ fn every_tick_decides_and_acts_as_the_vectors() {
             assert_eq!(tick.value(*output), acted, "tick {t}, {}", OUTPUTS[k]);
         }
     }
+}
+
+/// device_day_v1 (arithmetic.md 16g, "Within the day"): every window that closes, what it named and muted.
+#[test]
+fn a_day_mute_closes_its_windows_as_the_vectors() {
+    let bundle = Words::of("device_day_v1");
+    let mut room = zeroed::<DeviceRoom>();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let inputs = INPUTS.map(|name| device.input(name).unwrap());
+    let feedback = FEEDBACK.map(|name| device.feedback(name).unwrap());
+    let presses = set_vector("device_day_v1", "presses.bin");
+    let want: Vec<(usize, [u8; 2])> = set_vector("device_day_v1", "windows.bin")
+        .as_chunks::<6>()
+        .0
+        .iter()
+        .map(|row| (u32::from_le_bytes([row[0], row[1], row[2], row[3]]) as usize, [row[4], row[5]]))
+        .collect();
+    let mut got = Vec::new();
+    for (t, reading) in readings_of("device_day_v1").iter().enumerate() {
+        for (input, value) in inputs.iter().zip(reading) {
+            device.set(*input, *value);
+        }
+        for (k, source) in feedback.iter().enumerate() {
+            if presses[2 * t + k] != 0 {
+                device.press(*source).unwrap();
+            }
+        }
+        if let Some(lines) = device.tick().unwrap().window() {
+            let flags = |line: &WindowLine| u8::from(line.named) | (u8::from(line.muted) << 1);
+            got.push((t, [flags(&lines[0]), flags(&lines[1])]));
+        }
+    }
+    assert!(want.iter().any(|(_, flags)| flags[1] & 2 != 0), "the set mutes the lamp within the day");
+    assert_eq!(got, want);
 }
 
 #[test]

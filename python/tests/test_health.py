@@ -113,7 +113,7 @@ def test_mates_are_the_same_inputs_nodes_and_relations_the_two_lowest_ids_of_oth
 
 
 def test_a_stuck_sensor_is_named_and_muted_the_first_night_and_healthy_ones_are_not():
-    health = Health(NODES, day_ticks=600, commissioning_nights=2)
+    health = Health(NODES, day_ticks=600, commissioning_nights=2, mute=1)
     reports = live(health, 4, 600, broken=lambda day: ("right",) if day == 3 else ())
     for report in reports[:3]:
         assert not report.named and not report.muted and not any(n.flagged for n in report.nodes)
@@ -123,8 +123,15 @@ def test_a_stuck_sensor_is_named_and_muted_the_first_night_and_healthy_ones_are_
     assert stuck[12].worth == 0 and stuck[12].damaged and stuck[13].flagged
 
 
+def test_a_mute_of_none_names_a_dead_sensor_and_mutes_nothing():
+    health = Health(NODES, day_ticks=600, commissioning_nights=2, mute=0)
+    reports = live(health, 4, 600, broken=lambda day: ("right",) if day == 3 else ())
+    assert reports[3].named == ["right"] and reports[3].muted == [] and not health.muted
+    assert reports[3].node(12).damaged and not reports[3].node(12).muted
+
+
 def test_a_muted_sensor_is_heard_again_after_two_good_nights_and_its_baseline_from_commissioning():
-    health = Health(NODES, day_ticks=600, commissioning_nights=2)
+    health = Health(NODES, day_ticks=600, commissioning_nights=2, mute=1)
     reports = live(health, 7, 600, broken=lambda day: ("right",) if day in (3, 4) else ())
     assert all(n.baseline is not None for n in reports[2].nodes)
     assert health.baseline[12] == min(r.node(12).worth for r in reports[:2])   # the lower median of two nights
@@ -133,20 +140,20 @@ def test_a_muted_sensor_is_heard_again_after_two_good_nights_and_its_baseline_fr
 
 
 def test_the_last_nodes_heard_are_never_muted():
-    health = Health(NODES[2:], day_ticks=600, commissioning_nights=1)
+    health = Health(NODES[2:], day_ticks=600, commissioning_nights=1, mute=1)
     reports = live(health, 3, 600, broken=lambda day: ("right",) if day == 2 else (), nodes=NODES[2:])
     assert reports[2].named == ["right"] and reports[2].muted == [] and not health.muted
 
 
 def test_a_night_too_early_scores_nothing_and_changes_nothing():
-    health = Health(NODES, day_ticks=600, commissioning_nights=1)
+    health = Health(NODES, day_ticks=600, commissioning_nights=1, mute=1)
     live(health, 2, 600)
     report = live(health, 1, 300, broken=lambda day: ("right",))[0]               # half a day: no score half
     assert all(n.worth is None for n in report.nodes) and not report.muted
 
 
 def test_severity_is_how_far_below_its_baseline_a_node_fell():
-    health = Health(NODES, day_ticks=600, commissioning_nights=2)
+    health = Health(NODES, day_ticks=600, commissioning_nights=2, mute=1)
     reports = live(health, 4, 600, broken=lambda day: ("right",) if day == 3 else ())
     node = {n.sender: n for n in reports[3].nodes}
     assert node[12].severity == 256 - 1 and node[10].severity < 128

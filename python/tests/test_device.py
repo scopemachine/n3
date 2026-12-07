@@ -125,7 +125,7 @@ def light_pair(senders):
     return [replace(p, policy=replace(p.policy, sender_id=s)) for p, s in zip((quick, slow), senders)]
 
 
-def light_device(day_ticks, commissioning_nights=1):
+def light_device(day_ticks, commissioning_nights=1, mute=1):
     """The demo's device: two light sensors, each read by two nodes, and a natural reader hearing all four."""
     parts = light_pair(LEFT) + light_pair(RIGHT)
     nodes = [on_runtime(p) for p in parts]
@@ -134,7 +134,7 @@ def light_device(day_ticks, commissioning_nights=1):
     reader = on_runtime(ReaderParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
                                     ResolverPolicy(READER, 1, 20, 20), Learning.natural()))
     inputs = {**dict.fromkeys(LEFT, "left"), **dict.fromkeys(RIGHT, "right")}
-    return Device(DEVICE, nodes, [reader], HealthSettings(inputs, day_ticks, commissioning_nights)), reader
+    return Device(DEVICE, nodes, [reader], HealthSettings(inputs, day_ticks, commissioning_nights, mute)), reader
 
 
 def live_day(device, reader, day, ticks, dead=()):
@@ -158,6 +158,13 @@ def test_at_night_a_device_names_a_dead_sensor_mutes_its_nodes_in_its_readers_an
     assert reader.muted == set(RIGHT)
     right = slice(reader.readout.weights.shape[0] // 2, None)
     assert not reader.readout.weights[right].any() and reader.readout.weights[:right.start].any()
+
+
+def test_without_a_mute_the_night_names_a_dead_sensor_and_mutes_nothing():
+    device, reader = light_device(600, mute=0)
+    reports = [r for day in range(3) for r in live_day(device, reader, day, 600, dead=("right",) if day == 2 else ())]
+    reports += live_day(device, reader, 3, 1)
+    assert [r.named for r in reports] == [[], [], ["right"]] and reports[2].muted == [] and not reader.muted
 
 
 def test_without_health_the_night_refits_the_natural_readers_alone():

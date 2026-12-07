@@ -61,6 +61,7 @@ per_day = 3
 
 [health]
 report = "usb-log"
+mute = "night"
 commissioning_s = 172800
 
 [[devices]]

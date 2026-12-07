@@ -204,3 +204,13 @@ def test_a_devices_nodes_read_inputs_of_one_device():
 def test_health_needs_the_commissioning_time():
     with pytest.raises(NotStated, match="commissioning_s"):
         health_settings(parse(HEALTH.replace("commissioning_s = 172800\n", "")), [(4, "light")])
+
+
+def test_health_mute_is_none_night_or_day_from_the_file():
+    assert health_settings(parse(HEALTH), [(4, "light")]).mute == 0
+    night = health_settings(parse(HEALTH.replace("commissioning_s = 172800\n", 'commissioning_s = 172800\nmute = "night"\n')),
+                            [(4, "light")])
+    day = health_settings(parse(HEALTH.replace("commissioning_s = 172800\n", 'commissioning_s = 172800\nmute = "day"\n')),
+                          [(4, "light")])
+    assert night.mute == 1 and day.mute == 2
+    assert (night.inputs, night.day_ticks, night.commissioning_nights) == ({4: "light"}, 864_000, 2)

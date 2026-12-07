@@ -203,15 +203,32 @@ FLAGGED, DAMAGED, MUTED, NAMED, MUTED_TONIGHT, UNMUTED_TONIGHT = 1, 2, 4, 8, 16,
 
 def run_health(bundles, given, settings, runtime=RUNTIME):
     """codes: (events, nodes, units) int16, a node's first `units` entries its z; ops: (events,) OP_STEP observes the
-    event's codes, OP_NIGHT is a night. Settings: nodes [[sender, input, units]], day_ticks, commissioning_nights."""
+    event's codes, OP_NIGHT is a night. Settings: nodes [[sender, input, units]], day_ticks, commissioning_nights, mute."""
     nodes = [tuple(n) for n in settings["nodes"]]
-    health, report = runtime.Health(nodes, settings["day_ticks"], settings["commissioning_nights"]), []
-    for op, codes in zip(given["ops"], given["codes"]):
+    health, report, windows = runtime.Health(nodes, settings["day_ticks"], settings["commissioning_nights"],
+                                             settings["mute"]), [], []
+    distinct = []
+    for _, inp, _ in nodes:
+        if inp not in distinct:
+            distinct.append(inp)
+    # windows.bin: one row per closed window, its event index (uint32) and per input its flags (1 named, 2 muted)
+    for e, (op, codes) in enumerate(zip(given["ops"], given["codes"])):
         if op == OP_NIGHT:
             report.append(_health_lines(health.night()))
         else:
             health.observe({s: codes[k, :u] for k, (s, _, u) in enumerate(nodes)})
-    return {"report": np.array(report, np.int64).reshape(len(report), len(nodes), HEALTH_FIELDS)}
+            win = health.window()
+            if win is not None:
+                row = list(struct.pack("<I", e)) + [0] * len(distinct)
+                by_input = {line.input: line for line in win.inputs}
+                for k, inp in enumerate(distinct):
+                    line = by_input.get(inp)
+                    row[4 + k] = (1 if line and line.named else 0) | (2 if line and line.muted else 0)
+                windows.append(row)
+    cols = 4 + len(distinct)
+    windows_arr = np.array(windows, np.uint8).reshape(len(windows), cols) if windows else np.zeros((0, cols), np.uint8)
+    return {"report": np.array(report, np.int64).reshape(len(report), len(nodes), HEALTH_FIELDS),
+            "windows": windows_arr}
 
 
 def _none(value):
@@ -278,7 +295,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     handles = [loop.feedback(name) for name in feedback]
     give = {"press": lambda h, v: loop.press(h), "target": lambda h, v: loop.target(h, v),
             "side": lambda h, v: loop.side(h, v)}
-    out = {name: [] for name in ("decisions", "nodes", "readers", "heartbeat", "nights", "taken", "acting")}
+    out = {name: [] for name in ("decisions", "nodes", "readers", "heartbeat", "nights", "taken", "acting", "windows")}
     local, copy = [], []
     for t in range(ticks):
         now[0] = t
@@ -302,6 +319,13 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
         tick = loop.tick()
         if tick.night is not None and tick.night.health is not None:
             out["nights"].append(_health_lines(tick.night.health))
+        if tick.window is not None:
+            row = list(struct.pack("<I", t)) + [0] * len(inputs)
+            by_input = {line.input: line for line in tick.window.inputs}
+            for k, name in enumerate(inputs):
+                line = by_input.get(name)
+                row[4 + k] = (1 if line and line.named else 0) | (2 if line and line.muted else 0)
+            out["windows"].append(row)
         out["decisions"].append(tick.decisions)
         out["nodes"].append([np.frombuffer(r.pack(), np.uint8) for r in tick.nodes.values()])
         out["readers"].append([np.frombuffer(r.pack(), np.uint8) for r in tick.readers.values()])
@@ -313,10 +337,13 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     n_nodes, nights = len(out["nodes"][0]), out["nights"]
     rows = lambda snapshots: np.array([np.frombuffer(s, np.uint8) for s in snapshots],   # noqa: E731
                                       np.uint8).reshape(len(snapshots), -1 if snapshots else 0)
+    cols = 4 + len(inputs)
+    windows_arr = np.array(out["windows"], np.uint8).reshape(len(out["windows"]), cols) if out["windows"] else np.zeros((0, cols), np.uint8)
     return {"decisions": np.array(out["decisions"]), "acted": np.array(acted, np.int64),
             "taken": np.array(out["taken"]), "acting": np.array(out["acting"]),
             "nodes": np.array(out["nodes"]), "readers": np.array(out["readers"]), "heartbeat": slots(out["heartbeat"]),
             "nights": np.array(nights, np.int64).reshape(len(nights), n_nodes, HEALTH_FIELDS),
+            "windows": windows_arr,
             "local": rows(local), "copy": rows(copy)}
 
 
@@ -332,10 +359,10 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
          "acting": (run_acting, {"ops": "u1", "values": "<i4", "heard": "u1"},
                     {"out": "u1", "report": "u1", "acting": "u1", "readout": "<i8"}),
          "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"}),
-         "health": (run_health, {"ops": "u1", "codes": "<i2"}, {"report": "<i4"}),
+         "health": (run_health, {"ops": "u1", "codes": "<i2"}, {"report": "<i4", "windows": "u1"}),
          "device": (run_device, {"readings": "<i4", "presses": "u1"},
                     {"decisions": "u1", "acted": "<i4", "taken": "<u2", "acting": "u1", "nodes": "u1",
-                     "readers": "u1", "heartbeat": "u1", "nights": "<i4", "local": "u1", "copy": "u1"})}
+                     "readers": "u1", "heartbeat": "u1", "nights": "<i4", "windows": "u1", "local": "u1", "copy": "u1"})}
 
 # kind -> dtypes of the given arrays a set may leave out (absent means none)
 OPTIONAL = {"device": {"values": "<i4", "calls": "u1", "saves": "u1", "restarts": "u1", "skipped": "<u4"}}

@@ -16,7 +16,7 @@
   "device": "tools/demo/act.toml built on a day of 600 ticks: four leaky-bank graph nodes, steer acting on the quicker two (range -1000 to 1000), night-light on a natural reader, health after two nights; each light a lap of 64 ticks with fresh noise, steer's wish four times the left less the right; a target every tick until 200, taught then, targets where off by 200 and sides where off by 80; both lights at half over [700, 800]; saves before [601, 1001, 1201], a restart before 1050; the right light reads 0 over [1300, 2100]; a copy on another unit before 2100 from the last snapshot, its right sensor 0.85 x + 150, a reference day at once; button-1 every 97 ticks"
  },
  "bundles": {
-  "device.n3b": "212697601b975fa71465b2e065fb0b52b035d119a7dc2eae44adea37d993fcec"
+  "device.n3b": "4f42f994a6d2418e16b7a9ef77ff78e235a8e69da25563f768b0b37235546162"
  },
  "files": {
   "readings": {
@@ -133,13 +133,21 @@
    ],
    "sha256": "78ce0c2e723b7da66767922a7ab02201d7b98ce1e44519a8ef9ab966dc26335c"
   },
+  "windows": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    6
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
   "local": {
    "dtype": "u1",
    "shape": [
     3,
     11976
    ],
-   "sha256": "d76927138b30e026a77210a841908b470db84c28a677c348e139ca746f30cdb2"
+   "sha256": "13ff0d46eb0fd235fd8a7fc72e8a0ed1c5a57f573a79fcc14dff4d3a10097885"
   },
   "copy": {
    "dtype": "u1",
@@ -147,7 +155,7 @@
     3,
     11868
    ],
-   "sha256": "000acee518004d03df889be9b1b3bdcc7956f9be46164c38a7fc6d8e3d755b45"
+   "sha256": "aff6d62a6f78ec20a37bddfdc952762b2f86d2d2f5b91ddd86a35422b23880c4"
   }
  }
 }

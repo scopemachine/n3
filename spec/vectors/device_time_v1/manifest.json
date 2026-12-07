@@ -17,7 +17,7 @@
   "device": "device_v1's bundle and its first 1801 ticks, then 1799 more; saves before ticks [601, 1201, 1801, 2000, 3561], a restart before tick 2050 from the save before tick 2000, skipped ticks {1900: 30, 2050: 20, 2980: 40}"
  },
  "bundles": {
-  "device.n3b": "8690cdd9b36063c34cc18e276bf1b01e48d6f8d24a368ac26c4715f51828d1d0"
+  "device.n3b": "bcaa095667641284a65101f3da5877c87058cb9f9e6f64a8fd44b78afd5e259b"
  },
  "files": {
   "readings": {
@@ -125,13 +125,21 @@
    ],
    "sha256": "bbf58fce8d3c1d314a410ecb32f8a058faf66efed5bc85b86ae35188a51195ae"
   },
+  "windows": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    6
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
   "local": {
    "dtype": "u1",
    "shape": [
     5,
     20236
    ],
-   "sha256": "c59a72dbe1f5d20c1fffb4882d9d97a3b9e124ef41fe6a3c1334f9e371941d62"
+   "sha256": "f4b0f6e8bb9efcd04341be458d6ce434c65c4a67364542f439f6f1027452983e"
   },
   "copy": {
    "dtype": "u1",
@@ -139,7 +147,7 @@
     5,
     20128
    ],
-   "sha256": "7d3f61c1a5f9ddc61eb148bba772ec9a04ad25b2c331788a2091b587b07d0008"
+   "sha256": "183a69244041fc73a1ff1f12c5d76791834bcf8d260bb48ed266d2eb044775c4"
   }
  }
 }

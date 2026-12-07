@@ -83,6 +83,9 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
     return ReaderParts(receiver, policy, learning)
 
 
+_MUTE = {"night": 1, "day": 2}
+
+
 def health_settings(deployment, nodes, *, day_ticks=None):
     """`nodes`: (sender id, stated input) for each node a device hosts. The day is a day of the device's ticks unless
     `day_ticks` sets a shorter one (a simulation's); commissioning covers the nights within health.commissioning_s."""
@@ -91,7 +94,8 @@ def health_settings(deployment, nodes, *, day_ticks=None):
     if len({id(deployment.device_of(name)) for _, name in nodes}) > 1:
         raise ValueError(f"a device's health scores the nodes of one device: {sorted({n for _, n in nodes})}")
     day = derive.day_ticks(deployment) if day_ticks is None else day_ticks
-    return HealthSettings({sender: name for sender, name in nodes}, day, derive.commissioning_nights(deployment))
+    return HealthSettings({sender: name for sender, name in nodes}, day, derive.commissioning_nights(deployment),
+                          _MUTE.get(deployment.health.mute, 0))
 
 
 def _acting_parts(deployment, output, senders, sender_id):

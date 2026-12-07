@@ -626,3 +626,18 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     snapshot), and one format has one check path. What it costs: a save writes the statistics too, not only the
     readouts (812 B for `device_act_v1`), so the firmware's cadence (after a press, after a night, every few minutes for
     the days) writes more flash; NVS levels its wear. `arithmetic.md` 16i and 16k.
+70. **Health reports by default; a project opts in to the mute** (7 Dec 2026; the owner's call, from the probe of the
+    mute within the day). Health's first use is the report: what seems wrong, for whoever repairs the device, where a
+    few false suspicions cost little; its second is adapting, the rest of a body working around a failing part (v2).
+    A device with health scores its nodes and reports every night and mutes nothing unless its project states
+    `health.mute`: `night` mutes by 34's rule; `day` also scores each window of 250 counted ticks within the day,
+    reports the sensors each window names, and mutes a sensor named in two windows in a row. Refines 34 and 41: 41's
+    window of 250 stays, its single window becomes two in a row, and its default, derived from the budget, is gone.
+    Why: the mute became the default where it paid, a robot's dead camera (`reroute`), and nothing says it pays
+    elsewhere. On published codes one window names a healthy camera on a still stretch of road, which looks frozen for
+    half a lap (2 windows in 2 lives, alternate half-laps); two windows in a row, or one of 500 ticks, named none and
+    named every dead camera after one lap instead of half of one; the units before rounding, or only the ticks whose
+    code moved, named the same healthy windows (06, `probes/day_mute.py`, the fixed driver's life, 2 seeds). Waiting
+    the second window costs, by timing alone, a third of a fault's first day instead of a sixth; v1's step 5 measures
+    it on n³'s runtime. The window's sums double health's memory per node, so only a project that asks pays them.
+    `arithmetic.md` 16g, `deployment.md`, `bundle.md` 17.

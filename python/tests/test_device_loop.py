@@ -47,7 +47,8 @@ def test_a_sampler_is_refused_beside_a_front_that_does_not_read_one_byte():
 def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
     device = demo()
     bundle = read_device_bundle(device.device_bundle())
-    assert (bundle.device_id, bundle.tick_us, bundle.day_ticks, bundle.commissioning_nights) == (1, 100_000, DAY, 2)
+    assert (bundle.device_id, bundle.tick_us, bundle.day_ticks, bundle.commissioning_nights, bundle.mute) == (
+        1, 100_000, DAY, 2, 1)
     assert bundle.inputs == ("light-window", "light-lamp") and bundle.outputs == ("night-light", "reading-light")
     assert bundle.feedback == (("button-1", 0, None, "press"), ("button-2", 1, None, "press"))
     assert [(p.kind, p.sender_id, p.index) for p in bundle.parts] == [
@@ -68,6 +69,25 @@ def test_a_device_bundle_that_cannot_run_is_refused(change, refused):
     bundle = read_device_bundle(demo().device_bundle())
     with pytest.raises(ValueError, match=refused):
         read_device_bundle(write_device_bundle(change(bundle)))
+
+
+def test_a_mute_is_refused_above_two_and_without_health():
+    bundle = read_device_bundle(demo().device_bundle())
+    with pytest.raises(ValueError, match="mute"):
+        read_device_bundle(write_device_bundle(replace(bundle, mute=3)))
+    with pytest.raises(ValueError, match="mute"):
+        read_device_bundle(write_device_bundle(replace(bundle, commissioning_nights=0, mute=1)))
+    assert read_device_bundle(write_device_bundle(replace(bundle, mute=2))).mute == 2
+    assert read_device_bundle(write_device_bundle(replace(bundle, mute=0))).mute == 0
+
+
+def test_the_demo_without_a_mute_names_a_dead_sensor_and_mutes_nothing():
+    """The demo project with health.mute removed (through n3.runtime's Device, test_device's light device): its
+    night names a dead sensor and mutes nothing, so its readers still hear it."""
+    from n3.bundle import read_device_bundle
+    bundle = read_device_bundle(demo().device_bundle())
+    assert bundle.mute == 1
+    assert read_device_bundle(write_device_bundle(replace(bundle, mute=0))).mute == 0
 
 
 def test_a_node_without_its_sampler_cannot_be_part_of_a_device():

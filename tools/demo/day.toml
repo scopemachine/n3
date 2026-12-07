@@ -1,0 +1,83 @@
+# The demo's board (tools/demo.py): what a project states, for n³ to build the inside from (spec/deployment.md).
+# One device, two light sensors in one room, two LEDs, each with a button that says "this decision was wrong".
+
+project = "n3-demo"
+format = 0
+
+[board]
+target = "esp32s3"
+tick_ms = 100
+
+[needs]
+reaction_s = 30                       # a lasting change of light, or a recovery, confirmed within half a minute
+
+[[inputs]]
+name = "light-window"                 # by the window: mostly daylight
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]                         # a constant 0 is the sensor resting in the dark, not stuck
+stuck_after_s = 300
+
+[[inputs]]
+name = "light-lamp"                   # by the lamp: daylight, less of it, and the lamp
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[outputs]]
+name = "night-light"                  # on when the room is dark
+classes = ["off", "on"]
+rebase_s = 0                          # the light's level itself is what it answers
+
+[[outputs]]
+name = "reading-light"                # on when the room is too dim to read
+classes = ["off", "on"]
+rebase_s = 0
+
+[[feedback]]
+output = "night-light"
+from = "button-1"
+per_day = 3
+
+[[feedback]]
+output = "reading-light"
+from = "button-2"
+per_day = 3
+
+[health]
+report = "usb-log"
+mute = "day"                          # a dead sensor is muted within the day
+commissioning_s = 172800              # the first two days after installation
+
+[[devices]]
+name = "board"
+inputs = ["light-window", "light-lamp"]
+outputs = ["night-light", "reading-light"]
+kept_bytes = 65536                    # the readers keep their statistics across nights: natural (decision 36)
+
+# Each light sensor read by two views: a quicker bank for switches and coverings, a slower one for dusk and the lamp.
+# Time constants in seconds of the compressed day; the slowest under a tenth of it, as the probe bank's is of a real one.
+[[nodes]]
+name = "window-quick"
+type = "nodes.light:LightLevel"
+input = "light-window"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+
+[[nodes]]
+name = "window-slow"
+type = "nodes.light:LightLevel"
+input = "light-window"
+args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }
+
+[[nodes]]
+name = "lamp-quick"
+type = "nodes.light:LightLevel"
+input = "light-lamp"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+
+[[nodes]]
+name = "lamp-slow"
+type = "nodes.light:LightLevel"
+input = "light-lamp"
+args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }

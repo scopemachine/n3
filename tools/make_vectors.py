@@ -613,7 +613,7 @@ def health_set():
         codes.append(np.zeros((len(nodes), units), np.int64))
     given = {"ops": np.array(ops, np.uint8), "codes": np.array(codes)}
     settings = {"nodes": [[s, source, n.units] for (s, source, _), n in zip(HEALTH_NODES, nodes)],
-                "day_ticks": HEALTH_DAY, "commissioning_nights": HEALTH_COMMISSIONING}
+                "day_ticks": HEALTH_DAY, "commissioning_nights": HEALTH_COMMISSIONING, "mute": 1}
     write_vectors(OUT / "health_v1", "health", given, settings, provenance=provenance(
         data="procedural (tools/make_vectors.py, light)",
         health=f"arithmetic.md 16g on a day of {HEALTH_DAY} ticks, {HEALTH_COMMISSIONING} nights of commissioning",
@@ -628,6 +628,76 @@ def health_set():
     print(f"health_v1: {len(ops)} events; named {named}; muted {muted}; flagged without damage {redundant}", flush=True)
     assert named == [[], [], [1], [], [0], [], [], []] and muted[4] == [6, 7]
     assert muted[5] == [6, 7] and muted[6] == [] and (report[HEALTH_SHORT, :, 0] == -1).all()
+
+
+HEALTH_DAY_TICKS, HEALTH_DAY_COMMISSION = 1000, 1
+HEALTH_DAY_NODES = [(4, 0, 8), (5, 0, 8), (6, 1, 8), (7, 1, 8)]  # two sensors, two nodes each, as health_v1
+
+
+def _moving(n, units, rng):
+    out, state = [], np.zeros(units)
+    for _ in range(n):
+        state = 0.9 * state + np.sqrt(1 - 0.9 ** 2) * rng.normal(size=units)
+        out.append(np.clip(np.round(state * 120), -511, 511).astype(np.int64))
+    return np.array(out)
+
+
+def health_day_set():
+    """Two sensors, a day of 1000 ticks (three windows, W = 250, arithmetic.md, 16g), one night of
+    commissioning: on day 1 one sensor's codes are constant from early, so it is named in two windows in a row and
+    muted within the day; the other sensor's codes are constant for one window's score half only, so it is named in
+    one window and not muted. Healthy days until the muted sensor is heard again by the night's rule (16g)."""
+    rng = np.random.default_rng(33)
+    units = 8
+    days = 4
+    # day 1's windows close at its counted ticks 250, 500 and 750 (ticks 1 to 999 are counted).
+    # window 1 is ticks 251..500; its score half is ticks 376..500.
+    const_score = (376, 501)
+    ops, codes = [], []
+    for day in range(days):
+        base = [_moving(HEALTH_DAY_TICKS, units, rng) for _ in HEALTH_DAY_NODES]
+        for k, (_, inp, _) in enumerate(HEALTH_DAY_NODES):
+            if day == 1 and inp == 0:
+                base[k][10:] = 99
+            elif day == 1 and inp == 1:
+                base[k][const_score[0]:const_score[1]] = 77
+        for t in range(HEALTH_DAY_TICKS):
+            row = np.zeros((len(HEALTH_DAY_NODES), units), np.int64)
+            for k in range(len(HEALTH_DAY_NODES)):
+                row[k] = base[k][t]
+            ops.append(0)
+            codes.append(row)
+        ops.append(OP_NIGHT)
+        codes.append(np.zeros((len(HEALTH_DAY_NODES), units), np.int64))
+    given = {"ops": np.array(ops, np.uint8), "codes": np.array(codes)}
+    settings = {"nodes": [[s, inp, u] for s, inp, u in HEALTH_DAY_NODES],
+                "day_ticks": HEALTH_DAY_TICKS, "commissioning_nights": HEALTH_DAY_COMMISSION, "mute": 2}
+    write_vectors(OUT / "health_day_v1", "health", given, settings, provenance=provenance(
+        data="procedural (tools/make_vectors.py, moving codes)",
+        health=f"arithmetic.md 16g on a day of {HEALTH_DAY_TICKS} ticks, {HEALTH_DAY_COMMISSION} night of commissioning",
+        node="four nodes (senders 4-7), two to a sensor (inputs 0 and 1); on day 1 input 0 is constant from tick 10, "
+             "input 1 constant over ticks 376-500 (window 1's score half); mute day"))
+    out = run_health({}, given, settings, RUNTIME)
+    report, windows = out["report"], out["windows"]
+    # windows rows: event index (uint32) then flags per input in distinct order [0, 1]
+    ev = windows[:, :4].copy().view("<u4")[:, 0] if len(windows) else np.array([], np.uint32)
+    fl = windows[:, 4:] if len(windows) else np.zeros((0, 2), np.uint8)
+    named0 = [int(f[0] & 1) for f in fl]
+    muted0 = [int(f[0] & 2) for f in fl]
+    named1 = [int(f[1] & 1) for f in fl]
+    muted1 = [int(f[1] & 2) for f in fl]
+    first_muted = next((i for i, m in enumerate(muted0) if m), None)
+    assert first_muted is not None and first_muted >= 1 and named0[first_muted - 1] and named0[first_muted]
+    assert 2 not in muted1 and named1.count(1) == 1
+    flags = report[..., 5]
+    heard = any((night[0] & 32) != 0 for night in flags)
+    print(f"health_day_v1: {len(ops)} events; windows at {ev.tolist()} flags {fl.tolist()}; "
+          f"nights {[[int(v) for v in n] for n in flags]}", flush=True)
+    assert first_muted is not None
+    # the second window's mute is within day 1 (event under 2 days of ticks)
+    assert ev[first_muted] < 2 * (HEALTH_DAY_TICKS + 1)
+    assert any((night[0] & 4) != 0 or (night[1] & 4) != 0 for night in flags)
+    assert heard  # the muted sensor is heard again at night
 
 
 DEVICE_DAY, DEVICE_DAYS, DEVICE_DEAD = 600, 3, (900, 1500)        # the lamp's sensor reads 0 from tick 900 to 1499
@@ -744,6 +814,44 @@ def device_label_set():
           f"{np.bincount(decided[decided != NO_SENDER], minlength=3).tolist()}, right "
           f"{float((decided == scene).mean()):.0%}", flush=True)
     assert set(decided.tolist()) >= {0, 1, 2} and 0 < right.sum() < len(right)
+
+
+DAY_DEMO = DEMO.with_name("day.toml")
+DEVICE_DAY_TICKS = 1801
+DEVICE_DAY_DEAD = 600
+
+
+def device_day_set():
+    """The demo project with `health.mute = "day"` (tools/demo/day.toml), replayed as device_v1 for three days and a
+    tick: the lamp's sensor dead from tick 600, so it is muted within day 2 rather than at the third night, and both
+    readers take it up at once (arithmetic.md, 16g)."""
+    from n3.project import build_project
+    rng = np.random.default_rng(21)
+    recording = readings(2 * DEVICE_DAY, rng)
+    (built,) = build_project(DAY_DEMO, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
+                             day_ticks=DEVICE_DAY)
+    ticks = DEVICE_DAY_TICKS
+    lived = readings(ticks, rng)
+    lived[DEVICE_DAY_DEAD:, 1] = 0
+    presses = np.stack([(np.arange(ticks) % every) == every - 1 for every in DEVICE_PRESSES], 1).astype(np.uint8)
+    bundles = {"device.n3b": built.device_bundle()}
+    given = {"readings": lived.astype(np.int32), "presses": presses}
+    write_vectors(OUT / "device_day_v1", "device", given, LEFT_OUT_TIME, bundles, provenance(
+        data="procedural (tools/make_vectors.py, readings)",
+        device=f"tools/demo/day.toml built on a day of {DEVICE_DAY} ticks: four leaky-bank graph nodes, two natural "
+               f"readers, health after two nights with mute day; the lamp's sensor reads 0 from tick "
+               f"{DEVICE_DAY_DEAD}; button-1 pressed every {DEVICE_PRESSES[0]} ticks, button-2 every {DEVICE_PRESSES[1]}"))
+    out = run_device(bundles, given, LEFT_OUT_TIME, RUNTIME)
+    windows = out["windows"]
+    ev = windows[:, :4].copy().view("<u4")[:, 0] if len(windows) else np.array([], np.uint32)
+    fl = windows[:, 4:] if len(windows) else np.zeros((0, 2), np.uint8)
+    lamp = fl[:, 1] if len(fl) else np.array([], np.uint8)
+    first_mut = next((i for i, f in enumerate(lamp) if f & 2), None)
+    print(f"device_day_v1: {ticks} ticks, bundle {len(bundles['device.n3b']):,} B; windows at {ev.tolist()} "
+          f"flags {fl.tolist()}; nights {[[int(n[5]) for n in night] for night in out['nights']]}", flush=True)
+    assert first_mut is not None and 2 * DEVICE_DAY <= ev[first_mut] < 3 * DEVICE_DAY
+    t = int(ev[first_mut])
+    assert all(out["readers"][t][:, 2] < out["readers"][t - 1][:, 2])      # both readers take the mute up at once
 
 
 ACT_DEVICE = DEMO.with_name("act.toml")
@@ -890,6 +998,8 @@ if __name__ == "__main__":
     natural_set()
     act_set()
     health_set()
+    health_day_set()
     device_time_set(*device_set())
     device_label_set()
+    device_day_set()
     device_act_set()

@@ -346,7 +346,7 @@ def _check_acting(parts):
 
 DEVICE_TAG, PART_TAG = 16, 32
 NAME_BYTES, MAX_PARTS, MAX_NAMES = 32, 13, 16
-_DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBB2xII"), struct.Struct("<BBBx"), struct.Struct("<BBBx")
+_DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBBBBII"), struct.Struct("<BBBx"), struct.Struct("<BBBx")
 FEEDBACK_KINDS = ("press", "target", "side")            # bundle.md, 17: what a feedback source gives
 _KINDS = {"node": 1, "reader": 2}
 
@@ -369,6 +369,7 @@ class DeviceBundle:
     inputs: tuple                   # names
     outputs: tuple
     feedback: tuple                 # (name, the output it corrects, the class a press names or None, its kind)
+    mute: int = 0                   # 0 none, 1 at night, 2 within the day too (bundle.md, 17)
 
 
 def _name(text):
@@ -381,7 +382,8 @@ def _name(text):
 def write_device_bundle(device):
     """Laid out as given: read_device_bundle is what refuses a device that cannot run."""
     head = _DEVICE.pack(device.device_id, len(device.parts), len(device.inputs), len(device.outputs),
-                        len(device.feedback), device.commissioning_nights, device.tick_us, device.day_ticks)
+                        len(device.feedback), device.commissioning_nights, device.mute, 0, device.tick_us,
+                        device.day_ticks)
     payload = (head + b"".join(_PART.pack(_KINDS[p.kind], p.sender_id, p.index) for p in device.parts)
                + b"".join(_name(n) for n in (*device.inputs, *device.outputs))
                + b"".join(_name(n) + _FEEDBACK.pack(output, 0 if named is None else named + 1,
@@ -419,10 +421,13 @@ def read_device_bundle(data):
     if DEVICE_TAG not in payloads:
         raise ValueError("not a device bundle: no DEVICE section")
     r = Cursor(payloads[DEVICE_TAG])
-    device_id, n_parts, n_inputs, n_outputs, n_feedback, nights, tick_us, day = r.take(_DEVICE)
+    device_id, n_parts, n_inputs, n_outputs, n_feedback, nights, mute, reserved, tick_us, day = r.take(_DEVICE)
     if not 1 <= n_parts <= MAX_PARTS or not 1 <= n_inputs <= MAX_NAMES or n_outputs > MAX_NAMES \
             or n_feedback > MAX_NAMES:
         raise ValueError("device bundle: 1 to 13 parts, 1 to 16 inputs, at most 16 outputs and feedback sources")
+    if reserved or mute > 2 or (mute and nights == 0):
+        raise ValueError(f"device bundle: a mute of 0 to 2 (a mute needs health) and a reserved byte of 0, "
+                         f"not {mute}, {reserved}")
     if tick_us < 1 or day < 2:
         raise ValueError(f"device bundle: a tick of at least 1 us and a day of at least 2 ticks, not {tick_us}, {day}")
     rows = [r.take(_PART) for _ in range(n_parts)]
@@ -470,7 +475,7 @@ def read_device_bundle(data):
                              f"{classes[output]} classes")
         if named is not None and named >= classes[output]:
             raise ValueError(f"device bundle: feedback {name!r} names class {named}, of {classes[output]}")
-    return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback)
+    return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback, mute)
 
 
 def _named(entry):

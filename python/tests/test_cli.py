@@ -24,7 +24,7 @@ def test_derive_shows_what_n3_derives_from_the_file(capsys):
 
 def test_derive_names_what_is_not_stated_and_fails(tmp_path, capsys):
     unstated = tmp_path / "deployment.toml"
-    unstated.write_text(DEMO.read_text().replace("commissioning_s = 172800", ""))
+    unstated.write_text(DEMO.read_text().replace("commissioning_s = 172800", "").replace('mute = "night"', ""))
     assert main(["derive", str(unstated)]) == 1
     assert "health.commissioning_s is not stated" in capsys.readouterr().out
 

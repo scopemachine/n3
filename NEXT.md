@@ -33,7 +33,8 @@ Until the closed loop and self-motion hold, "adaptive and self-maintaining" is t
 - **Stage 0.5, the device's time**: the Rhythm Machine owns time (decision 59), days kept across restarts (60), natural
   statistics taken back after a restart (61).
 - **light-habit, when its n³ pin moves**: `reader_from_bundle` in place of `resolver_from_bundle`, no `parts.canaries`,
-  `NO_CLASS` or a report's `cls`, card flags 3 and 4 renamed, `n3_device_press`, and its bundle rebuilt past decision 64.
+  `NO_CLASS` or a report's `cls`, card flags 3 and 4 renamed, `n3_device_press`, its bundle rebuilt past decision 64,
+  and its action callback taking an `int32_t` (decision 65).
 
 ## Stage 1: outputs that act (next)
 
@@ -42,8 +43,7 @@ The largest gap, where the evidence is strongest: decisions 39 and 40 stand on l
 driver's 8.7), and the runtime has no output that acts (an output gets a `uint8_t` decision). Acting is also where
 "adaptive" becomes "intelligent".
 
-1. **Spec**: drafted 7 Dec 2026, for the owner's review (decision 65; `arithmetic.md` 16l, `deployment.md`,
-   `bundle.md` 18). The results it waited on are in: `clone` (one day of a person driving is enough, teaching from
+1. **Spec**: committed 7 Dec 2026 (`6d5b05d`; decision 65; `arithmetic.md` 16l, `deployment.md`, `bundle.md` 18). The results it waited on are in: `clone` (one day of a person driving is enough, teaching from
    nothing is not yet, a copy drives once its gate measures against its own first day), `ungated` (the gate is
    insurance: 1 runaway in 6 without it) and `nights` (with the gate none in 36, so no nightly refit and no carry).
    The owner's calls: a device call (`taught`) ends the demonstration, and an output that hears nothing goes to its
@@ -58,9 +58,13 @@ driver's 8.7), and the runtime has no output that acts (an output gets a `uint8_
    the end of teaching onto one unit; for outputs that decide (light-habit, the micro:bit), for a copy taken later in
    a life (carrying the first unit's own corrections), and for a copy of a copy, not yet: step 4 adds the first and
    the second to its runs.
-3. **Vectors** (`act_v1`), then C, through the binding: the device calls `n3_device_target`, `n3_device_side`,
-   `n3_device_taught` and `n3_device_reference`, and the output callback takes an `int32_t`; and a copy: one device
-   taught, its pair saved and taken back by a second, the second's reference day.
+3. **Vectors and C, through the bindings**: built 7 Dec 2026, uncommitted, for the owner's review. `act_v1` (a reader
+   that acts on two light nodes: taught, corrected, sides, a dim, a mute, a reference day; the C reproduces it bit
+   for bit), `n3_acting.c`, the device loop (`n3_device_target`, `_side`, `_taught`, `_reference`; the action takes
+   an `int32_t`; rows in the kept bytes; the saved block; mutes taken up), the Python and Rust bindings, the
+   deployment keys and the build, fuzzing; every C, Python and Rust test passes, at both limits. Still to come: a
+   device-level golden set with an output that acts (Python tests cover the loop today), and the copy's host side
+   (step 2).
 4. **`route` and `reroute` again, on n³'s own runtime** through `DeviceLoop` instead of the lab's model of it: the
    05 evidence moved onto the product, and the integer step's stability over long lives measured with the real rule
    (architecture 11). Also measured here: the leaky gate against the lab's window, a demonstration without the
@@ -146,6 +150,6 @@ nodes for sudden stress.
 
 ## Order
 
-Stage 1 now: the acting output's spec (drafted, for review), `act_v1`, C, then `route` and `reroute` on n³'s runtime, while light-habit keeps
+Stage 1 now: the acting output's spec (committed), `act_v1` and C (built, for review), then `route` and `reroute` on n³'s runtime, while light-habit keeps
 recording real days. Then the one-board robot (stage 3 needs the owner's approval). What is being done across the
 repositories, and what waits, is on the research board (`../board.md`); this file keeps n³'s stages.

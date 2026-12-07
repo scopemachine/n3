@@ -13,6 +13,42 @@
 #define STEP_FULL 256
 #define SHIFT_MAX 16
 #define NATURAL_FEATURES 128 /* arithmetic.md, 16f: the most a natural reader reads */
+#define ACT_FEATURES 256     /* 16l: the most a reader that acts reads */
+#define VALUE_MAX 32767      /* bundle.md, 18: an acting output's values */
+
+/* ACT (bundle.md, 18): only beside LEARNING's kind acts, one class and an empty readout (16l). */
+static int open_act(n3_reader_t *reader, const uint8_t *bundle, size_t len)
+{
+    const n3_receiver_t *r = &reader->receiver;
+    n3_act_spec_t *a = &reader->act;
+    n3_cursor_t c;
+    const uint8_t *f;
+    size_t k;
+    const int status = n3_open_section(&c, bundle, len, N3_TAG_ACT);
+    const int acts = reader->learns && reader->kind == N3_LEARN_ACTS;
+    if (status != N3_OK) {
+        return status == N3_ERR_MISSING ? (acts ? N3_ERR_BUNDLE : N3_OK) : status;
+    }
+    f = n3_take(&c, 20, 4);
+    if (!acts || f == NULL || c.at != c.len || r->n_classes != 1 || r->n_features > ACT_FEATURES) {
+        return N3_ERR_BUNDLE;
+    }
+    a->low = (int32_t)n3_rd32(f);
+    a->high = (int32_t)n3_rd32(f + 4);
+    a->safe = (int32_t)n3_rd32(f + 8);
+    a->slew = n3_rd32(f + 12);
+    a->side_step = n3_rd32(f + 16);
+    if (a->low < -VALUE_MAX || a->high > VALUE_MAX || a->low >= a->high || a->safe < a->low || a->safe > a->high ||
+        a->slew > (uint32_t)(a->high - a->low) || a->side_step > (uint32_t)(a->high - a->low)) {
+        return N3_ERR_BUNDLE;
+    }
+    for (k = 0; k < r->n_features; k++) {
+        if (r->weights[k] != 0) {
+            return N3_ERR_BUNDLE;
+        }
+    }
+    return r->bias[0] != 0 ? N3_ERR_BUNDLE : N3_OK;
+}
 
 /* LEARNING (bundle.md, 15), when the bundle has it: the readout learns. */
 static int open_learning(n3_reader_t *reader, const uint8_t *bundle, size_t len)
@@ -24,12 +60,13 @@ static int open_learning(n3_reader_t *reader, const uint8_t *bundle, size_t len)
         return status == N3_ERR_MISSING ? N3_OK : status;
     }
     f = n3_take(&c, 8, 4);
-    if (f == NULL || f[0] > SHIFT_MAX || f[1] > N3_LEARN_NATURAL || n3_rd16(f + 6) != 0) {
+    if (f == NULL || f[0] > SHIFT_MAX || f[1] > N3_LEARN_ACTS || n3_rd16(f + 6) != 0) {
         return N3_ERR_BUNDLE;
     }
-    if (f[1] == N3_LEARN_CORRECTIONS
-            ? n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) > STEP_FULL
-            : n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > NATURAL_FEATURES) {
+    if (f[1] == N3_LEARN_CORRECTIONS ? n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) > STEP_FULL
+        : f[1] == N3_LEARN_NATURAL
+            ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > NATURAL_FEATURES
+            : f[0] == 0 || n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) != 0) {
         return N3_ERR_BUNDLE;
     }
     reader->learns = 1;
@@ -71,7 +108,7 @@ int n3_reader_open(n3_reader_t *reader, const uint8_t *bundle, size_t len)
         reader->receiver.n_features > 2 * N3_MAX_UNITS) {
         return N3_ERR_UNSUPPORTED;
     }
-    return open_learning(reader, bundle, len);
+    return (status = open_learning(reader, bundle, len)) != N3_OK ? status : open_act(reader, bundle, len);
 }
 
 static int32_t saturated(int64_t value)
@@ -252,8 +289,8 @@ int n3_reader_forget(const n3_reader_t *reader, n3_reader_state_t *state)
     if (status != N3_OK) {
         return status;
     }
-    if (!reader->learns) {
-        return N3_ERR_MISSING;
+    if (!reader->learns || reader->kind == N3_LEARN_ACTS) {
+        return N3_ERR_MISSING; /* a reader that acts refuses a forget (16l) */
     }
     starting_readout(reader, state);
     return 1;
@@ -432,6 +469,9 @@ static void decide(const n3_reader_t *reader, n3_reader_state_t *state)
     }
     if (state->used == 0) {
         state->decision = N3_NO_DECISION;
+    } else if (reader->learns && reader->kind == N3_LEARN_ACTS) {
+        n3_receiver_means(receiver, &round, state->features);
+        state->decision = 0; /* its value is 16l's: n3_acting_tick */
     } else if (reader->learns) {
         n3_receiver_means(receiver, &round, state->features);
         state->decision = reader_decide(reader, state);

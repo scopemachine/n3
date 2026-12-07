@@ -1,0 +1,489 @@
+"""arithmetic.md 16l, bundle.md 15, 17 and 18: an output that acts, as the builder writes and reads it."""
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from n3.bundle import DeviceBundle, DevicePart, read_bundle, read_device_bundle, write_device_bundle
+from n3.parts import ReaderParts, reader_to_bundle
+from n3.policy import ResolverPolicy
+from n3.reader import ACTS, Act, Learning
+from n3.receiver import Receiver, SenderTable
+
+UNITS = 8
+
+
+def acting_parts(features=UNITS, classes=1, act=None, learning=None, sender=20):
+    table = SenderTable(4, 0, np.full(features, 1 << 10, np.uint16), np.zeros(features, np.int16))
+    receiver = Receiver((table,), np.zeros((features, classes), np.int8), np.zeros(classes, np.int32))
+    return ReaderParts(receiver, ResolverPolicy(sender, 1, 20, 20),
+                       Learning.acts(9, 128) if learning is None else learning,
+                       Act(-1000, 1000, 0, 50, 100) if act is None else act)
+
+
+def test_learning_acts_takes_a_gate_window_and_a_target_step():
+    learning = Learning.acts(9, 128)
+    assert (learning.kind, learning.rebase_shift, learning.step, learning.confirm) == (ACTS, 9, 128, 0)
+    for shift, step in ((0, 128), (17, 128), (9, 0), (9, 257)):
+        with pytest.raises(ValueError):
+            Learning.acts(shift, step)
+    with pytest.raises(ValueError):
+        Learning(9, 128, ACTS, confirm=1)
+
+
+@pytest.mark.parametrize("act", [(0, 0, 0, 0, 0), (5, 1, 3, 0, 0), (-40000, 10, 0, 0, 0), (0, 40000, 0, 0, 0),
+                                 (0, 10, 11, 0, 0), (0, 10, 5, 11, 0), (0, 10, 5, 0, 11), (0, 10, 5, -1, 0)])
+def test_an_act_section_refuses_what_bundle_md_18_refuses(act):
+    with pytest.raises(ValueError):
+        Act(*act)
+
+
+def test_a_reader_that_acts_round_trips():
+    parts = acting_parts()
+    bundle = read_bundle(reader_to_bundle(parts))
+    assert bundle.learning == parts.learning and bundle.act == parts.act
+
+
+@pytest.mark.parametrize("parts", [
+    lambda: replace(acting_parts(), act=None),                                     # acts without ACT
+    lambda: replace(acting_parts(), learning=Learning.natural(4)),                 # ACT without acting
+    lambda: acting_parts(classes=2),                                               # acts with two classes
+    lambda: acting_parts(features=257),                                            # beyond 256 features
+])
+def test_a_reader_bundle_that_cannot_act_is_refused(parts):
+    with pytest.raises(ValueError):
+        read_bundle(reader_to_bundle(parts()))
+
+
+def _device(feedback, act=True):
+    reader = acting_parts() if act else replace(acting_parts(classes=2), learning=Learning.natural(4), act=None)
+    return DeviceBundle(10, 100_000, 864_000, 0, (DevicePart("reader", 20, 0, reader_to_bundle(reader)),),
+                        ("light",), ("wheel",), feedback)
+
+
+def test_feedback_sources_carry_their_kind():
+    feedback = (("hand", 0, None, "target"), ("line", 0, None, "side"))
+    device = read_device_bundle(write_device_bundle(_device(feedback)))
+    assert device.feedback == feedback
+
+
+@pytest.mark.parametrize("feedback,act", [
+    ((("button", 0, None, "press"),), True),           # a press to an output that acts
+    ((("hand", 0, None, "target"),), False),           # a target to one that decides
+    ((("hand", 0, 0, "target"),), True),               # a target that names a class
+    ((("line", 0, None, "side"), ("bump", 0, None, "side")), True),   # two sides for one output
+])
+def test_a_feedback_source_of_the_wrong_kind_is_refused(feedback, act):
+    with pytest.raises(ValueError):
+        read_device_bundle(write_device_bundle(_device(feedback, act)))
+
+
+def test_a_side_needs_a_side_step():
+    reader = replace(acting_parts(), act=Act(-1000, 1000, 0, 50, 0))
+    device = DeviceBundle(10, 100_000, 864_000, 0, (DevicePart("reader", 20, 0, reader_to_bundle(reader)),),
+                          ("light",), ("wheel",), (("line", 0, None, "side"),))
+    with pytest.raises(ValueError):
+        read_device_bundle(write_device_bundle(device))
+
+
+# --- the reader that acts on the runtime (arithmetic.md, 16l) ------------------------------------------------------
+
+from n3.message import KIND_PORTS, SENDER_NODE, Header, build_message   # noqa: E402
+from n3.runtime import N3Error, Reader   # noqa: E402
+
+SENDERS, PER = (4, 5), 4                    # two senders, a group each (two inputs), four units each
+SCALE = 16                                  # feature = SCALE x (code - 8): codes 0-15 give -128 to 112
+
+
+def two_inputs(act=None, step=256, shift=4):
+    tables = tuple(SenderTable(s, g, np.full(PER, 16 * SCALE, np.uint16), np.full(PER, -128 * SCALE, np.int16))
+                   for g, s in enumerate(SENDERS))
+    receiver = Receiver(tables, np.zeros((len(SENDERS) * PER, 1), np.int8), np.zeros(1, np.int32))
+    return Reader(reader_to_bundle(ReaderParts(receiver, ResolverPolicy(20, 1, 20, 20), Learning.acts(shift, step),
+                                               act or Act(-1000, 1000, 7, 0, 100))))
+
+
+def heard(codes, t, senders=SENDERS):
+    codes = np.asarray(codes).reshape(len(SENDERS), PER)
+    return [build_message(Header(s, SENDER_NODE, t % 65536, KIND_PORTS, 0), [(1, codes[g])])
+            for g, s in enumerate(SENDERS) if s in senders]
+
+
+def features(codes):
+    return SCALE * (np.asarray(codes) - 8)
+
+
+def teach(reader, codes_of, target_of, ticks, rng):
+    """A demonstration: every tick heard, then the target for it."""
+    for t in range(ticks):
+        codes = codes_of(t, rng)
+        reader.step(heard(codes, t))
+        reader.target(target_of(features(codes)))
+
+
+def linear(f):
+    return int(np.clip(round(2.0 * f[0] - f[5] + 30), -1000, 1000))
+
+
+def random_codes(t, rng):
+    return rng.integers(0, 16, 2 * PER)
+
+
+def test_it_starts_teaching_at_its_safe_value_and_acts_the_target_given():
+    reader = two_inputs()
+    assert reader.step(heard([8] * 8, 0)).acting.value == 7
+    assert reader.target(123) == 1
+    tick = reader.step(heard([8] * 8, 1)).acting
+    assert (tick.value, tick.phase) == (123, 0)
+    assert reader.acting.rows == 1
+
+
+def test_a_target_outside_the_range_is_refused_and_one_after_nothing_heard_keeps_no_row():
+    reader = two_inputs()
+    with pytest.raises(N3Error):
+        reader.target(1001)
+    reader.step([])
+    assert reader.target(50) == 0 and reader.acting.rows == 0
+    assert reader.step([]).acting.value == 50          # teaching acts the target whatever it hears
+
+
+def test_taught_refits_the_demonstration_and_starts_acting():
+    rng = np.random.default_rng(1)
+    reader = two_inputs()
+    teach(reader, random_codes, linear, 400, rng)
+    assert reader.taught() == 0 and reader.acting.phase == 1
+    errors = []
+    for t in range(400, 450):
+        codes = random_codes(t, rng)
+        errors.append(reader.step(heard(codes, t)).acting.value - linear(features(codes)))
+    assert np.abs(errors).max() <= 2
+
+
+def test_taught_is_refused_without_rows_and_once_acting():
+    reader = two_inputs()
+    with pytest.raises(N3Error):
+        reader.taught()
+    teach(reader, random_codes, linear, 50, np.random.default_rng(2))
+    reader.taught()
+    with pytest.raises(N3Error):
+        reader.taught()
+
+
+def test_a_full_step_makes_the_corrected_moment_read_its_target():
+    rng = np.random.default_rng(3)
+    reader = two_inputs()
+    teach(reader, random_codes, linear, 200, rng)
+    reader.taught()
+    codes = random_codes(0, rng)
+    reader.step(heard(codes, 300))
+    rows = reader.acting.rows
+    assert reader.target(-400) == 1 and reader.acting.rows == rows + 1
+    reader._acting.phase = 1                    # the same moment read again, without its running statistics moving
+    x, readout = reader.input.astype(np.int64), reader.readout
+    y = int(readout.bias[0] + x @ readout.weights[:, 0].astype(np.int64))
+    assert abs(y - (-400 * 256)) <= 64 + x.size * 256
+
+
+def test_a_side_moves_the_value_the_other_way_and_waits_for_acting():
+    rng = np.random.default_rng(4)
+    reader = two_inputs()
+    reader.step(heard([8] * 8, 0))
+    assert reader.side(1) == 0
+    teach(reader, random_codes, linear, 200, rng)
+    reader.taught()
+    codes = [9] * 8
+    before = [reader.step(heard(codes, t)).acting.value for t in range(300, 310)][-1]
+    reader.side(1)
+    after = reader.step(heard(codes, 310)).acting.value
+    assert after < before
+    with pytest.raises(N3Error):
+        reader.side(2)
+
+
+def test_without_a_side_step_a_side_is_refused():
+    reader = two_inputs(Act(-1000, 1000, 0, 0, 0))
+    with pytest.raises(N3Error):
+        reader.side(-1)
+
+
+def test_nothing_heard_moves_it_to_the_safe_value_within_the_slew():
+    rng = np.random.default_rng(5)
+    reader = two_inputs(Act(-1000, 1000, -200, 50, 100))
+    teach(reader, random_codes, lambda f: 500, 100, rng)
+    reader.taught()
+    values = [reader.step(heard([8] * 8, 100 + t)).acting.value for t in range(30)]
+    assert values[-1] == 500 and all(abs(b - a) <= 50 for a, b in zip(values, values[1:]))
+    silent = [reader.step([]).acting for _ in range(70)]             # kept messages expire after 2 x 20 ticks
+    gone = next(k for k, s in enumerate(silent) if not s.usable)
+    assert all(s.value == 500 for s in silent[:gone])
+    assert [s.value for s in silent[gone:gone + 3]] == [450, 400, 350] and silent[-1].value == -200
+
+
+def test_the_gate_opens_when_every_input_moves_and_not_when_one_does():
+    rng = np.random.default_rng(6)
+
+    def around(level):
+        return lambda t, rng: np.clip(level + rng.integers(-2, 3, 2 * PER), 0, 15)
+
+    for moved, opens in ((lambda c: c + 4, True), (lambda c: np.r_[c[:PER] + 4, c[PER:]], False)):
+        reader = two_inputs(shift=4)
+        teach(reader, around(6), lambda f: 0, 300, rng)
+        reader.taught()
+        opened = []
+        for t in range(300, 400):
+            codes = np.clip(moved(around(6)(t, rng)), 0, 15)
+            opened.append(reader.step(heard(codes, t)).acting.gate_open)
+        assert any(opened[40:]) == opens
+
+
+def test_a_mute_is_taken_up_by_a_refit_on_what_is_heard_keeping_what_was_learnt_at_once():
+    rng = np.random.default_rng(7)
+    reader = two_inputs()
+    teach(reader, random_codes, linear, 300, rng)
+    reader.taught()
+    reader.step(heard(random_codes(0, rng), 300))
+    reader.target(900)
+    learnt = reader.readout.weights[:PER, 0] - reader.acting.weights_fit[:PER]
+    reader.mute(SENDERS[1])
+    weights = reader.readout.weights[:, 0]
+    assert not weights[PER:].any() and reader.acting.weights_fit[PER:].tolist() == [0] * PER
+    assert np.array_equal(weights[:PER] - reader.acting.weights_fit[:PER], learnt)
+
+
+def test_a_reference_day_closes_the_gate_and_takes_the_reference_again():
+    rng = np.random.default_rng(8)
+    reader = two_inputs()
+    teach(reader, random_codes, lambda f: 0, 100, rng)
+    reader.taught()
+    before = reader.acting.reference_mean.copy()
+    with pytest.raises(N3Error):
+        reader.reference(0)
+    reader.reference(20)
+    for t in range(20):
+        assert not reader.step(heard([12] * 8, 200 + t)).acting.gate_open
+    assert not reader.acting.reference_day
+    assert reader.acting.reference_mean.tolist() == [features([12])[0] * 256] * 8 != before.tolist()
+
+
+def test_a_reader_that_acts_refuses_a_press_a_reset_and_a_forget():
+    reader = two_inputs()
+    reader.step(heard([8] * 8, 0))
+    for call in (lambda: reader.correct(0), lambda: reader.wrong(), lambda: reader.reset(3)):
+        with pytest.raises(N3Error):
+            call()
+    with pytest.raises(N3Error):
+        from n3.runtime import lib
+        from n3._native import _check
+        _check(lib.n3_reader_forget(reader._reader, reader._state), "n3_reader_forget")
+
+
+# --- an output that acts on the device loop (arithmetic.md, 16h and 16l) -------------------------------------------
+
+from pathlib import Path   # noqa: E402
+
+import n3.plugins   # noqa: E402,F401  (the fronts device_v1's nodes run)
+from n3.bundle import read_bundle as _read   # noqa: E402
+from n3.runtime import DeviceLoop   # noqa: E402
+
+DEVICE_V1 = Path(__file__).resolve().parents[2] / "spec" / "vectors" / "device_v1" / "device.n3b"
+WHEEL = Act(-500, 500, 0, 60, 30)
+
+
+def acting_device(feedback=(("button-1", 0, None, "press"), ("hand", 1, None, "target"), ("line", 1, None, "side"))):
+    """device_v1 with its second output (reading-light) driven by a reader that acts on the same four nodes."""
+    device = read_device_bundle(DEVICE_V1.read_bytes())
+    old = _read(next(p for p in device.parts if p.kind == "reader" and p.index == 1).bundle)
+    features = old.receiver.weights.shape[0]
+    reader = ReaderParts(Receiver(old.receiver.senders, np.zeros((features, 1), np.int8), np.zeros(1, np.int32)),
+                         old.resolver, Learning.acts(4, 128), WHEEL)
+    parts = tuple(replace(p, bundle=reader_to_bundle(reader)) if p.kind == "reader" and p.index == 1 else p
+                  for p in device.parts)
+    return write_device_bundle(replace(device, parts=parts, outputs=("night-light", "wheel"), feedback=feedback))
+
+
+def wired_loop(bundle=None, kept=None, light=lambda t: 100 + 60 * np.sin(t / 7)):
+    loop, clock, acted = DeviceLoop(bundle or acting_device(), kept=kept), [0], []
+    for name in loop.bundle.inputs:
+        loop.input(name, lambda: int(light(clock[0])))
+    loop.output("wheel", acted.append)
+    loop.output("night-light", lambda decision: None)
+    return loop, clock, acted
+
+
+def run(loop, clock, ticks, each=lambda loop, t: None):
+    out = []
+    for _ in range(ticks):
+        each(loop, clock[0])
+        out.append(loop.tick())
+        clock[0] += 1
+    return out
+
+
+def test_a_device_bundle_with_an_output_that_acts_opens_and_acts_every_tick():
+    loop, clock, acted = wired_loop()
+    ticks = run(loop, clock, 5)
+    assert acted == [0] * 5 and all(t.acting["wheel"].phase == 0 for t in ticks)
+
+
+def test_targets_teach_and_taught_starts_acting_through_the_loop():
+    loop, clock, acted = wired_loop()
+    hand = loop.feedback("hand")
+    wish = lambda t: int(np.clip(4 * (60 * np.sin(t / 7)), -500, 500))   # noqa: E731
+    teaching = run(loop, clock, 120, lambda loop, t: loop.target(hand, wish(t - 1)) if t else None)
+    assert sum("hand" in t.targets for t in teaching) > 100
+    loop.taught("wheel")
+    after = run(loop, clock, 60)
+    assert after[0].taught == ("wheel",) and after[-1].acting["wheel"].phase == 1
+    error = np.mean([abs(t.acting["wheel"].value - wish(clock[0] - 60 + k)) for k, t in enumerate(after)])
+    assert error < 100 and len(acted) == 180
+
+
+def test_a_side_moves_the_value_and_a_reference_day_begins():
+    loop, clock, _ = wired_loop()
+    hand, line = loop.feedback("hand"), loop.feedback("line")
+    run(loop, clock, 100, lambda loop, t: loop.target(hand, 50))
+    loop.taught("wheel")
+    before = run(loop, clock, 20)[-1].acting["wheel"].value
+    loop.side(line, 1)
+    after = run(loop, clock, 1)[0]
+    assert "line" in after.sides
+    loop.reference("wheel")
+    assert run(loop, clock, 1)[0].referenced == ("wheel",)
+    assert before != after.acting["wheel"].value or before == WHEEL.low
+
+
+def test_sources_refuse_the_calls_of_another_kind_and_outputs_that_decide_refuse_taught():
+    loop, _, _ = wired_loop()
+    hand, button = loop.feedback("hand"), loop.feedback("button-1")
+    for call in (lambda: loop.press(hand), lambda: loop.reset(hand, 3), lambda: loop.forget(hand),
+                 lambda: loop.target(button, 1), lambda: loop.side(hand, 1), lambda: loop.target(hand, 501),
+                 lambda: loop.side(loop.feedback("line"), 0), lambda: loop.taught("night-light")):
+        with pytest.raises(N3Error):
+            call()
+    with pytest.raises(KeyError):
+        loop.taught("tail")
+
+
+def test_what_an_acting_output_learnt_comes_back_after_a_restart_and_its_rows_stay_kept():
+    loop, clock, _ = wired_loop()
+    hand = loop.feedback("hand")
+    run(loop, clock, 100, lambda loop, t: loop.target(hand, (t % 40) * 10))
+    loop.taught("wheel")
+    run(loop, clock, 10)
+    saved, kept = loop.save(), loop.kept()
+    again, clock2, _ = wired_loop(kept=kept)
+    assert 7 in again.resumed                          # the reader that acts took its rows back
+    again.restore(saved)
+    tick = run(again, clock2, 1)[0]
+    assert tick.acting["wheel"].phase == 1             # taught, across the restart
+    damaged = bytearray(saved)
+    damaged[-8:] = (2 ** 31 - 1).to_bytes(4, "little") * 2   # a reference deviation beyond what 16l gives
+    with pytest.raises(N3Error):
+        again.restore(bytes(damaged))
+
+
+def test_a_device_with_an_output_that_acts_needs_kept_bytes_for_its_rows():
+    from n3.runtime import C, ffi, lib, offered
+    bundle = acting_device()
+    device = ffi.new("n3_device_t *")
+    status = lib.n3_device_open_sized(device, ffi.sizeof("n3_device_t"), bundle, len(bundle), offered(), ffi.NULL,
+                                      ffi.sizeof("n3_device_kept_t"))
+    assert status == C.N3_ERR_ARGUMENT
+
+
+# --- an output that acts in the deployment file (deployment.md) -----------------------------------------------------
+
+from n3.deployment import NotStated, parse   # noqa: E402
+
+ROBOT = """
+project = "robot"
+format = 0
+
+[board]
+target = "esp32s3"
+tick_ms = 100
+
+[[inputs]]
+name = "camera"
+kind = "light"
+range = [0, 255]
+
+[[outputs]]
+name = "steer"
+acts = true
+range = [-1000, 1000]
+safe = 0
+slew_per_s = 2000
+rebase_s = 50
+step = 0.5
+
+[[feedback]]
+output = "steer"
+from = "hand"
+kind = "target"
+
+[[feedback]]
+output = "steer"
+from = "line"
+kind = "side"
+side_step = 100
+
+[[devices]]
+name = "body"
+inputs = ["camera"]
+outputs = ["steer"]
+kept_bytes = 131072
+"""
+
+
+def test_an_output_that_acts_and_its_sources_load():
+    d = parse(ROBOT)
+    steer = d.output("steer")
+    assert (steer.acts, steer.range, steer.safe, steer.slew_per_s, steer.classes) == (True, (-1000, 1000), 0, 2000,
+                                                                                       None)
+    hand, line = d.feedback
+    assert (hand.kind, line.kind, line.side_step) == ("target", "side", 100)
+
+
+@pytest.mark.parametrize("change, message", [
+    (("safe = 0\n", ""), "safe"),
+    (("range = [-1000, 1000]\n", ""), "range"),
+    (("range = [-1000, 1000]", "range = [-40000, 1000]"), "range"),
+    (("safe = 0", "safe = 2000"), "safe"),
+    (("rebase_s = 50", "rebase_s = 0"), "rebase_s"),
+    (("acts = true", 'acts = true\nclasses = ["left", "right"]'), "classes"),
+    (("acts = true", "acts = true\nconfirm_step = 0.1"), "confirm_step"),
+    (("acts = true", 'acts = "yes"'), "acts"),
+    (('kind = "target"', 'kind = "press"'), "press"),
+    (('kind = "target"', 'kind = "pull"'), "kind"),
+    (("side_step = 100\n", ""), "side_step"),
+    (('kind = "target"', 'kind = "target"\nper_day = 3'), "per_day"),
+    (('kind = "target"', 'kind = "side"\nside_step = 50'), "side"),
+    (("kept_bytes = 131072", "kept_bytes = 0"), "kept"),
+])
+def test_what_an_output_that_acts_states_wrongly_is_refused(change, message):
+    with pytest.raises(ValueError, match=message):
+        parse(ROBOT.replace(*change))
+
+
+def test_a_target_or_a_side_for_an_output_that_decides_is_refused():
+    deciding = ROBOT.replace("acts = true\nrange = [-1000, 1000]\nsafe = 0\nslew_per_s = 2000\n",
+                             'classes = ["left", "right"]\n')
+    with pytest.raises(ValueError, match="target"):
+        parse(deciding)
+
+
+def test_the_build_makes_a_reader_that_acts_from_what_the_project_states():
+    from n3 import build
+    from tests.test_reader import light_node
+    d, node = parse(ROBOT), light_node()
+    parts = build.reader_parts(d, "steer", [node], 7, step=0)
+    assert parts.learning == Learning.acts(9, 128)                    # 50 s of 0.1 s ticks: 2^9; a step of 0.5
+    assert parts.act == Act(-1000, 1000, 0, 200, 100)                  # 2000 a second, 200 a 0.1 s tick
+    assert parts.receiver.weights.shape == (node.calibration.mean.size, 1) and not parts.receiver.weights.any()
+    small = parse(ROBOT.replace("kept_bytes = 131072", "kept_bytes = 100"))
+    with pytest.raises(ValueError, match="rows"):
+        build.reader_parts(small, "steer", [node], 7, step=0)
+    unstated = parse(ROBOT.replace("step = 0.5\n", ""))
+    with pytest.raises(NotStated, match="step"):
+        build.reader_parts(unstated, "steer", [node], 7, step=0)

@@ -58,12 +58,16 @@ class Input(Stated):
 @dataclass(frozen=True)
 class Output(Stated):
     name: str
-    classes: tuple
+    classes: tuple = None           # an output that decides; None for one that acts
     rebase_s: float = None
     step: float = None
     confirm_step: float = 0         # decision 64; 0: a press on a right decision changes nothing
     reader: str = None              # a reader type, module:Class; None: n³'s standard reader
     reader_args: dict = None
+    acts: bool = False              # decision 65: its action changes what its own nodes sense next
+    range: tuple = None             # an output that acts: [low, high], whole numbers within ±VALUE_MAX
+    safe: int = None
+    slew_per_s: float = None        # None: no limit
 
     @property
     def _prefix(self):
@@ -76,6 +80,8 @@ class Feedback(Stated):
     source: str
     per_day: float = None
     class_: str = None              # the class a press names; None: a press says "wrong"
+    kind: str = "press"             # press, target or side (bundle.md, 17)
+    side_step: float = None         # a side: how far it moves the output, in the output's unit
 
     @property
     def _prefix(self):
@@ -189,6 +195,13 @@ def _check_boundary(d):
     for fb in d.feedback:
         if fb.output not in outputs:
             raise ValueError(f"feedback from {fb.source!r} corrects output {fb.output!r}, which is not stated")
+        if outputs[fb.output].acts != (fb.kind != "press"):
+            raise ValueError(f"feedback from {fb.source!r} gives a {fb.kind} to {fb.output}: a press corrects an output "
+                             "that decides, a target or a side one that acts")
+        if fb.kind == "side" and sum(f.kind == "side" and f.output == fb.output for f in d.feedback) > 1:
+            raise ValueError(f"{fb.output} has more than one side source")
+        if fb.kind != "press":
+            continue
         classes = outputs[fb.output].classes
         if fb.class_ is not None and fb.class_ not in classes:
             raise ValueError(f"feedback from {fb.source!r} names class {fb.class_!r}, not one of {fb.output}'s "
@@ -209,6 +222,11 @@ def _check_boundary(d):
         unplaced = sorted(names - set(placed))
         if unplaced:
             raise ValueError(f"{what} {unplaced[0]!r} is on no device")
+    for device in d.devices:
+        acting = [o for o in device.outputs if outputs[o].acts]
+        if acting and device.kept_bytes == 0:
+            raise ValueError(f"{acting[0]} acts on {device.name}, which keeps no bytes for its rows (kept_bytes is 0; "
+                             "decision 65)")
 
 
 def _unique(names, what):
@@ -231,16 +249,38 @@ def _input(table):
                  stuck_after_s=_positive(table, "stuck_after_s", where), recording=recording)
 
 
+VALUE_MAX = 32767                   # an acting output's values (bundle.md, 18)
+
+
 def _output(table):
     name = _text(table, "name", "outputs.")
     where = f"outputs.{name}."
     step = _share(table, "step", where, zero=False)
     confirm_step = _share(table, "confirm_step", where, zero=True)
     reader = None if table.get("reader") is None else _type_reference(table, "reader", where)
-    return Output(name=name, classes=_texts(table, "classes", where, at_least=2, at_most=255, required=True),
-                  rebase_s=_number(table, "rebase_s", where, zero=True), step=step,
+    acts = table.get("acts", False)
+    if not isinstance(acts, bool):
+        raise ValueError(f"{where}acts must be true or false, not {acts!r}")
+    common = dict(name=name, rebase_s=_number(table, "rebase_s", where, zero=True), step=step,
                   confirm_step=0 if confirm_step is None else confirm_step, reader=reader,
                   reader_args=_arguments(table, "reader_args", where))
+    if not acts:
+        for key in ("range", "safe", "slew_per_s"):
+            if key in table:
+                raise ValueError(f"{where}{key} is for an output that acts (acts = true)")
+        return Output(classes=_texts(table, "classes", where, at_least=2, at_most=255, required=True), **common)
+    for key in ("classes", "confirm_step"):
+        if key in table:
+            raise ValueError(f"{where}{key} is for an output that decides; this one acts")
+    low_high = _range(table, "range", where, required=True)
+    if not -VALUE_MAX <= low_high[0] < low_high[1] <= VALUE_MAX:
+        raise ValueError(f"{where}range must lie within ±{VALUE_MAX}, low below high, not {list(low_high)}")
+    safe = table.get("safe")
+    if isinstance(safe, bool) or not isinstance(safe, int) or not low_high[0] <= safe <= low_high[1]:
+        raise ValueError(f"{where}safe must be stated, a whole number within range {list(low_high)}, not {safe!r}")
+    if not common["rebase_s"]:
+        raise ValueError(f"{where}rebase_s must be stated above 0 for an output that acts: its gate's window")
+    return Output(acts=True, range=low_high, safe=safe, slew_per_s=_positive(table, "slew_per_s", where), **common)
 
 
 def _node(table):
@@ -265,12 +305,27 @@ def _arguments(table, key, where):
     return dict(args)
 
 
+FEEDBACK_KINDS = ("press", "target", "side")
+
+
 def _feedback(table):
     source = _text(table, "from", "feedback.")
     where = f"feedback.{source}."
     named = None if table.get("class") is None else _text(table, "class", where)
+    kind = table.get("kind", "press")
+    if kind not in FEEDBACK_KINDS:
+        raise ValueError(f"{where}kind must be one of {list(FEEDBACK_KINDS)}, not {kind!r}")
+    side_step = _positive(table, "side_step", where)
+    if kind == "side" and side_step is None:
+        raise ValueError(f"{where}side_step must be stated for a side: how far it moves the output")
+    if kind != "side" and side_step is not None:
+        raise ValueError(f"{where}side_step is for a side source")
+    if kind != "press":
+        for key in ("class", "per_day"):
+            if key in table:
+                raise ValueError(f"{where}{key} is for a press; a {kind} names no class")
     return Feedback(output=_text(table, "output", where), source=source,
-                    per_day=_positive(table, "per_day", where), class_=named)
+                    per_day=_positive(table, "per_day", where), class_=named, kind=kind, side_step=side_step)
 
 
 def _health(table):

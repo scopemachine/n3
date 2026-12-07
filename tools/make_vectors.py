@@ -41,7 +41,8 @@ import data
 from n3.alarm import AlarmParams
 from n3.bundle import write_bundle
 from n3.calibration import publish, table_of
-from n3.conformance import (NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG,
+from n3.conformance import (NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_TARGET, OP_SIDE,
+                            OP_TAUGHT, OP_REFERENCE, run_acting,
                             DAMAGED, FLAGGED, MUTED, NAMED, UNMUTED_TONIGHT, heard_messages, liveness_events, run_device, run_health,
                             run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
@@ -51,7 +52,7 @@ from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, export_node
 from n3 import ops
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
 from n3.policy import ResolverPolicy
-from n3.reader import Learning
+from n3.reader import Act, Learning
 from n3.parts import ReaderParts, reader_to_bundle as reader_bundle
 from n3.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbeat
 from n3.node import assemble_node, build_node, node_codes, node_messages
@@ -483,6 +484,91 @@ def natural_set():
     assert 0 < presses and taken_up and back and right[-third:].mean() >= 0.8
 
 
+# --- a reader that acts (arithmetic.md, 16l) ------------------------------------------------------------------------
+
+ACT_ID, ACT_SHIFT, ACT_STEP, ACT_TICKS, ACT_TEACH = 26, 6, 128, 640, 200       # 640 ticks: the board's partition
+ACT_DIM, ACT_MUTE, ACT_UNMUTE, ACT_REFERENCE, ACT_DAY = (330, 430), 460, 540, 580, 40
+ACT = Act(-1000, 1000, 0, 120, 40)
+
+
+def act_set():
+    """Two light nodes (senders 4 and 5, the leaky-bank light node, each its own light) and a reader that acts on
+    their difference, as a robot steers by two cameras round a track: each light repeats a lap of 2^ACT_SHIFT ticks
+    (the gate's window, as the lab's is a lap) with fresh noise. A person drives for ACT_TEACH ticks (a target every tick), the
+    device is taught, then acts: a correction (a target) now and then where it is far off, a side where it is off;
+    both lights dimmed by half over ACT_DIM while the wish is the undimmed scene's (the gate's case); the second node
+    muted and unmuted; a reference day at ACT_REFERENCE."""
+    rng = np.random.default_rng(16)
+    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
+    experience = light(EXPERIENCE, rng)
+    node = build_node(bank, segments, experience)
+    nodes = [assemble_node(node, experience, sender, SENDER_NODE, alarm=NODE_ALARM) for sender in (NODE_ID, SECOND_NODE)]
+    lap = 1 << ACT_SHIFT
+    scenes = [np.resize(light(lap, rng)[:, 0, 0].astype(float), ACT_TICKS) + 3 * rng.standard_normal(ACT_TICKS)
+              for _ in nodes]
+    wish = np.clip(np.rint(4 * (scenes[0] - scenes[1])), ACT.low, ACT.high).astype(int)
+    dim = np.where((np.arange(ACT_TICKS) >= ACT_DIM[0]) & (np.arange(ACT_TICKS) < ACT_DIM[1]), 0.5, 1.0)
+    seen = [np.clip(np.rint(s * dim), 0, 255).astype(np.uint8).reshape(-1, 1, 1) for s in scenes]
+    tables = tuple(SenderTable(n.policy.sender_id, g, *table_of(n.calibration)) for g, n in enumerate(nodes))
+    units = sum(len(t.gain) for t in tables)
+    parts = ReaderParts(Receiver(tables, np.zeros((units, 1), np.int8), np.zeros(1, np.int32)),
+                        ResolverPolicy(ACT_ID, TASK, 20, 20), Learning.acts(ACT_SHIFT, ACT_STEP), ACT)
+    reader = RUNTIME.reader(reader_bundle(parts))
+    device = RUNTIME.Device(NODE_DEVICE, nodes=[RUNTIME.node(to_bundle(n)) for n in nodes], readers=[reader])
+    ops, values, messages, beats, acted = np.zeros(ACT_TICKS, np.uint8), np.zeros(ACT_TICKS, np.int32), [], [b""], []
+    for t in range(ACT_TICKS):
+        last = acted[-1] if acted else ACT.safe
+        if t and t < ACT_TEACH:
+            ops[t], values[t] = OP_TARGET, wish[t - 1]
+        elif t == ACT_TEACH:
+            ops[t] = OP_TAUGHT
+        elif t in (ACT_MUTE, ACT_UNMUTE):
+            ops[t] = OP_MUTE if t == ACT_MUTE else OP_UNMUTE
+        elif t == ACT_REFERENCE:
+            ops[t], values[t] = OP_REFERENCE, ACT_DAY
+        elif t > ACT_TEACH and abs(last - wish[t - 1]) > 200 and rng.random() < 0.15:
+            ops[t], values[t] = OP_TARGET, wish[t - 1]
+        elif t > ACT_TEACH and abs(last - wish[t - 1]) > 80 and rng.random() < 0.3:
+            ops[t], values[t] = OP_SIDE, 1 if last > wish[t - 1] else -1
+        {OP_TARGET: reader.target, OP_SIDE: reader.side, OP_TAUGHT: lambda v: reader.taught(),
+         OP_REFERENCE: reader.reference, OP_MUTE: lambda v: reader.mute(SECOND_NODE),
+         OP_UNMUTE: lambda v: reader.unmute(SECOND_NODE)}.get(int(ops[t]), lambda v: None)(int(values[t]))
+        tick = device.step({NODE_ID: seen[0][t], SECOND_NODE: seen[1][t]})
+        messages.append([tick.nodes[NODE_ID].out, tick.nodes[SECOND_NODE].out])
+        beats.append(tick.heartbeat)
+        acted.append(tick.readers[ACT_ID].acting.value)
+    heard = np.stack([slots([m[0] for m in messages]), slots([m[1] for m in messages]), slots(beats[:-1])], 1)
+    bundles, given = {"resolver.n3b": reader_bundle(parts)}, {"ops": ops, "values": values, "heard": heard}
+    settings = {"mute": SECOND_NODE, "device": READER_DEVICE}
+    write_vectors(OUT / "act_v1", "acting", given, settings, bundles, provenance(
+        data="procedural (tools/make_vectors.py, light)",
+        reader=f"acts (arithmetic.md 16l) on two nodes, the gate's shift {ACT_SHIFT}, a target's step {ACT_STEP}, "
+               f"range {ACT.low} to {ACT.high}, safe {ACT.safe}, slew {ACT.slew}, side step {ACT.side_step}; taught "
+               f"(op 8) at {ACT_TEACH} after a target (op 6) every tick, then targets where off by 200 and sides "
+               f"(op 7) where off by 80; both lights at half over {list(ACT_DIM)}; the second node muted (op 1) at "
+               f"{ACT_MUTE} and unmuted (op 3) at {ACT_UNMUTE}; a reference day (op 9) of {ACT_DAY} ticks at "
+               f"{ACT_REFERENCE}",
+        node="two graphs of the leaky-bank light node (node_state_v1's bank; senders 4 and 5, each its own light) on "
+             "the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before "
+             "in slot 2"))
+    replay = run_acting(bundles, given, settings, RUNTIME)
+    value = np.frombuffer(replay["acting"].tobytes(), "<i4,u1,u1,u1,u1")
+    values_run, phase, gate = value["f0"], value["f1"], value["f2"]
+    assert values_run.tolist() == acted
+    error = np.abs(values_run - wish)
+    calm = slice(ACT_TEACH + 1, ACT_DIM[0])
+    baseline = np.abs(wish[calm] - wish[:ACT_TEACH].mean()).mean()
+    group1 = replay["readout"][:, units // 2:units]
+    print(f"act_v1: bundle {len(bundles['resolver.n3b']):,} B; {int((ops == OP_TARGET).sum())} targets, "
+          f"{int((ops == OP_SIDE).sum())} sides; calm error {error[calm].mean():.0f} (a constant's {baseline:.0f}); dim "
+          f"{error[ACT_DIM[0]:ACT_DIM[1]].mean():.0f}, the gate open on {gate[ACT_DIM[0]:ACT_DIM[1]].mean():.0%} of dim "
+          f"ticks and {gate[calm].mean():.0%} of calm; the muted node's weights 0: "
+          f"{not group1[ACT_MUTE].any()}, back: {group1[ACT_UNMUTE].any()}", flush=True)
+    assert phase[ACT_TEACH - 1] == 0 and phase[ACT_TEACH] == 1 and error[calm].mean() < baseline
+    assert gate[ACT_DIM[0]:ACT_DIM[1]].any() and not gate[calm].any()
+    assert not group1[ACT_MUTE].any() and group1[ACT_UNMUTE].any()
+
+
 # --- health on the device (arithmetic.md, 16g) ----------------------------------------------------------------------
 
 HEALTH_DAY, HEALTH_COMMISSIONING = 600, 2
@@ -658,6 +744,7 @@ if __name__ == "__main__":
     node_state_set()
     reader_set()
     natural_set()
+    act_set()
     health_set()
     device_time_set(*device_set())
     device_label_set()

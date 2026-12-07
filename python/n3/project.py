@@ -203,6 +203,8 @@ def _reader(deployment, folder, output, nodes, sender_id):
     heard = _heard(reader.hears(context), nodes, where)
     if not any(fb.output == output.name for fb in deployment.feedback):
         raise NotStated(f"feedback for {output.name}", "its reader's learning")
+    if output.acts:     # the standard reader that acts (decision 65): a reader type chooses only what it hears
+        return build.reader_parts(deployment, output.name, [p.parts for p in heard], sender_id, step=0)
     readout = reader.readout(context)
     return build.reader_parts(deployment, output.name, [p.parts for p in heard], sender_id, step=0,
                               learning=_learning(reader.learning(context), tick, where),
@@ -224,7 +226,7 @@ def build_project(path, recordings=None, day_ticks=None):
             health = build.health_settings(deployment, [(p.sender_id, p.input) for p in nodes], day_ticks=day)
         outputs = tuple(p.name for p in readers)
         feedback = tuple((fb.source, outputs.index(fb.output),
-                          None if fb.class_ is None else deployment.output(fb.output).classes.index(fb.class_))
+                          None if fb.class_ is None else deployment.output(fb.output).classes.index(fb.class_), fb.kind)
                          for fb in deployment.feedback if fb.output in outputs)
         devices.append(DeviceBuild(device.name, ids[device.name], nodes, readers, health,
                                    round(derive.tick_s(deployment) * 1_000_000), day, tuple(device.inputs), outputs,

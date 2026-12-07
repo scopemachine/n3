@@ -81,6 +81,7 @@ extern "C" {
 #define N3_TAG_LEARNING 14
 #define N3_TAG_SAMPLER 15
 #define N3_TAG_DEVICE 16
+#define N3_TAG_ACT 17
 #define N3_TAG_PART 32 /* PART k of a device bundle is N3_TAG_PART + k (bundle.md, 17) */
 
 /* --- bundle --------------------------------------------------------------------------------------------- */
@@ -519,8 +520,16 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 #endif
 #define N3_LEARN_CORRECTIONS 0 /* LEARNING's kind (bundle.md, 15): a step on each mistake (arithmetic.md, 16e) */
 #define N3_LEARN_NATURAL 1     /* a refit from kept statistics (16f) */
+#define N3_LEARN_ACTS 2        /* an output that acts (16l) */
 #define N3_NATURAL_D (N3_MAX_READER_FEATURES + 1)                /* a row: the bias input, then the features */
 #define N3_NATURAL_PAIRS (N3_NATURAL_D * (N3_NATURAL_D + 1) / 2) /* a symmetric matrix, by its upper triangle */
+
+/* What a reader that acts gives (ACT, bundle.md 18): a value within [low, high], the safe value, the most it moves a
+ * tick (0: no limit) and how far a side moves it (0: no side source), in the output's unit. */
+typedef struct {
+    int32_t low, high, safe;
+    uint32_t slew, side_step;
+} n3_act_spec_t;
 
 /* A reader as its bundle describes it (RECEIVER with classes, RESOLVER, and LEARNING when it learns): constant. */
 typedef struct {
@@ -530,6 +539,7 @@ typedef struct {
     uint8_t kind;                 /* N3_LEARN_CORRECTIONS or N3_LEARN_NATURAL */
     uint16_t step;                /* in 1/256 of the error a correction removes; 0 for natural */
     uint16_t confirm;             /* in 1/256 of the error a confirmation removes (decision 64); 0 for natural */
+    n3_act_spec_t act;            /* a reader that acts (N3_LEARN_ACTS): its ACT section */
 } n3_reader_t;
 
 /* A reader's memory between ticks (about 4 KB, plus 254 bytes per sender it listens to). */
@@ -629,6 +639,74 @@ int n3_natural_night(const n3_reader_t *reader, n3_reader_state_t *state, const 
 int n3_natural_reset(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
                     n3_natural_work_t *work, uint32_t day);
 void n3_reader_card(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t card[N3_CARD_BYTES]);
+
+/* --- a reader that acts (arithmetic.md, 16l) --------------------------------------------------------------------- */
+
+#define N3_PHASE_TEACHING 0
+#define N3_PHASE_ACTING 1
+
+/* Its rows, kept across nights and restarts (the device's kept bytes): over [X_BIAS, input] and a target, the count,
+ * the sum, the gram (by its upper triangle) and the products with the target. */
+typedef struct {
+    uint32_t mark;
+    uint16_t d, reserved;
+    uint32_t count;
+    int64_t sum[N3_NATURAL_D], cross[N3_NATURAL_D];
+    int64_t gram[N3_NATURAL_PAIRS];
+} n3_rows_t;
+
+/* What 16l keeps between ticks beside the reader's state: the phase, the readout's bias and its last refit, the gate's
+ * running statistics and reference, a reference's sums, the side's trace, the last tick's value and target. The
+ * readout's weights are the reader state's. */
+typedef struct {
+    uint32_t mark;
+    uint8_t phase, reference_set, reference_day, usable, gate_open, has_target;
+    uint8_t group_input[N3_MAX_GROUPS]; /* the input each group of the reader hears, for the gate */
+    int32_t value, target;
+    int64_t bias, bias_fit;
+    int32_t weights_fit[N3_MAX_READER_FEATURES];
+    int32_t mean[N3_MAX_READER_FEATURES];
+    int64_t square[N3_MAX_READER_FEATURES];
+    uint32_t running;
+    int32_t reference_mean[N3_MAX_READER_FEATURES], reference_deviation[N3_MAX_READER_FEATURES];
+    int64_t sum_f[N3_MAX_READER_FEATURES], sum_ff[N3_MAX_READER_FEATURES];
+    uint32_t reference_ticks, reference_left;
+    int32_t trace[N3_MAX_READER_FEATURES];
+} n3_acting_t;
+
+/* What one acting tick did (16l, "In the report"). */
+typedef struct {
+    int32_t value;
+    uint8_t phase, gate_open, usable;
+} n3_acting_report_t;
+
+/* Teaching, at the safe value, with no rows; `group_input` gives each group's input (NULL: each group its own). Nothing
+ * when an argument is NULL or the reader does not act. */
+void n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, const uint8_t *group_input);
+void n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows);
+/* Whether kept rows can be this reader's (16l, "Across restarts"): N3_OK, N3_ERR_STATE, or N3_ERR_MISSING for a reader
+ * that does not act. */
+int n3_rows_check(const n3_reader_t *reader, const n3_rows_t *rows);
+/* The tick's value, after n3_reader_step on the same state (16l): its input, the gate, the value, the trace. */
+int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting,
+                   n3_acting_report_t *report);
+/* A target for the last tick's input: kept as a row and, while acting, taken at once. 1 when it was kept, 0 when the
+ * last tick heard nothing usable; N3_ERR_ARGUMENT for a value outside the range. */
+int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, n3_rows_t *rows,
+                     int32_t target);
+/* A side (+1: it erred high, -1: low): 1 when it moved the readout, 0 while teaching; N3_ERR_MISSING without a side
+ * step. */
+int n3_acting_side(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, int side);
+/* Ends the teaching: the refit, the gate's reference, acting. N3_ERR_STATE while acting, with no rows, or when the refit
+ * is refused, and then nothing changes. */
+int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
+                     n3_natural_work_t *work);
+/* A reference day: the gate's reference taken again over the next `day` ticks (a copy on another unit).
+ * N3_ERR_STATE while teaching. */
+int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting, uint32_t day);
+/* A take-up (a mute or an unmute): the refit on what is heard, keeping what was learnt at once. 1 when refitted. */
+int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
+                    n3_natural_work_t *work);
 
 /* --- health on the device: the nightly score, the report and the mute (arithmetic.md, 16g) ---------------------- */
 
@@ -734,6 +812,9 @@ uint8_t n3_sample(const n3_sampler_t *sampler, int32_t reading);
 #ifndef N3_DEVICE_MAX_NATURAL
 #define N3_DEVICE_MAX_NATURAL 2 /* natural readers whose statistics n3_device_kept_t holds */
 #endif
+#ifndef N3_DEVICE_MAX_ACTING
+#define N3_DEVICE_MAX_ACTING 1 /* readers that act whose rows n3_device_kept_t holds (arithmetic.md, 16l) */
+#endif
 #ifndef N3_DEVICE_SCRATCH
 #define N3_DEVICE_SCRATCH 4096 /* the largest scratch a node of the device may need */
 #endif
@@ -744,11 +825,12 @@ uint8_t n3_sample(const n3_sampler_t *sampler, int32_t reading);
 #define N3_DEVICE_SLOTS (N3_DEVICE_MAX_NODES + N3_DEVICE_MAX_READERS + 1) /* what a tick sends: nodes, readers, beat */
 
 typedef int32_t (*n3_read_t)(void *context);              /* an input's reading */
-typedef void (*n3_act_t)(void *context, uint8_t decision); /* an output's new decision */
+typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decision, or an acting output's value */
 
 #define N3_DEVICE_FINGERPRINT 4
 #define N3_DEVICE_SAVE_HEAD (8 + N3_DEVICE_FINGERPRINT)
-#define N3_DEVICE_SAVE_READER (4 * (N3_MAX_READER_WEIGHTS + N3_MAX_CLASSES + 2 * N3_MAX_READER_FEATURES) + 4)
+/* a reader's block, or one that acts (16l: 4 + 16 x features + 16 bytes), whichever is larger, at most */
+#define N3_DEVICE_SAVE_READER (4 * (N3_MAX_READER_WEIGHTS + N3_MAX_CLASSES + 4 * N3_MAX_READER_FEATURES) + 24)
 /* The most n3_device_save writes (arithmetic.md, 16i). */
 #define N3_DEVICE_SAVE_MAX (N3_DEVICE_SAVE_HEAD + N3_DEVICE_MAX_READERS * N3_DEVICE_SAVE_READER)
 #define N3_DEVICE_DAYS_HEAD (16 + N3_DEVICE_FINGERPRINT)
@@ -764,7 +846,8 @@ typedef struct {
     uint32_t mark, size;
     uint8_t fingerprint[N3_DEVICE_FINGERPRINT], reserved[4];
     n3_natural_t natural[N3_DEVICE_MAX_NATURAL];
-    n3_natural_work_t work; /* scratch: not kept */
+    n3_rows_t rows[N3_DEVICE_MAX_ACTING]; /* each reader that acts (16l) */
+    n3_natural_work_t work;                /* scratch: not kept */
 } n3_device_kept_t;
 #define N3_DEVICE_KEPT_BYTES offsetof(n3_device_kept_t, work)
 
@@ -782,8 +865,11 @@ typedef struct {
     n3_reader_t readers[N3_DEVICE_MAX_READERS];
     n3_reader_state_t reader_states[N3_DEVICE_MAX_READERS];
     uint8_t reader_part[N3_DEVICE_MAX_READERS], reader_kept[N3_DEVICE_MAX_READERS]; /* 255: not natural */
+    uint8_t reader_acting[N3_DEVICE_MAX_READERS];                                    /* 255: does not act */
+    n3_acting_t acting[N3_DEVICE_MAX_ACTING];
     uint8_t output_reader[N3_DEVICE_MAX_NAMES], feedback_output[N3_DEVICE_MAX_NAMES], shown[N3_DEVICE_MAX_NAMES];
     uint8_t feedback_class[N3_DEVICE_MAX_NAMES]; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
+    uint8_t feedback_kind[N3_DEVICE_MAX_NAMES];  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
     n3_read_t read[N3_DEVICE_MAX_NAMES];
     void *read_context[N3_DEVICE_MAX_NAMES];
     n3_act_t act[N3_DEVICE_MAX_NAMES];
@@ -791,6 +877,11 @@ typedef struct {
     volatile uint8_t pressed[N3_DEVICE_MAX_NAMES];
     volatile uint32_t reset_day[N3_DEVICE_MAX_NAMES]; /* a pending reset's day weight, 0 for none */
     volatile uint8_t forget[N3_DEVICE_MAX_NAMES];     /* a pending forget */
+    volatile int32_t target[N3_DEVICE_MAX_NAMES];     /* a target source's last target, while has_target */
+    volatile uint8_t has_target[N3_DEVICE_MAX_NAMES];
+    volatile int8_t side[N3_DEVICE_MAX_NAMES];        /* a side source's last side, 0 for none */
+    volatile uint8_t taught[N3_DEVICE_MAX_NAMES];     /* per output: a pending taught */
+    volatile uint8_t referenced[N3_DEVICE_MAX_NAMES]; /* per output: a pending reference day */
     uint8_t fingerprint[N3_DEVICE_FINGERPRINT];       /* the bundle's, for what is saved (16i) */
     n3_rhythm_t rhythm;
     n3_health_t health;
@@ -810,6 +901,9 @@ typedef struct {
     uint8_t night;     /* 1 when a night ran before the tick; `health` holds its report on a device with health */
     uint8_t n_nodes, n_readers, n_frames;
     uint8_t decisions[N3_DEVICE_MAX_NAMES]; /* per output, its reader's decision this tick (N3_NO_DECISION: none) */
+    uint16_t targets, sides;                /* a bit per feedback source whose target (kept as a row) or side was taken */
+    uint16_t taught, referenced;            /* a bit per output whose taught or reference day was taken */
+    n3_acting_report_t acting[N3_DEVICE_MAX_NAMES]; /* per output that acts, its tick (16l); zero for the others */
     n3_report_t nodes[N3_DEVICE_MAX_NODES];             /* in ascending sender id */
     n3_reader_report_t readers[N3_DEVICE_MAX_READERS]; /* in ascending sender id */
     int node_status[N3_DEVICE_MAX_NODES], reader_status[N3_DEVICE_MAX_READERS]; /* a refused tick's error, else 0 */
@@ -833,8 +927,22 @@ int n3_device_open_sized(n3_device_t *device, size_t device_bytes, const uint8_t
 /* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have. */
 int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context);
 int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context);
-/* A feedback source's handle (>= 0) for n3_device_press. */
+/* A feedback source's handle (>= 0) for n3_device_press, _target or _side. */
 int n3_device_feedback(n3_device_t *device, const char *name);
+#define N3_FEEDBACK_PRESS 0 /* a feedback source's kind (bundle.md, 17) */
+#define N3_FEEDBACK_TARGET 1
+#define N3_FEEDBACK_SIDE 2
+/* A target source's target: "the value should be this now" (arithmetic.md, 16h and 16l); the last one given before a
+ * tick counts. N3_ERR_ARGUMENT for a source of another kind or a value outside its output's range. */
+int n3_device_target(n3_device_t *device, int feedback, int32_t value);
+/* A side source's side: +1 its output erred high, -1 low; the last before a tick counts. */
+int n3_device_side(n3_device_t *device, int feedback, int side);
+/* Ends an acting output's teaching at the next tick (16l, taught). N3_ERR_MISSING for a name it does not have,
+ * N3_ERR_ARGUMENT for an output that does not act. */
+int n3_device_taught(n3_device_t *device, const char *output);
+/* A reference day for an acting output at the next tick: its gate's reference taken again over the device's next day
+ * (a copy of a taught device on another unit, 16i and 16l). */
+int n3_device_reference(n3_device_t *device, const char *output);
 /* A press of a source: a correction of its output's last decision, naming the class the bundle gives the source, or
  * "wrong" (arithmetic.md, 16h). One byte written, so any task may call it; taken at the next tick. */
 int n3_device_press(n3_device_t *device, int feedback);

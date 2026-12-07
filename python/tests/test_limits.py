@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEVICE = (ROOT / "spec" / "vectors" / "device_v1" / "device.n3b").read_bytes()
 HOST = limits.Limits(nodes=C.N3_DEVICE_MAX_NODES, readers=C.N3_DEVICE_MAX_READERS, natural=C.N3_DEVICE_MAX_NATURAL,
                      scratch=C.N3_DEVICE_SCRATCH, health=C.N3_MAX_HEALTH_NODES, commissioning=C.N3_MAX_COMMISSIONING,
-                     names=C.N3_DEVICE_MAX_NAMES)
+                     names=C.N3_DEVICE_MAX_NAMES, acting=C.N3_DEVICE_MAX_ACTING)
 
 
 def test_a_devices_limits_are_what_its_bundle_holds():
@@ -32,7 +32,7 @@ def test_the_header_defines_every_limit_once_and_at_least_one():
     defines = dict(re.findall(r"^#define (N3_\w+) (\d+)", text, re.MULTILINE))
     assert defines == {"N3_DEVICE_MAX_NODES": "3", "N3_DEVICE_MAX_READERS": "2", "N3_DEVICE_MAX_NATURAL": "1",
                        "N3_DEVICE_SCRATCH": "512", "N3_MAX_HEALTH_NODES": "1", "N3_MAX_COMMISSIONING": "1",
-                       "N3_DEVICE_MAX_NAMES": "4"}
+                       "N3_DEVICE_MAX_NAMES": "4", "N3_DEVICE_MAX_ACTING": "1"}
     assert "room" in text and re.search(r"^#ifndef N3_LIMITS_ROOM_H", text, re.MULTILINE)
 
 

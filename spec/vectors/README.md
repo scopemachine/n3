@@ -180,6 +180,32 @@ outputs and the readout).
 | `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |
 | `readout.bin` | int32 | 600 × 34 | After the tick: the weights (features × classes, row by row), then the biases |
 
+## act_v1
+
+A reader that acts (`arithmetic.md`, 16l; decision 65), as a robot steers by two cameras round a track: two light
+sensors, each read by a leaky-bank node on device 40 (senders 4 and 5, node_state_v1's bank, each its own light), and
+a reader that acts on both (sender 26, task 1; one group per node, each its own input), range -1000 to 1000, safe 0,
+slew 120 a tick, side step 40, the gate's window 2^6 ticks, a target's step 128. Each light repeats a lap of 64 ticks
+(the gate's window, as the lab's is a lap) with fresh noise; the wish is four times the first light less the second.
+A person drives for 200 ticks (a target every tick, op 6), the device is taught at 200 (op 8), then acts: a target
+where it is more than 200 off (at a chance of 0.15 a tick), a side (op 7) where it is more than 80 off (0.3). Both
+lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second node is muted at
+460 and unmuted at 540 (the reader takes each up at once: the muted group's weights come out 0); a reference day of
+40 ticks starts at 580 (op 9). 213 targets and 53 sides; after teaching the mean error is 85 against a constant's 122;
+the gate is open on 87 % of dim ticks and on no calm tick. The readout after every tick is part of the set.
+
+Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `acting`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `ops.bin` | uint8 | 640 | Before the tick: 0 nothing, 1 mute sender 5, 3 unmute it (each taken up: `n3_acting_refit`), 6 a target (`n3_acting_target`), 7 a side (`n3_acting_side`), 8 taught (`n3_acting_taught`), 9 a reference day (`n3_acting_reference`) |
+| `values.bin` | int32 | 640 | The op's value: the target, the side (+1 or -1) or the reference day's ticks; 0 otherwise |
+| `heard.bin` | uint8 | 640 × 3 × 140 | Message slots: the two nodes' ports messages of the tick, the device's heartbeat of the tick before |
+| `out.bin` | uint8 | 640 × 140 | As in reader_v1 |
+| `report.bin` | uint8 | 640 × 20 | As in resolver_v1 (the decision is 0 while a message qualifies, 255 otherwise) |
+| `acting.bin` | uint8 | 640 × 8 | After the tick (`n3_acting_tick`): the value (int32), the phase (0 teaching, 1 acting), the gate open, the tick usable, a zero byte |
+| `readout.bin` | int64 | 640 × 17 | After the tick: the weights (one per feature), then the bias |
+
 ## health_v1
 
 Health on the device (`arithmetic.md`, 16g): the demo's device, two light sensors (inputs 0 and 1), each read by a

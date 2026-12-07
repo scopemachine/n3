@@ -900,9 +900,10 @@ e = −side × σ × V
 W[j] = sat(W[j] + rdiv(τ[j] × e, S));  B = sat(B + rdiv(X_BIAS² × e, S))
 ```
 
-**Taught** (a device call, the owner's choice: decision 65) ends the teaching: refused while acting or with no rows
-(n = 0). It refits (below), sets W° and B° to the readout, takes the reference from the sums of the teaching's usable
-ticks (k of them; with none, the reference is not set and the gate stays closed), and starts acting:
+**Taught** (a device call, the owner's choice: decision 65) ends the teaching: refused while acting, with no rows
+(n = 0) or when the refit is refused, and then nothing changes. It refits (below), sets W° and B° to the readout,
+takes the reference from the sums of the teaching's usable ticks (k of them; with none, the reference is not set and
+the gate stays closed), and starts acting:
 
 ```
 M[j] = rdiv(Σ f × 256, k);  S[j] = isqrt(max(rdiv(Σ f² × 2^16, k) − M[j]², 0))

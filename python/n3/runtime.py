@@ -19,7 +19,7 @@ import numpy as np
 from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bytes, _check, _ids, ffi,
                         include_flags, layout_expression, layout_probes, layout_value, lib, offer,
                         offered)
-from n3.bundle import read_device_bundle
+from n3.bundle import read_bundle, read_device_bundle
 
 globals().update(DEFINES)
 _NODE_REPORT, _READER_REPORT = struct.Struct("<BBBxIII16s"), struct.Struct("<BBBB16s")
@@ -199,9 +199,18 @@ class ReaderReport:
     sent: int
     card: bytes
     out: bytes
+    acting: "ActingReport" = None   # a reader that acts: its tick's value (arithmetic.md, 16l)
 
     def pack(self):
         return _READER_REPORT.pack(self.decision, self.role, self.used, self.sent, self.card)
+
+
+@dataclass(frozen=True)
+class ActingReport:
+    value: int
+    phase: int                      # 0 teaching, 1 acting
+    gate_open: bool
+    usable: bool
 
 
 @dataclass(frozen=True)
@@ -220,10 +229,16 @@ class Reader:
         receiver = self._reader.receiver
         self.senders = [receiver.senders[k].id for k in range(receiver.n_senders)]
         self.learns_naturally = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_NATURAL
-        self._natural = self._work = None
+        self.acts = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_ACTS
+        self._natural = self._work = self._acting = self._rows = None
         if self.learns_naturally:
             self._natural, self._work = ffi.new("n3_natural_t *"), ffi.new("n3_natural_work_t *")
             lib.n3_natural_start(self._reader, self._natural)
+        if self.acts:
+            self._acting, self._rows = ffi.new("n3_acting_t *"), ffi.new("n3_rows_t *")
+            self._work = ffi.new("n3_natural_work_t *")
+            lib.n3_acting_start(self._reader, self._acting, ffi.NULL)
+            lib.n3_rows_start(self._reader, self._rows)
         self._out = ffi.new("uint8_t[]", C.N3_DECISION_BYTES)
 
     @classmethod
@@ -246,6 +261,8 @@ class Reader:
         receiver = self._reader.receiver
         n = receiver.n_features * receiver.n_classes
         weights = np.frombuffer(ffi.buffer(self._state.weights, 4 * n), np.int32).reshape(receiver.n_features, -1)
+        if self.acts:
+            return Readout(weights.copy(), np.array([self._acting.bias], np.int64))
         bias = np.frombuffer(ffi.buffer(self._state.bias, 4 * receiver.n_classes), np.int32)
         return Readout(weights.copy(), bias.copy())
 
@@ -256,14 +273,62 @@ class Reader:
         now = (now or Now(self._state.counters.ticks)).c()
         _check(lib.n3_reader_step(self._reader, self._state, now, messages.pointers, messages.lengths, messages.count,
                                     self._out, len(self._out), written, report), "n3_reader_step")
+        acting = None
+        if self.acts:
+            tick = ffi.new("n3_acting_report_t *")
+            _check(lib.n3_acting_tick(self._reader, self._state, self._acting, tick), "n3_acting_tick")
+            acting = ActingReport(tick.value, tick.phase, bool(tick.gate_open), bool(tick.usable))
         return ReaderReport(report.decision, report.role, report.used, report.sent,
-                              _bytes(report.card, C.N3_CARD_BYTES), _bytes(self._out, written[0]))
+                              _bytes(report.card, C.N3_CARD_BYTES), _bytes(self._out, written[0]), acting)
 
     def mute(self, sender_id):
         _check(lib.n3_reader_mute(self._reader, self._state, sender_id), "n3_reader_mute")
+        self._take_up()
 
     def unmute(self, sender_id):
         _check(lib.n3_reader_unmute(self._reader, self._state, sender_id), "n3_reader_unmute")
+        self._take_up()
+
+    def _take_up(self):
+        """A reader that acts takes a change of what it hears up at once (arithmetic.md, 16l)."""
+        if self.acts:
+            _check(lib.n3_acting_refit(self._reader, self._state, self._acting, self._rows, self._work),
+                   "n3_acting_refit")
+
+    # --- a reader that acts (arithmetic.md, 16l) ---
+
+    def target(self, value):
+        """A target for the last tick's input: 1 when kept as a row (and, acting, taken at once), 0 when not."""
+        return _check(lib.n3_acting_target(self._reader, self._state, self._acting or ffi.NULL,
+                                           self._rows or ffi.NULL, int(value)), "n3_acting_target")
+
+    def side(self, side):
+        """+1: the output erred high; -1: low."""
+        return _check(lib.n3_acting_side(self._reader, self._state, self._acting or ffi.NULL, int(side)),
+                      "n3_acting_side")
+
+    def taught(self):
+        return _check(lib.n3_acting_taught(self._reader, self._state, self._acting or ffi.NULL,
+                                           self._rows or ffi.NULL, self._work or ffi.NULL), "n3_acting_taught")
+
+    def reference(self, day):
+        return _check(lib.n3_acting_reference(self._reader, self._acting or ffi.NULL, int(day)),
+                      "n3_acting_reference")
+
+    @property
+    def acting(self):
+        """What 16l keeps beside the readout: the phase, the gate and its reference, the trace, the rows' count."""
+        if not self.acts:
+            return None
+        a, n = self._acting, self._reader.receiver.n_features
+
+        def ints(field, size):
+            return np.frombuffer(ffi.buffer(field, size * n), {4: np.int32, 8: np.int64}[size]).copy()
+        return SimpleNamespace(phase=a.phase, value=a.value, gate_open=bool(a.gate_open),
+                               reference_set=bool(a.reference_set), reference_day=bool(a.reference_day),
+                               reference_mean=ints(a.reference_mean, 4), reference_deviation=ints(a.reference_deviation, 4),
+                               mean=ints(a.mean, 4), square=ints(a.square, 8), trace=ints(a.trace, 4),
+                               weights_fit=ints(a.weights_fit, 4), bias_fit=a.bias_fit, rows=self._rows.count)
 
     def correct(self, right):
         if self.learns_naturally:
@@ -378,6 +443,11 @@ class LoopTick:
     nodes: dict
     readers: dict
     heartbeat: bytes
+    targets: tuple = ()     # the target sources whose target was kept as a row (arithmetic.md, 16l)
+    sides: tuple = ()       # the side sources whose side moved the readout
+    taught: tuple = ()      # the outputs whose teaching ended before the tick
+    referenced: tuple = ()  # the outputs whose reference day began
+    acting: dict = None     # per output that acts, by name: its tick (ActingReport)
 
 
 class Device:
@@ -643,7 +713,7 @@ class DeviceLoop:
         self._inputs.add(name)
 
     def output(self, name, act):
-        callback = ffi.callback("void(void *, uint8_t)", lambda context, decision: act(decision))
+        callback = ffi.callback("void(void *, int32_t)", lambda context, value: act(value))
         self._callbacks.append(callback)
         self._wired(lib.n3_device_output(self._device, name.encode(), callback, ffi.NULL), "output", name)
 
@@ -661,6 +731,22 @@ class DeviceLoop:
     def forget(self, feedback):
         """A forget (arithmetic.md, 16h): its reader goes back to its bundle's readout at the next tick."""
         _check(lib.n3_device_forget(self._device, feedback), "n3_device_forget")
+
+    def target(self, feedback, value):
+        """A target source's target (arithmetic.md, 16h and 16l): "the value should be this now", at the next tick."""
+        _check(lib.n3_device_target(self._device, feedback, int(value)), "n3_device_target")
+
+    def side(self, feedback, side):
+        """A side source's side: +1 its output erred high, -1 low, at the next tick."""
+        _check(lib.n3_device_side(self._device, feedback, int(side)), "n3_device_side")
+
+    def taught(self, output):
+        """Ends an acting output's teaching at the next tick (16l)."""
+        self._wired(lib.n3_device_taught(self._device, output.encode()), "taught", output)
+
+    def reference(self, output):
+        """A reference day for an acting output from the next tick: a copy on another unit (16i, 16l)."""
+        self._wired(lib.n3_device_reference(self._device, output.encode()), "reference", output)
 
     def _saved(self, name):
         save, written = getattr(lib, name), ffi.new("size_t *")
@@ -709,6 +795,12 @@ class DeviceLoop:
         night = None
         if r.night:
             night = Night(_health_night(r.health, self.bundle.inputs) if self.bundle.commissioning_nights else None)
+        feedback, outputs = [name for name, *_ in self.bundle.feedback], self.bundle.outputs
+        acts = {o for p in self.bundle.parts if p.kind == "reader" and read_bundle(p.bundle).act is not None
+                for o in (self.bundle.outputs[p.index],)}
+        acting = {name: ActingReport(r.acting[k].value, r.acting[k].phase, bool(r.acting[k].gate_open),
+                                     bool(r.acting[k].usable))
+                  for k, name in enumerate(outputs) if name in acts}
         return LoopTick(presses=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.presses >> k & 1),
                         learnt=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.learnt >> k & 1),
                         resets=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.resets >> k & 1),
@@ -716,7 +808,12 @@ class DeviceLoop:
                         night=night, decisions=tuple(r.decisions[k] for k in range(len(self.bundle.outputs))),
                         frames=tuple(_bytes(r.frames[k], r.frame_len[k]) for k in range(r.n_frames)),
                         nodes=nodes, readers=readers,
-                        heartbeat=_bytes(r.heartbeat, r.heartbeat_len) if r.heartbeat_len else b"")
+                        heartbeat=_bytes(r.heartbeat, r.heartbeat_len) if r.heartbeat_len else b"",
+                        targets=tuple(n for k, n in enumerate(feedback) if r.targets >> k & 1),
+                        sides=tuple(n for k, n in enumerate(feedback) if r.sides >> k & 1),
+                        taught=tuple(n for k, n in enumerate(outputs) if r.taught >> k & 1),
+                        referenced=tuple(n for k, n in enumerate(outputs) if r.referenced >> k & 1),
+                        acting=acting)
 
 
 # --- a plug-in's front, and the vertical slice --------------------------------------------------------------------

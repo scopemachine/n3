@@ -26,13 +26,14 @@ class Limits:
     health: int           # nodes health scores: every node, or none without health
     commissioning: int    # nights of commissioning, 0 without health
     names: int            # the most of the inputs, outputs and feedback sources
+    acting: int = 0       # readers that act, whose rows the device keeps (arithmetic.md, 16l)
 
     def defines(self):
         """Each limit as n3.h names it; at least 1, since C has no empty arrays."""
         return {"N3_DEVICE_MAX_NODES": self.nodes, "N3_DEVICE_MAX_READERS": self.readers,
                 "N3_DEVICE_MAX_NATURAL": self.natural, "N3_DEVICE_SCRATCH": self.scratch,
                 "N3_MAX_HEALTH_NODES": self.health, "N3_MAX_COMMISSIONING": self.commissioning,
-                "N3_DEVICE_MAX_NAMES": self.names}
+                "N3_DEVICE_MAX_NAMES": self.names, "N3_DEVICE_MAX_ACTING": self.acting}
 
     def header(self, device):
         guard = "N3_LIMITS_" + "".join(c if c.isalnum() else "_" for c in device.upper()) + "_H"
@@ -51,7 +52,8 @@ def of(bundle):
                   natural=sum(device.reader_kept[k] != _NOT_NATURAL for k in range(readers)),
                   scratch=max([device.nodes[k].scratch_bytes for k in range(nodes)] or [0]),
                   health=nodes if device.commissioning else 0, commissioning=device.commissioning,
-                  names=max(device.n_inputs, device.n_outputs, device.n_feedback))
+                  names=max(device.n_inputs, device.n_outputs, device.n_feedback),
+                  acting=sum(device.reader_acting[k] != _NOT_NATURAL for k in range(readers)))
 
 
 _PROBE = """#include <stdio.h>

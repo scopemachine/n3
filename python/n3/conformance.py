@@ -33,6 +33,8 @@ SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wrap
 SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
 FRAGMENT_SLOT = 250                            # slice: a calibration fragment's slot
 OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT = 0, 1, 2, 3, 4, 5
+OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE = 6, 7, 8, 9      # a reader that acts (arithmetic.md, 16l)
+_ACTING = struct.Struct("<iBBBx")              # acting: the value, the phase, the gate open, the tick usable
 NO_SENDER = 255
 _EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender index or NO_SENDER, card period or 0
 
@@ -147,6 +149,32 @@ def run_reader(bundles, given, settings, runtime=RUNTIME):
     return outputs | ({"readout": np.stack(readout)} if natural else {})
 
 
+def run_acting(bundles, given, settings, runtime=RUNTIME):
+    """One reader that acts on a device of its own (arithmetic.md, 16l). ops: (events,) before the tick: OP_MUTE or
+    OP_UNMUTE of the sender in `mute`, OP_TARGET (a target, `values`), OP_SIDE (a side, `values`: +1 or -1),
+    OP_TAUGHT, OP_REFERENCE (a reference day of `values` ticks); heard as for a reader. Outputs: the transmission
+    slot and the packed report as run_reader's, the acting report (value int32, phase, gate open, usable) and the
+    readout after each tick (the weights, then the bias, int64)."""
+    reader = runtime.reader(bundles["resolver.n3b"])
+    device = runtime.Device(settings["device"], readers=[reader])
+    sender = next(iter(device.readers))
+    calls = {OP_MUTE: lambda v: reader.mute(settings["mute"]), OP_UNMUTE: lambda v: reader.unmute(settings["mute"]),
+             OP_TARGET: reader.target, OP_SIDE: reader.side, OP_TAUGHT: lambda v: reader.taught(),
+             OP_REFERENCE: reader.reference}
+    out, report, acting, readout = [], [], [], []
+    for op, value, arrived in zip(given["ops"], given["values"], given["heard"]):
+        if op in calls:
+            calls[op](int(value))
+        tick = device.step({}, heard_messages(arrived))
+        r = tick.readers[sender]
+        out.append(only_frame(tick))
+        report.append(np.frombuffer(r.pack(), np.uint8))
+        a = r.acting
+        acting.append(np.frombuffer(_ACTING.pack(a.value, a.phase, a.gate_open, a.usable), np.uint8))
+        readout.append(np.concatenate([reader.readout.weights.ravel(), reader.readout.bias]).astype(np.int64))
+    return {"out": slots(out), "report": np.stack(report), "acting": np.stack(acting), "readout": np.stack(readout)}
+
+
 # --- liveness --------------------------------------------------------------------------------------------------
 
 def liveness_events(events):
@@ -257,6 +285,8 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
          "node": (run_node, {"inputs": "u1", "ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
          "resolver": (run_reader, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
          "natural": (run_reader, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1", "readout": "<i4"}),
+         "acting": (run_acting, {"ops": "u1", "values": "<i4", "heard": "u1"},
+                    {"out": "u1", "report": "u1", "acting": "u1", "readout": "<i8"}),
          "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"}),
          "health": (run_health, {"ops": "u1", "codes": "<i2"}, {"report": "<i4"}),
          "device": (run_device, {"readings": "<i4", "presses": "u1"},

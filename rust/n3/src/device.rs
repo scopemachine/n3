@@ -9,6 +9,7 @@ use crate::{Bundle, Error, Plugins, Result};
 const NAMES: usize = N3_DEVICE_MAX_NAMES as usize;
 const NAME_BYTES: usize = N3_DEVICE_NAME_BYTES as usize;
 const NO_DECISION: u8 = N3_NO_DECISION as u8;
+const NOT_ACTED: i32 = i32::MIN; /* no action this tick: an output that decides kept its decision */
 
 /// What a device's loop runs in: the device, a tick's report and the readings and actions it is wired to. Its size
 /// follows the limits n³ was compiled with (deployment.md, "A device's limits"). The caller owns it, a static on a
@@ -17,7 +18,7 @@ pub struct DeviceRoom {
     device: n3_device_t,
     report: n3_device_report_t,
     readings: [i32; NAMES],
-    acted: [u8; NAMES],
+    acted: [i32; NAMES],
 }
 
 impl DeviceRoom {
@@ -66,7 +67,7 @@ pub struct Feedback(usize);
 #[derive(Clone, Copy, Debug)]
 pub struct Tick {
     decisions: [u8; NAMES],
-    acted: [u8; NAMES],
+    acted: [i32; NAMES],
     presses: u16,
     learnt: u16,
     night: bool,
@@ -78,9 +79,15 @@ impl Tick {
         decided(self.decisions[output.0])
     }
 
-    /// The new decision the output acted on this tick, None when it kept the one it had.
+    /// The new decision the output acted on this tick, None when it kept the one it had (or when it acts: `value`).
     pub fn acted(&self, output: Output) -> Option<u8> {
-        decided(self.acted[output.0])
+        u8::try_from(self.acted[output.0]).ok().and_then(decided)
+    }
+
+    /// What the output acted on this tick: a new decision, or an acting output's value (arithmetic.md, 16l); None when
+    /// it kept its decision.
+    pub fn value(&self, output: Output) -> Option<i32> {
+        (self.acted[output.0] != NOT_ACTED).then_some(self.acted[output.0])
     }
 
     /// A press of the source was taken before the tick.
@@ -228,7 +235,7 @@ impl<'a, 'r> Device<'a, 'r> {
         let room = self.room.as_ptr();
         // SAFETY: the room's fields, apart; the C runtime acts through the contexts the room's own fields gave.
         unsafe {
-            (*room).acted = [NO_DECISION; NAMES];
+            (*room).acted = [NOT_ACTED; NAMES];
             Error::check(n3_device_tick(addr_of_mut!((*room).device), addr_of_mut!((*room).report)))?;
             let report = &*addr_of!((*room).report);
             Ok(Tick {
@@ -263,7 +270,7 @@ unsafe extern "C" fn read_reading(context: *mut c_void) -> i32 {
     unsafe { *context.cast::<i32>() }
 }
 
-unsafe extern "C" fn act_decision(context: *mut c_void, decision: u8) {
+unsafe extern "C" fn act_decision(context: *mut c_void, value: i32) {
     // SAFETY: wired by Device::output to one of its room's actions.
-    unsafe { *context.cast::<u8>() = decision };
+    unsafe { *context.cast::<i32>() = value };
 }

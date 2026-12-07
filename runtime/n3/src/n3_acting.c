@@ -1,0 +1,513 @@
+/* A reader that acts (spec/arithmetic.md, section 16l): teaching, then a value every tick from its readout, rebased only
+ * behind the gate; targets taken at once and kept as rows, sides along a trace; refits at taught and at a take-up. */
+#include <string.h>
+
+#include "n3_internal.h"
+
+#define ACTING_MARK 0x6E33AC75u
+#define ROWS_MARK 0x6E33A0B5u
+#define V 256                       /* the readout's fraction */
+#define W_MAX (1LL << 24)
+#define B_MAX (1LL << 40)
+#define X_BIAS 64
+#define X_LIMIT 511
+#define RIDGE 1049                  /* P_A: 0.001 x 64^2 x 2^8 */
+#define N_ROWS (1u << 24)           /* N_A */
+#define BAR 154                     /* 0.6 of the reference's deviation, in 1/256 */
+#define S_MIN (4 * 256)
+#define TRACE 230
+#define STEP_FULL 256
+#define ONE_Q (1LL << 20)
+#define L_LIMIT (1LL << 28)
+#define SOLVE_LIMIT (1LL << 34)
+#define VALUE_ROW (511LL * 32768)   /* a row's entry times a target is below it */
+#define S_ROW 511LL
+
+static int64_t clamp64(int64_t v, int64_t lo, int64_t hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+static uint64_t isqrt64(uint64_t value)
+{
+    uint64_t root = 0, bit = (uint64_t)1 << 62;
+    while (bit > value) {
+        bit >>= 2;
+    }
+    while (bit != 0) {
+        if (value >= root + bit) {
+            value -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return root;
+}
+
+static int acts(const n3_reader_t *reader)
+{
+    return reader->learns && reader->kind == N3_LEARN_ACTS;
+}
+
+/* Arguments, the reader's kind, the states' marks: the checks every entry point makes, in this order. */
+static int checked(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_acting_t *acting)
+{
+    const int status = n3_reader_usable(reader, state);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (acting == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!acts(reader)) {
+        return N3_ERR_MISSING;
+    }
+    return acting->mark == ACTING_MARK ? N3_OK : N3_ERR_STATE;
+}
+
+static int rows_ours(const n3_reader_t *reader, const n3_rows_t *rows)
+{
+    return rows->mark == ROWS_MARK && rows->d == reader->receiver.n_features + 1u;
+}
+
+void n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, const uint8_t *group_input)
+{
+    uint8_t g;
+    if (reader == NULL || acting == NULL || !acts(reader)) {
+        return;
+    }
+    memset(acting, 0, sizeof *acting);
+    acting->mark = ACTING_MARK;
+    acting->phase = N3_PHASE_TEACHING;
+    acting->value = reader->act.safe;
+    for (g = 0; g < N3_MAX_GROUPS; g++) {
+        acting->group_input[g] = group_input != NULL && g < reader->receiver.n_groups ? group_input[g] : g;
+    }
+}
+
+void n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows)
+{
+    if (reader == NULL || rows == NULL || !acts(reader)) {
+        return;
+    }
+    memset(rows, 0, sizeof *rows);
+    rows->mark = ROWS_MARK;
+    rows->d = (uint16_t)(reader->receiver.n_features + 1u);
+}
+
+int n3_rows_check(const n3_reader_t *reader, const n3_rows_t *rows)
+{
+    const int64_t n = rows == NULL ? 0 : rows->count;
+    uint16_t i, l;
+    if (reader == NULL || rows == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!acts(reader)) {
+        return N3_ERR_MISSING;
+    }
+    if (!rows_ours(reader, rows) || rows->d > N3_NATURAL_D || rows->count > N_ROWS) {
+        return N3_ERR_STATE;
+    }
+    for (i = 0; i < rows->d; i++) {
+        if (rows->sum[i] > S_ROW * n || rows->sum[i] < -S_ROW * n || rows->cross[i] > VALUE_ROW * n ||
+            rows->cross[i] < -VALUE_ROW * n) {
+            return N3_ERR_STATE;
+        }
+        for (l = i; l < rows->d; l++) {
+            const int64_t g = rows->gram[n3_pair(i, l, rows->d)];
+            if (g > S_ROW * S_ROW * n || g < (i == l ? 0 : -S_ROW * S_ROW * n)) {
+                return N3_ERR_STATE;
+            }
+        }
+    }
+    return N3_OK;
+}
+
+/* --- the tick ---------------------------------------------------------------------------------------------------- */
+
+static void take_reference(const n3_reader_t *reader, n3_acting_t *acting)
+{
+    const int64_t k = acting->reference_ticks;
+    uint16_t j;
+    if (k > 0) {
+        for (j = 0; j < reader->receiver.n_features; j++) {
+            const int64_t mean = n3_rdiv(acting->sum_f[j] * 256, k);
+            const int64_t variance = n3_rdiv(acting->sum_ff[j] * 65536, k) - mean * mean;
+            acting->reference_mean[j] = (int32_t)mean;
+            acting->reference_deviation[j] = (int32_t)isqrt64((uint64_t)(variance > 0 ? variance : 0));
+        }
+        acting->reference_set = 1;
+    }
+    memset(acting->sum_f, 0, sizeof acting->sum_f);
+    memset(acting->sum_ff, 0, sizeof acting->sum_ff);
+    acting->reference_ticks = 0;
+}
+
+/* Every input heard has its features moved from the reference by more than BAR on average (16l, "The gate"). */
+static uint8_t gate(const n3_reader_t *reader, const n3_acting_t *acting)
+{
+    const n3_receiver_t *r = &reader->receiver;
+    uint8_t g, h, any = 0;
+    for (g = 0; g < r->n_groups; g++) {
+        int64_t moved = 0, features = 0;
+        int first = 1;
+        for (h = 0; h < g; h++) {
+            first &= acting->group_input[h] != acting->group_input[g];
+        }
+        if (!first) {
+            continue; /* this input was counted with its first group */
+        }
+        for (h = g; h < r->n_groups; h++) {
+            uint16_t u;
+            if (acting->group_input[h] != acting->group_input[g]) {
+                continue;
+            }
+            for (u = 0; u < r->group_units[h]; u++) {
+                const uint16_t j = (uint16_t)(r->group_start[h] + u);
+                const int64_t away = acting->mean[j] - acting->reference_mean[j];
+                const int64_t s = acting->reference_deviation[j] > S_MIN ? acting->reference_deviation[j] : S_MIN;
+                moved += (away < 0 ? -away : away) * 256 / s;
+                features++;
+            }
+        }
+        if (features == 0) {
+            continue;
+        }
+        if (moved <= (int64_t)BAR * features) {
+            return 0;
+        }
+        any = 1;
+    }
+    return any;
+}
+
+static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting)
+{
+    const uint8_t r = reader->rebase_shift;
+    const uint32_t every = r > 3 ? (uint32_t)1 << (r - 3) : 1;
+    uint16_t j;
+    for (j = 0; j < reader->receiver.n_features; j++) {
+        const int32_t big = state->features[j] * 256;
+        int64_t away;
+        if (acting->running == 0) {
+            acting->mean[j] = big;
+            acting->square[j] = 0;
+        }
+        acting->mean[j] += (big - acting->mean[j]) >> r;
+        away = (int64_t)big - acting->mean[j];
+        acting->square[j] += (away * away - acting->square[j]) >> r;
+    }
+    if (acting->running < UINT32_MAX) {
+        acting->running++;
+    }
+    if (!acting->reference_set || acting->reference_day) {
+        acting->gate_open = 0;
+    } else if (acting->running >= ((uint32_t)1 << r) && acting->running % every == 0) {
+        acting->gate_open = gate(reader, acting);
+    }
+    for (j = 0; j < reader->receiver.n_features; j++) {
+        int64_t x = state->features[j];
+        if (acting->gate_open) {
+            const int64_t sd = (int64_t)isqrt64((uint64_t)acting->square[j]);
+            const int64_t big = (int64_t)state->features[j] * 256;
+            x = n3_rdiv(acting->reference_mean[j] +
+                            (big - acting->mean[j]) * acting->reference_deviation[j] / (sd > S_MIN ? sd : S_MIN),
+                        256);
+        }
+        state->input[j] = (int16_t)clamp64(x, -X_LIMIT, X_LIMIT);
+    }
+}
+
+static int64_t readout(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_acting_t *acting)
+{
+    int64_t y = acting->bias;
+    uint16_t j;
+    for (j = 0; j < reader->receiver.n_features; j++) {
+        y += (int64_t)state->weights[j] * state->input[j];
+    }
+    return y;
+}
+
+int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting,
+                   n3_acting_report_t *report)
+{
+    const n3_act_spec_t *a;
+    const int status = checked(reader, state, acting);
+    int64_t asked;
+    uint16_t j;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (report == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    a = &reader->act;
+    acting->usable = state->decision != N3_NO_DECISION;
+    if (acting->usable) {
+        input(reader, state, acting);
+        if ((acting->phase == N3_PHASE_TEACHING || acting->reference_day) && acting->reference_ticks < N_ROWS) {
+            for (j = 0; j < reader->receiver.n_features; j++) {
+                acting->sum_f[j] += state->features[j];
+                acting->sum_ff[j] += (int64_t)state->features[j] * state->features[j];
+            }
+            acting->reference_ticks++;
+        }
+    }
+    if (acting->reference_day && --acting->reference_left == 0) {
+        acting->reference_day = 0;
+        if (acting->reference_ticks > 0) {
+            take_reference(reader, acting);
+        }
+    }
+    if (acting->phase == N3_PHASE_TEACHING) {
+        asked = acting->has_target ? acting->target : a->safe;
+    } else if (acting->usable) {
+        asked = clamp64(n3_rdiv(readout(reader, state, acting), V), a->low, a->high);
+    } else {
+        asked = a->safe;
+    }
+    if (a->slew > 0) {
+        asked = clamp64(asked, (int64_t)acting->value - a->slew, (int64_t)acting->value + a->slew);
+    }
+    acting->value = (int32_t)asked;
+    if (acting->phase == N3_PHASE_ACTING && acting->usable) {
+        for (j = 0; j < reader->receiver.n_features; j++) {
+            acting->trace[j] = (int32_t)(n3_rdiv((int64_t)acting->trace[j] * TRACE, 256) + state->input[j]);
+        }
+    }
+    report->value = acting->value;
+    report->phase = acting->phase;
+    report->gate_open = acting->gate_open;
+    report->usable = acting->usable;
+    return N3_OK;
+}
+
+/* --- feedback ------------------------------------------------------------------------------------------------------ */
+
+static int64_t row_entry(const n3_reader_state_t *state, uint16_t i)
+{
+    return i == 0 ? X_BIAS : state->input[i - 1u];
+}
+
+int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, n3_rows_t *rows,
+                     int32_t target)
+{
+    const int status = checked(reader, state, acting);
+    const uint16_t features = reader != NULL ? reader->receiver.n_features : 0;
+    int64_t sum = (int64_t)X_BIAS * X_BIAS, den, error;
+    uint16_t i, l;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (rows == NULL || target < reader->act.low || target > reader->act.high) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!rows_ours(reader, rows)) {
+        return N3_ERR_STATE;
+    }
+    acting->target = target;
+    acting->has_target = 1;
+    if (!acting->usable) {
+        return 0;
+    }
+    if (rows->count < N_ROWS) {
+        rows->count++;
+        for (i = 0; i < rows->d; i++) {
+            const int64_t ui = row_entry(state, i);
+            rows->sum[i] += ui;
+            rows->cross[i] += ui * target;
+            for (l = i; l < rows->d; l++) {
+                rows->gram[n3_pair(i, l, rows->d)] += ui * row_entry(state, l);
+            }
+        }
+    }
+    if (acting->phase == N3_PHASE_ACTING) {
+        for (i = 0; i < features; i++) {
+            sum += (int64_t)state->input[i] * state->input[i];
+        }
+        den = STEP_FULL * sum;
+        error = (int64_t)target * V - readout(reader, state, acting);
+        for (i = 0; i < features; i++) {
+            state->weights[i] = (int32_t)clamp64(
+                state->weights[i] + n3_rdiv((int64_t)reader->step * state->input[i] * error, den), -W_MAX, W_MAX);
+        }
+        acting->bias = clamp64(acting->bias + n3_rdiv((int64_t)reader->step * X_BIAS * X_BIAS * error, den), -B_MAX,
+                               B_MAX);
+    }
+    return 1;
+}
+
+int n3_acting_side(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, int side)
+{
+    const int status = checked(reader, state, acting);
+    int64_t sum = (int64_t)X_BIAS * X_BIAS, error;
+    uint16_t j;
+
+    if (status != N3_OK) {
+        return status;
+    }
+    if (side != 1 && side != -1) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (reader->act.side_step == 0) {
+        return N3_ERR_MISSING;
+    }
+    if (acting->phase == N3_PHASE_TEACHING) {
+        return 0;
+    }
+    for (j = 0; j < reader->receiver.n_features; j++) {
+        sum += (int64_t)acting->trace[j] * acting->trace[j];
+    }
+    error = -(int64_t)side * reader->act.side_step * V;
+    for (j = 0; j < reader->receiver.n_features; j++) {
+        state->weights[j] = (int32_t)clamp64(state->weights[j] + n3_rdiv(acting->trace[j] * error, sum), -W_MAX,
+                                             W_MAX);
+    }
+    acting->bias = clamp64(acting->bias + n3_rdiv((int64_t)X_BIAS * X_BIAS * error, sum), -B_MAX, B_MAX);
+    return 1;
+}
+
+/* --- the refit ----------------------------------------------------------------------------------------------------- */
+
+/* The ridge on the target from the rows, over what is heard, into work->w; 0 when no rows or a bound did not hold. */
+static int solve(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_rows_t *rows,
+                 n3_natural_work_t *work)
+{
+    const uint16_t d = rows->d;
+    const int64_t n = rows->count;
+    size_t k;
+    uint16_t i, l;
+    if (n == 0) {
+        return 0;
+    }
+    n3_heard_rows(reader, state, work);
+    for (k = 0; k < (size_t)d * (d + 1u) / 2u; k++) {
+        work->a[k] = n3_rdiv(rows->gram[k] * 256, n);
+    }
+    for (i = 1; i < d; i++) {
+        work->a[n3_pair(i, i, d)] += RIDGE;
+        if (!work->heard[i]) {
+            for (l = 0; l < d; l++) {
+                work->a[l < i ? n3_pair(l, i, d) : n3_pair(i, l, d)] = 0;
+            }
+            work->a[n3_pair(i, i, d)] = RIDGE;
+        }
+    }
+    if (!n3_ldl(d, work, RIDGE, L_LIMIT)) {
+        return 0;
+    }
+    for (i = 0; i < d; i++) {
+        int64_t z = work->heard[i] ? n3_rdiv(rows->cross[i] * 256, n) : 0;
+        for (k = 0; k < i; k++) {
+            z -= n3_rdiv((int64_t)work->l[n3_pair((uint16_t)k, i, d)] * work->z[k], ONE_Q);
+        }
+        if (z >= SOLVE_LIMIT || z <= -SOLVE_LIMIT) {
+            return 0;
+        }
+        work->z[i] = z;
+        work->w[i] = n3_rdiv(z * 256, work->pivot[i]);
+    }
+    for (i = d; i-- > 0;) {
+        for (l = (uint16_t)(i + 1u); l < d; l++) {
+            work->w[i] -= n3_rdiv((int64_t)work->l[n3_pair(i, l, d)] * work->w[l], ONE_Q);
+        }
+        if (work->w[i] >= SOLVE_LIMIT || work->w[i] <= -SOLVE_LIMIT) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* The refit taken: W and B as refitted, keeping what was learnt at once since the last refit when `carry`. */
+static int refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
+                 n3_natural_work_t *work, int carry)
+{
+    const uint16_t features = reader->receiver.n_features;
+    int64_t fitted_bias;
+    uint16_t j;
+    if (!solve(reader, state, rows, work)) {
+        return 0;
+    }
+    fitted_bias = work->w[0] * X_BIAS;
+    if (fitted_bias > B_MAX || fitted_bias < -B_MAX) {
+        return 0;
+    }
+    for (j = 0; j < features; j++) {
+        const int32_t fitted = (int32_t)clamp64(work->w[j + 1u], -W_MAX, W_MAX);
+        state->weights[j] = carry && work->heard[j + 1u]
+                                ? (int32_t)clamp64((int64_t)fitted + state->weights[j] - acting->weights_fit[j],
+                                                   -W_MAX, W_MAX)
+                                : fitted;
+        acting->weights_fit[j] = fitted;
+    }
+    acting->bias = carry ? clamp64(fitted_bias + acting->bias - acting->bias_fit, -B_MAX, B_MAX) : fitted_bias;
+    acting->bias_fit = fitted_bias;
+    return 1;
+}
+
+int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
+                     n3_natural_work_t *work)
+{
+    const int status = checked(reader, state, acting);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (rows == NULL || work == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (acting->phase != N3_PHASE_TEACHING || !rows_ours(reader, rows) || rows->count == 0 ||
+        !refit(reader, state, acting, rows, work, 0)) {
+        return N3_ERR_STATE;
+    }
+    take_reference(reader, acting);
+    acting->phase = N3_PHASE_ACTING;
+    acting->gate_open = 0;
+    memset(acting->trace, 0, sizeof acting->trace);
+    return N3_OK;
+}
+
+int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting, uint32_t day)
+{
+    if (reader == NULL || acting == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!acts(reader)) {
+        return N3_ERR_MISSING;
+    }
+    if (acting->mark != ACTING_MARK || acting->phase != N3_PHASE_ACTING) {
+        return N3_ERR_STATE;
+    }
+    if (day == 0) {
+        return N3_ERR_ARGUMENT;
+    }
+    acting->reference_day = 1;
+    acting->reference_left = day;
+    acting->gate_open = 0;
+    memset(acting->sum_f, 0, sizeof acting->sum_f);
+    memset(acting->sum_ff, 0, sizeof acting->sum_ff);
+    acting->reference_ticks = 0;
+    return N3_OK;
+}
+
+int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
+                    n3_natural_work_t *work)
+{
+    const int status = checked(reader, state, acting);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (rows == NULL || work == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!rows_ours(reader, rows)) {
+        return N3_ERR_STATE;
+    }
+    if (acting->phase != N3_PHASE_ACTING) {
+        return 0; /* teaching: the refit comes at taught */
+    }
+    return refit(reader, state, acting, rows, work, 1);
+}

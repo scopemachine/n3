@@ -56,7 +56,7 @@ static int32_t read_input(void *context)
     return readings[now_tick * INPUTS + (size_t)(uintptr_t)context];
 }
 
-static void act(void *context, uint8_t decision)
+static void act(void *context, int32_t decision)
 {
     acted[(uintptr_t)context] = decision;
 }

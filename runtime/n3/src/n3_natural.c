@@ -112,7 +112,7 @@ static void fold(const n3_reader_state_t *state, n3_natural_t *natural, uint8_t 
 }
 
 /* Which row entries are heard (decision 38): the bias, and the features of groups with a sender not muted. */
-static void heard(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work)
+void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work)
 {
     const n3_receiver_t *r = &reader->receiver;
     uint8_t g, s;
@@ -169,8 +169,9 @@ static int system(const n3_natural_t *natural, n3_natural_work_t *work)
     return 1;
 }
 
-/* Step 3: A = L D L^T, the bias first; 0 when a pivot or a factor leaves its bound. */
-static int factor(uint16_t d, n3_natural_work_t *work)
+/* Step 3: A = L D L^T, the bias first; 0 when a pivot falls below ridge / 2 (the bias's below 1) or a factor reaches
+ * l_limit. Shared with the reader that acts (16l), at its own ridge and bound. */
+int n3_ldl(uint16_t d, n3_natural_work_t *work, int64_t ridge, int64_t l_limit)
 {
     uint16_t i, j, k;
     for (j = 0; j < d; j++) {
@@ -180,7 +181,7 @@ static int factor(uint16_t d, n3_natural_work_t *work)
             acc -= n3_rdiv((int64_t)work->l[n3_pair(k, j, d)] * work->v[k], ONE_Q);
         }
         work->pivot[j] = acc;
-        if (acc < (j == 0 ? 1 : RIDGE / 2)) {
+        if (acc < (j == 0 ? 1 : ridge / 2)) {
             return 0;
         }
         for (i = (uint16_t)(j + 1u); i < d; i++) {
@@ -189,7 +190,7 @@ static int factor(uint16_t d, n3_natural_work_t *work)
                 entry -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->v[k], ONE_Q);
             }
             entry = n3_rdiv(entry * ONE_Q, work->pivot[j]);
-            if (entry >= L_LIMIT || entry <= -L_LIMIT) {
+            if (entry >= l_limit || entry <= -l_limit) {
                 return 0;
             }
             work->l[n3_pair(j, i, d)] = (int32_t)entry;
@@ -235,8 +236,8 @@ static int refit(const n3_reader_t *reader, n3_reader_state_t *state, const n3_n
     const uint8_t classes = natural->n_classes;
     uint16_t j;
     uint8_t c;
-    heard(reader, state, work);
-    if (!system(natural, work) || !factor(d, work)) {
+    n3_heard_rows(reader, state, work);
+    if (!system(natural, work) || !n3_ldl(d, work, RIDGE, L_LIMIT)) {
         return 0;
     }
     for (c = 0; c < classes; c++) {

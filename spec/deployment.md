@@ -181,6 +181,8 @@ itself is n³'s standard reader.
 
 `build` (`n3.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `nodes` by name, each
 node's `units`, and `standard_learning()`. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
+For an output that acts, a reader type chooses only the nodes it hears (`hears`): its reader is n³'s reader that acts
+(`arithmetic.md`, 16l; decision 65), built from the output's keys.
 
 ## Planned: the rest of the project's boundary
 

@@ -1,30 +1,62 @@
-"""How a reader's readout learns (spec/arithmetic.md, sections 16e and 16f): the bundle's LEARNING section
-(bundle.md, 15), the rebase shift, the kind, the step and the confirm step. The readout itself runs in the C runtime."""
+"""How a reader's readout learns (spec/arithmetic.md, sections 16e, 16f and 16l): the bundle's LEARNING section
+(bundle.md, 15), the rebase shift, the kind, the step and the confirm step; and for a reader that acts, its ACT section
+(bundle.md, 18). The readout itself runs in the C runtime."""
 from dataclasses import dataclass
 
 STEP_FULL, SHIFT_MAX = 256, 16
-CORRECTIONS, NATURAL = 0, 1         # the kinds of learning
+CORRECTIONS, NATURAL, ACTS = 0, 1, 2  # the kinds of learning
+VALUE_MAX = 32767                   # an acting output's values stay within ±VALUE_MAX (bundle.md, 18)
+ACT_FEATURES = 256                  # the most a reader that acts reads (16l)
 
 
 @dataclass(frozen=True)
 class Learning:
     rebase_shift: int = 0           # 0: not rebased
-    step: int = STEP_FULL           # in 1/256 of the error a correction removes; 0 for natural
+    step: int = STEP_FULL           # in 1/256 of the error a correction (or, acting, a target) removes; 0 for natural
     kind: int = CORRECTIONS
     confirm: int = 0                # in 1/256 of the error a confirmation removes (decision 64); 0 for natural
 
     def __post_init__(self):
         if not 0 <= self.rebase_shift <= SHIFT_MAX:
             raise ValueError(f"a rebase shift of 0-{SHIFT_MAX}, not {self.rebase_shift}")
-        if self.kind == CORRECTIONS and not 1 <= self.step <= STEP_FULL:
-            raise ValueError(f"a reader of corrections takes a step of 1-{STEP_FULL}, not {self.step}")
+        if self.kind in (CORRECTIONS, ACTS) and not 1 <= self.step <= STEP_FULL:
+            raise ValueError(f"a reader of corrections or one that acts takes a step of 1-{STEP_FULL}, not {self.step}")
+        if self.kind == ACTS and (self.rebase_shift == 0 or self.confirm):
+            raise ValueError(f"a reader that acts has a gate's window (a shift of 1-{SHIFT_MAX}) and no confirm step")
         if self.kind == NATURAL and (self.step, self.confirm) != (0, 0):
             raise ValueError(f"a natural reader takes no step or confirm step (0), not {self.step}, {self.confirm}")
         if not 0 <= self.confirm <= STEP_FULL:
             raise ValueError(f"a confirm step of 0-{STEP_FULL}, not {self.confirm}")
-        if self.kind not in (CORRECTIONS, NATURAL):
-            raise ValueError(f"a learning kind of 0 (corrections) or 1 (natural), not {self.kind}")
+        if self.kind not in (CORRECTIONS, NATURAL, ACTS):
+            raise ValueError(f"a learning kind of 0 (corrections), 1 (natural) or 2 (acts), not {self.kind}")
 
     @classmethod
     def natural(cls, rebase_shift=0):
         return cls(rebase_shift, 0, NATURAL)
+
+    @classmethod
+    def acts(cls, rebase_shift, step):
+        """A reader that acts (16l): the gate's window, 2^rebase_shift ticks, and the share of its error a target
+        removes at once, in 1/256."""
+        return cls(rebase_shift, step, ACTS)
+
+
+@dataclass(frozen=True)
+class Act:
+    """What a reader that acts gives (bundle.md, 18): a value within [low, high], its safe value, the most it moves a
+    tick (0: no limit) and how far a side moves it (0: no side source), in the output's unit."""
+    low: int
+    high: int
+    safe: int
+    slew: int = 0
+    side_step: int = 0
+
+    def __post_init__(self):
+        if not -VALUE_MAX <= self.low < self.high <= VALUE_MAX:
+            raise ValueError(f"an acting output's range lies within ±{VALUE_MAX}, low below high: "
+                             f"{self.low}, {self.high}")
+        if not self.low <= self.safe <= self.high:
+            raise ValueError(f"the safe value {self.safe} lies outside {self.low} to {self.high}")
+        if not 0 <= self.slew <= self.high - self.low or not 0 <= self.side_step <= self.high - self.low:
+            raise ValueError(f"a slew and a side step of 0 to {self.high - self.low}, not {self.slew}, "
+                             f"{self.side_step}")

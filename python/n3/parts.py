@@ -55,14 +55,15 @@ class ReaderParts:
     receiver: object                    # Receiver, with C > 0 classes
     policy: object                      # ResolverPolicy
     learning: object = None             # Learning: the readout learns from corrections (section 16e), the reader
+    act: object = None                  # Act: what a reader that acts gives (bundle.md, 18; arithmetic.md, 16l)
 
 
 def reader_to_bundle(parts):
-    return write_bundle(receiver=parts.receiver, resolver=parts.policy, learning=parts.learning)
+    return write_bundle(receiver=parts.receiver, resolver=parts.policy, learning=parts.learning, act=parts.act)
 
 
 def reader_from_bundle(data):
     bundle = read_bundle(data)
     if bundle.receiver is None or bundle.resolver is None:
         raise ValueError("a reader bundle holds RECEIVER and RESOLVER sections")
-    return ReaderParts(bundle.receiver, bundle.resolver, bundle.learning)
+    return ReaderParts(bundle.receiver, bundle.resolver, bundle.learning, bundle.act)

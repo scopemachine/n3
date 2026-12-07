@@ -37,8 +37,11 @@ read it.
    draft for the owner's review): a value every tick within a range, a safe value and a slew; taught by a
    demonstration on the device and ended by `taught`; targets taken at once and kept as rows, sides along a trace;
    rebased only behind the gate; no night, mutes taken up by a refit; a copy (16i) given to other units of the same
-   bundle, its gate re-referenced over its first day. Still to come: the copy's host side, `act_v1` vectors, the C
-   runtime and the binding, then `route` and `reroute` on n³'s runtime.
+   bundle, its gate re-referenced over its first day. Built (7 Dec 2026, uncommitted): `act_v1`, the C reader and
+   device loop, the Python and Rust bindings, the deployment keys and the build. Still to come: the copy's host side,
+   a device-level golden set with an output that acts, then `route` and `reroute` on n³'s runtime. Meant to change
+   outputs: the action callback takes an `int32_t`, and the DEVICE section's feedback entries carry a kind (0, a
+   press, for every bundle built before); every earlier vector set is unchanged.
 4. **Relations, re-expressed** (5.3, 8.2, 12.5): one primitive for every relation; peer deviation (identity) and
    cross-modal distance (the published projection) as relations with d = 0, and the self predictor at its zero-order
    case (z as last sent), so send on self error is today's send on change. A refactor: every output of every vector

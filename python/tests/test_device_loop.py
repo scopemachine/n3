@@ -49,7 +49,7 @@ def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
     bundle = read_device_bundle(device.device_bundle())
     assert (bundle.device_id, bundle.tick_us, bundle.day_ticks, bundle.commissioning_nights) == (1, 100_000, DAY, 2)
     assert bundle.inputs == ("light-window", "light-lamp") and bundle.outputs == ("night-light", "reading-light")
-    assert bundle.feedback == (("button-1", 0, None), ("button-2", 1, None))
+    assert bundle.feedback == (("button-1", 0, None, "press"), ("button-2", 1, None, "press"))
     assert [(p.kind, p.sender_id, p.index) for p in bundle.parts] == [
         ("node", 2, 0), ("node", 3, 0), ("node", 4, 1), ("node", 5, 1), ("reader", 6, 0), ("reader", 7, 1)]
     assert [p.bundle for p in bundle.parts] == list(device.bundles().values())
@@ -61,8 +61,8 @@ def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
     (lambda b: replace(b, parts=b.parts[:5]), "reading-light"),
     (lambda b: replace(b, parts=(b.parts[1], b.parts[0], *b.parts[2:])), "ascending"),
     (lambda b: replace(b, day_ticks=1), "day"),
-    (lambda b: replace(b, feedback=(("button-1", 2, None),)), "output"),
-    (lambda b: replace(b, feedback=(("button-1", 0, 2),)), "class 2"),
+    (lambda b: replace(b, feedback=(("button-1", 2, None, "press"),)), "output"),
+    (lambda b: replace(b, feedback=(("button-1", 0, 2, "press"),)), "class 2"),
 ])
 def test_a_device_bundle_that_cannot_run_is_refused(change, refused):
     bundle = read_device_bundle(demo().device_bundle())
@@ -257,20 +257,21 @@ def labels():
 def test_a_source_carries_the_class_its_press_names():
     bundle = read_device_bundle(labels())
     assert bundle.outputs == ("scene", "night-light")
-    assert bundle.feedback == (("button-dark", 0, 0), ("button-dim", 0, 1), ("button-bright", 0, 2),
-                               ("button-1", 1, None), ("button-on", 1, 1))
+    assert bundle.feedback == (("button-dark", 0, 0, "press"), ("button-dim", 0, 1, "press"),
+                               ("button-bright", 0, 2, "press"), ("button-1", 1, None, "press"),
+                               ("button-on", 1, 1, "press"))
 
 
 def test_wrong_is_refused_on_an_output_of_more_than_two_classes():
     bundle = read_device_bundle(labels())
     with pytest.raises(ValueError, match="wrong"):
-        read_device_bundle(write_device_bundle(replace(bundle, feedback=(("button-dark", 0, None),))))
+        read_device_bundle(write_device_bundle(replace(bundle, feedback=(("button-dark", 0, None, "press"),))))
 
 
 def _lit(loop, reading=2000):
     for name in loop.bundle.inputs:
         loop.input(name, lambda: reading)
-    return {name: loop.feedback(name) for name, _, _ in loop.bundle.feedback}
+    return {name: loop.feedback(name) for name, *_ in loop.bundle.feedback}
 
 
 def test_a_press_teaches_its_class_on_a_mistake_and_nothing_on_a_right_decision():

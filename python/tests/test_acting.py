@@ -365,6 +365,122 @@ def test_sources_refuse_the_calls_of_another_kind_and_outputs_that_decide_refuse
         loop.taught("tail")
 
 
+LEFT, RIGHT = Act(-500, 500, -10, 60, 30), Act(-500, 500, 20, 60, 30)
+SAW = lambda t: (t % 40) * 10   # noqa: E731
+
+
+def two_acting_device(feedback=(("hand-left", 0, None, "target"), ("line-left", 0, None, "side"),
+                                ("hand-right", 1, None, "target"), ("line-right", 1, None, "side"))):
+    device = read_device_bundle(DEVICE_V1.read_bytes())
+    parts = []
+    for part in device.parts:
+        if part.kind != "reader":
+            parts.append(part)
+            continue
+        old = _read(part.bundle)
+        reader = ReaderParts(Receiver(old.receiver.senders,
+                                      np.zeros((old.receiver.weights.shape[0], 1), np.int8), np.zeros(1, np.int32)),
+                             old.resolver, Learning.acts(4, 128), (LEFT, RIGHT)[part.index])
+        parts.append(replace(part, bundle=reader_to_bundle(reader)))
+    return write_device_bundle(replace(device, parts=tuple(parts), outputs=("left", "right"), feedback=feedback))
+
+
+def wired_two(bundle=None, light=lambda t: 100 + 60 * np.sin(t / 7)):
+    loop, clock, acted = DeviceLoop(bundle or two_acting_device()), [0], {"left": [], "right": []}
+    for name in loop.bundle.inputs:
+        loop.input(name, lambda light=light, clock=clock: int(light(clock[0])))
+    loop.output("left", acted["left"].append)
+    loop.output("right", acted["right"].append)
+    return loop, clock, acted
+
+
+def teach_both(loop, clock, left, right, ticks=100):
+    """Each hand gives its own target every tick after the first, then both outputs are taught."""
+    hands = loop.feedback("hand-left"), loop.feedback("hand-right")
+
+    def each(loop, t):
+        if t:
+            loop.target(hands[0], left(t - 1))
+            loop.target(hands[1], right(t - 1))
+
+    run(loop, clock, ticks, each)
+    loop.taught("left")
+    loop.taught("right")
+
+
+def test_two_outputs_that_act_both_act_every_tick_from_their_safe_values():
+    loop, clock, acted = wired_two()
+    ticks = run(loop, clock, 5)
+    assert acted == {"left": [-10] * 5, "right": [20] * 5}
+    assert all(t.acting["left"].phase == 0 and t.acting["right"].phase == 0 for t in ticks)
+
+
+def test_a_target_and_taught_reach_only_their_own_output():
+    loop, clock, acted = wired_two()
+    hand_left = loop.feedback("hand-left")
+    ticks = run(loop, clock, 20, lambda loop, t: loop.target(hand_left, 123) if t else None)
+    assert all(t.targets == ("hand-left",) for t in ticks[1:])
+    assert ticks[-1].acting["left"].value == 123 and ticks[-1].acting["right"].value == RIGHT.safe
+    loop.taught("left")
+    tick = run(loop, clock, 1)[0]
+    assert tick.taught == ("left",)
+    assert tick.acting["left"].phase == 1 and tick.acting["right"].phase == 0
+
+
+def test_two_taught_outputs_each_follow_their_own_wish():
+    loop, clock, acted = wired_two()
+    wish_left = lambda t: int(np.clip(4 * (60 * np.sin(t / 7)), -500, 500))        # noqa: E731
+    wish_right = lambda t: int(np.clip(-3 * (60 * np.sin(t / 7)) - 50, -500, 500))  # noqa: E731
+    teach_both(loop, clock, wish_left, wish_right, 120)
+    after = run(loop, clock, 60)
+    assert after[0].taught == ("left", "right")
+    assert all(t.acting["left"].phase == 1 and t.acting["right"].phase == 1 for t in after)
+    for name, wish in (("left", wish_left), ("right", wish_right)):
+        error = np.mean([abs(t.acting[name].value - wish(clock[0] - 60 + k)) for k, t in enumerate(after)])
+        assert error < 100
+    assert len(acted["left"]) == len(acted["right"]) == 180
+
+
+def test_a_side_moves_only_its_own_output_and_starts_a_reference_day_only_for_it():
+    loop, clock, _ = wired_two(light=lambda t: 120)
+    line_left = loop.feedback("line-left")
+    teach_both(loop, clock, lambda t: 100, lambda t: -100)
+    run(loop, clock, 20)
+    before = run(loop, clock, 1)[-1].acting
+    loop.side(line_left, 1)
+    after = run(loop, clock, 1)[0]
+    assert "line-left" in after.sides
+    assert after.acting["left"].value < before["left"].value
+    assert after.acting["right"].value == before["right"].value
+    loop.reference("left")
+    assert run(loop, clock, 1)[0].referenced == ("left",)
+
+
+def test_two_taught_outputs_come_back_after_a_restart_with_their_rows():
+    loop, clock, _ = wired_two()
+    teach_both(loop, clock, SAW, lambda t: 200 - SAW(t))
+    run(loop, clock, 10)
+    saved = loop.snapshot()
+    again, clock2, _ = wired_two()
+    again.load(saved)
+    assert again.snapshot() == saved
+    tick = run(again, clock2, 1)[0]
+    assert tick.acting["left"].phase == 1 and tick.acting["right"].phase == 1
+
+
+def test_a_copy_on_a_new_unit_starts_a_reference_day_per_acting_output_and_both_act():
+    loop, clock, _ = wired_two()
+    teach_both(loop, clock, SAW, lambda t: 200 - SAW(t))
+    run(loop, clock, 10)
+    fresh, clock2, _ = wired_two()
+    fresh.load(loop.snapshot("copy"))
+    fresh.reference("left")
+    fresh.reference("right")
+    tick = run(fresh, clock2, 1)[0]
+    assert tick.referenced == ("left", "right")
+    assert tick.acting["left"].phase == 1 and tick.acting["right"].phase == 1
+
+
 def test_what_an_acting_output_learnt_comes_back_after_a_restart_with_its_rows():
     loop, clock, _ = wired_loop()
     hand = loop.feedback("hand")

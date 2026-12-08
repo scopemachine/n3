@@ -104,6 +104,12 @@ of v1 already stands on evidence and a decision (34, 38, 39, 40, 41, 65), where 
    owner's condition, 7 Dec 2026), after a probe of its speed on this machine's CPU and of whether a seed repeats.
    Needs from n³ on the way: several outputs that act on one device, tested (16l allows them); node types for the new
    kinds of sensor, built from n³'s operations in that project, with no change to n³'s source.
+   *Under way (8 Dec 2026)*: two outputs that act on one device tested through the device loop, each taught,
+   corrected, referenced, restarted and copied on its own (`python/tests/test_acting.py`; no runtime change needed).
+   Webots R2025a chosen by the owner over R2027a (5 days old), Apache-2.0, in an image built from the release's .deb
+   checked by its sha256 (serial-experiments `series/09-boring-machine-disturbed-sleep`). Its probe: offline only with base nodes (the
+   standard objects are fetched from GitHub at load), a run repeats byte for byte by seed, cameras cost the time
+   (28 x 28: 66 times real time; off: several hundred).
 7. **The release**: light-habit's pin move (the list under "Done"), the documents and the ROADMAP said as v1.
 
 Stability at a border belongs here too: the board's flicker is the decision's form of an actuator's chatter, and a

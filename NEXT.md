@@ -88,7 +88,11 @@ of v1 already stands on evidence and a decision (34, 38, 39, 40, 41, 65), where 
    (`5a02ebc`; every existing device needs less memory). Left from (C): the parts' sizes are computed apart from
    their layouts, with slack for padding; one function that lays out and measures would keep them from drifting. Then series 06's project (its camera node types, built from
    n³'s operations), probes of the codes against the lab's and of a tick's time, the three jobs with their bars, seed
-   0 locally, and the jobs handed to the owner for the server (`detour` needs `detour.zip` beside `route.zip`).
+   0 locally, and the jobs run on the server: **done, read 8 Dec 2026** (series 06 README, "Runs and results"). The
+   robot on n³ drives as the lab's model of it (0.31 worse events a lap against 0.48), composes (93 % below the
+   fixed driver), its gate and long life hold, copies and a copy of a copy within (bar 7 at the edge: upper end 0.01
+   past), a new road -53 %; a demonstration without dither costs on the first dim day, as foreseen. Nothing goes
+   into the spec from it.
 6. **The final milestone: one robot in Webots** (a new series in serial-experiments). Webots (open source, Cyberbotics;
    R2025a, from a search on 7 Dec 2026: check the version and licence before installing) runs a robot's controller
    in C, so n³ links into it as into a firmware: its block, a local snapshot in a file standing for flash,
@@ -153,8 +157,8 @@ calling n³ an engine asks of it). Ideas, not decisions; each enters through its
   the new unit its reference day is refused with nothing changed (16l) and it holds its last target for good. Series
   06's harness now ticks once before copying; a firmware can fall into the same trap. Ways out: refuse a copy-scope
   snapshot while a `taught` pends, take pending calls into the snapshot, or report the refusal where a firmware sees it.
-- *Going straight to v2.* What v1 still holds: step 5 (the robot on n³'s runtime, its three jobs built and piloted on seed 0, for the server), step 6
-  (the robot in Webots) and the release. Step 5 is the one that tests n³ itself on a robot and is under way; step 6's
+- *Going straight to v2.* What v1 still holds: step 6
+  (the robot in Webots) and the release; step 5 (the robot on n³'s runtime) held, 8 Dec 2026. Step 6's
   simulator is also what v2's body needs, so it could open v2 instead of closing v1: v1 released after step 5, and the
   Webots robot v2's first body, its devices and messages added there. What it costs: v1 would close without a robot
   live in a simulator (the lattice only), and the release's documents would describe less.

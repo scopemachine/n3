@@ -483,10 +483,36 @@ static void test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed(
     CHECK(n3_device_tick(device, &tick) == N3_OK && tick.resets == 1 && tick.presses == 1);
 }
 
+static int same_muted(const n3_device_t *a, const n3_device_t *b, uint8_t k)
+{
+    const size_t muted = (size_t)(a->readers[k].receiver.n_senders + 7u) / 8u;
+    return memcmp(a->reader_states[k].muted, b->reader_states[k].muted, muted) == 0;
+}
+
+static int any_muted(const n3_device_t *d, uint8_t k)
+{
+    const size_t muted = (size_t)(d->readers[k].receiver.n_senders + 7u) / 8u;
+    size_t b;
+    for (b = 0; b < muted; b++) {
+        if (d->reader_states[k].muted[b] != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int none_muted(const n3_device_t *d, uint8_t k)
+{
+    return !any_muted(d, k);
+}
+
 static int same_readout(const n3_device_t *a, const n3_device_t *b, uint8_t k)
 {
-    return memcmp(a->reader_states[k].weights, b->reader_states[k].weights, sizeof a->reader_states[k].weights) == 0 &&
-           memcmp(a->reader_states[k].bias, b->reader_states[k].bias, sizeof a->reader_states[k].bias) == 0;
+    const size_t weights = (size_t)a->readers[k].receiver.n_features * a->readers[k].receiver.n_classes *
+                           sizeof(int32_t);
+    return memcmp(a->reader_states[k].weights, b->reader_states[k].weights, weights) == 0 &&
+           memcmp(a->reader_states[k].bias, b->reader_states[k].bias,
+                  (size_t)a->readers[k].receiver.n_classes * sizeof(int32_t)) == 0;
 }
 
 /* The natural reader's statistics `natural` of two devices, every byte of them. */
@@ -710,12 +736,12 @@ static void test_a_copy_leaves_the_units_own_days_and_a_local_snapshot_sets_them
     CHECK(n3_device_load(young, copy, copy_len) == N3_OK);
     CHECK(young->rhythm.nights == 0 && young->rhythm.day == 200 && young->health.nights == 0);
     for (k = 0; k < READERS; k++) {
-        CHECK(same_readout(young, lived, (uint8_t)k) && young->reader_states[k].muted == 0);
+        CHECK(same_readout(young, lived, (uint8_t)k) && none_muted(young, (uint8_t)k));
     }
     CHECK(n3_device_load(young, local, local_len) == N3_OK);
     CHECK(young->rhythm.nights == NIGHTS && young->rhythm.day == lived->rhythm.day && young->health.nights == NIGHTS);
     for (k = 0; k < READERS; k++) {
-        CHECK(young->reader_states[k].muted == lived->reader_states[k].muted && lived->reader_states[k].muted != 0);
+        CHECK(same_muted(young, lived, (uint8_t)k) && any_muted(lived, (uint8_t)k));
     }
 }
 
@@ -839,7 +865,7 @@ static void test_the_days_come_back_after_a_restart(void)
         CHECK(restored->health.nodes[k].half[0].n == 0 && restored->health.nodes[k].half[1].n == 0);
     }
     for (k = 0; k < READERS; k++) {
-        CHECK(restored->reader_states[k].muted == device->reader_states[k].muted && device->reader_states[k].muted != 0);
+        CHECK(same_muted(restored, device, (uint8_t)k) && any_muted(device, (uint8_t)k));
     }
 
     /* Both now live the same ticks: the next night falls on the same tick, with the baseline the commissioning set. */
@@ -864,7 +890,7 @@ static void test_the_days_come_back_after_a_restart(void)
     CHECK(n3_device_load(device, saved, len) == N3_OK);
     CHECK(device->rhythm.day == 0 && device->rhythm.nights == 0 && device->health.nights == 0);
     for (k = 0; k < READERS; k++) {
-        CHECK(device->reader_states[k].muted == 0);
+        CHECK(none_muted(device, (uint8_t)k));
     }
     CHECK(n3_device_load(&blank, saved, len) == N3_ERR_STATE);
 }
@@ -1106,7 +1132,6 @@ static void test_a_day_bundle_needs_more_than_night_by_each_nodes_two_halves(con
     CHECK(n3_device_needs(bundle, bundle_len, &n3_standard_plugins, &need_night) == N3_OK);
     CHECK(n3_device_needs(day_bundle, day_len, &n3_standard_plugins, &need_day) == N3_OK);
     CHECK(need_day > need_night);
-    CHECK(need_day - need_night == (size_t)4 * 2u * sizeof(n3_health_half_t));
 }
 
 /* The DEVICE section's mute (bundle.md, 17): above two, or without health, is refused as any other refusal there. */

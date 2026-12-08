@@ -105,8 +105,12 @@ typedef struct {
     uint8_t reader_part[N3_MAX_HOSTED], reader_kept[N3_MAX_HOSTED], reader_acting[N3_MAX_HOSTED];
     uint8_t reader_classes[N3_MAX_HOSTED], reader_side[N3_MAX_HOSTED]; /* n_classes; has a side step */
     size_t reader_bytes[N3_MAX_HOSTED]; /* a natural reader's statistics, or a reader that acts's rows */
+    size_t node_state_bytes[N3_MAX_HOSTED], reader_state_bytes[N3_MAX_HOSTED], acting_bytes[N3_MAX_HOSTED];
+    uint8_t reader_senders[N3_MAX_HOSTED];
     uint16_t refit_d;                   /* the largest d among them */
+    uint8_t refit_classes;              /* the most classes among them */
     size_t scratch_bytes;               /* the largest a node's tick needs */
+    size_t health_work_bytes;
     uint8_t output_reader[N3_DEVICE_MAX_NAMES], feedback_output[N3_DEVICE_MAX_NAMES];
     uint8_t feedback_class[N3_DEVICE_MAX_NAMES], feedback_kind[N3_DEVICE_MAX_NAMES];
 } plan_t;
@@ -261,6 +265,7 @@ static int survey_node(plan_t *p, const uint8_t *row, const uint8_t *part, size_
     if (node.scratch_bytes > p->scratch_bytes) {
         p->scratch_bytes = node.scratch_bytes;
     }
+    p->node_state_bytes[k] = n3_node_state_bytes(&node);
     p->n_nodes++;
     return N3_OK;
 }
@@ -290,9 +295,17 @@ static int survey_reader(plan_t *p, const uint8_t *row, const uint8_t *part, siz
         p->reader_acting[k] = p->n_acting++;
         p->reader_bytes[k] = n3_rows_bytes(&reader);
     }
-    if (p->reader_bytes[k] != 0 && d > p->refit_d) {
-        p->refit_d = d;
+    if (p->reader_bytes[k] != 0) {
+        if (d > p->refit_d) {
+            p->refit_d = d;
+        }
+        if (reader.receiver.n_classes > p->refit_classes) {
+            p->refit_classes = reader.receiver.n_classes;
+        }
     }
+    p->reader_state_bytes[k] = n3_reader_state_bytes(&reader);
+    p->acting_bytes[k] = n3_acting_bytes(&reader);
+    p->reader_senders[k] = reader.receiver.n_senders;
     p->output_reader[row[2]] = k;
     p->n_readers++;
     return N3_OK;
@@ -401,9 +414,14 @@ static int survey(plan_t *p, const uint8_t *bundle, size_t len, const n3_plugins
         status = start_rhythm(p, &rhythm);
     }
     if (status == N3_OK && p->commissioning > 0) {
+        uint16_t max_units = 0, max_others = 0;
         health_args(p, senders, inputs);
         status = n3_health_check(p->n_nodes, senders, inputs, p->node_units, p->day_ticks, p->commissioning,
                                  p->mute);
+        if (status == N3_OK) {
+            (void)n3_health_sizes(p->n_nodes, inputs, p->node_units, &max_units, &max_others);
+            p->health_work_bytes = n3_health_work_bytes_at(max_units, max_others, p->n_nodes);
+        }
     }
     return status;
 }
@@ -447,7 +465,9 @@ static size_t carve(cursor_t *c, size_t count, size_t each)
 
 typedef struct {
     size_t device, nodes, node_states, samplers, readers, reader_states, acting, natural, rows, work, health,
-        health_work, scratch, sent_len, sent;
+        health_work, health_work_mem, scratch, sent_len, sent;
+    size_t node_state_mem[N3_MAX_HOSTED], reader_state_mem[N3_MAX_HOSTED], acting_mem[N3_MAX_HOSTED];
+    size_t muted_before[N3_MAX_HOSTED]; /* per reader that acts: its muted bits before a change */
     size_t frames[N3_DEVICE_MAX_NAMES]; /* per input: a frame's bytes, 0 for a reading */
     size_t statistics[N3_MAX_HOSTED]; /* per reader: its natural statistics or its rows */
     size_t total;
@@ -464,19 +484,30 @@ static int lay_out(const plan_t *p, layout_t *l)
     l->device = carve(&c, 1, sizeof(struct n3_device));
     l->nodes = carve(&c, p->n_nodes, sizeof(n3_node_t));
     l->node_states = carve(&c, p->n_nodes, sizeof(n3_node_state_t));
+    for (k = 0; k < p->n_nodes; k++) {
+        l->node_state_mem[k] = carve(&c, p->node_state_bytes[k], 1);
+    }
     l->samplers = carve(&c, p->n_nodes, sizeof(n3_sampler_t));
     l->readers = carve(&c, p->n_readers, sizeof(n3_reader_t));
     l->reader_states = carve(&c, p->n_readers, sizeof(n3_reader_state_t));
+    for (k = 0; k < p->n_readers; k++) {
+        l->reader_state_mem[k] = carve(&c, p->reader_state_bytes[k], 1);
+    }
     l->acting = carve(&c, p->n_acting, sizeof(n3_acting_t));
+    for (k = 0; k < p->n_readers; k++) {
+        l->acting_mem[k] = carve(&c, p->acting_bytes[k], 1);
+        l->muted_before[k] = carve(&c, (p->reader_senders[k] + 7u) / 8u, 1);
+    }
     l->natural = carve(&c, p->n_natural, sizeof(n3_natural_t));
     l->rows = carve(&c, p->n_acting, sizeof(n3_rows_t));
     for (k = 0; k < p->n_readers; k++) {
         l->statistics[k] = carve(&c, p->reader_bytes[k], 1);
     }
-    l->work = carve(&c, n3_natural_work_bytes(p->refit_d), 1);
+    l->work = carve(&c, n3_natural_work_bytes(p->refit_d, p->refit_classes), 1);
     if (p->commissioning > 0) {
-        l->health = carve(&c, n3_health_bytes(p->n_nodes, p->commissioning, p->mute), 1);
+        l->health = carve(&c, n3_health_bytes(p->n_nodes, p->node_input, p->node_units, p->commissioning, p->mute), 1);
         l->health_work = carve(&c, 1, sizeof(n3_health_work_t));
+        l->health_work_mem = carve(&c, p->health_work_bytes, 1);
     }
     l->scratch = carve(&c, p->scratch_bytes > 0 ? p->scratch_bytes : 1, 1);
     l->sent_len = carve(&c, 2u * (p->n_nodes + p->n_readers + 1u), sizeof(size_t));
@@ -499,28 +530,32 @@ static void *region(void *block, size_t offset)
 
 /* Each acting reader's groups and the input each hears (16l, the gate): a node's input on the device, an input of
  * its own for a sender that is not. */
-static void start_acting(n3_device_t *d)
+static void start_acting(n3_device_t *d, const plan_t *p)
 {
-    uint8_t k, g, j, group_input[N3_MAX_GROUPS];
+    uint8_t k, g, j;
     for (k = 0; k < d->n_readers; k++) {
         const n3_receiver_t *r = &d->readers[k].receiver;
+        n3_acting_t *acting;
         if (d->reader_acting[k] == NOT_KEPT) {
             continue;
         }
-        for (g = 0; g < N3_MAX_GROUPS; g++) {
-            group_input[g] = (uint8_t)(N3_DEVICE_MAX_NAMES + g);
-        }
-        for (g = 0; g < r->n_groups && g < N3_MAX_GROUPS; g++) {
+        acting = &d->acting[d->reader_acting[k]];
+        (void)n3_acting_start(&d->readers[k], acting, d->acting_mem[k], p->acting_bytes[k], NULL);
+        for (g = 0; g < r->n_groups; g++) {
             uint8_t s;
-            for (s = 0; s < r->n_senders && r->senders[s].group != g; s++) {
-            }
-            for (j = 0; s < r->n_senders && j < d->n_nodes; j++) {
-                if (d->nodes[j].sender_id == r->senders[s].id) {
-                    group_input[g] = d->node_input[j];
+            acting->group_input[g] = (uint8_t)(N3_DEVICE_MAX_NAMES + g);
+            for (s = 0; s < r->n_senders; s++) {
+                n3_sender_t sender;
+                if (n3_receiver_sender(r, s, &sender) != N3_OK || sender.group != g) {
+                    continue;
+                }
+                for (j = 0; j < d->n_nodes; j++) {
+                    if (d->nodes[j].sender_id == sender.id) {
+                        acting->group_input[g] = d->node_input[j];
+                    }
                 }
             }
         }
-        n3_acting_start(&d->readers[k], &d->acting[d->reader_acting[k]], group_input);
     }
 }
 
@@ -538,15 +573,9 @@ static int open_parts(n3_device_t *d, const plan_t *p, const uint8_t *bundle, si
         if (row[0] == KIND_NODE) {
             const uint8_t n = d->n_nodes++;
             status = node_part_open(p, row, part, part_len, plugins, &d->nodes[n], &d->samplers[n]);
-            if (status == N3_OK) {
-                n3_node_start(&d->nodes[n], &d->node_states[n]);
-            }
         } else {
             const uint8_t r = d->n_readers++;
             status = n3_reader_open(&d->readers[r], part, part_len);
-            if (status == N3_OK) {
-                n3_reader_start(&d->readers[r], &d->reader_states[r]);
-            }
         }
         if (status != N3_OK) {
             return status;
@@ -607,6 +636,17 @@ static void place(n3_device_t *d, const plan_t *p, const layout_t *l, void *bloc
     d->natural = region(block, l->natural);
     d->rows = region(block, l->rows);
     d->health_work = p->commissioning > 0 ? region(block, l->health_work) : NULL;
+    for (k = 0; k < p->n_nodes; k++) {
+        d->node_state_mem[k] = region(block, l->node_state_mem[k]);
+    }
+    for (k = 0; k < p->n_readers; k++) {
+        d->reader_state_mem[k] = region(block, l->reader_state_mem[k]);
+        d->acting_mem[k] = region(block, l->acting_mem[k]);
+    }
+    d->health_work_mem = p->commissioning > 0 ? region(block, l->health_work_mem) : NULL;
+    for (k = 0; k < p->n_readers; k++) {
+        d->muted_before[k] = region(block, l->muted_before[k]);
+    }
     d->scratch = region(block, l->scratch);
     d->scratch_bytes = p->scratch_bytes;
     d->sent_len = region(block, l->sent_len);
@@ -658,6 +698,29 @@ static int guarded(const n3_device_t *device, int status)
     return status;
 }
 
+/* Each part's state, started over the memory the layout gave it, at its own sizes. */
+static int start_states(n3_device_t *d, const plan_t *p, const layout_t *l, void *block)
+{
+    uint8_t k;
+    int status;
+    for (k = 0; k < p->n_nodes; k++) {
+        status = n3_node_start(&d->nodes[k], &d->node_states[k], d->node_state_mem[k], p->node_state_bytes[k]);
+        if (status != N3_OK) {
+            return status;
+        }
+    }
+    for (k = 0; k < p->n_readers; k++) {
+        status = n3_reader_start(&d->readers[k], &d->reader_states[k], d->reader_state_mem[k],
+                                 p->reader_state_bytes[k]);
+        if (status != N3_OK) {
+            return status;
+        }
+    }
+    (void)block;
+    (void)l;
+    return N3_OK;
+}
+
 static int build(void *block, const plan_t *p, const layout_t *l, const uint8_t *bundle, size_t len,
                  const n3_plugins_t *plugins)
 {
@@ -670,14 +733,22 @@ static int build(void *block, const plan_t *p, const layout_t *l, const uint8_t 
     if (status == N3_OK) {
         status = start_rhythm(p, &d->rhythm);
     }
+    if (status == N3_OK) {
+        status = start_states(d, p, l, block);
+    }
     if (status == N3_OK && p->commissioning > 0) {
         health_args(p, senders, inputs);
-        status = n3_health_start(&d->health, region(block, l->health), n3_health_bytes(p->n_nodes, p->commissioning, p->mute),
+        status = n3_health_start(&d->health, region(block, l->health),
+                                 n3_health_bytes(p->n_nodes, p->node_input, p->node_units, p->commissioning, p->mute),
                                  p->n_nodes, senders, inputs, p->node_units, p->day_ticks, p->commissioning, p->mute);
     }
+    if (status == N3_OK && p->commissioning > 0) {
+        status = n3_health_work_start(d->health_work, &d->health, region(block, l->health_work_mem),
+                                      p->health_work_bytes);
+    }
     if (status == N3_OK && p->refit_d > 0) {
-        status = n3_natural_work_start(&d->work, p->refit_d, region(block, l->work),
-                                       n3_natural_work_bytes(p->refit_d));
+        status = n3_natural_work_start(&d->work, p->refit_d, p->refit_classes, region(block, l->work),
+                                       n3_natural_work_bytes(p->refit_d, p->refit_classes));
     }
     if (status == N3_OK) {
         status = start_statistics(d, p, l, block);
@@ -688,7 +759,7 @@ static int build(void *block, const plan_t *p, const layout_t *l, const uint8_t 
     }
     n3_sha256(bundle, len, digest);
     memcpy(d->fingerprint, digest, N3_DEVICE_FINGERPRINT);
-    start_acting(d);
+    start_acting(d, p);
 #ifdef N3_DEVICE_GUARDS
     set_guards(d, l);
 #endif
@@ -1005,12 +1076,19 @@ static void take_acting_calls(n3_device_t *d, n3_device_report_t *report)
 }
 
 /* A reader that acts takes a change of its muted set up at once (16l), from what it heard `before` the change. */
-static void take_up(n3_device_t *d, uint8_t k, uint32_t before)
+static void take_up(n3_device_t *d, uint8_t k, const uint8_t *before)
 {
     const uint8_t a = d->reader_acting[k];
-    if (a != NOT_KEPT && d->reader_states[k].muted != before) {
+    const size_t muted_bytes = (size_t)(d->readers[k].receiver.n_senders + 7u) / 8u;
+    if (a != NOT_KEPT && memcmp(d->reader_states[k].muted, before, muted_bytes) != 0) {
         (void)n3_acting_refit(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a], &d->work);
     }
+}
+
+static void remember_muted(n3_device_t *d, uint8_t k)
+{
+    const size_t muted_bytes = (size_t)(d->readers[k].receiver.n_senders + 7u) / 8u;
+    memcpy(d->muted_before[k], d->reader_states[k].muted, muted_bytes);
 }
 
 static void take_presses(n3_device_t *d, n3_device_report_t *report)
@@ -1059,7 +1137,7 @@ static void run_night(n3_device_t *d, n3_device_report_t *report)
     uint8_t k, line;
     const int has_health = d->commissioning > 0 && n3_health_night(&d->health, d->health_work, &report->health) == N3_OK;
     for (k = 0; k < d->n_readers; k++) {
-        const uint32_t before = d->reader_states[k].muted;
+        remember_muted(d, k);
         for (line = 0; has_health && line < report->health.n_nodes; line++) {
             if (report->health.nodes[line].flags & N3_HEALTH_MUTED_TONIGHT) {
                 (void)n3_reader_mute(&d->readers[k], &d->reader_states[k], report->health.nodes[line].sender);
@@ -1070,7 +1148,7 @@ static void run_night(n3_device_t *d, n3_device_report_t *report)
                 (void)n3_reader_unmute(&d->readers[k], &d->reader_states[k], report->health.nodes[line].sender);
             }
         }
-        take_up(d, k, before);
+        take_up(d, k, d->muted_before[k]);
         if (d->reader_kept[k] != NOT_KEPT) {
             (void)n3_natural_night(&d->readers[k], &d->reader_states[k], &d->natural[d->reader_kept[k]],
                                   &d->work);
@@ -1426,9 +1504,25 @@ static const uint8_t *get_acting(n3_device_t *d, uint8_t k, const uint8_t *at)
     n3_acting_t *a = &d->acting[d->reader_acting[k]];
     const size_t f = r->receiver.n_features;
     const int32_t value = a->value;
-    uint8_t group_input[N3_MAX_GROUPS];
-    memcpy(group_input, a->group_input, sizeof group_input);
-    n3_acting_start(r, a, group_input);
+    const uint8_t groups = r->receiver.n_groups;
+    uint8_t g;
+    (void)n3_acting_start(r, a, d->acting_mem[k], n3_acting_bytes(r), NULL);
+    /* the groups' inputs return to their device's, as at the open */
+    for (g = 0; g < groups; g++) {
+        uint8_t s, j;
+        a->group_input[g] = (uint8_t)(N3_DEVICE_MAX_NAMES + g);
+        for (s = 0; s < r->receiver.n_senders; s++) {
+            n3_sender_t sender;
+            if (n3_receiver_sender(&r->receiver, s, &sender) != N3_OK || sender.group != g) {
+                continue;
+            }
+            for (j = 0; j < d->n_nodes; j++) {
+                if (d->nodes[j].sender_id == sender.id) {
+                    a->group_input[g] = d->node_input[j];
+                }
+            }
+        }
+    }
     a->value = value;
     a->phase = at[0];
     a->reference_set = at[1];
@@ -1509,13 +1603,13 @@ static void take_up_mutes(n3_device_t *d)
 {
     uint8_t k, j;
     for (k = 0; k < d->n_readers; k++) {
-        const uint32_t before = d->reader_states[k].muted;
+        remember_muted(d, k);
         for (j = 0; j < health_nodes(d); j++) {
             const uint8_t sender = d->health.nodes[j].sender;
             (void)(d->health.nodes[j].muted ? n3_reader_mute(&d->readers[k], &d->reader_states[k], sender)
                                             : n3_reader_unmute(&d->readers[k], &d->reader_states[k], sender));
         }
-        take_up(d, k, before);
+        take_up(d, k, d->muted_before[k]);
     }
 }
 

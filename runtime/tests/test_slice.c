@@ -20,6 +20,7 @@
 #define VERSION 1
 
 static uint32_t node_words[2048], receiver_words[2048], copy_words[2049];
+static uint64_t round_memory[1024];
 static size_t NODE_BYTES, RECEIVER_BYTES;
 static uint8_t calibration[SENDERS][FRAGMENTS][FRAGMENT_SLOT];
 static uint16_t gain[SENDERS][FEATURES];
@@ -84,7 +85,7 @@ static void test_the_slice_reproduces_the_golden_vectors(void)
     CHECK(n3_front_run(&front, inputs[0][0], scratch, front.declared.scratch_bytes - 1, NULL, NULL, units) == N3_ERR_BUFFER);
 
     for (e = 0; e < EVENTS; e++) {
-        n3_receiver_begin(&receiver, &round, sums);
+        CHECK(n3_receiver_begin(&receiver, &round, sums, round_memory, sizeof round_memory) == N3_OK);
         for (s = 0; s < SENDERS; s++) {
             n3_header_t header;
             header.sender_id = sender_ids[s];
@@ -144,8 +145,12 @@ static void test_the_calibration_update_reproduces_the_golden_vectors(void)
         }
         CHECK(memcmp(table_gain, gain[s], sizeof table_gain) == 0 && memcmp(table_offset, offset[s], sizeof table_offset) == 0);
         /* the receiver built from the same calibration holds the same table */
-        CHECK(memcmp(receiver.senders[s].gain, table_gain, sizeof table_gain) == 0);
-        CHECK(memcmp(receiver.senders[s].offset, table_offset, sizeof table_offset) == 0);
+        {
+            n3_sender_t sender;
+            CHECK(n3_receiver_sender(&receiver, (uint8_t)s, &sender) == N3_OK);
+            CHECK(memcmp(sender.gain, table_gain, sizeof table_gain) == 0);
+            CHECK(memcmp(sender.offset, table_offset, sizeof table_offset) == 0);
+        }
     }
     CHECK(n3_calibration_build(&cal, &header, VERSION, FRAGMENTS, out, sizeof out, &written) == N3_ERR_MISSING);
     CHECK(n3_calibration_build(&cal, &header, VERSION, 0, out, 200, &written) == N3_ERR_BUFFER);
@@ -190,7 +195,7 @@ static void test_malformed_messages_are_rejected(void)
     uint8_t bad[MESSAGE];
 
     CHECK(n3_receiver_open(&receiver, receiver_bundle, RECEIVER_BYTES) == N3_OK);
-    n3_receiver_begin(&receiver, &round, sums);
+    CHECK(n3_receiver_begin(&receiver, &round, sums, round_memory, sizeof round_memory) == N3_OK);
     CHECK(n3_message_check(messages[0][0], MESSAGE, &header) == N3_OK && header.sequence == 65530);
     CHECK(n3_receiver_hear(&receiver, &round, sums, messages[0][0], 5) == N3_ERR_MESSAGE);
     CHECK(n3_receiver_hear(&receiver, &round, sums, messages[0][0], MESSAGE - 1) == N3_ERR_MESSAGE);
@@ -210,7 +215,12 @@ static void test_malformed_messages_are_rejected(void)
     bad[5] = N3_KIND_HEARTBEAT;
     CHECK(n3_receiver_hear(&receiver, &round, sums, bad, MESSAGE) == N3_ERR_IGNORED);
     CHECK(n3_receiver_hear(&receiver, &round, sums, messages[0][0], MESSAGE - 20) == N3_ERR_IGNORED); /* too few units */
-    CHECK(round.heard == 0); /* nothing above was counted */
+    {
+        uint8_t k;
+        for (k = 0; k < 2; k++) {
+            CHECK(round.heard[k] == 0); /* nothing above was counted */
+        }
+    }
 }
 
 /* protocol.md, 4: every section with a port id of 1 to 254 holds codes, whatever plug-in declared it; 0 and 255
@@ -224,7 +234,7 @@ static void test_any_port_id_is_read_and_0_and_255_are_skipped(void)
     size_t count = 0, n = 0;
 
     CHECK(n3_receiver_open(&receiver, receiver_bundle, RECEIVER_BYTES) == N3_OK);
-    n3_receiver_begin(&receiver, &round, as_sent);
+    CHECK(n3_receiver_begin(&receiver, &round, as_sent, round_memory, sizeof round_memory) == N3_OK);
     CHECK(n3_receiver_hear(&receiver, &round, as_sent, messages[0][0], MESSAGE) == N3_OK);
     memcpy(message, messages[0][0], MESSAGE);
     message[8] = 3;
@@ -232,14 +242,14 @@ static void test_any_port_id_is_read_and_0_and_255_are_skipped(void)
     message[MESSAGE] = 255; /* an extension section after the ports */
     message[MESSAGE + 1] = 2;
     message[MESSAGE + 2] = 0xAB;
-    n3_receiver_begin(&receiver, &round, renamed);
+    CHECK(n3_receiver_begin(&receiver, &round, renamed, round_memory, sizeof round_memory) == N3_OK);
     CHECK(n3_receiver_hear(&receiver, &round, renamed, message, sizeof message) == N3_OK);
     CHECK(memcmp(as_sent, renamed, sizeof as_sent) == 0);
     CHECK(n3_message_codes(messages[0][0], MESSAGE, codes, sizeof codes, &count) == N3_OK && count == FEATURES);
     CHECK(n3_message_codes(message, sizeof message, again, sizeof again, &n) == N3_OK && n == FEATURES);
     CHECK(memcmp(codes, again, FEATURES) == 0);
     message[8] = 0; /* skipped: the sender's units then fall short */
-    n3_receiver_begin(&receiver, &round, renamed);
+    CHECK(n3_receiver_begin(&receiver, &round, renamed, round_memory, sizeof round_memory) == N3_OK);
     CHECK(n3_receiver_hear(&receiver, &round, renamed, message, sizeof message) == N3_ERR_IGNORED);
 }
 

@@ -51,7 +51,7 @@ bool golden_load(golden_t *g)
 
 void golden_restart(const n3_node_t *node, golden_runner_t *r)
 {
-    n3_node_start(node, &r->state);
+    (void)n3_node_start(node, &r->state, r->state_memory, sizeof r->state_memory);
     (void)n3_rhythm_start(&r->rhythm, DEVICE, node->heartbeat_ticks, node->period_tenths, &node->sender_id,
                           &node->node_type, 1, 0);
 }

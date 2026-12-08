@@ -11,7 +11,7 @@
 static const char *const shipped[] = {"conv_v1", "leaky_bank_v1", "graph_v2"};
 static uint32_t blob_words[32768], given_words[32768], expected_words[32768];
 static char manifest[8192];
-static uint8_t scratch[4096], state_a[N3_MAX_FRONT_STATE], state_b[N3_MAX_FRONT_STATE];
+static uint8_t scratch[4096], state_a[4096], state_b[4096];
 static int32_t units[N3_MAX_UNITS];
 
 static const n3_front_plugin_t *offered(const char *name, long version)
@@ -41,7 +41,7 @@ static void run_case(const char *root, const char *set, const n3_front_plugin_t 
     blob_len = load_bundle(root, set, blob, blob_words, sizeof blob_words);
     CHECK(plugin->open(front.params, sizeof front.params, (const uint8_t *)blob_words, blob_len, &front.declared) ==
           N3_OK);
-    CHECK(front.declared.state_bytes <= N3_MAX_FRONT_STATE && front.declared.scratch_bytes <= sizeof scratch);
+    CHECK(front.declared.scratch_bytes <= sizeof scratch);
     front.plugin = plugin;
     for (p = 0; p < front.declared.n_ports; p++) {
         front.units = (uint16_t)(front.units + front.declared.ports[p].units);

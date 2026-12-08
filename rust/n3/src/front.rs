@@ -5,7 +5,9 @@ use n3_sys::*;
 use crate::{Bundle, Error, Plugin, Result};
 
 const MAX_PORTS: usize = N3_MAX_PORTS as usize;
-const MAX_STATE: usize = N3_MAX_FRONT_STATE as usize;
+/* The room's state buffers: a front whose state is larger than this is refused when it opens. The C runtime
+ * holds no cap of its own; a node lays the state out from the bundle. */
+const MAX_STATE: usize = 8192;
 const MAX_UNITS: usize = N3_MAX_UNITS as usize;
 const SCRATCH: usize = 4096; /* the largest scratch a front a room serves may declare */
 
@@ -28,8 +30,8 @@ pub struct Front<'a> {
 }
 
 impl<'a> Front<'a> {
-    /// `Error::Unsupported` for a front that keeps a state its plug-in cannot start, or that declares more than a node
-    /// holds; the plug-in's own refusal otherwise (`Error::Bundle` for a malformed blob).
+    /// `Error::Unsupported` for a front that keeps a state its plug-in cannot start, or that keeps a state larger
+    /// than this room holds; the plug-in's own refusal otherwise (`Error::Bundle` for a malformed blob).
     pub fn open(plugin: Plugin, blob: Bundle<'a>) -> Result<Self> {
         let open = plugin.0.open.ok_or(Error::Unsupported)?;
         // SAFETY: plain C data whose all-zero value is valid: integers, arrays and NULL pointers.

@@ -45,6 +45,7 @@ static const uint8_t *state_bundle = (const uint8_t *)state_bundle_words;
 static size_t bundle_len, resolver_set_len, reader_len, natural_len, acting_len, state_bundle_len;
 static n3_node_t node;
 static n3_node_state_t state;
+static uint64_t state_memory[8192], reader_memory[8192], acting_memory[2048];
 static n3_reader_t reader;
 static n3_reader_state_t reader_state;
 static uint8_t scratch[4096], out[256];
@@ -107,9 +108,12 @@ static void test_null_arguments_are_refused_not_followed(void)
     CHECK(n3_node_open(NULL, bundle, bundle_len, &n3_standard_plugins) == N3_ERR_ARGUMENT);
     CHECK(n3_node_open(&node, NULL, bundle_len, &n3_standard_plugins) == N3_ERR_ARGUMENT);
     CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
-    n3_node_start(&node, NULL); /* nothing to start: no crash */
-    n3_node_start(NULL, &state);
-    n3_node_start(&node, &state);
+    CHECK(n3_node_start(&node, NULL, NULL, 0) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_start(NULL, &state, state_memory, sizeof state_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_start(&node, &state, NULL, sizeof state_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_start(&node, &state, (uint8_t *)state_memory + 4, sizeof state_memory - 8) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_start(&node, &state, state_memory, 1) == N3_ERR_BUFFER);
+    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_node_step(NULL, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
     CHECK(n3_node_step(&node, NULL, &(n3_now_t){0}, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
@@ -148,7 +152,7 @@ static void test_a_state_that_was_never_started_is_refused(void)
     CHECK(n3_node_step(&node, &blank, NEXT(&blank), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_STATE);
     CHECK(n3_node_mute(&node, &blank, 2) == N3_ERR_STATE);
-    n3_node_start(&node, &blank);
+    CHECK(n3_node_start(&node, &blank, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_node_step(&node, &blank, NEXT(&blank), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_OK);
 }
@@ -195,7 +199,9 @@ static void test_damaged_bundles_are_refused_or_run_safely(const uint8_t *origin
             continue;
         }
         opened++;
-        n3_node_start(&node, &state);
+        if (n3_node_start(&node, &state, state_memory, sizeof state_memory) != N3_OK) {
+            continue; /* its state does not fit the test's memory */
+        }
         for (t = 0; t < 3; t++) {
             const uint8_t *messages[SLOTS];
             size_t lengths[SLOTS], s;
@@ -250,7 +256,9 @@ static void test_forged_fronts_are_refused_or_run_safely(const uint8_t *original
             continue;
         }
         opened++;
-        n3_node_start(&node, &state);
+        if (n3_node_start(&node, &state, state_memory, sizeof state_memory) != N3_OK) {
+            continue;
+        }
         for (t = 0; t < 3; t++) {
             status = step(inputs[(k + t) % TICKS], NULL, NULL, 0);
             CHECK(status == N3_OK || is_error(status));
@@ -277,7 +285,9 @@ static void act_after(int t, int k)
         CHECK(status == N3_OK || is_error(status));
     }
     if (t == 2 && reader.receiver.n_senders > 0) {
-        CHECK(n3_reader_mute(&reader, &reader_state, reader.receiver.senders[k % reader.receiver.n_senders].id) == N3_OK);
+        n3_sender_t sender;
+        CHECK(n3_receiver_sender(&reader.receiver, (uint8_t)(k % reader.receiver.n_senders), &sender) == N3_OK);
+        CHECK(n3_reader_mute(&reader, &reader_state, sender.id) == N3_OK);
         status = n3_acting_refit(&reader, &reader_state, &acting, &rows, &natural_work);
         CHECK(status == 0 || status == 1 || is_error(status));
     }
@@ -291,11 +301,13 @@ static void start_statistics(void)
     const uint16_t d = (uint16_t)(reader.receiver.n_features + 1u);
     if (reader.learns && reader.kind == N3_LEARN_NATURAL) {
         CHECK(n3_natural_start(&reader, &natural, natural_memory, sizeof natural_memory) == N3_OK);
-        CHECK(n3_natural_work_start(&natural_work, d, work_memory, sizeof work_memory) == N3_OK);
+        CHECK(n3_natural_work_start(&natural_work, d, reader.receiver.n_classes, work_memory,
+                                    sizeof work_memory) == N3_OK);
     }
     if (reader.learns && reader.kind == N3_LEARN_ACTS) {
         CHECK(n3_rows_start(&reader, &rows, rows_memory, sizeof rows_memory) == N3_OK);
-        CHECK(n3_natural_work_start(&natural_work, d, work_memory, sizeof work_memory) == N3_OK);
+        CHECK(n3_natural_work_start(&natural_work, d, reader.receiver.n_classes, work_memory,
+                                    sizeof work_memory) == N3_OK);
     }
 }
 
@@ -318,9 +330,11 @@ static void test_damaged_reader_bundles_are_refused_or_run_safely(const uint8_t 
             continue;
         }
         opened++;
-        n3_reader_start(&reader, &reader_state);
+        if (n3_reader_start(&reader, &reader_state, reader_memory, sizeof reader_memory) != N3_OK) {
+            continue;
+        }
         start_statistics();
-        n3_acting_start(&reader, &acting, NULL);
+        (void)n3_acting_start(&reader, &acting, acting_memory, sizeof acting_memory, NULL);
         for (t = 0; t < 3; t++) {
             const uint8_t *messages[SLOTS];
             size_t lengths[SLOTS], s;
@@ -377,9 +391,9 @@ static void test_any_message_is_heard_safely(void)
     int k, status;
 
     CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
-    n3_node_start(&node, &state);
+    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_reader_open(&reader, resolver_set_bundle, resolver_set_len) == N3_OK);
-    n3_reader_start(&reader, &reader_state);
+    CHECK(n3_reader_start(&reader, &reader_state, reader_memory, sizeof reader_memory) == N3_OK);
     for (k = 0; k < MESSAGE_MUTATIONS; k++) {
         const uint8_t *slot = heard[next() % TICKS][next() % SLOTS];
         size_t len = slot[0] ? slot[0] : 1 + next() % SLOT;

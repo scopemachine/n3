@@ -183,3 +183,8 @@ def _ids(senders, bits):
     return {s for k, s in enumerate(senders) if bits >> k & 1}
 
 
+def _bit_ids(data, senders):
+    """The sender ids whose bit is set in the muted bytes (a bit per sender, by bundle position)."""
+    return {s for k, s in enumerate(senders) if len(data) > (k >> 3) and data[k >> 3] >> (k & 7) & 1}
+
+

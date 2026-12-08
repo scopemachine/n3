@@ -99,6 +99,10 @@ void n3_rows_clear(const n3_reader_t *reader, n3_rows_t *rows);
 /* What n3_health_start checks of its arguments, without any memory: its errors, in its order. */
 int n3_health_check(uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs, const uint8_t *units,
                     uint32_t day_ticks, uint32_t commissioning_nights, uint8_t mute);
+/* The largest units and others' units among health's nodes, as a device's layout needs them. */
+int n3_health_sizes(uint8_t n_nodes, const uint8_t *inputs, const uint8_t *units, uint16_t *max_units,
+                    uint16_t *max_others);
+size_t n3_health_work_bytes_at(uint16_t max_units, uint16_t max_others, uint8_t n_nodes);
 
 /* arithmetic.md, 16k: health's record of its nights, N3_DEVICE_DAYS_NODE(commissioning) bytes a node in id order;
  * whether `in` is one 16g can give after `nights`; and taking it back, the day's sums emptied. */

@@ -408,3 +408,108 @@ def test_a_project_with_an_output_that_acts_builds_its_reader_from_what_it_state
     bundle = read_device_bundle(device.device_bundle())
     assert bundle.outputs == ("steer", "night-light")
     assert [kind for *_, kind in bundle.feedback] == ["target", "side", "press"]
+
+
+CAMERA_SIZED = """
+project = "sizes"
+format = 0
+[board]
+target = "esp32s3"
+tick_ms = 100
+[needs]
+reaction_s = 30
+[[inputs]]
+name = "camera"
+kind = "camera"
+shape = [14, 14, 3]
+stuck_after_s = 300
+[[outputs]]
+name = "wheel"
+acts = true
+range = [-500, 500]
+safe = 0
+slew_per_s = 600
+rebase_s = 30
+step = 0.5
+[[feedback]]
+output = "wheel"
+from = "hand"
+kind = "target"
+[health]
+mute = "night"
+commissioning_s = 604800
+"""
+
+CAMERA_NODE = """
+    from n3.v1 import Frame, FrontV1, NodeV1
+    from n3 import ops
+    import numpy as np
+
+    class WideFront(FrontV1):
+        shape = (14, 14, 3)
+        def build(self, x):
+            small = ops.avgpool2(ops.delay(x))
+            index = (np.arange(16) * 8).reshape(16, 1)
+            weight = np.full((16, 1), 256)
+            return {"view": ops.resample(small, (2, 2, 4), index, weight, 8)}
+
+    class Wide(NodeV1):
+        reads = Frame("camera", (14, 14, 3))
+        def front(self, build):
+            return WideFront()
+"""
+
+CAMERA_NODES = "\n".join(
+    f'[[nodes]]\nname = "cam-{k}"\ntype = "cams:Wide"\ninput = "camera"\n' for k in range(9))
+
+
+def camera_big(n=240, seed=4):
+    rng = np.random.default_rng(seed)
+    frames = np.zeros((n, 14, 14, 3), np.uint8)
+    for t in range(n):
+        x = (t * 3) % 12
+        frames[t, 2:6, x:x + 4, 0] = 200
+        frames[t, 2:6, x:x + 4, 1] = 150
+        frames[t, 2:6, x:x + 4, 2] = 100
+    return np.clip(frames.astype(int) + rng.integers(0, 16, frames.shape), 0, 255).astype(np.uint8)
+
+
+def test_a_project_beyond_every_old_cap_builds_and_runs_a_day_of_ticks(tmp_path):
+    """Decision 71 part (2): 9 nodes of 16 units whose fronts hold a 588-byte delay, a reader that acts on
+    all 9 groups (144 features) and health with commissioning: nothing the old caps refused stops it."""
+    (tmp_path / "cams.py").write_text(textwrap.dedent(CAMERA_NODE))
+    toml = CAMERA_SIZED + """
+[[devices]]
+name = "robot"
+inputs = ["camera"]
+outputs = ["wheel"]
+kept_bytes = 131072
+""" + "".join(CAMERA_NODES) + "\n"
+    (tmp_path / "n3.toml").write_text(toml)
+    sys.modules.pop("cams", None)
+    (device,) = build_project(tmp_path / "n3.toml", recordings={"camera": camera_big()}, day_ticks=600)
+    assert len(device.nodes) == 9 and len(device.readers) == 1
+    assert all(p.parts.front.declared.state_bytes > 256 for p in device.nodes)  # a shift of the whole 588-byte frame
+    reader = device.readers[0].parts.receiver
+    assert (len(reader.group_sizes), sum(reader.group_sizes), len(reader.senders)) == (9, 144, 9)
+
+    from n3.runtime import DeviceLoop
+    loop = DeviceLoop(device.device_bundle())
+    loop.frame("camera", lambda: camera_big(1, seed=5)[0].reshape(14, 14, 3))
+    loop.output("wheel", lambda value: None)
+    hand = loop.feedback("hand")
+    tick, nights = None, []
+    for t in range(610):
+        loop.target(hand, int(np.clip(4 * 60 * np.sin(t / 9), -500, 500)))
+        tick = loop.tick()
+        nights += [tick.night] if tick.night is not None else []
+        if t == 60:
+            loop.taught("wheel")
+    assert tick.acting["wheel"].phase == 1
+    health_night = next(n for n in nights if n.health is not None)
+    assert len(health_night.health.nodes) == 9
+    assert all(line.worth is not None for line in health_night.health.nodes)
+    saved = loop.snapshot()
+    second = DeviceLoop(device.device_bundle())
+    second.load(saved)
+    assert second.snapshot() == saved

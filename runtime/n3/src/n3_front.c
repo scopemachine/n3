@@ -83,7 +83,7 @@ static int read_header(n3_cursor_t *c, const uint8_t *f, n3_front_declared_t *he
     if (f[67] != 0) {
         return N3_ERR_BUNDLE;
     }
-    if (f[N3_FRONT_N_PORTS_AT] > N3_MAX_PORTS || n3_rd32(f + 76) > N3_MAX_FRONT_STATE) {
+    if (f[N3_FRONT_N_PORTS_AT] > N3_MAX_PORTS) {
         return N3_ERR_UNSUPPORTED;
     }
     header->in_h = n3_rd16(f + 60);

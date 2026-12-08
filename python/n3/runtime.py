@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bytes, _check, _ids, _span, _words, ffi,
+from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bit_ids, _bytes, _check, _span, _words, ffi,
                         include_flags, layout_expression, layout_probes, layout_value, lib, offer,
                         offered)
 from n3.bundle import read_bundle, read_device_bundle
@@ -85,13 +85,19 @@ class Node:
         self._node = ffi.new("n3_node_t *")
         _check(lib.n3_node_open(self._node, self._bundle.data, self._bundle.length, plugins or offered()), "n3_node_open")
         self._state = ffi.new("n3_node_state_t *")
-        lib.n3_node_start(self._node, self._state)
+        self._memory = _words(lib.n3_node_state_bytes(self._node))
+        _check(lib.n3_node_start(self._node, self._state, *_span(self._memory)), "n3_node_start")
         self._scratch = ffi.new("uint8_t[]", max(1, self._node.scratch_bytes))
         self._out = ffi.new("uint8_t[]", C.N3_RADIO_FRAME_BYTES)
         declared = self._node.front.declared
         self.frame_bytes = declared.in_h * declared.in_w * declared.in_c
         peers = self._node.peers
-        self.listening = [peers.senders[k].id for k in range(peers.n_senders)] if self._node.has_peers else []
+        self.listening = []
+        if self._node.has_peers:
+            sender = ffi.new("n3_sender_t *")
+            for k in range(peers.n_senders):
+                _check(lib.n3_receiver_sender(ffi.addressof(self._node, "peers"), k, sender), "n3_receiver_sender")
+                self.listening.append(sender.id)
         self._tick = None                                   # this tick's report and message, from sense to finish
 
     @classmethod
@@ -104,7 +110,8 @@ class Node:
     heartbeat_ticks = property(lambda self: self._node.heartbeat_ticks)
     period_tenths = property(lambda self: self._node.period_tenths)
     units = property(lambda self: self._node.units)
-    muted = property(lambda self: _ids(self.listening, self._state.muted))
+    muted = property(lambda self: _bit_ids(_bytes(self._state.muted, (len(self.listening) + 7) // 8),
+                                         self.listening))
 
     @property
     def code(self):
@@ -225,25 +232,36 @@ class Reader:
         self._reader = ffi.new("n3_reader_t *")
         _check(lib.n3_reader_open(self._reader, self._bundle.data, self._bundle.length), "n3_reader_open")
         self._state = ffi.new("n3_reader_state_t *")
-        lib.n3_reader_start(self._reader, self._state)
+        self._memory = _words(lib.n3_reader_state_bytes(self._reader))
+        _check(lib.n3_reader_start(self._reader, self._state, *_span(self._memory)), "n3_reader_start")
         receiver = self._reader.receiver
-        self.senders = [receiver.senders[k].id for k in range(receiver.n_senders)]
+        self.senders = []
+        sender = ffi.new("n3_sender_t *")
+        for k in range(receiver.n_senders):
+            _check(lib.n3_receiver_sender(ffi.addressof(self._reader, "receiver"), k, sender), "n3_receiver_sender")
+            self.senders.append(sender.id)
         self.learns_naturally = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_NATURAL
         self.acts = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_ACTS
         self._natural = self._work = self._acting = self._rows = None
         d = self._reader.receiver.n_features + 1             # the rows are [X_BIAS, input]
         if self.learns_naturally:
             self._natural, self._work = ffi.new("n3_natural_t *"), ffi.new("n3_natural_work_t *")
-            self._memory = [_words(lib.n3_natural_bytes(self._reader)), _words(lib.n3_natural_work_bytes(d))]
-            _check(lib.n3_natural_start(self._reader, self._natural, *_span(self._memory[0])), "n3_natural_start")
-            _check(lib.n3_natural_work_start(self._work, d, *_span(self._memory[1])), "n3_natural_work_start")
+            self._memory = [self._memory, _words(lib.n3_natural_bytes(self._reader)),
+                            _words(lib.n3_natural_work_bytes(d, receiver.n_classes))]
+            _check(lib.n3_natural_start(self._reader, self._natural, *_span(self._memory[1])), "n3_natural_start")
+            _check(lib.n3_natural_work_start(self._work, d, receiver.n_classes, *_span(self._memory[2])),
+                   "n3_natural_work_start")
         if self.acts:
             self._acting, self._rows = ffi.new("n3_acting_t *"), ffi.new("n3_rows_t *")
             self._work = ffi.new("n3_natural_work_t *")
-            self._memory = [_words(lib.n3_rows_bytes(self._reader)), _words(lib.n3_natural_work_bytes(d))]
-            lib.n3_acting_start(self._reader, self._acting, ffi.NULL)
-            _check(lib.n3_rows_start(self._reader, self._rows, *_span(self._memory[0])), "n3_rows_start")
-            _check(lib.n3_natural_work_start(self._work, d, *_span(self._memory[1])), "n3_natural_work_start")
+            self._memory = [self._memory, _words(lib.n3_rows_bytes(self._reader)),
+                            _words(lib.n3_natural_work_bytes(d, receiver.n_classes)),
+                            _words(lib.n3_acting_bytes(self._reader))]
+            _check(lib.n3_acting_start(self._reader, self._acting, *_span(self._memory[3]), ffi.NULL),
+                   "n3_acting_start")
+            _check(lib.n3_rows_start(self._reader, self._rows, *_span(self._memory[1])), "n3_rows_start")
+            _check(lib.n3_natural_work_start(self._work, d, receiver.n_classes, *_span(self._memory[2])),
+                   "n3_natural_work_start")
         self._out = ffi.new("uint8_t[]", C.N3_DECISION_BYTES)
 
     @classmethod
@@ -255,7 +273,7 @@ class Reader:
     node_type = property(lambda self: C.N3_SENDER_READER)
     heartbeat_ticks = property(lambda self: self._reader.heartbeat_ticks)
     period_tenths = property(lambda self: self._reader.period_tenths)
-    muted = property(lambda self: _ids(self.senders, self._state.muted))
+    muted = property(lambda self: _bit_ids(_bytes(self._state.muted, (len(self.senders) + 7) // 8), self.senders))
     decision = property(lambda self: self._state.decision)
 
     def hears(self, sender_id):
@@ -631,13 +649,17 @@ class Health:
         self._senders = [s for s, _, _ in nodes]
         self.mute = mute
         self._health, self._work = ffi.new("n3_health_t *"), ffi.new("n3_health_work_t *")
-        self._memory = _words(lib.n3_health_bytes(len(nodes), commissioning_nights, mute))
+        input_ids = ffi.new("uint8_t[]", [self._inputs.index(i) for _, i, _ in nodes])
+        node_units = ffi.new("uint8_t[]", [u for _, _, u in nodes])
+        self._memory = _words(lib.n3_health_bytes(len(nodes), input_ids, node_units, commissioning_nights, mute))
         self._observed, self._day = 0, 0                 # the caller's time when it gives none (16j)
         _check(lib.n3_health_start(self._health, *_span(self._memory), len(nodes), ffi.new("uint8_t[]", self._senders),
-                                   ffi.new("uint8_t[]", [self._inputs.index(i) for _, i, _ in nodes]),
-                                   ffi.new("uint8_t[]", [u for _, _, u in nodes]), day_ticks, commissioning_nights,
+                                   input_ids, node_units, day_ticks, commissioning_nights,
                                    mute),
                "n3_health_start")
+        self._work_memory = _words(lib.n3_health_work_bytes(self._health))
+        _check(lib.n3_health_work_start(self._work, self._health, *_span(self._work_memory)),
+               "n3_health_work_start")
 
     def observe(self, z, now=None):
         """z: sender id -> the node's codes this tick, at `now` (a Now; when None, the tick after the last observed,
@@ -994,7 +1016,7 @@ class Slice:
         r = self._receiver
         round_, features = ffi.new("n3_round_t *"), ffi.new("int32_t[]", r.n_features)
         logits = ffi.new("int32_t[]", r.n_classes)
-        lib.n3_receiver_begin(r, round_, features)
+        _check(lib.n3_receiver_begin(r, round_, features, *_span(_words(lib.n3_round_bytes(r)))), "n3_receiver_begin")
         for message in heard:
             _check(lib.n3_receiver_hear(r, round_, features, message, len(message)), "n3_receiver_hear")
         decision = _check(lib.n3_receiver_decide(r, round_, features, logits), "n3_receiver_decide")

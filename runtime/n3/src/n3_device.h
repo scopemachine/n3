@@ -28,13 +28,17 @@ struct n3_device {
     const uint8_t *names; /* the DEVICE section's inputs, outputs and feedback entries, in the bundle */
     n3_node_t *nodes;
     n3_node_state_t *node_states;
+    uint8_t *node_state_mem[N3_MAX_HOSTED]; /* each node's state's arrays, in the block */
     n3_sampler_t *samplers;
     uint8_t node_input[N3_MAX_HOSTED], node_part[N3_MAX_HOSTED];
     n3_reader_t *readers;
     n3_reader_state_t *reader_states;
+    uint8_t *reader_state_mem[N3_MAX_HOSTED]; /* each reader's state's arrays, in the block */
     uint8_t reader_part[N3_MAX_HOSTED];
     uint8_t reader_kept[N3_MAX_HOSTED], reader_acting[N3_MAX_HOSTED]; /* N3_DEVICE_NO_SLOT: no */
     n3_acting_t *acting;
+    uint8_t *acting_mem[N3_MAX_HOSTED]; /* each reader that acts's arrays, in the block */
+    uint8_t *muted_before[N3_MAX_HOSTED]; /* each reader's muted bits before a night or a window */
     uint8_t output_reader[N3_DEVICE_MAX_NAMES], feedback_output[N3_DEVICE_MAX_NAMES], shown[N3_DEVICE_MAX_NAMES];
     uint8_t feedback_class[N3_DEVICE_MAX_NAMES]; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
     uint8_t feedback_kind[N3_DEVICE_MAX_NAMES];  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
@@ -57,6 +61,7 @@ struct n3_device {
     n3_rhythm_t rhythm;
     n3_health_t health;
     n3_health_work_t *health_work;
+    uint8_t *health_work_mem; /* the health night's scratch, in the block */
     n3_natural_t *natural; /* each natural reader's statistics (16f), in reader order */
     n3_rows_t *rows;       /* each reader that acts's rows (16l), in reader order */
     n3_natural_work_t work; /* a refit's scratch, at the largest d among the readers that refit */

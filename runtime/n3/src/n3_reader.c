@@ -74,10 +74,6 @@ static int open_learning(n3_reader_t *reader, const uint8_t *bundle, size_t len)
     reader->kind = f[1];
     reader->step = n3_rd16(f + 2);
     reader->confirm = n3_rd16(f + 4);
-    if (reader->receiver.n_features > N3_MAX_READER_FEATURES ||
-        (uint32_t)reader->receiver.n_features * reader->receiver.n_classes > N3_MAX_READER_WEIGHTS) {
-        return N3_ERR_UNSUPPORTED;
-    }
     return N3_OK;
 }
 
@@ -103,10 +99,6 @@ int n3_reader_open(n3_reader_t *reader, const uint8_t *bundle, size_t len)
     reader->task = f[1];
     reader->heartbeat_ticks = f[2];
     reader->period_tenths = f[3];
-    if (reader->receiver.n_senders > N3_MAX_KEPT || reader->receiver.n_classes > N3_MAX_CLASSES ||
-        reader->receiver.n_features > 2 * N3_MAX_UNITS) {
-        return N3_ERR_UNSUPPORTED;
-    }
     return (status = open_learning(reader, bundle, len)) != N3_OK ? status : open_act(reader, bundle, len);
 }
 
@@ -128,17 +120,70 @@ static void starting_readout(const n3_reader_t *reader, n3_reader_state_t *state
     }
 }
 
-void n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state)
+size_t n3_reader_state_bytes(const n3_reader_t *reader)
 {
-    if (reader == NULL || state == NULL) {
-        return;
+    const n3_receiver_t *r;
+    uint64_t bytes;
+    if (reader == NULL) {
+        return 0;
     }
+    r = &reader->receiver;
+    bytes = ((uint64_t)r->n_senders + 7u) / 8u + (uint64_t)r->n_senders * N3_RADIO_FRAME_BYTES + r->n_senders +
+            4ull * r->n_senders + 4ull * r->n_features + 4ull * r->n_features * r->n_classes + 4ull * r->n_classes +
+            8ull * r->n_features + 2ull * r->n_features + 8ull * r->n_classes + 4ull * r->n_classes +
+            n3_round_bytes(r) + 64u;
+    return bytes > SIZE_MAX ? 0 : (size_t)bytes;
+}
+
+int n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state, void *memory, size_t bytes)
+{
+    const n3_receiver_t *r;
+    uint8_t *at;
+    const size_t need = reader != NULL ? n3_reader_state_bytes(reader) : 0;
+    if (reader == NULL || state == NULL || memory == NULL || !n3_aligned8(memory)) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (bytes < need) {
+        return N3_ERR_BUFFER;
+    }
+    r = &reader->receiver;
+    memset(memory, 0, need);
     memset(state, 0, sizeof *state);
+    at = memory;
+    state->muted = at;
+    at += (r->n_senders + 7u) / 8u;
+    state->kept = at;
+    at += (size_t)r->n_senders * N3_RADIO_FRAME_BYTES;
+    state->kept_len = at;
+    at += r->n_senders;
+    at = (uint8_t *)(((uintptr_t)at + 3u) & ~(uintptr_t)3u);
+    state->heard_at = (uint32_t *)(void *)at;
+    at += (size_t)r->n_senders * sizeof(uint32_t);
+    state->features = (int32_t *)(void *)at;
+    at += (size_t)r->n_features * sizeof(int32_t);
+    state->weights = (int32_t *)(void *)at;
+    at += (size_t)r->n_features * r->n_classes * sizeof(int32_t);
+    state->bias = (int32_t *)(void *)at;
+    at += (size_t)r->n_classes * sizeof(int32_t);
+    state->mean = (int32_t *)(void *)at;
+    at += (size_t)r->n_features * sizeof(int32_t);
+    state->deviation = (int32_t *)(void *)at;
+    at += (size_t)r->n_features * sizeof(int32_t);
+    state->input = (int16_t *)(void *)at;
+    at += (size_t)r->n_features * sizeof(int16_t);
+    at = (uint8_t *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
+    state->logits = (int64_t *)(void *)at;
+    at += (size_t)r->n_classes * sizeof(int64_t);
+    state->logits32 = (int32_t *)(void *)at;
+    at += (size_t)r->n_classes * sizeof(int32_t);
+    at = (uint8_t *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
+    state->round = at;
     state->decision = N3_NO_DECISION;
     state->mark = STATE_MARK;
     if (reader->learns) {
         starting_readout(reader, state);
     }
+    return N3_OK;
 }
 
 static int usable(const n3_reader_t *reader, const n3_reader_state_t *state);
@@ -193,8 +238,11 @@ static void reader_logits(const n3_reader_t *reader, const n3_reader_state_t *st
 
 static uint8_t reader_decide(const n3_reader_t *reader, n3_reader_state_t *state)
 {
-    int64_t logits[N3_MAX_CLASSES] = {0};
+    int64_t *logits = state->logits;
     uint8_t c, best = 0;
+    for (c = 0; c < reader->receiver.n_classes; c++) {
+        logits[c] = 0;
+    }
     reader_input(reader, state);
     reader_logits(reader, state, logits);
     for (c = 1; c < reader->receiver.n_classes; c++) {
@@ -208,7 +256,8 @@ static uint8_t reader_decide(const n3_reader_t *reader, n3_reader_state_t *state
 int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right)
 {
     const int status = usable(reader, state);
-    int64_t logits[N3_MAX_CLASSES] = {0}, sum = (int64_t)X_BIAS * X_BIAS, den;
+    int64_t *logits = state != NULL ? state->logits : NULL;
+    int64_t sum = (int64_t)X_BIAS * X_BIAS, den;
     uint8_t classes, c;
     uint16_t j, step;
 
@@ -311,9 +360,13 @@ static int usable(const n3_reader_t *reader, const n3_reader_state_t *state)
 static uint8_t sender_index(const n3_receiver_t *receiver, uint8_t sender_id)
 {
     uint8_t i;
-    for (i = 0; i < receiver->n_senders && receiver->senders[i].id != sender_id; i++) {
+    for (i = 0; i < receiver->n_senders; i++) {
+        n3_sender_t sender;
+        if (n3_receiver_sender(receiver, i, &sender) != N3_OK || sender.id == sender_id) {
+            return i;
+        }
     }
-    return i < receiver->n_senders ? i : N3_MAX_SENDERS;
+    return 255;
 }
 
 static int set_muted(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id, int muted)
@@ -324,13 +377,12 @@ static int set_muted(const n3_reader_t *reader, n3_reader_state_t *state, uint8_
         return status;
     }
     index = sender_index(&reader->receiver, sender_id);
-    if (index >= N3_MAX_SENDERS) {
+    if (index >= reader->receiver.n_senders) {
         return N3_ERR_MISSING;
     }
+    state->muted[index >> 3] = (uint8_t)(state->muted[index >> 3] & ~(1u << (index & 7u)));
     if (muted) {
-        state->muted |= (uint32_t)1 << index;
-    } else {
-        state->muted &= ~((uint32_t)1 << index);
+        state->muted[index >> 3] = (uint8_t)(state->muted[index >> 3] | (1u << (index & 7u)));
     }
     return N3_OK;
 }
@@ -393,7 +445,7 @@ static void learn_reader(const n3_reader_t *reader, n3_reader_state_t *state, ui
 static void heard_alive(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id)
 {
     const uint8_t index = sender_index(&reader->receiver, sender_id);
-    if (index < N3_MAX_SENDERS) {
+    if (index < reader->receiver.n_senders) {
         state->heard_at[index] = state->counters.ticks;
     }
 }
@@ -424,22 +476,24 @@ static void hear(const n3_reader_t *reader, n3_reader_state_t *state, const uint
     n3_round_t round;
     size_t i;
 
-    n3_receiver_begin(receiver, &round, state->features);
+    (void)n3_receiver_begin(receiver, &round, state->features, state->round, n3_round_bytes(receiver));
     round.muted = state->muted;
     for (i = 0; i < n_heard; i++) {
-        const uint32_t before = round.heard;
+        n3_header_t header;
+        uint8_t index = 255;
         if (heard[i] == NULL) {
             continue;
         }
         if (n3_receiver_hear(receiver, &round, state->features, heard[i], heard_len[i]) == N3_OK) {
-            uint8_t index = 0;
-            while (!((round.heard & ~before) & ((uint32_t)1 << index))) {
-                index++;
+            if (n3_message_check(heard[i], heard_len[i], &header) == N3_OK) {
+                index = sender_index(receiver, header.sender_id);
             }
-            state->heard_at[index] = state->counters.ticks;
-            if (heard_len[i] <= N3_RADIO_FRAME_BYTES) {
-                memcpy(state->kept[index], heard[i], heard_len[i]);
-                state->kept_len[index] = (uint8_t)heard_len[i];
+            if (index < receiver->n_senders) {
+                state->heard_at[index] = state->counters.ticks;
+                if (heard_len[i] <= N3_RADIO_FRAME_BYTES) {
+                    memcpy(state->kept + (size_t)index * N3_RADIO_FRAME_BYTES, heard[i], heard_len[i]);
+                    state->kept_len[index] = (uint8_t)heard_len[i];
+                }
             }
         } else if (heard_len[i] > N3_HEADER_BYTES) {
             hear_other(reader, state, heard[i], heard_len[i]);
@@ -451,31 +505,31 @@ static void hear(const n3_reader_t *reader, n3_reader_state_t *state, const uint
 static void decide(const n3_reader_t *reader, n3_reader_state_t *state)
 {
     const n3_receiver_t *receiver = &reader->receiver;
-    int32_t logits[N3_MAX_CLASSES];
     n3_round_t round;
-    uint32_t heard;
     uint8_t s;
 
-    n3_receiver_begin(receiver, &round, state->features);
+    (void)n3_receiver_begin(receiver, &round, state->features, state->round, n3_round_bytes(receiver));
     round.muted = state->muted;
     for (s = 0; s < receiver->n_senders; s++) {
         if (state->kept_len[s] != 0 && fresh(reader, state, state->heard_at[s])) {
-            (void)n3_receiver_hear(receiver, &round, state->features, state->kept[s], state->kept_len[s]);
+            (void)n3_receiver_hear(receiver, &round, state->features, state->kept + (size_t)s * N3_RADIO_FRAME_BYTES,
+                                   state->kept_len[s]);
         }
     }
-    for (state->used = 0, heard = round.heard; heard != 0; heard &= heard - 1) {
-        state->used++;
+    state->used = 0;
+    for (s = 0; s < receiver->n_senders; s++) {
+        state->used = (uint8_t)(state->used + ((round.heard[s >> 3] >> (s & 7u)) & 1u));
     }
     if (state->used == 0) {
         state->decision = N3_NO_DECISION;
     } else if (reader->learns && reader->kind == N3_LEARN_ACTS) {
-        n3_receiver_means(receiver, &round, state->features);
+        (void)n3_receiver_means(receiver, &round, state->features);
         state->decision = 0; /* its value is 16l's: n3_acting_tick */
     } else if (reader->learns) {
-        n3_receiver_means(receiver, &round, state->features);
+        (void)n3_receiver_means(receiver, &round, state->features);
         state->decision = reader_decide(reader, state);
     } else {
-        state->decision = (uint8_t)n3_receiver_decide(receiver, &round, state->features, logits);
+        state->decision = (uint8_t)n3_receiver_decide(receiver, &round, state->features, state->logits32);
     }
 }
 

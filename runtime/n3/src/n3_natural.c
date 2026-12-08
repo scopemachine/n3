@@ -46,7 +46,7 @@ static int64_t *gram_of(const n3_natural_t *natural, uint8_t c)
 size_t n3_natural_bytes(const n3_reader_t *reader)
 {
     const size_t d = reader != NULL ? reader->receiver.n_features + 1u : 0;
-    if (reader == NULL || !natural_reader(reader) || d > N3_NATURAL_D || reader->receiver.n_classes > N3_MAX_CLASSES) {
+    if (reader == NULL || !natural_reader(reader) || d > N3_NATURAL_FEATURES + 1u || reader->receiver.n_classes == 0) {
         return 0;
     }
     return round8(reader->receiver.n_classes * (8u * (d + pairs((uint16_t)d)) + 4u));
@@ -87,14 +87,18 @@ int n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural, void *mem
     return N3_OK;
 }
 
-size_t n3_natural_work_bytes(uint16_t d)
+size_t n3_natural_work_bytes(uint16_t d, uint8_t classes)
 {
-    return d == 0 || d > N3_NATURAL_D ? 0 : round8(8u * (pairs(d) + 4u * d) + 4u * pairs(d) + d);
+    if (d == 0 || d > N3_ACT_FEATURES + 1u || classes == 0) {
+        return 0;
+    }
+    return round8(8u * (pairs(d) + 4u * d) + 4u * pairs(d) + d + 8u * classes + 4u * (size_t)d * classes +
+                  4u * classes + 24u); /* room for the alignments inside */
 }
 
-int n3_natural_work_start(n3_natural_work_t *work, uint16_t d, void *memory, size_t bytes)
+int n3_natural_work_start(n3_natural_work_t *work, uint16_t d, uint8_t classes, void *memory, size_t bytes)
 {
-    const size_t need = n3_natural_work_bytes(d);
+    const size_t need = n3_natural_work_bytes(d, classes);
     if (work == NULL || memory == NULL || !n3_aligned8(memory) || need == 0) {
         return N3_ERR_ARGUMENT;
     }
@@ -105,6 +109,7 @@ int n3_natural_work_start(n3_natural_work_t *work, uint16_t d, void *memory, siz
     memset(work, 0, sizeof *work);
     work->mark = WORK_MARK;
     work->d = d;
+    work->classes = classes;
     work->a = memory;
     work->pivot = work->a + pairs(d);
     work->v = work->pivot + d;
@@ -112,6 +117,9 @@ int n3_natural_work_start(n3_natural_work_t *work, uint16_t d, void *memory, siz
     work->w = work->z + d;
     work->l = (int32_t *)(void *)(work->w + d);
     work->heard = (uint8_t *)(work->l + pairs(d));
+    work->share = (int64_t *)(void *)(((uintptr_t)(work->heard + d) + 7u) & ~(uintptr_t)7u);
+    work->weights = (int32_t *)(void *)(work->share + classes);
+    work->bias = work->weights + (size_t)d * classes;
     return N3_OK;
 }
 
@@ -153,7 +161,7 @@ static int class_within(uint32_t count, const uint8_t *sum, const uint8_t *gram,
 static int shape_ours(const n3_reader_t *reader, uint8_t counted, uint8_t n_classes, uint16_t d)
 {
     return n_classes == reader->receiver.n_classes && d == reader->receiver.n_features + 1u && counted <= 1 &&
-           d <= N3_NATURAL_D;
+           d <= N3_NATURAL_FEATURES + 1u;
 }
 
 int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural)
@@ -287,10 +295,19 @@ void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3
     memset(work->heard, 0, work->d);
     work->heard[0] = 1;
     for (s = 0; s < r->n_senders; s++) {
-        if (!(state->muted & ((uint32_t)1 << s))) {
-            g = r->senders[s].group;
-            for (u = 0; u < r->group_units[g]; u++) {
-                work->heard[1u + r->group_start[g] + u] = 1;
+        if (!((state->muted[s >> 3] >> (s & 7u)) & 1u)) {
+            n3_sender_t sender;
+            uint16_t units_g, start;
+            if (n3_receiver_sender(r, s, &sender) != N3_OK) {
+                continue;
+            }
+            g = sender.group;
+            if (n3_receiver_group_units(r, g, &units_g) != N3_OK ||
+                n3_receiver_group_start(r, g, &start) != N3_OK) {
+                continue;
+            }
+            for (u = 0; u < units_g; u++) {
+                work->heard[1u + start + u] = 1;
             }
         }
     }

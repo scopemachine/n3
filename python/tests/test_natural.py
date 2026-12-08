@@ -93,9 +93,9 @@ def test_a_kind_and_step_that_do_not_go_together_are_refused(bad):
 
 
 def test_a_reader_of_more_features_than_the_runtime_keeps_is_refused():
-    most = int(C.N3_MAX_READER_FEATURES)
+    most = int(C.N3_NATURAL_FEATURES)
     on_runtime(fed_parts([0] * most, [0] * most, natural()))
-    with pytest.raises(ValueError, match="N3_ERR_UNSUPPORTED"):
+    with pytest.raises(ValueError, match="N3_ERR_BUNDLE"):
         on_runtime(fed_parts([0] * (most + 1), [0] * (most + 1), natural()))
 
 

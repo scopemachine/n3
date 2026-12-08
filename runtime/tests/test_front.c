@@ -103,6 +103,7 @@ static const n3_front_plugin_t unstarted = {N3_FRONT_PLUGIN_SIZES, .name = "grap
 
 static n3_node_t node;        /* static: whole node states do not belong on a test's stack */
 static n3_node_state_t state;
+static uint64_t state_memory[8192];
 
 static void test_conv_opens_node_v1_and_declares_its_ports(void)
 {
@@ -203,7 +204,7 @@ static void test_a_header_that_disagrees_with_its_blob_is_damaged(void)
     CHECK(open_changed(FRONT_AT + 4, 'k', 0) == N3_ERR_UNSUPPORTED);          /* "konv": a plug-in nobody offers */
     CHECK(open_changed(FRONT_AT, 1, 0) == N3_ERR_UNSUPPORTED);                /* graph 1 */
     CHECK(open_changed(FRONT_AT + 66, N3_MAX_PORTS + 1, 0) == N3_ERR_UNSUPPORTED); /* more ports than this runtime */
-    CHECK(open_changed(FRONT_AT + 76, N3_MAX_FRONT_STATE + 1, 1) == N3_ERR_UNSUPPORTED); /* more state than it holds */
+    CHECK(open_changed(FRONT_AT + 76, 1, 1) == N3_ERR_BUNDLE); /* a state it did not declare */
 }
 
 /* FIPS 180-4's examples: one block, none, and a message whose padding takes a second block. */
@@ -315,7 +316,7 @@ static void test_a_node_sends_the_port_ids_its_front_declares(void)
 
     rename_ports(3, 254);
     CHECK(n3_node_open(&node, copy, bundle_len, &offered) == N3_OK);
-    n3_node_start(&node, &state);
+    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_OK);
     CHECK(report.sent == N3_KIND_PORTS && written == 138 && out[8] == 3 && out[118] == 254); /* each port's section */
@@ -335,7 +336,7 @@ static void test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_fro
 
     breaking = 0;
     CHECK(n3_node_open(&node, bundle, bundle_len, &offered) == N3_OK);
-    n3_node_start(&node, &state);
+    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(tick(0) == N3_OK && (card_flags() & N3_FLAG_FRONT) == 0);
     breaking = 1;
     ticks = state.counters.ticks;
@@ -343,14 +344,14 @@ static void test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_fro
     CHECK(card_flags() & N3_FLAG_FRONT);
     breaking = 0;
     CHECK(tick(2) == N3_OK && (card_flags() & N3_FLAG_FRONT)); /* the front broke its contract once */
-    n3_node_start(&node, &state);
+    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK((card_flags() & N3_FLAG_FRONT) == 0); /* a restart */
 }
 
 /* front.md, 6: a graph that keeps a state lives in buffers its caller holds; a step reads one and writes the other. */
 static void test_a_front_that_keeps_a_state_steps_from_one_buffer_into_another(void)
 {
-    static uint8_t before[N3_MAX_FRONT_STATE], after[N3_MAX_FRONT_STATE], fresh[N3_MAX_FRONT_STATE];
+    static uint8_t before[4096], after[4096], fresh[4096];
     const uint8_t dark = 40, bright = 200;
     n3_front_t front;
 
@@ -377,8 +378,7 @@ static void test_a_state_the_header_and_the_runtime_disagree_on_is_refused(void)
 
     CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 76, 20, 1) == N3_ERR_BUNDLE); /* it declares 24 */
     CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 76, 0, 1) == N3_ERR_BUNDLE);
-    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 76, N3_MAX_FRONT_STATE + 1, 1) ==
-          N3_ERR_UNSUPPORTED);
+    CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 76, 257, 1) == N3_ERR_BUNDLE);
     CHECK(n3_front_open(&front, &without_start, state_bundle, state_bundle_len) == N3_ERR_UNSUPPORTED);
 }
 

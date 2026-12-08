@@ -19,6 +19,7 @@ typedef struct { /* read-only once loaded: any task may read it (arithmetic.md, 
 
 typedef struct { /* one per task: its owner's state and buffers */
     n3_node_state_t state;
+    uint64_t state_memory[8192]; /* the state memory, sized by the bundle at the restart */
     n3_rhythm_t rhythm;
     uint8_t scratch[4096], input[GOLDEN_INPUT], heard[GOLDEN_SLOTS][GOLDEN_SLOT], out[GOLDEN_SLOT];
     const uint8_t *messages[GOLDEN_SLOTS];

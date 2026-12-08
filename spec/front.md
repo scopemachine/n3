@@ -74,7 +74,7 @@ The declarations follow from the parameters alone: the same blob always declares
 | a bundle is opened | the FRONT section's header (`bundle.md`, 2) names a registered plug-in and version | refused as unsupported, naming the plug-in |
 | a bundle is opened | the SHA-256 of the blob equals the header's | refused as damaged |
 | a bundle is opened | the plug-in opens the blob, and its declarations equal the header's (input shape, ports, scratch bytes, cost, state bytes); for `graph`, n³ checks each stated value's shape, range, storage, scratch and state offsets against its own derivation (`ops.md`, 5) instead of trusting declarations | refused as damaged |
-| a bundle is opened | every declared port, and the state, fits the runtime's limits (units, ports, state bytes) | refused as unsupported |
+| a bundle is opened | every declared port fits the runtime's limits (units, ports); the state is held in memory sized by its bytes (`deployment.md`, "A device's block") | refused as unsupported |
 | a bundle is opened | a plug-in that declares state bytes provides `start` | refused as unsupported |
 | every step | every unit lies within its port's declared range | an error for that step, never a crash: the step changes nothing else, and the node's card flags the front in use until the node changes front (`protocol.md`, 5) |
 | before a plug-in is trusted | its vectors give their units bit for bit in every runtime it claims (the conformance harness) | the plug-in is not registered in that runtime |

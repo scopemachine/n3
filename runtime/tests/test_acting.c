@@ -17,17 +17,18 @@ static uint32_t bundle_words[4096];
 static uint8_t ops[MAX_TICKS], heard[MAX_TICKS * MAX_SLOTS * SLOT], expected_out[MAX_TICKS * SLOT];
 static uint8_t expected_report[MAX_TICKS * REPORT], expected_acting[MAX_TICKS * ACTING];
 static int32_t values[MAX_TICKS];
-static int64_t expected_readout[MAX_TICKS * (N3_MAX_READER_FEATURES + 1)];
+static int64_t expected_readout[MAX_TICKS * 257];
 static char manifest[4096];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
 static size_t bundle_len;
 static n3_reader_t reader;
 static n3_reader_state_t state;
+static uint64_t state_memory[8192], acting_memory[2048], blank_acting_memory[2048];
 static n3_acting_t acting;
 static n3_rows_t rows;
 static n3_natural_work_t work;
 /* The memory of the rows, of a copy to damage, and of the refit's work area, at the largest d a reader has. */
-#define ROWS_WORDS (2 * N3_NATURAL_D + N3_NATURAL_PAIRS)
+#define ROWS_WORDS (2 * 257 + 257 * 258 / 2)
 static uint64_t rows_memory[ROWS_WORDS], damaged_memory[ROWS_WORDS], work_memory[4096];
 
 /* A copy of rows in memory of its own, to damage. */
@@ -105,11 +106,12 @@ static void test_the_reader_reproduces_act_v1(const char *root)
     CHECK(load_bundle(root, SET, "acting.bin", expected_acting, sizeof expected_acting) == ticks * ACTING);
     CHECK(load_bundle(root, SET, "readout.bin", expected_readout, sizeof expected_readout) ==
           ticks * (features + 1) * sizeof(int64_t));
-    n3_reader_start(&reader, &state);
-    n3_acting_start(&reader, &acting, NULL);
+    CHECK(n3_reader_start(&reader, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_acting_start(&reader, &acting, acting_memory, sizeof acting_memory, NULL) == N3_OK);
     CHECK(n3_rows_bytes(&reader) == 8 * (2 * (features + 1) + (features + 1) * (features + 2) / 2));
     CHECK(n3_rows_start(&reader, &rows, rows_memory, sizeof rows_memory) == N3_OK);
-    CHECK(n3_natural_work_start(&work, (uint16_t)(features + 1), work_memory, sizeof work_memory) == N3_OK);
+    CHECK(n3_natural_work_start(&work, (uint16_t)(features + 1), reader.receiver.n_classes, work_memory,
+                                sizeof work_memory) == N3_OK);
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, reader.heartbeat_ticks, reader.period_tenths, &reader.sender_id,
                           &sender_type, 1, 0) == N3_OK);
     for (t = 0; t < ticks; t++) {
@@ -159,6 +161,14 @@ static void test_a_reader_that_acts_refuses_misuse(void)
     CHECK(n3_acting_tick(&reader, &state, &acting, NULL) == N3_ERR_ARGUMENT);
     CHECK(n3_acting_tick(&reader, &state, &blank, &tick) == N3_ERR_STATE);
     CHECK(n3_acting_tick(&natural, &state, &acting, &tick) == N3_ERR_MISSING);
+    CHECK(n3_acting_start(NULL, &blank, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_start(&reader, NULL, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_start(&reader, &blank, NULL, sizeof blank_acting_memory, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_start(&reader, &blank, (uint8_t *)blank_acting_memory + 4, sizeof blank_acting_memory - 8, NULL) ==
+          N3_ERR_ARGUMENT);
+    CHECK(n3_acting_start(&reader, &blank, blank_acting_memory, 1, NULL) == N3_ERR_BUFFER);
+    CHECK(n3_acting_start(&natural, &blank, blank_acting_memory, sizeof blank_acting_memory, NULL) ==
+          N3_ERR_MISSING);
     before = acting;
     CHECK(n3_acting_target(&reader, &state, &acting, &rows, reader.act.high + 1) == N3_ERR_ARGUMENT);
     CHECK(n3_acting_target(&reader, &state, &acting, NULL, 0) == N3_ERR_ARGUMENT);
@@ -169,7 +179,7 @@ static void test_a_reader_that_acts_refuses_misuse(void)
     CHECK(n3_acting_reference(&reader, &blank, 5) == N3_ERR_STATE);
     CHECK(memcmp(&before, &acting, sizeof acting) == 0); /* a refused call changes nothing */
 
-    n3_acting_start(&reader, &blank, NULL);                 /* teaching, no rows */
+    CHECK(n3_acting_start(&reader, &blank, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_OK);
     CHECK(n3_acting_side(&reader, &state, &blank, 1) == 0);
     CHECK(n3_acting_reference(&reader, &blank, 5) == N3_ERR_STATE);
     CHECK(n3_rows_start(&reader, &damaged, damaged_memory, sizeof damaged_memory) == N3_OK);
@@ -194,18 +204,19 @@ static void test_a_reader_that_acts_refuses_misuse(void)
     CHECK(n3_rows_start(&reader, &damaged, NULL, sizeof rows_memory) == N3_ERR_ARGUMENT);
     CHECK(n3_rows_start(&natural, &damaged, rows_memory, sizeof rows_memory) == N3_ERR_MISSING);
     CHECK(n3_rows_bytes(&natural) == 0 && n3_rows_bytes(NULL) == 0);
-    CHECK(n3_natural_work_start(&work, 0, work_memory, sizeof work_memory) == N3_ERR_ARGUMENT);
-    CHECK(n3_natural_work_start(&work, N3_NATURAL_D + 1, work_memory, sizeof work_memory) == N3_ERR_ARGUMENT);
-    CHECK(n3_natural_work_start(&work, N3_NATURAL_D, work_memory, n3_natural_work_bytes(N3_NATURAL_D) - 1) ==
+    CHECK(n3_natural_work_start(&work, 0, 2, work_memory, sizeof work_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_natural_work_start(&work, N3_ACT_FEATURES + 2, 2, work_memory, sizeof work_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_natural_work_start(&work, N3_ACT_FEATURES + 1, 2, work_memory,
+                                            n3_natural_work_bytes(N3_ACT_FEATURES + 1, 2) - 1) ==
           N3_ERR_BUFFER);
     {
         n3_natural_work_t never_started, small;
         memset(&never_started, 0, sizeof never_started);
-        CHECK(n3_natural_work_start(&small, 2, work_memory, sizeof work_memory) == N3_OK);
+        CHECK(n3_natural_work_start(&small, 2, 2, work_memory, sizeof work_memory) == N3_OK);
         CHECK(n3_acting_refit(&reader, &state, &acting, &rows, &never_started) == N3_ERR_STATE);
         CHECK(n3_acting_refit(&reader, &state, &acting, &rows, &small) == N3_ERR_STATE); /* its d is more than 2 */
-        CHECK(n3_natural_work_start(&work, (uint16_t)(reader.receiver.n_features + 1), work_memory,
-                                    sizeof work_memory) == N3_OK);
+        CHECK(n3_natural_work_start(&work, (uint16_t)(reader.receiver.n_features + 1),
+                                        reader.receiver.n_classes, work_memory, sizeof work_memory) == N3_OK);
     }
     CHECK(n3_rows_check(&natural, &rows) == N3_ERR_MISSING);
 

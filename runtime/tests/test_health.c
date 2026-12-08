@@ -15,8 +15,8 @@
 
 static n3_health_t health;
 static n3_health_work_t work;
-/* Health's memory at its largest: 13 nodes, 255 nights of commissioning and a day's windows. */
-static uint64_t health_memory[(13 * (sizeof(n3_health_node_t) + 4 * 255 + 2 * sizeof(n3_health_half_t)) + 8) / 8];
+/* Health's memory at its largest, halves at the nodes' own units and others' units. */
+static uint64_t health_memory[65536], work_memory[65536];
 static uint8_t ops[EVENTS];
 static int16_t codes[EVENTS * NODES * UNITS];
 static int32_t expected[NIGHTS * NODES * FIELDS];
@@ -54,9 +54,14 @@ static n3_now_t day_at;
 static int start_health(n3_health_t *h, uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs, const uint8_t *units,
                  uint32_t day_ticks, uint32_t commissioning_nights)
 {
+    int status;
     memset(&day_at, 0, sizeof day_at);
-    return n3_health_start(h, health_memory, sizeof health_memory, n_nodes, senders, inputs, units, day_ticks,
-                           commissioning_nights, N3_HEALTH_MUTE_NIGHT);
+    status = n3_health_start(h, health_memory, sizeof health_memory, n_nodes, senders, inputs, units, day_ticks,
+                             commissioning_nights, N3_HEALTH_MUTE_NIGHT);
+    if (status == N3_OK) {
+        status = n3_health_work_start(&work, h, work_memory, sizeof work_memory);
+    }
+    return status;
 }
 
 static int observe_tick(n3_health_t *h, const int16_t *const *rows)
@@ -90,6 +95,7 @@ static void test_health_reproduces_the_golden_nights(const char *root)
                           (uint32_t)manifest_number(manifest, "day_ticks"),
                           (uint32_t)manifest_number(manifest, "commissioning_nights"),
                           (uint8_t)manifest_number(manifest, "mute")) == N3_OK);
+    CHECK(n3_health_work_start(&work, &health, work_memory, sizeof work_memory) == N3_OK);
     for (e = 0; e < EVENTS; e++) {
         if (ops[e] == OP_NIGHT) {
             CHECK(run_night(&health, &work, &report) == N3_OK && report.n_nodes == NODES);
@@ -124,7 +130,7 @@ static void test_health_refuses_misuse(void)
     CHECK(start_health(&health, 3, backwards, inputs, units, 600, 1) == N3_ERR_ARGUMENT);
     CHECK(start_health(&health, 3, senders, inputs, empty, 600, 1) == N3_ERR_ARGUMENT);
     CHECK(start_health(&health, 3, senders, inputs, units, 1, 1) == N3_ERR_ARGUMENT);
-    CHECK(start_health(&health, 3, senders, inputs, many, 600, 1) == N3_ERR_UNSUPPORTED);
+    CHECK(start_health(&health, 3, senders, inputs, many, 600, 1) == N3_OK); /* units beyond the old cap fit */
     CHECK(start_health(&health, N3_MAX_HOSTED + 1, senders, inputs, units, 600, 1) == N3_ERR_UNSUPPORTED);
     CHECK(start_health(&health, 3, senders, inputs, units, 600, N3_MAX_NIGHTS + 1) == N3_ERR_UNSUPPORTED);
 
@@ -154,14 +160,16 @@ static void test_health_lives_in_the_memory_it_is_given(void)
     const uint8_t senders[] = {4, 5, 6}, inputs[] = {0, 0, 1}, units[] = {8, 8, 8};
     static n3_health_t other;
     static uint64_t memory[sizeof health_memory / 8];
-    const size_t bytes = n3_health_bytes(3, 2, N3_HEALTH_MUTE_NIGHT);
+    const size_t bytes = n3_health_bytes(3, inputs, units, 2, N3_HEALTH_MUTE_NIGHT);
+    const size_t day_bytes = n3_health_bytes(3, inputs, units, 2, N3_HEALTH_MUTE_DAY);
     size_t k;
 
-    CHECK(bytes == 3 * sizeof(n3_health_node_t) + 24 && bytes % 8 == 0);
-    CHECK(n3_health_bytes(0, 2, 0) == 0 && n3_health_bytes(N3_MAX_HOSTED + 1, 2, 0) == 0 && n3_health_bytes(3, 256, 0) == 0);
-    CHECK(n3_health_bytes(3, 255, N3_HEALTH_MUTE_NIGHT) == 3 * sizeof(n3_health_node_t) + 3064); /* 12 bytes a night, to 8 */
-    CHECK(n3_health_bytes(3, 2, N3_HEALTH_MUTE_DAY) == bytes + 3u * 2u * sizeof(n3_health_half_t));
-    CHECK(n3_health_bytes(3, 2, N3_HEALTH_MUTE_DAY + 1) == 0);
+    CHECK(bytes > 3 * sizeof(n3_health_node_t) && bytes % 8 == 0);
+    CHECK(day_bytes > bytes);
+    CHECK(n3_health_bytes(0, inputs, units, 2, 0) == 0 && n3_health_bytes(N3_MAX_HOSTED + 1, inputs, units, 2, 0) == 0 &&
+          n3_health_bytes(3, inputs, units, 256, 0) == 0);
+    CHECK(n3_health_bytes(3, inputs, units, 255, N3_HEALTH_MUTE_NIGHT) > bytes);
+    CHECK(n3_health_bytes(3, inputs, units, 2, N3_HEALTH_MUTE_DAY + 1) == 0);
     memset(memory, 0x5A, sizeof memory);
     memset(&other, 0x77, sizeof other);
     CHECK(n3_health_start(&other, memory, bytes - 1, 3, senders, inputs, units, 600, 2, N3_HEALTH_MUTE_NIGHT) == N3_ERR_BUFFER);
@@ -276,6 +284,7 @@ static void test_a_mute_of_none_names_a_dead_sensor_and_mutes_nothing(void)
     memset(&day_at, 0, sizeof day_at);
     CHECK(n3_health_start(&health, health_memory, sizeof health_memory, 3, senders, inputs, units, 600, 1,
                           N3_HEALTH_MUTE_NONE) == N3_OK);
+    CHECK(n3_health_work_start(&work, &health, work_memory, sizeof work_memory) == N3_OK);
     CHECK(health.mute == N3_HEALTH_MUTE_NONE);
     for (t = 0; t < 600; t++) {
         moving[0] = (int16_t)(t % 2 ? 200 : -200);
@@ -333,6 +342,7 @@ static void test_health_day_windows(const char *root)
                           (uint32_t)manifest_number(day_manifest, "day_ticks"),
                           (uint32_t)manifest_number(day_manifest, "commissioning_nights"),
                           (uint8_t)manifest_number(day_manifest, "mute")) == N3_OK);
+    CHECK(n3_health_work_start(&work, &health, work_memory, sizeof work_memory) == N3_OK);
     for (e = 0; e < DAY_EVENTS; e++) {
         if (day_ops[e] == OP_NIGHT) {
             CHECK(run_night(&health, &work, &report) == N3_OK && report.n_nodes == NODES);

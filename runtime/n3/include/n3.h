@@ -38,15 +38,9 @@ extern "C" {
 
 #define N3_MAX_PORTS 4
 #define N3_MAX_SEGMENTS 4
-#define N3_MAX_SENDERS 16
-#define N3_MAX_GROUPS 4
 #define N3_MAX_UNITS 256   /* units of one node's message, and of its front */
-#define N3_MAX_CLASSES 32  /* classes of a readout */
 #define N3_MAX_DIMS 16     /* novelty directions, projection dimensions */
 #define N3_MAX_WINDOW 32   /* alarm window */
-#ifndef N3_MAX_KEPT
-#define N3_MAX_KEPT 8      /* senders (peers and partner) whose last message a node keeps (a target may lower it) */
-#endif
 #define N3_RADIO_FRAME_BYTES 250 /* one radio frame: the longest message a node keeps */
 #define N3_NOT_KEPT 255
 
@@ -88,9 +82,6 @@ int n3_bundle_section(const uint8_t *bundle, size_t len, uint16_t tag, const uin
 #define N3_FRONT_NAME_MAX 24
 #define N3_DIGEST_BYTES 32 /* SHA-256 */
 #define N3_FRONT_PARAMS_BYTES 256 /* room for a plug-in's opened parameters; most point into the blob */
-#ifndef N3_MAX_FRONT_STATE
-#define N3_MAX_FRONT_STATE 256 /* bytes of a front's own state a node holds (front.md, 6) */
-#endif
 
 typedef struct {
     uint8_t port_id;
@@ -211,6 +202,8 @@ int n3_message_codes(const uint8_t *message, size_t len, uint8_t *codes, size_t 
 
 /* --- receiver ------------------------------------------------------------------------------------------------ */
 
+/* A sender of a RECEIVER or PEERS section: its id, its group, how many units it has, and the gain and
+ * offset of each unit (arithmetic.md, section 7); both point into the bundle. */
 typedef struct {
     uint8_t id, group;
     uint16_t units;
@@ -218,35 +211,52 @@ typedef struct {
     const int16_t *offset;
 } n3_sender_t;
 
+/* A receiver as its bundle describes it: constant. Its senders and groups are read from the bundle's
+ * bytes in place (n3_receiver_sender, n3_receiver_group_units, n3_receiver_group_start); nothing is
+ * copied into a fixed array, so the bundle's own counts are the only limit. */
 typedef struct {
     uint8_t n_senders, n_groups, n_classes;
     uint16_t n_features;
-    uint16_t group_units[N3_MAX_GROUPS], group_start[N3_MAX_GROUPS];
-    n3_sender_t senders[N3_MAX_SENDERS];
+    const uint8_t *section; /* the RECEIVER or PEERS payload: sender by sender, gains and offsets inside */
+    size_t section_len;
     const int32_t *bias;
     const int8_t *weights;
 } n3_receiver_t;
-
-/* One round of listening: who was heard, how many senders of each group, and who is left out (a bit per
- * sender, by position in the bundle; set `muted` after n3_receiver_begin to quarantine senders). */
-typedef struct {
-    uint32_t heard, muted;
-    uint8_t present[N3_MAX_GROUPS];
-} n3_round_t;
 
 int n3_receiver_open(n3_receiver_t *receiver, const uint8_t *bundle, size_t len);
 
 /* The peers a node listens to (tag N3_TAG_PEERS): a receiver without a readout. */
 int n3_listener_open(n3_receiver_t *listener, const uint8_t *bundle, size_t len, uint16_t tag);
 
-/* Turns the sums of a round into features in place: the first half of n3_receiver_decide. */
-void n3_receiver_means(const n3_receiver_t *receiver, const n3_round_t *round, int32_t *features);
+/* The sender at `index` (0 to n_senders - 1) read from the bundle: N3_OK, or N3_ERR_ARGUMENT past them. */
+int n3_receiver_sender(const n3_receiver_t *receiver, uint8_t index, n3_sender_t *sender);
+/* A group's units (0 for an empty one) and where they start in the features: N3_OK, or N3_ERR_ARGUMENT past them. */
+int n3_receiver_group_units(const n3_receiver_t *receiver, uint8_t group, uint16_t *units);
+int n3_receiver_group_start(const n3_receiver_t *receiver, uint8_t group, uint16_t *start);
+
+/* One round of listening: who was heard, how many senders of each group, and who is left out (a bit per
+ * sender, by position in the bundle). `heard` and `present` point into caller memory of n3_round_bytes
+ * bytes; set `muted` after n3_receiver_begin to quarantine senders, from the same kind of memory. */
+typedef struct {
+    const uint8_t *muted;
+    uint8_t *heard, *present;
+} n3_round_t;
+
+/* The caller memory a round needs for this receiver, 8-aligned and zeroed by n3_receiver_begin. */
+size_t n3_round_bytes(const n3_receiver_t *receiver);
+
+/* Turns the sums of a round into features in place: the first half of n3_receiver_decide. A round whose
+ * memory never came from n3_receiver_begin is refused and changes nothing. */
+int n3_receiver_means(const n3_receiver_t *receiver, const n3_round_t *round, int32_t *features);
 
 /* arithmetic.md, section 7: one code to z, in 1/64 of the unit's usual spread. */
 int32_t n3_standardise(uint8_t code, uint16_t gain, int16_t offset);
 
-/* `features` holds n_features values and belongs to the round from begin to decide. */
-void n3_receiver_begin(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features);
+/* `features` holds n_features values and belongs to the round from begin to decide. `memory` (bytes from
+ * n3_round_bytes, 8-aligned) holds the round's heard bits and per-group counts, zeroed here; short memory
+ * is refused with N3_ERR_BUFFER, as n3_natural_start refuses it, and then nothing is written. */
+int n3_receiver_begin(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, void *memory,
+                      size_t bytes);
 
 /* Adds one sender's message. N3_ERR_MESSAGE if malformed; N3_ERR_IGNORED if it is not a ports message, comes
  * from an unknown or muted sender, repeats a sender already heard this round, or does not have that sender's
@@ -430,13 +440,16 @@ typedef struct {
     uint8_t rest_low, rest_high;   /* the input bytes at which the sensor rests; none when rest_low > rest_high */
     uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
     uint8_t has_peers, has_projections;
-    uint8_t kept_slot[N3_MAX_SENDERS]; /* listening sender index -> its kept-message slot, or N3_NOT_KEPT */
 } n3_node_t;
 
-/* A node's memory between ticks (about 4 KB and N3_MAX_FRONT_STATE bytes, plus 254 bytes per kept message). */
+/* A node's memory between ticks, as its bundle sizes it: a shape over memory the caller gives
+ * (n3_node_state_bytes of it, 8-aligned): the muted senders' bits, the z of this tick and the last, the
+ * z last sent, the partner's z, the front's step's output, the codes, each listened sender's last message,
+ * how long it is and when it was heard, the peers' features, the front's own state (front.md, 6), and a
+ * round's memory. */
 typedef struct {
     n3_counters_t counters;
-    uint32_t muted;
+    uint8_t *muted; /* a bit per sender, by position in the PEERS section, into the state's memory */
     uint8_t started, has_prev;
     uint8_t front_fault; /* the front in use failed a step (N3_FLAG_FRONT) */
     uint8_t in_tick;   /* sensed, not yet finished: the tick in its three calls */
@@ -444,13 +457,11 @@ typedef struct {
     uint16_t repeats;    /* ticks the input has repeated exactly */
     uint32_t input_hash;
     n3_alarm_t alarms[3];
-    int16_t z[N3_MAX_UNITS], z_prev[N3_MAX_UNITS], z_sent[N3_MAX_UNITS], partner_z[N3_MAX_UNITS];
-    uint8_t codes[N3_MAX_UNITS];
-    uint8_t kept[N3_MAX_KEPT][N3_RADIO_FRAME_BYTES]; /* each sender's last ports message (arithmetic.md, 12) */
-    uint8_t kept_len[N3_MAX_KEPT];
-    uint32_t heard_at[N3_MAX_KEPT];                  /* the tick counter when that sender was last heard */
-    int32_t features[2 * N3_MAX_UNITS];
-    uint8_t front_state[N3_MAX_FRONT_STATE]; /* the front's own (front.md, 6): fresh when the node starts */
+    int16_t *z, *z_prev, *z_sent, *partner_z;
+    uint8_t *codes, *kept, *kept_len, *front_state;
+    uint32_t *heard_at;
+    int32_t *features, *units; /* units: the front's step output, before it is coded */
+    uint8_t *round; /* the rounds' heard bits and counts (n3_round_bytes of them) */
 } n3_node_state_t;
 
 /* What one tick did. */
@@ -465,7 +476,13 @@ typedef struct {
 /* Every function checks its arguments: a NULL pointer it needs gives N3_ERR_ARGUMENT (or nothing, for those that return
  * nothing), and a state that n3_node_start did not prepare gives N3_ERR_STATE. A refused call changes nothing. */
 int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins);
-void n3_node_start(const n3_node_t *node, n3_node_state_t *state);
+
+/* The memory a node's state needs, at its units, listened senders and front's state; 0 for NULL. It is the
+ * arrays the state points into, not the state struct beside it. n3_node_start starts `state` over
+ * 8-aligned `memory` (`bytes` long, at least this many): N3_ERR_ARGUMENT for NULL or a misaligned address,
+ * N3_ERR_BUFFER for short memory, and then nothing is written. Starting again over the same memory starts afresh. */
+size_t n3_node_state_bytes(const n3_node_t *node);
+int n3_node_start(const n3_node_t *node, n3_node_state_t *state, void *memory, size_t bytes);
 
 /* One tick: `input` is the sensor frame; `heard` the messages that arrived since the last tick (any bytes: they
  * are checked). `scratch` holds node->scratch_bytes. A ports message, if the node sends one, is written to `out` (at
@@ -504,17 +521,11 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 #define N3_NO_DECISION 255
 #define N3_ROLE_ACTIVE 1
 #define N3_MAX_KNOWN_READERS 4 /* known readers of the task: the first four it learns of */
-#ifndef N3_MAX_READER_FEATURES
-#define N3_MAX_READER_FEATURES 64 /* features a reader that learns reads (arithmetic.md, 16e) */
-#endif
-#ifndef N3_MAX_READER_WEIGHTS
-#define N3_MAX_READER_WEIGHTS 256 /* its features x classes */
-#endif
 #define N3_LEARN_CORRECTIONS 0 /* LEARNING's kind (bundle.md, 15): a step on each mistake (arithmetic.md, 16e) */
 #define N3_LEARN_NATURAL 1     /* a refit from kept statistics (16f) */
 #define N3_LEARN_ACTS 2        /* an output that acts (16l) */
-#define N3_NATURAL_D (N3_MAX_READER_FEATURES + 1)                /* a row: the bias input, then the features */
-#define N3_NATURAL_PAIRS (N3_NATURAL_D * (N3_NATURAL_D + 1) / 2) /* a symmetric matrix, by its upper triangle */
+#define N3_NATURAL_FEATURES 128 /* arithmetic.md, 16f: the most features a natural reader reads */
+#define N3_ACT_FEATURES 256     /* 16l: the most features a reader that acts reads */
 
 /* What a reader that acts gives (ACT, bundle.md 18): a value within [low, high], the safe value, the most it moves a
  * tick (0: no limit) and how far a side moves it (0: no side source), in the output's unit. */
@@ -534,22 +545,24 @@ typedef struct {
     n3_act_spec_t act;            /* a reader that acts (N3_LEARN_ACTS): its ACT section */
 } n3_reader_t;
 
-/* A reader's memory between ticks (about 4 KB, plus 254 bytes per sender it listens to). */
+/* A reader's memory between ticks, as its bundle sizes it: a shape over memory the caller gives
+ * (n3_reader_state_bytes of it, 8-aligned): the muted senders' bits, each sender's last message with how
+ * long it is and when it was heard, the features, the readout, the rebasing statistics and the input of
+ * its last decision (arithmetic.md, 16e), the logits a decision is taken over, and a round's memory. */
 typedef struct {
     uint32_t mark;
     n3_counters_t counters;
-    uint32_t muted; /* a bit per sender, by position in the RECEIVER section */
-    uint8_t kept[N3_MAX_KEPT][N3_RADIO_FRAME_BYTES]; /* each sender's last ports message */
-    uint8_t kept_len[N3_MAX_KEPT];
-    uint32_t heard_at[N3_MAX_KEPT]; /* the tick counter when that sender was last heard; 0 = never */
+    uint8_t *muted; /* a bit per sender, by position in the RECEIVER section, into the state's memory */
+    uint8_t *kept, *kept_len;
+    uint32_t *heard_at; /* the tick counter when that sender was last heard; 0 = never */
     uint8_t known_id[N3_MAX_KNOWN_READERS];
     uint32_t known_at[N3_MAX_KNOWN_READERS];
     uint8_t n_known, active, has_announced, announced, decision, used;
-    int32_t features[2 * N3_MAX_UNITS];
-    /* a reader's (arithmetic.md, 16e): its readout, rebasing statistics and the input of its last decision */
-    int32_t weights[N3_MAX_READER_WEIGHTS], bias[N3_MAX_CLASSES];
-    int32_t mean[N3_MAX_READER_FEATURES], deviation[N3_MAX_READER_FEATURES];
-    int16_t input[N3_MAX_READER_FEATURES];
+    int32_t *features, *weights, *bias, *mean, *deviation;
+    int16_t *input;
+    int64_t *logits;
+    int32_t *logits32; /* a decision over the bundle's readout, in int32 (arithmetic.md, section 7) */
+    uint8_t *round; /* the rounds' heard bits and counts (n3_round_bytes of them) */
     uint8_t rebase_started;
 } n3_reader_state_t;
 
@@ -563,9 +576,14 @@ typedef struct {
 } n3_reader_report_t;
 
 /* As for a node: arguments are checked, a state n3_reader_start did not prepare gives N3_ERR_STATE, and a refused call
- * changes nothing. A reader listens to at most N3_MAX_KEPT senders (N3_ERR_UNSUPPORTED otherwise). */
+ * changes nothing. */
 int n3_reader_open(n3_reader_t *reader, const uint8_t *bundle, size_t len);
-void n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state);
+
+/* The memory a reader's state needs, at its features, classes and senders; 0 for NULL. It is the arrays
+ * the state points into, not the state struct beside it. n3_reader_start starts `state` over 8-aligned
+ * `memory` (`bytes` long, at least this many), with n3_node_start's checks and guarantees. */
+size_t n3_reader_state_bytes(const n3_reader_t *reader);
+int n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state, void *memory, size_t bytes);
 
 /* One tick on the messages heard since the last one, its device's nodes' messages of this tick included. A decision
  * message, when one is due, is written to `out` (N3_DECISION_BYTES) and *written is its length, else 0. */
@@ -606,21 +624,23 @@ typedef struct {
 typedef struct {
     uint32_t mark;
     uint16_t d; /* the largest d it serves */
-    int64_t *a, *pivot, *v, *z, *w;
+    uint8_t classes;
+    int64_t *a, *pivot, *v, *z, *w, *share;
     int32_t *l; /* L below the diagonal, in Q20 */
+    int32_t *weights, *bias;
     uint8_t *heard; /* per row entry: 0 for a feature of a group whose every sender is muted */
-    int64_t share[N3_MAX_CLASSES];
-    int32_t weights[N3_MAX_READER_WEIGHTS], bias[N3_MAX_CLASSES];
 } n3_natural_work_t;
 
-/* The bytes a natural reader's statistics need, a refit at a largest d needs, and a reader that acts's rows need
- * (arithmetic.md, 16f and 16l): 0 for a reader of another kind, or for d of 0 or beyond N3_NATURAL_D. */
+/* The bytes a natural reader's statistics need, a refit at a largest d over `classes` needs, and a reader that acts's
+ * rows need (arithmetic.md, 16f and 16l): 0 for a reader of another kind, or for d of 0 or beyond
+ * N3_ACT_FEATURES + 1, or for no classes. A natural refit takes d of at most N3_NATURAL_FEATURES + 1 (16f),
+ * a refit that acts takes more, to 256 features (16l). */
 size_t n3_natural_bytes(const n3_reader_t *reader);
-size_t n3_natural_work_bytes(uint16_t d);
+size_t n3_natural_work_bytes(uint16_t d, uint8_t classes);
 size_t n3_rows_bytes(const n3_reader_t *reader);
-/* The work area over `memory` (`bytes` long, 8-aligned): N3_ERR_ARGUMENT for NULL, a misaligned address or a d of 0 or
- * beyond N3_NATURAL_D, N3_ERR_BUFFER for short memory, and then nothing is written. */
-int n3_natural_work_start(n3_natural_work_t *work, uint16_t d, void *memory, size_t bytes);
+/* The work area over `memory` (`bytes` long, 8-aligned): N3_ERR_ARGUMENT for NULL, a misaligned address, a d of 0 or
+ * beyond N3_ACT_FEATURES + 1, or no classes, N3_ERR_BUFFER for short memory, and then nothing is written. */
+int n3_natural_work_start(n3_natural_work_t *work, uint16_t d, uint8_t classes, void *memory, size_t bytes);
 
 /* Empty statistics for a natural reader over `memory` (`bytes` long, at least n3_natural_bytes, 8-aligned):
  * N3_ERR_ARGUMENT for NULL or a misaligned address, N3_ERR_MISSING for a reader that is not natural, N3_ERR_BUFFER for
@@ -667,17 +687,16 @@ typedef struct {
 typedef struct {
     uint32_t mark;
     uint8_t phase, reference_set, reference_day, usable, gate_open, has_target;
-    uint8_t group_input[N3_MAX_GROUPS]; /* the input each group of the reader hears, for the gate */
+    uint8_t *group_input; /* the input each group of the reader hears, for the gate, into its memory */
     int32_t value, target;
     int64_t bias, bias_fit;
-    int32_t weights_fit[N3_MAX_READER_FEATURES];
-    int32_t mean[N3_MAX_READER_FEATURES];
-    int64_t square[N3_MAX_READER_FEATURES];
+    int32_t *weights_fit, *mean;
+    int64_t *square;
     uint32_t running;
-    int32_t reference_mean[N3_MAX_READER_FEATURES], reference_deviation[N3_MAX_READER_FEATURES];
-    int64_t sum_f[N3_MAX_READER_FEATURES], sum_ff[N3_MAX_READER_FEATURES];
+    int32_t *reference_mean, *reference_deviation;
+    int64_t *sum_f, *sum_ff;
     uint32_t reference_ticks, reference_left;
-    int32_t trace[N3_MAX_READER_FEATURES];
+    int32_t *trace;
 } n3_acting_t;
 
 /* What one acting tick did (16l, "In the report"). */
@@ -686,9 +705,13 @@ typedef struct {
     uint8_t phase, gate_open, usable;
 } n3_acting_report_t;
 
-/* Teaching, at the safe value; `group_input` gives each group's input (NULL: each group its own). Nothing when an
- * argument is NULL or the reader does not act. */
-void n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, const uint8_t *group_input);
+/* The bytes a reader that acts's state needs, at its features; 0 for NULL or a reader that does not act. */
+size_t n3_acting_bytes(const n3_reader_t *reader);
+/* Teaching, at the safe value; `group_input` gives each group's input (NULL: each group its own). Over 8-aligned
+ * `memory` (`bytes` long, at least n3_acting_bytes). N3_ERR_ARGUMENT for NULL or a misaligned address,
+ * N3_ERR_MISSING for a reader that does not act, N3_ERR_BUFFER for short memory, and then nothing is written. */
+int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory, size_t bytes,
+                    const uint8_t *group_input);
 /* Rows, empty, over `memory` (`bytes` long, at least n3_rows_bytes, 8-aligned): the errors and the guarantee of
  * n3_natural_start, N3_ERR_MISSING for a reader that does not act. */
 int n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows, void *memory, size_t bytes);
@@ -718,11 +741,7 @@ int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acti
 
 /* --- health on the device: the nightly score, the report and the mute (arithmetic.md, 16g) ---------------------- */
 
-#define N3_MAX_HEALTH_UNITS 8   /* units of one node health scores */
-#define N3_MAX_HEALTH_OTHERS 24 /* units of its others: its mates and relations (16g allows 64) */
 #define N3_MAX_NIGHTS 255       /* nights of commissioning: bundle.md, 17 */
-#define N3_HEALTH_OWN_PAIRS (N3_MAX_HEALTH_UNITS * (N3_MAX_HEALTH_UNITS + 1) / 2)
-#define N3_HEALTH_OTHERS_PAIRS (N3_MAX_HEALTH_OTHERS * (N3_MAX_HEALTH_OTHERS + 1) / 2)
 #define N3_HEALTH_NONE (-1)       /* a report's value that is not known: no score, no baseline */
 #define N3_HEALTH_FLAGGED 1       /* a report line's flags */
 #define N3_HEALTH_DAMAGED 2
@@ -739,12 +758,11 @@ int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acti
 #define N3_HEALTH_WINDOW_MUTED 2  /* the input was muted on this window's close */
 
 /* One half of a node's day: y its code, p its code the tick before, o its others' codes; symmetric sums by their upper
- * triangle. */
+ * triangle. Every array lives in the health's memory, at the node's units and its others' units. */
 typedef struct {
     uint32_t n;
-    int64_t sy[N3_MAX_HEALTH_UNITS], syy;
-    int64_t sp[N3_MAX_HEALTH_UNITS], spp[N3_HEALTH_OWN_PAIRS], spy[N3_MAX_HEALTH_UNITS * N3_MAX_HEALTH_UNITS];
-    int64_t so[N3_MAX_HEALTH_OTHERS], soo[N3_HEALTH_OTHERS_PAIRS], soy[N3_MAX_HEALTH_OTHERS * N3_MAX_HEALTH_UNITS];
+    int64_t syy;
+    int64_t *sy, *sp, *spp, *spy, *so, *soo, *soy;
 } n3_health_half_t;
 
 typedef struct {
@@ -752,13 +770,14 @@ typedef struct {
     uint8_t others_units, muted, good_nights, has_last, has_baseline, n_commissioned;
     int32_t last_worth, baseline;
     int32_t *commissioned; /* one worth a night of commissioning, in the health's memory */
-    int16_t prev[N3_MAX_HEALTH_UNITS];
+    int16_t *prev;
     n3_health_half_t half[2]; /* fit, score */
 } n3_health_node_t;
 
-/* A device's health between ticks and across nights (about 10 KB a node): a shape over memory the caller gives
- * (n3_health_bytes of it, 8-aligned): the nodes, then their commissioning worths, then when the mute is day each
- * node's window of two halves (arithmetic.md, 16g). */
+/* A device's health between ticks and across nights, as its nodes size it: a shape over memory the caller gives
+ * (n3_health_bytes of it, 8-aligned): the nodes, then their commissioning worths, then every node's halves
+ * (its units and its others' units of sums), then when the mute is day each node's window of two halves,
+ * and a scratch for one tick's others (arithmetic.md, 16g). */
 typedef struct {
     uint32_t mark, day_ticks, nights, commissioning;
     uint8_t n_nodes, has_prev, mute;
@@ -766,15 +785,19 @@ typedef struct {
     uint8_t named_before[N3_MAX_HOSTED]; /* whether the window before named each input, in ascending number */
     n3_health_half_t *window; /* each node's two window halves, NULL unless the mute is day */
     n3_health_node_t *nodes;
+    int16_t *x; /* one tick's others, gathered for the sums */
 } n3_health_t;
 
-/* A night's scratch, kept by no one between nights. */
+/* A night's scratch, kept by no one between nights: a shape over memory the caller gives
+ * (n3_health_work_bytes of it, 8-aligned), at the health's units, its others' units and node count. */
 typedef struct {
-    int64_t a[N3_HEALTH_OTHERS_PAIRS], pivot[N3_MAX_HEALTH_OTHERS], v[N3_MAX_HEALTH_OTHERS];
-    int32_t l[N3_HEALTH_OTHERS_PAIRS]; /* L below the diagonal, in Q20 */
-    int64_t mx[N3_MAX_HEALTH_OTHERS], ex[N3_MAX_HEALTH_OTHERS], my[N3_MAX_HEALTH_UNITS], ey[N3_MAX_HEALTH_UNITS];
-    int64_t w[N3_MAX_HEALTH_OTHERS * N3_MAX_HEALTH_UNITS]; /* the forward solve, then W in Q16 */
-    uint8_t damaged[N3_MAX_HOSTED];
+    uint32_t mark;
+    uint8_t n_nodes;
+    uint16_t max_units, max_others;
+    int64_t *a, *pivot, *v, *v_units, *mx, *ex, *my, *ey, *w;
+    int32_t *l; /* L below the diagonal, in Q20 */
+    int32_t *sorted; /* a node's commissioning worths, sorted for the baseline */
+    uint8_t *damaged;
 } n3_health_work_t;
 
 typedef struct {
@@ -797,9 +820,12 @@ typedef struct {
     n3_health_window_line_t inputs[N3_MAX_HOSTED]; /* in ascending input number (arithmetic.md, 16g) */
 } n3_health_window_t;
 
-/* The bytes health needs for n nodes (1 to N3_MAX_HOSTED) and nights of commissioning (up to N3_MAX_NIGHTS) with a
- * mute (0 none, 1 at night, 2 within the day); 0 beyond them. */
-size_t n3_health_bytes(uint8_t n_nodes, uint32_t commissioning_nights, uint8_t mute);
+/* The bytes health needs for n nodes (1 to N3_MAX_HOSTED) with each node's units and the input it reads, nights of
+ * commissioning (up to N3_MAX_NIGHTS) and a mute (0 none, 1 at night, 2 within the day); 0 beyond them. Each
+ * node's halves are sized by its units and its others' units: health's memory grows with the bundle, not
+ * with the largest any device could host. */
+size_t n3_health_bytes(uint8_t n_nodes, const uint8_t *inputs, const uint8_t *units, uint32_t commissioning_nights,
+                       uint8_t mute);
 /* Health for the nodes a device hosts, over `memory` (`bytes` long, 8-aligned): their sender ids (ascending), the
  * input (sensor) each reads and its units; the day's ticks (at least 2), the nights of commissioning and the mute
  * (N3_HEALTH_MUTE_NONE, _NIGHT or _DAY).
@@ -809,6 +835,11 @@ size_t n3_health_bytes(uint8_t n_nodes, uint32_t commissioning_nights, uint8_t m
 int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_nodes, const uint8_t *senders,
                     const uint8_t *inputs, const uint8_t *units, uint32_t day_ticks, uint32_t commissioning_nights,
                     uint8_t mute);
+/* The bytes a health night's scratch needs for the health a caller started, at its units, its others' units
+ * and its node count; 0 for NULL or a state never started. n3_health_work_start starts `work` over 8-aligned
+ * `memory` (`bytes` long, at least this many) with n3_natural_start's checks and guarantees. */
+size_t n3_health_work_bytes(const n3_health_t *health);
+int n3_health_work_start(n3_health_work_t *work, const n3_health_t *health, void *memory, size_t bytes);
 /* One tick: codes[k], node k's z (its units), at `now` (its place in the day, whether the tick before was skipped);
  * N3_ERR_ARGUMENT, with nothing changed, for a code beyond ±511. */
 int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *now);

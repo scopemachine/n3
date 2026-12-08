@@ -262,3 +262,12 @@ def test_a_reader_on_its_nodes_device_keeps_a_silent_node_fresh_through_the_devi
     steady = np.full((300, 1, 1), 120, np.uint8)
     decisions = [device.step({node_parts.policy.sender_id: x}).readers[READER].decision for x in steady]
     assert NO_DECISION not in decisions
+
+
+def test_a_reader_of_more_classes_than_the_old_cap_decides():
+    """Decision 71: a reader's readout is sized by its bundle, so 40 classes decide and correct."""
+    parts = fed_parts([1], [16 * 8], Learning(), classes=40,
+                      weights=np.zeros((1, 40), np.int8))
+    reader = on_runtime(parts)
+    assert reader._reader.receiver.n_classes == 40
+    assert reader.step([]).decision in (NO_DECISION, 0)

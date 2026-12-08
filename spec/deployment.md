@@ -123,7 +123,8 @@ binding's build script does the same. A block too small for the bundle is refuse
 bundle its block holds.
 
 **What still fixes a limit** (decision 71): every part is laid out from its bundle (a front's state, the senders a
-node or reader keeps, a reader's features and readout, health's others, a frame input's bytes), so what limits a
+node or reader keeps, a receiver's senders and groups, a reader's features, classes and readout, the units health
+scores and their others, a frame input's bytes), so what limits a
 project's sizes is its block and its tick, and else only a format or an arithmetic bound, each with its reason: the
 formats' (13 parts a device and a heartbeat per 250-byte frame, a node's units within one radio frame, ids to 254,
 names of 31 bytes, 16 inputs, outputs and feedback sources, 255 nights of commissioning, a shape's sides and channels

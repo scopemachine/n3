@@ -649,19 +649,21 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     a whole number sampled through its node's SAMPLER as before, or a **frame**: height × width × channels bytes in the
     shape its project states; a node of a frame input takes the frame as its front's input, of the same shape, and every
     node of that input reads the same bytes that tick. (2) What a node or a reader holds is laid out from its bundle, as
-    68 laid out the parts: a front's state, the senders a reader keeps, its features and readout, health's others; n³'s
-    caps for one part (256 bytes of front state, 8 senders, 64 and 256 features and weights, 64 units of others) go. (3)
-    A shape's sides and channels, a concat's elements and a graph's operations go up to 65,535 (FRONT's header and the
-    graph's blob, version 2), and OpsV2 adds three operations that cameras need, each a general rule: `avgpool2` (the
-    mean of each 2 × 2), `delay` (the value one step before: a frame difference) and `resample` (each element a fixed
-    weighted sum of input elements: a crop, a colour's mix, a log-polar fovea, a mean over any window). What still fixes
-    a limit is a format's (a radio frame's 250 bytes, which bound a node's units; 13 parts to a heartbeat; ids; names;
-    16 inputs, outputs and feedback sources) or an arithmetic bound that keeps a rule exact (a natural reader's 128
-    features, a reader that acts' 256): each one a rule with its reason, to widen when a project needs it. Why: the
-    robot of step 5 has three cameras of 28 × 28 × 3 bytes, nine nodes, and a reader of 144 features; n³ took one whole
-    number an input, kept 8 senders and read 64 features, so the lab's robot could not run on it, and a real camera (320
-    × 240) would not fit a side of 255. With the views as n³ operations exactly rather than approximations, the robot on
-    n³ differs from the lab's only by n³'s integers, which is what step 5 measures. What it costs: a standalone node or
-    reader takes its memory from its caller, sized by n³ (as rows already did, 16l), and every bundle and graph is built
-    again (FRONT's header and the graph's blob change layout); a frame input costs its bytes in the device's block.
-    `arithmetic.md` 1 and 16h, `bundle.md` 2 and 17, `ops.md`, `front.md` 2, `deployment.md`.
+    68 laid out the parts: a front's state, the senders a node or reader keeps, a receiver's senders and groups, a
+    reader's features, classes and readout, the units health scores and their others; n³'s caps for one part (256 bytes
+    of front state, 8 senders kept, 16 senders and 4 groups a receiver, 64 features, 256 weights, 32 classes, 8 units
+    scored and 24 of others) go. (3) A shape's sides and channels, a concat's elements and a graph's operations go up to
+    65,535 (FRONT's header and the graph's blob, version 2), and OpsV2 adds three operations that cameras need, each a
+    general rule: `avgpool2` (the mean of each 2 × 2), `delay` (the value one step before: a frame difference) and
+    `resample` (each element a fixed weighted sum of input elements: a crop, a colour's mix, a log-polar fovea, a mean
+    over any window). What still fixes a limit is a format's (a radio frame's 250 bytes, which bound a node's units; 13
+    parts to a heartbeat; ids; names; 16 inputs, outputs and feedback sources) or an arithmetic bound that keeps a rule
+    exact (a natural reader's 128 features, a reader that acts' 256): each one a rule with its reason, to widen when a
+    project needs it. Why: the robot of step 5 has three cameras of 28 × 28 × 3 bytes, nine nodes, and a reader of 144
+    features; n³ took one whole number an input, kept 8 senders and read 64 features, so the lab's robot could not run
+    on it, and a real camera (320 × 240) would not fit a side of 255. With the views as n³ operations exactly rather
+    than approximations, the robot on n³ differs from the lab's only by n³'s integers, which is what step 5 measures.
+    What it costs: a standalone node or reader takes its memory from its caller, sized by n³ (as rows already did, 16l),
+    and every bundle and graph is built again (FRONT's header and the graph's blob change layout); a frame input costs
+    its bytes in the device's block. `arithmetic.md` 1 and 16h, `bundle.md` 2 and 17, `ops.md`, `front.md` 2,
+    `deployment.md`.

@@ -72,19 +72,59 @@ static int rows_ours(const n3_reader_t *reader, const n3_rows_t *rows)
     return rows->mark == ROWS_MARK && rows->d == reader->receiver.n_features + 1u;
 }
 
-void n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, const uint8_t *group_input)
+size_t n3_acting_bytes(const n3_reader_t *reader)
 {
-    uint8_t g;
-    if (reader == NULL || acting == NULL || !acts(reader)) {
-        return;
+    const uint16_t features = reader != NULL ? reader->receiver.n_features : 0;
+    if (reader == NULL || !acts(reader) || features == 0) {
+        return 0;
     }
+    return (size_t)reader->receiver.n_groups + 4ull * 5 * features + 8ull * 3 * features + 64u;
+}
+
+int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory, size_t bytes,
+                    const uint8_t *group_input)
+{
+    const uint16_t features = reader != NULL ? reader->receiver.n_features : 0;
+    uint8_t *at, g;
+    const size_t need = n3_acting_bytes(reader);
+    if (reader == NULL || acting == NULL || memory == NULL || !n3_aligned8(memory)) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!acts(reader)) {
+        return N3_ERR_MISSING;
+    }
+    if (bytes < need) {
+        return N3_ERR_BUFFER;
+    }
+    memset(memory, 0, need);
     memset(acting, 0, sizeof *acting);
     acting->mark = ACTING_MARK;
     acting->phase = N3_PHASE_TEACHING;
     acting->value = reader->act.safe;
-    for (g = 0; g < N3_MAX_GROUPS; g++) {
-        acting->group_input[g] = group_input != NULL && g < reader->receiver.n_groups ? group_input[g] : g;
+    acting->group_input = memory;
+    at = acting->group_input + reader->receiver.n_groups;
+    at = (uint8_t *)(((uintptr_t)at + 3u) & ~(uintptr_t)3u);
+    acting->weights_fit = (int32_t *)(void *)at;
+    at += (size_t)features * sizeof(int32_t);
+    acting->mean = (int32_t *)(void *)at;
+    at += (size_t)features * sizeof(int32_t);
+    at = (uint8_t *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
+    acting->square = (int64_t *)(void *)at;
+    at += (size_t)features * sizeof(int64_t);
+    acting->reference_mean = (int32_t *)(void *)at;
+    at += (size_t)features * sizeof(int32_t);
+    acting->reference_deviation = (int32_t *)(void *)at;
+    at += (size_t)features * sizeof(int32_t);
+    at = (uint8_t *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
+    acting->sum_f = (int64_t *)(void *)at;
+    at += (size_t)features * sizeof(int64_t);
+    acting->sum_ff = (int64_t *)(void *)at;
+    at += (size_t)features * sizeof(int64_t);
+    acting->trace = (int32_t *)(void *)at;
+    for (g = 0; g < reader->receiver.n_groups; g++) {
+        acting->group_input[g] = group_input != NULL ? group_input[g] : g;
     }
+    return N3_OK;
 }
 
 static size_t triangle(uint16_t d)
@@ -95,7 +135,7 @@ static size_t triangle(uint16_t d)
 size_t n3_rows_bytes(const n3_reader_t *reader)
 {
     const size_t d = reader != NULL ? reader->receiver.n_features + 1u : 0;
-    return reader == NULL || !acts(reader) || d > N3_NATURAL_D ? 0 : 8u * (2u * d + triangle((uint16_t)d));
+    return reader == NULL || !acts(reader) || d > N3_ACT_FEATURES + 1u ? 0 : 8u * (2u * d + triangle((uint16_t)d));
 }
 
 void n3_rows_clear(const n3_reader_t *reader, n3_rows_t *rows)
@@ -142,7 +182,7 @@ static int rows_within(uint32_t count, const uint8_t *sum, const uint8_t *cross,
 {
     const int64_t n = count;
     uint16_t i, l;
-    if (count > N_ROWS || d > N3_NATURAL_D) {
+    if (count > N_ROWS || d > N3_ACT_FEATURES + 1u) {
         return 0;
     }
     for (i = 0; i < d; i++) {
@@ -231,8 +271,8 @@ static void take_reference(const n3_reader_t *reader, n3_acting_t *acting)
         }
         acting->reference_set = 1;
     }
-    memset(acting->sum_f, 0, sizeof acting->sum_f);
-    memset(acting->sum_ff, 0, sizeof acting->sum_ff);
+    memset(acting->sum_f, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
+    memset(acting->sum_ff, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
     acting->reference_ticks = 0;
 }
 
@@ -255,8 +295,11 @@ static uint8_t gate(const n3_reader_t *reader, const n3_acting_t *acting)
             if (acting->group_input[h] != acting->group_input[g]) {
                 continue;
             }
-            for (u = 0; u < r->group_units[h]; u++) {
-                const uint16_t j = (uint16_t)(r->group_start[h] + u);
+            uint16_t units_h = 0, start_h = 0;
+            (void)n3_receiver_group_units(r, h, &units_h);
+            (void)n3_receiver_group_start(r, h, &start_h);
+            for (u = 0; u < units_h; u++) {
+                const uint16_t j = (uint16_t)(start_h + u);
                 const int64_t away = acting->mean[j] - acting->reference_mean[j];
                 const int64_t s = acting->reference_deviation[j] > S_MIN ? acting->reference_deviation[j] : S_MIN;
                 moved += (away < 0 ? -away : away) * 256 / s;
@@ -557,7 +600,7 @@ int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_act
     take_reference(reader, acting);
     acting->phase = N3_PHASE_ACTING;
     acting->gate_open = 0;
-    memset(acting->trace, 0, sizeof acting->trace);
+    memset(acting->trace, 0, (size_t)reader->receiver.n_features * sizeof(int32_t));
     return N3_OK;
 }
 
@@ -578,8 +621,8 @@ int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting, uint32_t
     acting->reference_day = 1;
     acting->reference_left = day;
     acting->gate_open = 0;
-    memset(acting->sum_f, 0, sizeof acting->sum_f);
-    memset(acting->sum_ff, 0, sizeof acting->sum_ff);
+    memset(acting->sum_f, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
+    memset(acting->sum_ff, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
     acting->reference_ticks = 0;
     return N3_OK;
 }

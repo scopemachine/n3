@@ -148,7 +148,12 @@ calling n³ an engine asks of it). Ideas, not decisions; each enters through its
   quantised ONNX models into graphs, about two or three stages the size of decision 71's (A), with fully connected,
   depthwise and strided convolutions, a residual add, a clamp, a lookup table, signed zero points; transformers are
   out of reach.
-- *Going straight to v2.* What v1 still holds: step 5 (the robot on n³'s runtime, its three jobs nearly ready), step 6
+- *What a snapshot holds while calls pend* (the owner, 8 Dec 2026, from step 5's pilot). `taught` and a reference day
+  pend until the next tick (16h), so a copy snapshotted between `taught` and that tick is a device still teaching; on
+  the new unit its reference day is refused with nothing changed (16l) and it holds its last target for good. Series
+  06's harness now ticks once before copying; a firmware can fall into the same trap. Ways out: refuse a copy-scope
+  snapshot while a `taught` pends, take pending calls into the snapshot, or report the refusal where a firmware sees it.
+- *Going straight to v2.* What v1 still holds: step 5 (the robot on n³'s runtime, its three jobs built and piloted on seed 0, for the server), step 6
   (the robot in Webots) and the release. Step 5 is the one that tests n³ itself on a robot and is under way; step 6's
   simulator is also what v2's body needs, so it could open v2 instead of closing v1: v1 released after step 5, and the
   Webots robot v2's first body, its devices and messages added there. What it costs: v1 would close without a robot

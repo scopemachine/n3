@@ -82,9 +82,11 @@ of v1 already stands on evidence and a decision (34, 38, 39, 40, 41, 65), where 
    gate against the lab's window, the integer step's stability over long lives (architecture 11), a demonstration
    without the lab demonstrator's dither, and copies onto other units, one taken after days of corrections and a copy
    of a copy. The plan found that n³ could not take the robot (one whole number an input, 8 senders, 64 features, sides
-   to 255), so the step starts with decision 71 in three stages: (A) the graph's blob version 2 and OpsV2
-   (`avgpool2`, `delay`, `resample`: the lab's nine views as n³ operations exactly), (B) frame inputs through the
-   device loop, (C) every part laid out from its bundle. Then series 06's project (its camera node types, built from
+   to 255), so the step started with decision 71, done in three stages (8 Dec 2026, built with Muse): (A) the graph's
+   blob version 2 and OpsV2 (`avgpool2`, `delay`, `resample`: the lab's nine views as n³ operations exactly;
+   `746397a`), (B) frame inputs through the device loop (`7a0b3b5`), (C) every part laid out from its bundle
+   (`5a02ebc`; every existing device needs less memory). Left from (C): the parts' sizes are computed apart from
+   their layouts, with slack for padding; one function that lays out and measures would keep them from drifting. Then series 06's project (its camera node types, built from
    n³'s operations), probes of the codes against the lab's and of a tick's time, the three jobs with their bars, seed
    0 locally, and the jobs handed to the owner for the server (`detour` needs `detour.zip` beside `route.zip`).
 6. **The final milestone: one robot in Webots** (a new series in serial-experiments). Webots (open source, Cyberbotics;

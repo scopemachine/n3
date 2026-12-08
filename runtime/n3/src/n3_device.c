@@ -9,9 +9,12 @@
 
 #define HEAD_BYTES 16u
 #define ROW_BYTES 4u
+#define INPUT_BYTES 8u /* kind, reserved, height, width, channels (bundle.md, 17) */
 #define FEEDBACK_BYTES (N3_DEVICE_NAME_BYTES + 4u)
 #define KIND_NODE 1
 #define KIND_READER 2
+#define INPUT_READING 0
+#define INPUT_FRAME 1
 #define NOT_KEPT N3_DEVICE_NO_SLOT
 #define SLOT_NONE 255
 
@@ -71,14 +74,19 @@ static int names_distinct(const uint8_t *names, uint8_t count, size_t stride)
     return 1;
 }
 
-static const uint8_t *output_names(const uint8_t *names, uint8_t n_inputs)
+static const uint8_t *input_table(const uint8_t *names, uint8_t n_inputs)
 {
     return names + (size_t)n_inputs * N3_DEVICE_NAME_BYTES;
 }
 
+static const uint8_t *output_names(const uint8_t *names, uint8_t n_inputs)
+{
+    return input_table(names, n_inputs) + (size_t)n_inputs * INPUT_BYTES;
+}
+
 static const uint8_t *feedback_entries(const uint8_t *names, uint8_t n_inputs, uint8_t n_outputs)
 {
-    return names + ((size_t)n_inputs + n_outputs) * N3_DEVICE_NAME_BYTES;
+    return output_names(names, n_inputs) + (size_t)n_outputs * N3_DEVICE_NAME_BYTES;
 }
 
 /* --- what a bundle needs: read and checked once, before anything is laid out ------------------------------------- */
@@ -88,6 +96,9 @@ typedef struct {
     const uint8_t *rows, *names;
     uint8_t device_id, n_parts, n_inputs, n_outputs, n_feedback, commissioning, mute, n_nodes, n_readers;
     uint8_t n_natural, n_acting;
+    uint8_t input_kind[N3_DEVICE_MAX_NAMES];
+    uint16_t input_shape[N3_DEVICE_MAX_NAMES][3];
+    uint32_t input_bytes[N3_DEVICE_MAX_NAMES];
     uint32_t tick_us, day_ticks;
     uint8_t part_type[N3_MAX_HOSTED], part_ticks[N3_MAX_HOSTED], part_tenths[N3_MAX_HOSTED]; /* the Rhythm Machine's */
     uint8_t node_input[N3_MAX_HOSTED], node_part[N3_MAX_HOSTED], node_units[N3_MAX_HOSTED];
@@ -130,12 +141,36 @@ static int read_device_section(plan_t *p, const uint8_t *bundle, size_t len)
     }
     p->rows = n3_take(&c, (size_t)p->n_parts * ROW_BYTES, 4);
     p->names = n3_take(&c, ((size_t)p->n_inputs + p->n_outputs) * N3_DEVICE_NAME_BYTES +
+                               (size_t)p->n_inputs * INPUT_BYTES +
                                (size_t)p->n_feedback * FEEDBACK_BYTES, 4);
     if (p->rows == NULL || p->names == NULL || c.at != c.len ||
         !names_distinct(p->names, p->n_inputs, N3_DEVICE_NAME_BYTES) ||
         !names_distinct(output_names(p->names, p->n_inputs), p->n_outputs, N3_DEVICE_NAME_BYTES) ||
         !names_distinct(feedback_entries(p->names, p->n_inputs, p->n_outputs), p->n_feedback, FEEDBACK_BYTES)) {
         return N3_ERR_BUNDLE;
+    }
+    for (k = 0; k < p->n_inputs; k++) {
+        const uint8_t *entry = input_table(p->names, p->n_inputs) + (size_t)k * INPUT_BYTES;
+        const uint16_t height = n3_rd16(entry + 2), width = n3_rd16(entry + 4), channels = n3_rd16(entry + 6);
+        uint64_t bytes;
+        if (entry[0] > INPUT_FRAME || entry[1] != 0) {
+            return N3_ERR_BUNDLE;
+        }
+        if (entry[0] == INPUT_READING && (height != 1 || width != 1 || channels != 1)) {
+            return N3_ERR_BUNDLE;
+        }
+        if (entry[0] == INPUT_FRAME && (height == 0 || width == 0 || channels == 0)) {
+            return N3_ERR_BUNDLE;
+        }
+        bytes = (uint64_t)height * width * channels;
+        if (bytes > UINT32_MAX) {
+            return N3_ERR_UNSUPPORTED; /* this runtime counts a frame's bytes in 32 bits */
+        }
+        p->input_kind[k] = entry[0];
+        p->input_shape[k][0] = height;
+        p->input_shape[k][1] = width;
+        p->input_shape[k][2] = channels;
+        p->input_bytes[k] = entry[0] == INPUT_FRAME ? (uint32_t)bytes : 0u;
     }
     for (k = 0; k < p->n_feedback; k++) {
         const uint8_t *entry = feedback_entries(p->names, p->n_inputs, p->n_outputs) +
@@ -163,6 +198,24 @@ static int node_part_open(const plan_t *p, const uint8_t *row, const uint8_t *pa
     }
     if (node->sender_id != row[1]) {
         return N3_ERR_BUNDLE;
+    }
+    if (p->input_kind[row[2]] == INPUT_FRAME) {
+        status = n3_sampler_open(sampler, part, part_len);
+        if (status == N3_OK) {
+            return N3_ERR_BUNDLE; /* a node of a frame has no SAMPLER section */
+        }
+        if (status != N3_ERR_MISSING) {
+            return status;
+        }
+        if (node->front.declared.in_h != p->input_shape[row[2]][0] ||
+            node->front.declared.in_w != p->input_shape[row[2]][1] ||
+            node->front.declared.in_c != p->input_shape[row[2]][2]) {
+            return N3_ERR_BUNDLE; /* its front's input shape is its frame's */
+        }
+        sampler->low = 0;
+        sampler->count = 0;
+        sampler->table = NULL;
+        return N3_OK;
     }
     status = n3_sampler_open(sampler, part, part_len);
     return status == N3_ERR_MISSING ? N3_ERR_BUNDLE : status;
@@ -395,6 +448,7 @@ static size_t carve(cursor_t *c, size_t count, size_t each)
 typedef struct {
     size_t device, nodes, node_states, samplers, readers, reader_states, acting, natural, rows, work, health,
         health_work, scratch, sent_len, sent;
+    size_t frames[N3_DEVICE_MAX_NAMES]; /* per input: a frame's bytes, 0 for a reading */
     size_t statistics[N3_MAX_HOSTED]; /* per reader: its natural statistics or its rows */
     size_t total;
     size_t guards[N3_GUARDS_MAX];
@@ -427,6 +481,9 @@ static int lay_out(const plan_t *p, layout_t *l)
     l->scratch = carve(&c, p->scratch_bytes > 0 ? p->scratch_bytes : 1, 1);
     l->sent_len = carve(&c, 2u * (p->n_nodes + p->n_readers + 1u), sizeof(size_t));
     l->sent = carve(&c, 2u * (p->n_nodes + p->n_readers + 1u), N3_RADIO_FRAME_BYTES);
+    for (k = 0; k < p->n_inputs; k++) {
+        l->frames[k] = p->input_kind[k] == INPUT_FRAME ? carve(&c, p->input_bytes[k], 1) : 0;
+    }
     l->total = c.at;
     l->n_guards = c.n_guards;
     memcpy(l->guards, c.guards, sizeof l->guards);
@@ -520,6 +577,7 @@ static int start_statistics(n3_device_t *d, const plan_t *p, const layout_t *l, 
 
 static void place(n3_device_t *d, const plan_t *p, const layout_t *l, void *block)
 {
+    uint8_t k;
     d->device_id = p->device_id;
     d->commissioning = p->commissioning;
     d->mute = p->mute;
@@ -553,6 +611,12 @@ static void place(n3_device_t *d, const plan_t *p, const layout_t *l, void *bloc
     d->scratch_bytes = p->scratch_bytes;
     d->sent_len = region(block, l->sent_len);
     d->sent = region(block, l->sent);
+    memcpy(d->input_kind, p->input_kind, sizeof d->input_kind);
+    memcpy(d->input_shape, p->input_shape, sizeof d->input_shape);
+    memcpy(d->input_bytes, p->input_bytes, sizeof d->input_bytes);
+    for (k = 0; k < p->n_inputs; k++) {
+        d->frame_bytes[k] = p->input_kind[k] == INPUT_FRAME ? region(block, l->frames[k]) : NULL;
+    }
 }
 
 #ifdef N3_DEVICE_GUARDS
@@ -695,9 +759,45 @@ static int do_input(n3_device_t *device, const char *name, n3_read_t read, void 
     if (k < 0) {
         return N3_ERR_MISSING;
     }
+    if (device->input_kind[k] == INPUT_FRAME) {
+        return N3_ERR_ARGUMENT;
+    }
     device->read[k] = read;
     device->read_context[k] = context;
     return N3_OK;
+}
+
+static int do_frame(n3_device_t *device, const char *name, n3_fill_t fill, void *context)
+{
+    int status = usable(device), k;
+    if (status != N3_OK || fill == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    k = find_name(device->names, device->n_inputs, N3_DEVICE_NAME_BYTES, name);
+    if (k < 0) {
+        return N3_ERR_MISSING;
+    }
+    if (device->input_kind[k] == INPUT_READING) {
+        return N3_ERR_ARGUMENT;
+    }
+    device->fill[k] = fill;
+    device->fill_context[k] = context;
+    return N3_OK;
+}
+
+static int do_input_shape(const n3_device_t *device, uint8_t index, uint16_t shape[3])
+{
+    const int status = usable(device);
+    if (status != N3_OK || shape == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    if (index >= device->n_inputs) {
+        return N3_ERR_ARGUMENT;
+    }
+    shape[0] = device->input_shape[index][0];
+    shape[1] = device->input_shape[index][1];
+    shape[2] = device->input_shape[index][2];
+    return device->input_kind[index];
 }
 
 static int do_output(n3_device_t *device, const char *name, n3_act_t act, void *context)
@@ -1021,15 +1121,21 @@ static size_t gather(const n3_device_t *d, uint8_t side, uint8_t first, uint8_t 
 static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t *readings, const n3_now_t *at)
 {
     const uint8_t now = d->now, before = (uint8_t)(now ^ 1u), beat = (uint8_t)(d->n_nodes + d->n_readers);
-    const uint8_t *heard[N3_DEVICE_SLOTS];
+    const uint8_t *heard[N3_DEVICE_SLOTS], *input;
     const int16_t *codes[N3_MAX_HOSTED];
     size_t lengths[N3_DEVICE_SLOTS], n;
     uint8_t cards[N3_MAX_HOSTED * N3_CARD_BYTES], k;
+    uint8_t sampled;
 
     for (k = 0; k < d->n_nodes; k++) {
-        const uint8_t input = n3_sample(&d->samplers[k], readings[d->node_input[k]]);
+        if (d->input_kind[d->node_input[k]] == INPUT_FRAME) {
+            input = d->frame_bytes[d->node_input[k]];
+        } else {
+            sampled = n3_sample(&d->samplers[k], readings[d->node_input[k]]);
+            input = &sampled;
+        }
         n = gather(d, before, 0, beat, k, heard, lengths, 0);
-        report->node_status[k] = n3_node_step(&d->nodes[k], &d->node_states[k], at, &input, heard, lengths, n, d->scratch,
+        report->node_status[k] = n3_node_step(&d->nodes[k], &d->node_states[k], at, input, heard, lengths, n, d->scratch,
                                               d->scratch_bytes, sent_at(d, now, k), N3_RADIO_FRAME_BYTES,
                                               sent_len_at(d, now, k), &report->nodes[k]);
         if (report->node_status[k] != N3_OK) {
@@ -1091,7 +1197,7 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report)
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }
     for (k = 0; k < device->n_inputs; k++) {
-        if (device->read[k] == NULL) {
+        if (device->input_kind[k] == INPUT_FRAME ? device->fill[k] == NULL : device->read[k] == NULL) {
             return N3_ERR_STATE;
         }
     }
@@ -1115,7 +1221,12 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report)
         run_night(device, report);
     }
     for (k = 0; k < device->n_inputs; k++) {
-        readings[k] = device->read[k](device->read_context[k]);
+        if (device->input_kind[k] == INPUT_FRAME) {
+            device->fill[k](device->fill_context[k], device->frame_bytes[k], device->input_bytes[k]);
+            readings[k] = 0;
+        } else {
+            readings[k] = device->read[k](device->read_context[k]);
+        }
     }
     for (k = 0; k < device->n_inputs; k++) {
         report->readings[k] = readings[k];
@@ -1536,6 +1647,16 @@ static int do_missed(n3_device_t *device, uint32_t n)
 int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context)
 {
     return guarded(device, do_input(device, name, read, context));
+}
+
+int n3_device_frame(n3_device_t *device, const char *name, n3_fill_t fill, void *context)
+{
+    return guarded(device, do_frame(device, name, fill, context));
+}
+
+int n3_device_input_shape(const n3_device_t *device, uint8_t index, uint16_t shape[3])
+{
+    return guarded(device, do_input_shape(device, index, shape));
 }
 
 int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context)

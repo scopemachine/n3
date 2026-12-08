@@ -360,6 +360,54 @@ fn feedback_of_another_kind_and_taught_on_an_output_that_decides_are_refused() {
     }
 }
 
+/// device_frame_v1 (arithmetic.md, 16h; decision 71): one frame input read by two nodes, one reading input read by
+/// one node, a reader that decides, every tick replayed through the Rust binding.
+#[test]
+fn a_frame_wired_and_a_tick_run_on_the_new_vector_set() {
+    const SET: &str = "device_frame_v1";
+    const SET_INPUTS: [&str; 2] = ["camera", "light"];
+    const FRAME_BYTES: usize = 8 * 8 * 3;
+    let set = |name| set_vector(SET, name);
+    let words = |name| -> Vec<i32> { set(name).as_chunks::<4>().0.iter().map(|&b| i32::from_le_bytes(b)).collect() };
+    let (presses, decisions) = (set("presses.bin"), set("decisions.bin"));
+    let acted: Vec<i32> = words("acted.bin");
+    let (readings, frames) = (words("readings.bin"), set("frames.bin"));
+    let bundle = Words::of(SET);
+    let mut room = zeroed::<DeviceRoom>();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    assert_eq!(device.frame(SET_INPUTS[1], &mut |_: &mut [u8]| {}).err(), Some(Error::Argument));
+    assert_eq!(device.input(SET_INPUTS[0]).err(), Some(Error::Argument));
+    assert_eq!(device.frame("sound", &mut |_: &mut [u8]| {}).err(), Some(Error::Missing));
+    let tick = std::cell::Cell::new(0usize);
+    let mut fill = |out: &mut [u8]| {
+        let t = tick.get();
+        out.copy_from_slice(&frames[t * FRAME_BYTES..][..FRAME_BYTES]);
+    };
+    let camera = device.frame(SET_INPUTS[0], &mut fill).unwrap();
+    assert_eq!(device.input_shape(camera).unwrap(), (1, [8, 8, 3]));
+    let light = device.input(SET_INPUTS[1]).unwrap();
+    assert_eq!(device.input_shape(light).unwrap(), (0, [1, 1, 1]));
+    let output = device.output("scene").unwrap();
+    let button = device.feedback("button-1").unwrap();
+    for t in 0..ticks_of(SET) {
+        tick.set(t);
+        device.set(light, readings[2 * t + 1]);
+        if presses[t] != 0 {
+            device.press(button).unwrap();
+        }
+        let tick_out = device.tick().unwrap();
+        let want = decisions[t];
+        assert_eq!(tick_out.decision(output), (want != NO_DECISION).then_some(want), "tick {t}");
+        let acted = acted[t];
+        assert_eq!(tick_out.value(output), (acted != i32::MIN).then_some(acted), "tick {t}");
+    }
+}
+
+fn ticks_of(set: &str) -> usize {
+    set_vector(set, "decisions.bin").len()
+}
+
 #[test]
 fn a_block_of_whole_words_holds_any_number_of_bytes() {
     assert_eq!(n3::block_words(0), 0);

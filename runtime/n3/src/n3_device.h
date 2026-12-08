@@ -22,6 +22,9 @@ struct n3_device {
     uint8_t device_id, n_nodes, n_readers, n_inputs, n_outputs, n_feedback, commissioning, mute, now;
     uint8_t slots; /* what a tick sends: its nodes, its readers and the heartbeat */
     uint32_t tick_us, day_ticks;
+    uint8_t input_kind[N3_DEVICE_MAX_NAMES]; /* 0 a reading, 1 a frame (bundle.md, 17) */
+    uint16_t input_shape[N3_DEVICE_MAX_NAMES][3];
+    uint32_t input_bytes[N3_DEVICE_MAX_NAMES]; /* a frame's bytes, 0 for a reading */
     const uint8_t *names; /* the DEVICE section's inputs, outputs and feedback entries, in the bundle */
     n3_node_t *nodes;
     n3_node_state_t *node_states;
@@ -37,6 +40,9 @@ struct n3_device {
     uint8_t feedback_kind[N3_DEVICE_MAX_NAMES];  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
     n3_read_t read[N3_DEVICE_MAX_NAMES];
     void *read_context[N3_DEVICE_MAX_NAMES];
+    n3_fill_t fill[N3_DEVICE_MAX_NAMES];
+    void *fill_context[N3_DEVICE_MAX_NAMES];
+    uint8_t *frame_bytes[N3_DEVICE_MAX_NAMES]; /* each frame input's bytes in the device's block */
     n3_act_t act[N3_DEVICE_MAX_NAMES];
     void *act_context[N3_DEVICE_MAX_NAMES];
     volatile uint8_t pressed[N3_DEVICE_MAX_NAMES];

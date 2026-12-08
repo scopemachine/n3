@@ -843,6 +843,7 @@ uint8_t n3_sample(const n3_sampler_t *sampler, int32_t reading);
 #define N3_DEVICE_SLOTS (N3_MAX_HOSTED + 1)
 
 typedef int32_t (*n3_read_t)(void *context);              /* an input's reading */
+typedef void (*n3_fill_t)(void *context, uint8_t *frame, size_t bytes); /* a frame input's bytes (arithmetic.md, 16h) */
 typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decision, or an acting output's value */
 
 #define N3_DEVICE_FINGERPRINT 4
@@ -902,9 +903,15 @@ int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugi
  * or a block not aligned to 8. A longer block leaves the rest unused. */
 int n3_device_open(void *block, size_t block_bytes, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
                    n3_device_t **device);
-/* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have. */
+/* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have, N3_ERR_ARGUMENT
+ * when a reading's callback is wired to a frame input, or a frame's to a reading input. */
 int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context);
+int n3_device_frame(n3_device_t *device, const char *name, n3_fill_t fill, void *context);
 int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context);
+/* An input's kind and shape (bundle.md, 17), for a firmware or binding that asks rather than reading the device:
+ * the kind, 0 a reading or 1 a frame, written into `shape` as height, width and channels; N3_ERR_ARGUMENT for an
+ * index outside the inputs, or a NULL argument. */
+int n3_device_input_shape(const n3_device_t *device, uint8_t index, uint16_t shape[3]);
 /* Where an input or an output is in the report (its readings and decisions), by its name: >= 0, N3_ERR_MISSING for a
  * name the device does not have. A binding asks instead of reading the device. */
 int n3_device_input_index(const n3_device_t *device, const char *name);

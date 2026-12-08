@@ -1,0 +1,59 @@
+# The demo's board with a camera (spec/deployment.md, inputs.shape; decision 71): one frame input of 8 x 8 x 3 bytes
+# read by two graph nodes, one reading input read by a leaky bank, one natural reader of all three. Built by
+# tools/make_vectors.py into device_frame_v1.
+
+project = "n3-demo-frame"
+format = 0
+
+[board]
+target = "esp32s3"
+tick_ms = 100
+
+[needs]
+reaction_s = 30
+
+[[inputs]]
+name = "camera"
+kind = "camera"
+shape = [8, 8, 3]
+rest = [0, 10]                        # a black frame is the sensor resting, not stuck
+stuck_after_s = 100
+
+[[inputs]]
+name = "light"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[outputs]]
+name = "scene"
+classes = ["off", "on"]
+rebase_s = 0
+
+[[feedback]]
+output = "scene"
+from = "button-1"
+per_day = 3
+
+[[devices]]
+name = "board"
+inputs = ["camera", "light"]
+outputs = ["scene"]
+kept_bytes = 65536                    # the reader keeps its statistics: natural (decision 36)
+
+[[nodes]]
+name = "camera-mean"
+type = "nodes.camera:CameraMean"
+input = "camera"
+
+[[nodes]]
+name = "camera-peak"
+type = "nodes.camera:CameraPeak"
+input = "camera"
+
+[[nodes]]
+name = "light-1"
+type = "nodes.light:LightLevel"
+input = "light"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }

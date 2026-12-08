@@ -190,3 +190,44 @@ def test_an_input_or_output_sits_on_one_device():
     second = BOUNDARY + '\n[[devices]]\nname = "board-b"\noutputs = ["led-2"]\n'
     with pytest.raises(ValueError, match="led-2.*two devices"):
         parse(second)
+
+
+FRAME = """
+project = "cam-bot"
+format = 0
+[board]
+target = "esp32s3"
+[[inputs]]
+name = "camera"
+kind = "camera"
+shape = [8, 8, 3]
+rest = [0, 10]
+stuck_after_s = 100
+"""
+
+
+def test_a_frame_input_states_its_shape_not_its_range():
+    d = parse(FRAME)
+    camera, = d.inputs
+    assert (camera.kind, camera.shape, camera.range, camera.rest) == ("camera", (8, 8, 3), None, (0, 10))
+    assert parse(FRAME.replace("shape = [8, 8, 3]\n", "range = [0, 255]\n")).input("camera").shape is None
+
+
+@pytest.mark.parametrize("change, message", [
+    (("shape = [8, 8, 3]", "shape = [8, 8, 3]\nrange = [0, 255]"), "range"),
+    (("shape = [8, 8, 3]", "shape = [8, 8, 0]"), "shape"),
+    (("shape = [8, 8, 3]", "shape = [0, 8, 3]"), "shape"),
+    (("shape = [8, 8, 3]", "shape = [8, 8]"), "shape"),
+    (("shape = [8, 8, 3]", "shape = [8, 8, 65536]"), "shape"),
+    (("shape = [8, 8, 3]", "shape = [8, 8, 3.5]"), "shape"),
+    (("shape = [8, 8, 3]", 'shape = "all"'), "shape"),
+    (("rest = [0, 10]", "rest = [0, 256]"), "rest"),
+])
+def test_a_frame_input_is_refused_when_it_states_the_wrong_keys(change, message):
+    with pytest.raises(ValueError, match=message):
+        parse(FRAME.replace(*change))
+
+
+def test_a_reading_input_needs_its_range():
+    with pytest.raises(ValueError, match="range"):
+        parse(FRAME.replace('kind = "camera"\nshape = [8, 8, 3]', 'kind = "photoresistor"'))

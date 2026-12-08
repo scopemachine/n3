@@ -10,14 +10,14 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-07",
+  "date": "2026-12-08",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "device": "tools/demo/day.toml built on a day of 600 ticks: four leaky-bank graph nodes, two natural readers, health after two nights with mute day; the lamp's sensor reads 0 from tick 600; button-1 pressed every 97 ticks, button-2 every 131"
  },
  "bundles": {
-  "device.n3b": "86d8fc494c3bd4c6b87666af813e144f003a62ef5a5fdbd70e4cc9bf0be5a5f5"
+  "device.n3b": "af8d6803748563dbd6655317f1d94370c760e21da7af5d098c14778b77594cc6"
  },
  "files": {
   "readings": {

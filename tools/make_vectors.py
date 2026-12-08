@@ -32,6 +32,9 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
   device_act_v1  tools/demo/act.toml for 2,820 ticks: an output that acts taught, corrected and gated through the
                device loop beside a natural reader, a restart, a dead sensor muted and taken up, and a copy on
                another unit with its reference day (decisions 65 and 67)
+  device_frame_v1  tools/demo/frame.toml for 601 ticks: one frame input (8 x 8 x 3, a moving pattern with noise)
+               read by two graph nodes, one reading input read by a leaky bank, a natural reader that decides
+               (decision 71)
 """
 import datetime
 import os
@@ -1077,6 +1080,55 @@ def device_act_set():
     assert out["taken"][ACT_DEVICE_COPY, 7] == 1 << steer
 
 
+FRAME_DEMO = DEMO.with_name("frame.toml")
+FRAME_TICKS = 601
+FRAME_SIZE = 8 * 8 * 3
+
+
+def frame_pattern(n, rng):
+    """8 x 8 x 3 frames: a bright 3 x 3 patch that moves, with noise; the camera sometimes black."""
+    frames = np.zeros((n, 8, 8, 3), np.uint8)
+    for t in range(n):
+        x = (t * 3) % 6
+        frames[t, 2:5, x:x + 3, 0] = 200
+        frames[t, 2:5, x:x + 3, 1] = 150
+        frames[t, 2:5, x:x + 3, 2] = 100
+    frames = frames.astype(int) + rng.integers(0, 16, frames.shape)
+    return np.clip(frames, 0, 255).astype(np.uint8)
+
+
+def device_frame_set():
+    """A frame input and a reading input through the device loop (arithmetic.md, 16h; decision 71):
+    tools/demo/frame.toml built on a day of 600 ticks: two graph nodes of the frame (avgpool then sum, and maxpool,
+    avgpool then sum), a leaky-bank node of the light, and a natural reader over all three; the frame's pattern
+    moves, and button-1 is pressed every 61 ticks."""
+    from n3.project import build_project
+    rng = np.random.default_rng(25)
+    recording = frame_pattern(2 * DEVICE_DAY, rng)
+    light_recording = readings(2 * DEVICE_DAY, rng)[:, 0]
+    (built,) = build_project(FRAME_DEMO, recordings={"camera": recording, "light": light_recording},
+                             day_ticks=DEVICE_DAY)
+    ticks = FRAME_TICKS
+    frames = frame_pattern(ticks, rng)
+    light = readings(ticks, rng)[:, 0]
+    presses = np.zeros((ticks, 1), np.uint8)
+    presses[np.arange(ticks) % 61 == 60, 0] = 1
+    readings_arr = np.stack([np.zeros(ticks, np.int32), light.astype(np.int32)], 1)
+    bundles = {"device.n3b": built.device_bundle()}
+    given = {"readings": readings_arr, "presses": presses, "frames": frames.reshape(ticks, FRAME_SIZE)}
+    write_vectors(OUT / "device_frame_v1", "device", given, {"empty": ["nodes", "heartbeat"]}, bundles, provenance(
+        data="procedural (tools/make_vectors.py, frame_pattern)",
+        device=f"tools/demo/frame.toml built on a day of {DEVICE_DAY} ticks: one frame input 8 x 8 x 3 (a "
+               f"moving 3 x 3 patch with noise), two graph nodes of it, a leaky-bank node of one light sensor, "
+               f"a natural reader of all three; button-1 pressed every 61 ticks"))
+    out = run_device(bundles, given, {"empty": ["nodes", "heartbeat"]})
+    sent = out["nodes"][:, :, 0]
+    print(f"device_frame_v1: {ticks} ticks, bundle {len(bundles['device.n3b']):,} B; acted "
+          f"{int((out['acted'] != NOT_ACTED).sum())} times; the frame nodes sent on {int((sent[:, :2] != 0).sum())} "
+          f"of {ticks * 2} ticks", flush=True)
+    assert int((out["acted"] != NOT_ACTED).sum()) > 0 and int((sent[:, :2] != 0).sum()) > 0
+
+
 if __name__ == "__main__":
     images, sounds = data.images(), data.sound()
     slice_set(images)
@@ -1093,3 +1145,4 @@ if __name__ == "__main__":
     device_label_set()
     device_day_set()
     device_act_set()
+    device_frame_set()

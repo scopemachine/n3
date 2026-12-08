@@ -4,14 +4,14 @@
  "settings": {},
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-07",
+  "date": "2026-12-08",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "device": "tools/demo/labels.toml built on a day of 600 ticks: two leaky-bank graph nodes; scene (dark, dim, bright) on a natural reader, its button for the window's scene (edges [1000, 2500]) pressed every 37 ticks; night-light on a reader of corrections that confirms, \"wrong\" every 97 ticks and \"on\" every 61 while dark"
  },
  "bundles": {
-  "device.n3b": "c8230c95016750e5a081da645f696701f366336aa71b8bbb24fa1c5119be9877"
+  "device.n3b": "b1848ed0c4147fbce44364b262a7fe18e62bcf0d785698967bd13a5f8b6bb563"
  },
  "files": {
   "readings": {

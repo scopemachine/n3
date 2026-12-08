@@ -18,6 +18,10 @@ pub struct DeviceRoom {
     report: n3_device_report_t,
     readings: [i32; NAMES],
     acted: [i32; NAMES],
+    /* A frame input's fill as the C runtime calls it: its trampoline and the closure it names. The closure must
+     * outlive the device, as a C caller's context must (n3.h). */
+    frame_fn: [Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize)>; NAMES],
+    frame_ctx: [*mut c_void; NAMES],
 }
 
 impl DeviceRoom {
@@ -212,7 +216,8 @@ impl<'a, 'r> Device<'a, 'r> {
         self.device.as_ptr()
     }
 
-    /// Wires `name` to a reading set by `set`; 0 until set. `Error::Missing` for a name the device does not have.
+    /// Wires `name` to a reading set by `set`; 0 until set. `Error::Missing` for a name the device does not have,
+    /// `Error::Argument` for a frame input (wire it with `frame`).
     pub fn input(&mut self, name: &str) -> Result<Input> {
         let name = c_name(name)?;
         let device = self.device();
@@ -222,6 +227,36 @@ impl<'a, 'r> Device<'a, 'r> {
         let reading = unsafe { addr_of_mut!((*self.room.as_ptr()).readings[k]) };
         Error::check(unsafe { n3_device_input(device, name.as_ptr().cast(), Some(read_reading), reading.cast()) })?;
         Ok(Input(k))
+    }
+
+    /// Wires a frame input `name` to `fill`, which fills the frame's bytes (`&mut [u8]` of the input's shape) at each
+    /// tick. The closure must outlive the device. `Error::Missing` for a name the device does not have,
+    /// `Error::Argument` for a reading input (wire it with `input`).
+    pub fn frame<F: FnMut(&mut [u8])>(&mut self, name: &str, fill: &mut F) -> Result<Input> {
+        let name = c_name(name)?;
+        let device = self.device();
+        // SAFETY: an opened device; the name is NUL-terminated.
+        let k = Error::check(unsafe { n3_device_input_index(device, name.as_ptr().cast()) })? as usize;
+        let trampoline = fill_trampoline::<F>;
+        // SAFETY: k is an input of the device, its trampoline and context fields of the room.
+        unsafe {
+            (*self.room.as_ptr()).frame_fn[k] = Some(trampoline);
+            (*self.room.as_ptr()).frame_ctx[k] = fill as *mut F as *mut c_void;
+        }
+        Error::check(unsafe {
+            n3_device_frame(device, name.as_ptr().cast(), Some(trampoline), fill as *mut F as *mut c_void)
+        })?;
+        Ok(Input(k))
+    }
+
+    /// An input's kind and shape (bundle.md, 17): 0 a reading of shape [1, 1, 1], 1 a frame of its shape. A firmware
+    /// or binding asks rather than reading the device.
+    pub fn input_shape(&self, input: Input) -> Result<(u8, [u16; 3])> {
+        let mut shape = [0u16; 3];
+        // SAFETY: an opened device; the shape is written within 3 elements.
+        let kind =
+            Error::check(unsafe { n3_device_input_shape(self.device_ref(), input.0 as u8, shape.as_mut_ptr()) })?;
+        Ok((kind as u8, shape))
     }
 
     /// `Error::Missing` for a name the device does not have.
@@ -387,6 +422,14 @@ fn c_name(name: &str) -> Result<[u8; NAME_BYTES + 1]> {
 unsafe extern "C" fn read_reading(context: *mut c_void) -> i32 {
     // SAFETY: wired by Device::input to one of its room's readings.
     unsafe { *context.cast::<i32>() }
+}
+
+unsafe extern "C" fn fill_trampoline<F: FnMut(&mut [u8])>(context: *mut c_void, frame: *mut u8, bytes: usize) {
+    // SAFETY: wired by Device::frame to the closure its context names, over the device's frame region.
+    unsafe {
+        let fill = &mut *context.cast::<F>();
+        fill(core::slice::from_raw_parts_mut(frame, bytes));
+    }
 }
 
 unsafe extern "C" fn act_decision(context: *mut c_void, value: i32) {

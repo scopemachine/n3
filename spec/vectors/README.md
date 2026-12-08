@@ -424,3 +424,30 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `
 | `windows.bin` | uint8 | 0 × 6 | Empty: the mute is at night, so no window closes |
 | `local.bin` | uint8 | 3 × 11976 | The local snapshot at each save (16i, "A snapshot"), steer's readout in its acting layout |
 | `copy.bin` | uint8 | 3 × 11868 | The copy snapshot at each save |
+
+## device_frame_v1
+
+A frame input and a reading input on one device (`arithmetic.md`, 16h; decision 71): `tools/demo/frame.toml` built
+on a day of 600 ticks: one frame input `camera` (8 × 8 × 3, a moving pattern with noise), two graph nodes of it
+(`camera-mean`: `avgpool2` then `sum_space`; `camera-peak`: `maxpool2`, `avgpool2` then `sum_space`), one
+leaky-bank node of the light sensor (`light`), and a natural reader (`scene`) over all three. `button-1` is
+pressed before every 61st tick. Left out (`settings.empty`): `nodes`, `heartbeat`, to keep the set within the
+board's partition.
+
+Given: `device.n3b`, `readings.bin`, `presses.bin`, `frames.bin`. Kind: `device`, as `device_v1` replays it.
+`readings.bin` holds one reading per input per tick; the frame input's column is 0. `frames.bin` holds every frame
+input's bytes per tick, concatenated in the DEVICE section's order (one frame of 8 × 8 × 3 = 192 bytes here).
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `readings.bin` | int32 | 601 × 2 | As in `device_v1`; the frame input's column is 0 |
+| `presses.bin` | uint8 | 601 × 1 | As in `device_v1` |
+| `frames.bin` | uint8 | 601 × 192 | The camera's frame at each tick, 8 × 8 × 3 in the input's order |
+| `decisions.bin` | uint8 | 601 × 1 | As in `device_v1` |
+| `acted.bin` | int32 | 601 × 1 | As in `device_v1` |
+| `taken.bin` | uint16 | 601 × 8 | As in `device_v1` |
+| `acting.bin` | uint8 | 601 × 1 × 8 | As in `device_v1`; zeros: no output acts |
+| `readers.bin` | uint8 | 601 × 1 × 20 | As in `device_v1` |
+| `nights.bin` | int32 | 0 × 3 × 6 | Empty: no health |
+| `windows.bin` | uint8 | 0 × 6 | Empty: no window closes |
+| `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |

@@ -20,7 +20,7 @@ from n3.node import build_node
 from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
 from n3.reader import Learning
-from n3.v1 import Build, Corrections, FrontV1, Natural, NodeV1, Reading, ReaderBuild, ReaderV1
+from n3.v1 import Build, Corrections, Frame, FrontV1, Natural, NodeV1, Reading, ReaderBuild, ReaderV1
 
 ID_MAX = 254
 STEP_ONE = 256                      # a reader's step, in 1/256 of the error a correction removes (arithmetic.md, 16e)
@@ -49,6 +49,8 @@ class DeviceBuild:
     feedback: tuple
     bytes: int = None               # devices.bytes: the memory for n³ on it, when stated
     kept_bytes: int = None          # devices.kept_bytes: what the firmware keeps for n³ across restarts, when stated
+    inputs_kinds: tuple = ()        # per input: 0 a reading, 1 a frame
+    inputs_shapes: tuple = ()       # per input: (height, width, channels), 1, 1, 1 for a reading
 
     def bundles(self):
         """Each part's bundle, by its name: the nodes', then the readers'."""
@@ -64,7 +66,9 @@ class DeviceBuild:
         data = write_device_bundle(DeviceBundle(
             self.device_id, self.tick_us, self.day_ticks, 0 if self.health is None else self.health.commissioning_nights,
             tuple(sorted(parts, key=lambda p: p.sender_id)), self.inputs, self.outputs, self.feedback,
-            0 if self.health is None else self.health.mute))
+            0 if self.health is None else self.health.mute,
+            tuple(self.inputs_kinds) or (0,) * len(self.inputs),
+            tuple(self.inputs_shapes) or ((1, 1, 1),) * len(self.inputs)))
         limits.check_kept(data, self.name, self.kept_bytes)
         return data
 
@@ -138,10 +142,27 @@ def _readings(values, found, where):
     return readings
 
 
+def _frames(values, found, where):
+    frames = np.asarray(values, np.uint8)
+    if frames.ndim != 4 or tuple(frames.shape[1:]) != tuple(found.shape) or not len(frames):
+        raise ValueError(f"{where}: frames are whole frames of shape {list(found.shape)}, at least one frame, "
+                         f"not {frames.shape}")
+    return frames
+
+
 def _recording(folder, found, recordings):
     if recordings is not None and found.name in recordings:
-        return _readings(recordings[found.name], found, f"the recording handed for {found.name}")
+        given = recordings[found.name]
+        if found.is_frame:
+            return _frames(given, found, f"the recording handed for {found.name}")
+        return _readings(given, found, f"the recording handed for {found.name}")
     path = folder / found.require("recording", f"fitting the nodes that read {found.name}")
+    if found.is_frame:
+        data = path.read_bytes()
+        size = found.shape[0] * found.shape[1] * found.shape[2]
+        if len(data) % size:
+            raise ValueError(f"{path}: a whole number of frames of {size} bytes, not {len(data)} bytes")
+        return np.frombuffer(data, np.uint8).reshape(-1, *found.shape)
     lines = (line.strip() for line in path.read_text().splitlines())
     return _readings((int(line) for line in lines if line and not line.startswith("#")), found, str(path))
 
@@ -149,13 +170,29 @@ def _recording(folder, found, recordings):
 def _build_node(deployment, folder, node, sender_id, recordings):
     found = deployment.input(node.input)
     instance = _instance(folder, node.type, node.args, NodeV1, f"nodes.{node.name}.type")
+    reaction_s = None if deployment.needs is None else getattr(deployment.needs, "reaction_s", None)
+    context = Build(derive.tick_s(deployment), found.name, lambda: _recording(folder, found, recordings),
+                    reaction_s)
+    if found.is_frame:
+        if not isinstance(instance.reads, Frame):
+            raise ValueError(f"node {node.name}: its type reads {instance.reads.kind}, but input {found.name} "
+                             f"gives frames of shape {list(found.shape)}")
+        if instance.reads != Frame(found.kind, found.shape):
+            raise ValueError(f"node {node.name}: its type reads {instance.reads.kind} shape {list(instance.reads.shape)}, "
+                             f"but input {found.name} is {found.kind} shape {list(found.shape)}")
+        if NodeV1.has_sample(instance):
+            raise ValueError(f"node {node.name}: its type reads a frame and takes no sample (deployment.md, \"Node types\")")
+        experience = _frames(instance.experience(context), found, f"node {node.name}'s experience")
+        front = instance.front(context)
+        if not isinstance(front, FrontV1):
+            raise ValueError(f"node {node.name}: its type's front is a {type(front).__name__}, not a FrontV1")
+        built = build_node(*front.make(), experience)
+        parts = build.node_parts(deployment, found.name, built, experience, lambda byte: int(byte), sender_id)
+        return Part(node.name, sender_id, parts, found.name)
     if instance.reads != Reading(found.kind, found.range):
         raise ValueError(f"node {node.name}: its type reads {instance.reads.kind} {list(instance.reads.range)}, but "
                          f"input {found.name} is {found.kind} {list(found.range)}")
     table, low = sample_table(instance, found.range), found.range[0]
-    reaction_s = None if deployment.needs is None else getattr(deployment.needs, "reaction_s", None)
-    context = Build(derive.tick_s(deployment), found.name, lambda: _recording(folder, found, recordings),
-                    reaction_s)
     readings = _readings(instance.experience(context), found, f"node {node.name}'s experience")
     experience = table[readings - low].reshape(-1, 1, 1)
     front = instance.front(context)
@@ -233,7 +270,12 @@ def build_project(path, recordings=None, day_ticks=None):
         feedback = tuple((fb.source, outputs.index(fb.output),
                           None if fb.class_ is None else deployment.output(fb.output).classes.index(fb.class_), fb.kind)
                          for fb in deployment.feedback if fb.output in outputs)
+        kinds, shapes = [], []
+        for name in device.inputs:
+            found = deployment.input(name)
+            kinds.append(1 if found.is_frame else 0)
+            shapes.append(found.shape or (1, 1, 1))
         devices.append(DeviceBuild(device.name, ids[device.name], nodes, readers, health,
                                    round(derive.tick_s(deployment) * 1_000_000), day, tuple(device.inputs), outputs,
-                                   feedback, device.bytes, device.kept_bytes))
+                                   feedback, device.bytes, device.kept_bytes, tuple(kinds), tuple(shapes)))
     return tuple(devices)

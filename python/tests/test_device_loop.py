@@ -98,6 +98,14 @@ def test_a_node_without_its_sampler_cannot_be_part_of_a_device():
         read_device_bundle(write_device_bundle(replace(bundle, parts=(bare, *bundle.parts[1:]))))
 
 
+def test_a_device_bundles_input_table_reads_back_readings_and_frames():
+    from n3.bundle import read_device_bundle, write_device_bundle
+    bundle = read_device_bundle(demo().device_bundle())
+    assert bundle.inputs_shapes == ((1, 1, 1), (1, 1, 1))
+    assert bundle.inputs_kinds == (0, 0)
+    assert read_device_bundle(write_device_bundle(bundle)).inputs_shapes == bundle.inputs_shapes
+
+
 # --- the loop -------------------------------------------------------------------------------------------------------
 
 class Room:
@@ -307,3 +315,91 @@ def test_a_labelled_source_and_a_wrong_one_correct_one_output():
     loop.press(handles["button-1"])
     tick = loop.tick()
     assert tick.learnt == ("button-1",) and tick.decisions[1] == 0
+
+
+# --- a frame input through the loop (decision 71) --------------------------------------------------------------------
+
+def _frame_device(tmp_path):
+    from tests.test_project import frame_project, frame_recordings
+    (device,) = build_project(frame_project(tmp_path), recordings=frame_recordings())
+    return device
+
+
+def test_a_frame_input_comes_through_the_loop_and_its_nodes_answer_the_frames(tmp_path):
+    from tests.test_project import camera_frames
+    device = _frame_device(tmp_path)
+    bundle = read_device_bundle(device.device_bundle())
+    assert bundle.inputs_kinds == (1, 0) and bundle.inputs_shapes == ((8, 8, 3), (1, 1, 1))
+    frames, light = camera_frames(300), np.full(300, 2000)
+    now = [0]
+    loop = DeviceLoop(device.device_bundle())
+    assert loop.inputs_kinds == (1, 0) and loop.inputs_shapes == ((8, 8, 3), (1, 1, 1))
+    loop.frame("camera", lambda: frames[now[0]])
+    loop.input("light", lambda: int(light[now[0]]))
+    loop.output("scene", lambda value: None)
+    sent = []
+    for t in range(300):
+        now[0] = t
+        if t % 61 == 60:
+            loop.press(loop.feedback("button-1"))
+        tick = loop.tick()
+        sent.append(tuple(sorted(repr(r.out) for r in tick.nodes.values())))
+        assert tick.decisions[0] in (0, 1, NO_DECISION)
+    assert len({s for group in sent for s in group}) > 1       # the nodes' messages change with the frames
+
+
+def test_wiring_a_reading_to_a_frame_or_a_frame_to_a_reading_is_refused(tmp_path):
+    from n3.runtime import N3Error
+    loop = DeviceLoop(_frame_device(tmp_path).device_bundle())
+    with pytest.raises(KeyError, match="sound"):
+        loop.frame("sound", lambda: b"\0" * 192)
+    with pytest.raises(ValueError, match="n3_device_input"):
+        loop.input("camera", lambda: 0)
+    with pytest.raises(ValueError, match="n3_device_frame"):
+        loop.frame("light", lambda: b"")
+    loop.frame("camera", lambda: b"\0" * 192)
+    loop.input("light", lambda: 0)
+    loop.tick()
+
+
+def test_a_frame_of_the_wrong_length_is_refused_before_anything_changes(tmp_path):
+    from tests.test_project import camera_frames
+    device = _frame_device(tmp_path)
+    frames = camera_frames(3)
+    now = [0]
+    loop = DeviceLoop(device.device_bundle())
+    loop.frame("camera", lambda: frames[now[0]])
+    loop.input("light", lambda: 2000)
+    loop.output("scene", lambda value: None)
+    loop.tick()
+    before = loop.snapshot("copy")
+    loop._frames["camera"] = lambda: b"\0" * 191
+    with pytest.raises(ValueError, match="192"):
+        loop.tick()
+    assert loop.snapshot("copy") == before
+
+
+def test_a_frame_bundle_refuses_a_bad_input_table(tmp_path):
+    device = _frame_device(tmp_path)
+    bundle = read_device_bundle(device.device_bundle())
+    for changed, refused in (
+        (replace(bundle, inputs_kinds=(2, 0)), "kind"),
+        (replace(bundle, inputs_kinds=(0, 0), inputs_shapes=((2, 1, 1), (1, 1, 1))), "1 x 1 x 1"),
+        (replace(bundle, inputs_shapes=((0, 8, 3), (1, 1, 1))), "frame"),
+    ):
+        with pytest.raises(ValueError, match=refused):
+            read_device_bundle(write_device_bundle(changed))
+
+
+def test_a_frame_node_with_a_sampler_or_the_wrong_front_cannot_be_part_of_a_device(tmp_path):
+    from n3.bundle import Sampler, write_bundle
+    device = _frame_device(tmp_path)
+    bundle = read_device_bundle(device.device_bundle())
+    camera = read_bundle(bundle.parts[0].bundle)
+    with_sampler = write_bundle(**{**camera.__dict__, "sampler": Sampler(0, np.zeros(4, np.uint8))})
+    with pytest.raises(ValueError, match="SAMPLER"):
+        read_device_bundle(write_device_bundle(replace(bundle, parts=(replace(bundle.parts[0], bundle=with_sampler), *bundle.parts[1:]))))
+    light = read_bundle(bundle.parts[2].bundle)
+    wrong_front = write_bundle(**{**camera.__dict__, "front": light.front, "sampler": None})
+    with pytest.raises(ValueError, match="frame"):
+        read_device_bundle(write_device_bundle(replace(bundle, parts=(replace(bundle.parts[0], bundle=wrong_front), *bundle.parts[1:]))))

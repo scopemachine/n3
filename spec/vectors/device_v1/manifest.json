@@ -4,14 +4,14 @@
  "settings": {},
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-07",
+  "date": "2026-12-08",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "device": "tools/demo built on a day of 600 ticks: four leaky-bank graph nodes, two natural readers, health after two nights; the lamp's sensor reads 0 from tick 900 to 1499; button-1 pressed every 97 ticks, button-2 every 131"
  },
  "bundles": {
-  "device.n3b": "aa9439e7928d0aec872fe285ca9854690378c79f350f2ad47f5514d394d56c5d"
+  "device.n3b": "7d168cf9ee5c68d5856115e49064836bc688a885e18cabd9a06bc61f9ff96cd5"
  },
  "files": {
   "readings": {

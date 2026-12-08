@@ -5,6 +5,7 @@ stands.
     NodeV1       a node type: what it reads, its sample of a reading, its front, what it is fitted on
     FrontV1      a front: build composes n³'s operations (ops, OpsV1) on its input, traced into a graph
     Reading      the input a node type accepts: a kind and a range of readings
+    Frame        the input a node type accepts: a kind and a shape, frames as they are
     Build        what a node type may depend on while it is built
     ReaderV1     a reader type: the nodes it hears, how it learns, its readout before any feedback
     Natural      a reader that learns from every tick's statistics (decision 36)
@@ -24,6 +25,15 @@ class Reading:
 
     def __post_init__(self):
         object.__setattr__(self, "range", tuple(self.range))
+
+
+@dataclass(frozen=True)
+class Frame:
+    kind: str
+    shape: tuple                    # (height, width, channels), as the deployment file states an input's
+
+    def __post_init__(self):
+        object.__setattr__(self, "shape", tuple(self.shape))
 
 
 class Build:
@@ -58,18 +68,25 @@ class FrontV1:
 
 
 class NodeV1(ABC):
-    """A node type. A subclass states `reads` and gives `sample` and `front`; n³ derives the rest of the node."""
+    """A node type. A subclass states `reads` (Reading or Frame) and gives `front`, and `sample` for a Reading;
+    n³ derives the rest of the node."""
     reads: Reading
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        abstract = any(getattr(getattr(cls, name, None), "__isabstractmethod__", False) for name in ("sample", "front"))
-        if not abstract and not isinstance(getattr(cls, "reads", None), Reading):
-            raise TypeError(f"node type {cls.__name__} states what it reads: reads = Reading(kind, range)")
+        abstract = getattr(getattr(cls, "front", None), "__isabstractmethod__", False)
+        if not abstract and not isinstance(getattr(cls, "reads", None), (Reading, Frame)):
+            raise TypeError(f"node type {cls.__name__} states what it reads: reads = Reading(kind, range) or Frame(kind, shape)")
 
-    @abstractmethod
+    @staticmethod
+    def has_sample(instance):
+        """Whether the instance's type gives a sample of its own (a Reading needs one, a Frame takes none)."""
+        given = getattr(type(instance), "sample", None)
+        return callable(given) and getattr(NodeV1, "sample", None) is not given
+
     def sample(self, reading):
-        """The front's input byte, 0 to 255, for one reading within `reads.range`."""
+        """The front's input byte, 0 to 255, for one reading within `reads.range` (a Reading only)."""
+        raise NotImplementedError(f"{type(self).__name__} gives no sample of a reading")
 
     @abstractmethod
     def front(self, build):

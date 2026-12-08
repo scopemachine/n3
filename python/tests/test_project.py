@@ -268,6 +268,130 @@ def test_the_demo_built_from_its_files_equals_the_demo_built_by_hand():
     assert device.health.inputs == {ids[n.name]: n.input for n in deployment.nodes}
 
 
+FRAME_BOUNDARY = """
+project = "t-cam"
+format = 0
+[board]
+target = "esp32s3"
+tick_ms = 100
+[needs]
+reaction_s = 30
+[[inputs]]
+name = "camera"
+kind = "camera"
+shape = [8, 8, 3]
+rest = [0, 10]
+stuck_after_s = 100
+[[inputs]]
+name = "light"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+[[outputs]]
+name = "scene"
+classes = ["off", "on"]
+rebase_s = 0
+step = 0.5
+[[feedback]]
+output = "scene"
+from = "button-1"
+[[devices]]
+name = "board"
+inputs = ["camera", "light"]
+outputs = ["scene"]
+kept_bytes = 0
+[[nodes]]
+name = "cam-a"
+type = "cams:Mean"
+input = "camera"
+[[nodes]]
+name = "cam-b"
+type = "cams:Peak"
+input = "camera"
+[[nodes]]
+name = "light-1"
+type = "lights:Level"
+input = "light"
+args = { time_constants_s = [0.2, 1.6] }
+"""
+
+CAMS = """
+    from n3.v1 import Frame, FrontV1, NodeV1
+    from n3 import ops
+
+    class MeanFront(FrontV1):
+        shape = (8, 8, 3)
+        def build(self, x):
+            return {"view": ops.sum_space(ops.avgpool2(x))}
+
+    class PeakFront(FrontV1):
+        shape = (8, 8, 3)
+        def build(self, x):
+            return {"view": ops.sum_space(ops.avgpool2(ops.maxpool2(x)))}
+
+    class Mean(NodeV1):
+        reads = Frame("camera", (8, 8, 3))
+        def front(self, build):
+            return MeanFront()
+
+    class Peak(NodeV1):
+        reads = Frame("camera", (8, 8, 3))
+        def front(self, build):
+            return PeakFront()
+"""
+
+
+def camera_frames(n, seed=3):
+    rng = np.random.default_rng(seed)
+    frames = np.zeros((n, 8, 8, 3), np.uint8)
+    for t in range(n):
+        x = (t * 3) % 6
+        frames[t, 2:5, x:x + 3, 0] = 200
+        frames[t, 2:5, x:x + 3, 1] = 150
+    return np.clip(frames.astype(int) + rng.integers(0, 16, frames.shape), 0, 255).astype(np.uint8)
+
+
+def frame_project(tmp_path, cams=CAMS, light=LEVEL, toml=FRAME_BOUNDARY):
+    (tmp_path / "cams.py").write_text(textwrap.dedent(cams))
+    (tmp_path / "lights.py").write_text(textwrap.dedent(light))
+    (tmp_path / "n3.toml").write_text(toml)
+    sys.modules.pop("cams", None)
+    sys.modules.pop("lights", None)
+    return tmp_path / "n3.toml"
+
+
+def frame_recordings(n=400):
+    return {"camera": camera_frames(n), "light": recording(3, n)}
+
+
+def test_a_frame_project_builds_two_camera_nodes_and_one_light_node(tmp_path):
+    (device,) = build_project(frame_project(tmp_path), recordings=frame_recordings())
+    assert [p.name for p in device.nodes] == ["cam-a", "cam-b", "light-1"]
+    assert all(p.parts.sampler is None for p in device.nodes[:2])
+    assert device.nodes[2].parts.sampler is not None
+    assert all(p.parts.front.declared.state_bytes <= 256 for p in device.nodes)
+    assert device.nodes[0].parts.policy.rest_low <= device.nodes[0].parts.policy.rest_high
+
+
+def test_a_frame_node_type_with_a_sample_is_refused_at_build(tmp_path):
+    with pytest.raises(ValueError, match="sample"):
+        build_project(frame_project(tmp_path, cams=CAMS.replace("class Peak(NodeV1):", "class Peak(NodeV1):\n"
+                                       "        def sample(self, reading):\n            return 1\n    # noqa\n")) , recordings=frame_recordings())
+
+
+def test_a_frame_node_type_of_another_shape_is_refused_at_build(tmp_path):
+    with pytest.raises(ValueError, match="shape"):
+        build_project(frame_project(tmp_path, cams=CAMS.replace('(8, 8, 3))', '(4, 4, 3))', 1)), recordings=frame_recordings())
+
+
+def test_a_partial_frame_recording_is_refused_at_build(tmp_path):
+    bad = frame_recordings()
+    bad["camera"] = np.zeros((3, 8, 8, 2), np.uint8)
+    with pytest.raises(ValueError, match="frame"):
+        build_project(frame_project(tmp_path), recordings=bad)
+
+
 def test_a_project_with_an_output_that_acts_builds_its_reader_from_what_it_states():
     """tools/demo/act.toml: steer acts (decision 65) on the quicker views its reader type hears, night-light decides;
     the device bundle carries each source's kind."""

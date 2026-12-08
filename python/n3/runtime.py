@@ -729,6 +729,21 @@ class DeviceLoop:
                                   self._device), "n3_device_open")
         self._device = self._device[0]
         self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
+        self._frames, self._frame_data = {}, {}
+
+    @property
+    def inputs_kinds(self):
+        """Per input in the bundle's order: 0 a reading, 1 a frame (bundle.md, 17)."""
+        return self.bundle.inputs_kinds
+
+    @property
+    def inputs_shapes(self):
+        """Per input in the bundle's order: its height, width and channels (1, 1, 1 for a reading)."""
+        return self.bundle.inputs_shapes
+
+    def input_shape(self, index):
+        """An input's kind and shape by its index: (0, (1, 1, 1)) for a reading, (1, shape) for a frame."""
+        return self.bundle.inputs_kinds[index], self.bundle.inputs_shapes[index]
 
     def _wired(self, status, what, name):
         if status == C.N3_ERR_MISSING:
@@ -739,6 +754,22 @@ class DeviceLoop:
         callback = ffi.callback("int32_t(void *)", lambda context: int(read()))
         self._callbacks.append(callback)
         self._wired(lib.n3_device_input(self._device, name.encode(), callback, ffi.NULL), "input", name)
+        self._inputs.add(name)
+
+    def frame(self, name, fill):
+        """Wires a frame input to `fill()`: each tick's frame as bytes or a uint8 array of the input's shape."""
+        if name not in self.bundle.inputs:
+            raise KeyError(f"the device has no frame {name!r}")
+        cache = [None]
+        self._frame_data[name] = cache
+
+        def fill_it(context, frame, n):
+            ffi.memmove(frame, cache[0], n)
+
+        callback = ffi.callback("void(void *, uint8_t *, size_t)", fill_it)
+        self._callbacks.append(callback)
+        self._wired(lib.n3_device_frame(self._device, name.encode(), callback, ffi.NULL), "frame", name)
+        self._frames[name] = fill
         self._inputs.add(name)
 
     def output(self, name, act):
@@ -800,10 +831,25 @@ class DeviceLoop:
         _check(lib.n3_device_missed(self._device, n), "n3_device_missed")
 
     def tick(self):
+        for name, fill in self._frames.items():
+            shape = self.bundle.inputs_shapes[self.bundle.inputs.index(name)]
+            size = shape[0] * shape[1] * shape[2]
+            value = fill()
+            if isinstance(value, np.ndarray):
+                if value.dtype != np.uint8 or value.size != size:
+                    raise ValueError(f"{name} gives frames of {size} uint8 bytes (shape {shape}), not {value.shape} {value.dtype}")
+                data = value.tobytes()
+            elif isinstance(value, (bytes, bytearray, memoryview)):
+                data = bytes(value)
+                if len(data) != size:
+                    raise ValueError(f"{name} gives frames of {size} bytes (shape {shape}), not {len(data)} bytes")
+            else:
+                raise ValueError(f"{name} gives frames as bytes or a uint8 array of shape {shape}, not {value!r:.40}")
+            self._frame_data[name][0] = data
         status, r = lib.n3_device_tick(self._device, self._report), self._report
         if status == C.N3_ERR_STATE:
             unwired = [n for n in self.bundle.inputs if n not in self._inputs]
-            raise RuntimeError(f"no reading wired for {', '.join(unwired)}")
+            raise RuntimeError(f"no input or frame wired for {', '.join(unwired)}")
         _check(status, "n3_device_tick")
 
         def sent(slot):

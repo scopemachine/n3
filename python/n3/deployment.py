@@ -45,10 +45,15 @@ class Needs(Stated):
 class Input(Stated):
     name: str
     kind: str
-    range: tuple
+    range: tuple = None             # readings: their range; a frame input gives bytes instead
     rest: tuple = None
     stuck_after_s: float = None
     recording: str = None           # a path, from the deployment file's folder
+    shape: tuple = None             # a frame input: (height, width, channels); None: a reading
+
+    @property
+    def is_frame(self):
+        return self.shape is not None
 
     @property
     def _prefix(self):
@@ -239,15 +244,23 @@ def _unique(names, what):
 def _input(table):
     name = _text(table, "name", "inputs.")
     where = f"inputs.{name}."
-    low_high = _range(table, "range", where, required=True)
-    rest = _range(table, "rest", where)
-    if rest is not None and not low_high[0] <= rest[0] <= rest[1] <= low_high[1]:
-        raise ValueError(f"{where}rest {list(rest)} must be a [low, high] within range {list(low_high)}")
+    shape = _shape(table, where)
+    if shape is not None:
+        if table.get("range") is not None:
+            raise ValueError(f"{where}range is for an input of readings; this one gives frames of shape {list(shape)}")
+        rest = _range(table, "rest", where)
+        if rest is not None and not 0 <= rest[0] <= rest[1] <= 255:
+            raise ValueError(f"{where}rest {list(rest)} must be a [low, high] within 0 to 255 for a frame input")
+    else:
+        low_high = _range(table, "range", where, required=True)
+        rest = _range(table, "rest", where)
+        if rest is not None and not low_high[0] <= rest[0] <= rest[1] <= low_high[1]:
+            raise ValueError(f"{where}rest {list(rest)} must be a [low, high] within range {list(low_high)}")
     recording = table.get("recording")
     if recording is not None:
         recording = _text(table, "recording", where)
-    return Input(name=name, kind=_text(table, "kind", where), range=low_high, rest=rest,
-                 stuck_after_s=_positive(table, "stuck_after_s", where), recording=recording)
+    return Input(name=name, kind=_text(table, "kind", where), range=low_high if shape is None else None, rest=rest,
+                 stuck_after_s=_positive(table, "stuck_after_s", where), recording=recording, shape=shape)
 
 
 VALUE_MAX = 32767                   # an acting output's values (bundle.md, 18)
@@ -403,6 +416,20 @@ def _number(table, key, where, zero):
         raise ValueError(f"{where}{key} must be a {'number of at least 0' if zero else 'positive number'}, "
                          f"not {value!r}")
     return value
+
+
+SHAPE_MAX = 65535
+
+
+def _shape(table, where):
+    value = table.get("shape")
+    if value is None:
+        return None
+    if (not isinstance(value, list) or len(value) != 3 or not all(
+            isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= SHAPE_MAX for v in value)):
+        raise ValueError(f"{where}shape must be [height, width, channels], three whole numbers 1 to {SHAPE_MAX}, "
+                         f"not {value!r}")
+    return tuple(value)
 
 
 def _range(table, key, where, required=False):

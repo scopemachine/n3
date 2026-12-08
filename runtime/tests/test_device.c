@@ -93,34 +93,39 @@ static int open_fresh(void)
  * files are empty, and a replay does not compare them. */
 typedef struct {
     const char *name;
-    size_t ticks, feedback, nights, saves, local, copy, nodes, windows; /* nodes: 0 when the set leaves out their reports */
+    size_t ticks, n_inputs, n_outputs, feedback, nights, saves, local, copy, nodes, nodes_total, readers,
+        windows; /* nodes: 0 when the set leaves out their reports */
     int has_acting;
     const char *inputs[INPUTS], *outputs[OUTPUTS], *sources[MAX_SOURCES];
     uint8_t kinds[MAX_SOURCES];
 } set_t;
 
-static const set_t device_v1 = {SET, TICKS, FEEDBACK, NIGHTS, 0, 0, 0, NODES, 0, 1, {"light-window", "light-lamp"},
-                                {"night-light", "reading-light"}, {"button-1", "button-2"},
-                                {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
-static const set_t device_time_v1 = {"device_time_v1", 3600, FEEDBACK, 6, 5, 20236, 20128, 0, 0, 0,
-                                     {"light-window", "light-lamp"}, {"night-light", "reading-light"},
-                                     {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
-static const set_t device_label_v1 = {"device_label_v1", 1201, 5, 0, 0, 0, 0, 2, 0, 1, {"light-window", "light-lamp"},
-                                      {"scene", "night-light"},
+static const set_t device_v1 = {SET, TICKS, INPUTS, OUTPUTS, FEEDBACK, NIGHTS, 0, 0, 0, NODES, NODES, READERS, 0, 1,
+                                {"light-window", "light-lamp"}, {"night-light", "reading-light"},
+                                {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
+static const set_t device_time_v1 = {"device_time_v1", 3600, INPUTS, OUTPUTS, FEEDBACK, 6, 5, 20236, 20128, 0, NODES,
+                                     READERS, 0, 0, {"light-window", "light-lamp"},
+                                     {"night-light", "reading-light"}, {"button-1", "button-2"},
+                                     {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
+static const set_t device_label_v1 = {"device_label_v1", 1201, INPUTS, OUTPUTS, 5, 0, 0, 0, 0, 2, 2, READERS, 0, 1,
+                                      {"light-window", "light-lamp"}, {"scene", "night-light"},
                                       {"button-dark", "button-dim", "button-bright", "button-1", "button-on"},
                                       {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS,
                                        N3_FEEDBACK_PRESS}};
-static const set_t device_act_v1 = {"device_act_v1", 2820, 3, 4, 3, 11976, 11868, 0, 0, 1,
+static const set_t device_act_v1 = {"device_act_v1", 2820, INPUTS, OUTPUTS, 3, 4, 3, 11976, 11868, 0, NODES, READERS, 0, 1,
                                     {"light-left", "light-right"}, {"steer", "night-light"},
                                     {"hand", "line", "button-1"},
                                     {N3_FEEDBACK_TARGET, N3_FEEDBACK_SIDE, N3_FEEDBACK_PRESS}};
-static const set_t device_day_v1 = {"device_day_v1", 1801, FEEDBACK, 3, 0, 0, 0, 0, 6, 0,
+static const set_t device_day_v1 = {"device_day_v1", 1801, INPUTS, OUTPUTS, FEEDBACK, 3, 0, 0, 0, 0, NODES, READERS, 6, 0,
                                     {"light-window", "light-lamp"}, {"night-light", "reading-light"},
                                     {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
+static const set_t device_frame_v1 = {"device_frame_v1", 601, INPUTS, 1, 1, 0, 0, 0, 0, 0, 3, 1, 0, 1,
+                                      {"camera", "light"}, {"scene"}, {"button-1"}, {N3_FEEDBACK_PRESS}};
 
 /* Every file of the biggest set, so one buffer set serves all. */
 static int32_t given_readings[MAX_TICKS * INPUTS], given_values[MAX_TICKS * MAX_SOURCES];
 static uint32_t given_skipped[MAX_TICKS];
+static uint8_t given_frames[MAX_TICKS * 192];
 static uint8_t given_presses[MAX_TICKS * MAX_SOURCES], given_calls[MAX_TICKS * OUTPUTS];
 static uint8_t given_saves[MAX_TICKS], given_restarts[MAX_TICKS];
 static uint8_t want_decisions[MAX_TICKS * OUTPUTS], want_acting[MAX_TICKS * OUTPUTS * ACT_REPORT];
@@ -135,6 +140,12 @@ static uint8_t want_windows[16 * 6]; /* windows rows, 4 + INPUTS bytes each */
 static int32_t read_given(void *context)
 {
     return given_readings[now_tick * INPUTS + (size_t)(uintptr_t)context];
+}
+
+/* A frame input's fill: this tick's bytes for it, at its offset in the concatenated frames. */
+static void fill_given(void *context, uint8_t *frame, size_t bytes)
+{
+    memcpy(frame, given_frames + now_tick * 192 + (size_t)(uintptr_t)context, bytes);
 }
 
 static void act(void *context, int32_t value)
@@ -172,11 +183,11 @@ static void pack_acting(const n3_acting_report_t *r, uint8_t *packed)
     packed[6] = r->usable;
 }
 
-static void check_night(const n3_health_report_t *health, const int32_t *want)
+static void check_night(const n3_health_report_t *health, const int32_t *want, size_t nodes)
 {
     size_t k;
-    CHECK(health->n_nodes == NODES);
-    for (k = 0; k < NODES; k++) {
+    CHECK(health->n_nodes == nodes);
+    for (k = 0; k < nodes; k++) {
         const n3_health_line_t *line = &health->nodes[k];
         const int32_t *w = want + k * FIELDS;
         CHECK(line->worth == w[0] && line->inward == w[1] && line->between == w[2]);
@@ -210,35 +221,46 @@ static void load_set(const char *root, const set_t *s)
 {
     const size_t t = s->ticks;
     bundle_len = load_bundle(root, s->name, "device.n3b", bundle_words, sizeof bundle_words);
-    load_file(root, s->name, "readings.bin", given_readings, t * INPUTS * 4);
+    load_file(root, s->name, "readings.bin", given_readings, t * s->n_inputs * 4);
+    load_optional(root, s, "frames.bin", given_frames, t * 192);
     load_file(root, s->name, "presses.bin", given_presses, t * s->feedback);
     load_optional(root, s, "values.bin", given_values, t * s->feedback * 4);
-    load_optional(root, s, "calls.bin", given_calls, t * OUTPUTS);
+    load_optional(root, s, "calls.bin", given_calls, t * s->n_outputs);
     load_optional(root, s, "saves.bin", given_saves, t);
     load_optional(root, s, "restarts.bin", given_restarts, t);
     load_optional(root, s, "skipped.bin", given_skipped, t * 4);
-    load_file(root, s->name, "decisions.bin", want_decisions, t * OUTPUTS);
-    load_file(root, s->name, "acted.bin", want_acted, t * OUTPUTS * 4);
+    load_file(root, s->name, "decisions.bin", want_decisions, t * s->n_outputs);
+    load_file(root, s->name, "acted.bin", want_acted, t * s->n_outputs * 4);
     load_file(root, s->name, "taken.bin", want_taken, t * TAKEN * 2);
-    load_file(root, s->name, "acting.bin", want_acting, s->has_acting ? t * OUTPUTS * ACT_REPORT : 0);
+    load_file(root, s->name, "acting.bin", want_acting, s->has_acting ? t * s->n_outputs * ACT_REPORT : 0);
     load_file(root, s->name, "nodes.bin", want_nodes, t * s->nodes * NODE_REPORT);
-    load_file(root, s->name, "readers.bin", want_readers, t * READERS * READER_REPORT);
+    load_file(root, s->name, "readers.bin", want_readers, t * s->readers * READER_REPORT);
     load_file(root, s->name, "heartbeat.bin", want_heartbeat, s->nodes ? t * SLOT : 0);
-    load_file(root, s->name, "nights.bin", want_nights, s->nights * NODES * FIELDS * 4);
+    load_file(root, s->name, "nights.bin", want_nights, s->nights * s->nodes_total * FIELDS * 4);
     load_file(root, s->name, "local.bin", want_local, s->saves * s->local);
     load_file(root, s->name, "copy.bin", want_copy, s->saves * s->copy);
-    load_file(root, s->name, "windows.bin", want_windows, s->windows * (4u + INPUTS));
+    load_file(root, s->name, "windows.bin", want_windows, s->windows * (4u + s->n_inputs));
 }
 
 /* Opened afresh and wired by the names of the set (a new unit, or a restarted one). */
 static void open_wired(const set_t *s)
 {
     uintptr_t k;
+    size_t at;
     CHECK(open_fresh() == N3_OK);
-    for (k = 0; k < INPUTS; k++) {
-        CHECK(n3_device_input(device, s->inputs[k], read_given, (void *)k) == N3_OK);
+    at = 0;
+    for (k = 0; k < s->n_inputs; k++) {
+        uint16_t shape[3];
+        const int kind = n3_device_input_shape(device, (uint8_t)k, shape);
+        CHECK(kind >= 0);
+        if (kind == 1) {
+            CHECK(n3_device_frame(device, s->inputs[k], fill_given, (void *)at) == N3_OK);
+            at += (size_t)shape[0] * shape[1] * shape[2];
+        } else {
+            CHECK(n3_device_input(device, s->inputs[k], read_given, (void *)k) == N3_OK);
+        }
     }
-    for (k = 0; k < OUTPUTS; k++) {
+    for (k = 0; k < s->n_outputs; k++) {
         CHECK(n3_device_output(device, s->outputs[k], act, (void *)k) == N3_OK);
     }
     for (k = 0; k < s->feedback; k++) {
@@ -262,11 +284,11 @@ static void give_feedback(const set_t *s, size_t t)
             CHECK(n3_device_press(device, (int)k) == N3_OK);
         }
     }
-    for (k = 0; k < OUTPUTS; k++) {
-        if (given_calls[t * OUTPUTS + k] & CALL_TAUGHT) {
+    for (k = 0; k < s->n_outputs; k++) {
+        if (given_calls[t * s->n_outputs + k] & CALL_TAUGHT) {
             CHECK(n3_device_taught(device, s->outputs[k]) == N3_OK);
         }
-        if (given_calls[t * OUTPUTS + k] & CALL_REFERENCE) {
+        if (given_calls[t * s->n_outputs + k] & CALL_REFERENCE) {
             CHECK(n3_device_reference(device, s->outputs[k]) == N3_OK);
         }
     }
@@ -278,20 +300,20 @@ static void check_tick(const set_t *s, size_t t)
                                    tick.targets, tick.sides,  tick.taught, tick.referenced};
     uint8_t packed[NODE_REPORT];
     size_t k;
-    CHECK(memcmp(tick.decisions, want_decisions + t * OUTPUTS, OUTPUTS) == 0);
-    CHECK(memcmp(acted, want_acted + t * OUTPUTS, sizeof acted) == 0);
+    CHECK(memcmp(tick.decisions, want_decisions + t * s->n_outputs, s->n_outputs) == 0);
+    CHECK(memcmp(acted, want_acted + t * s->n_outputs, s->n_outputs * sizeof acted[0]) == 0);
     CHECK(memcmp(taken, want_taken + t * TAKEN, sizeof taken) == 0);
-    for (k = 0; s->has_acting && k < OUTPUTS; k++) {
+    for (k = 0; s->has_acting && k < s->n_outputs; k++) {
         pack_acting(&tick.acting[k], packed);
-        CHECK(memcmp(packed, want_acting + (t * OUTPUTS + k) * ACT_REPORT, ACT_REPORT) == 0);
+        CHECK(memcmp(packed, want_acting + (t * s->n_outputs + k) * ACT_REPORT, ACT_REPORT) == 0);
     }
     for (k = 0; k < s->nodes; k++) {
         pack_node(&tick.nodes[k], packed);
         CHECK(memcmp(packed, want_nodes + (t * s->nodes + k) * NODE_REPORT, NODE_REPORT) == 0);
     }
-    for (k = 0; k < READERS; k++) {
+    for (k = 0; k < s->readers; k++) {
         pack_reader(&tick.readers[k], packed);
-        CHECK(memcmp(packed, want_readers + (t * READERS + k) * READER_REPORT, READER_REPORT) == 0);
+        CHECK(memcmp(packed, want_readers + (t * s->readers + k) * READER_REPORT, READER_REPORT) == 0);
     }
     if (s->nodes) {
         const uint8_t *beat = want_heartbeat + t * SLOT;
@@ -324,7 +346,7 @@ static void replay(const char *root, const set_t *s)
     for (t = 0; t < s->ticks; t++) {
         size_t k;
         now_tick = t;
-        for (k = 0; k < OUTPUTS; k++) {
+        for (k = 0; k < s->n_outputs; k++) {
             acted[k] = NOT_ACTED;
         }
         if (given_saves[t] && save < s->saves) {
@@ -346,7 +368,7 @@ static void replay(const char *root, const set_t *s)
         give_feedback(s, t);
         CHECK(n3_device_tick(device, &tick) == N3_OK);
         if (tick.night && night < s->nights) {
-            check_night(&tick.health, want_nights + night * NODES * FIELDS);
+            check_night(&tick.health, want_nights + night * s->nodes_total * FIELDS, s->nodes_total);
             night++;
         }
         if (tick.window_closed) {
@@ -1113,6 +1135,34 @@ static void test_a_mute_is_refused_above_two_and_without_health(void)
     }
 }
 
+/* A frame input through the device (arithmetic.md, 16h; decision 71): its shape by the query, the wiring that
+ * refuses the wrong kind, and the block it grows by the frame's bytes rounded as the layout rounds. */
+static void test_a_frame_is_asked_by_index_and_wired_by_kind(const char *root)
+{
+    static unit_t frame_unit;
+    static uint32_t frame_words[8192];
+    size_t frame_len = load_bundle(root, "device_frame_v1", "device.n3b", frame_words, sizeof frame_words);
+    n3_device_t *frame_device, *opened = NULL;
+    uint16_t shape[3];
+    size_t need_frame = 0, need_check = 0;
+    CHECK(n3_device_needs((const uint8_t *)frame_words, frame_len, &n3_standard_plugins, &need_frame) == N3_OK);
+    CHECK(n3_device_needs(bundle, bundle_len, &n3_standard_plugins, &need_check) == N3_OK);
+    CHECK(need_frame >= 192u && need_frame % 8u == 0);
+    CHECK(n3_device_open(frame_unit.block, sizeof frame_unit.block, (const uint8_t *)frame_words, frame_len,
+                         &n3_standard_plugins, &opened) == N3_OK);
+    frame_device = opened;
+    CHECK(n3_device_input_shape(frame_device, 0, shape) == 1 && shape[0] == 8 && shape[1] == 8 && shape[2] == 3);
+    CHECK(n3_device_input_shape(frame_device, 1, shape) == 0 && shape[0] == 1 && shape[1] == 1 && shape[2] == 1);
+    CHECK(n3_device_input_shape(frame_device, 2, shape) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_input_shape(frame_device, 0, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_input_shape(NULL, 0, shape) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_frame(frame_device, "light", fill_given, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_input(frame_device, "camera", read_given, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_frame(frame_device, "sound", fill_given, NULL) == N3_ERR_MISSING);
+    CHECK(n3_device_frame(frame_device, "camera", NULL, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_tick(frame_device, &tick) == N3_ERR_STATE);
+}
+
 int main(int argc, char **argv)
 {
     const char *root = argc > 1 ? argv[1] : "../spec/vectors";
@@ -1145,5 +1195,7 @@ int main(int argc, char **argv)
     replay(root, &device_day_v1);
     replay(root, &device_act_v1);
     CHECK(needs_now() != need_v1);
+    replay(root, &device_frame_v1);
+    test_a_frame_is_asked_by_index_and_wired_by_kind(root);
     return report("test_device");
 }

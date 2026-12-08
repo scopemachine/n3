@@ -244,10 +244,17 @@ def _health_lines(night):
     return lines
 
 
-def _wired_loop(runtime, bundle, given, now, acted, inputs, outputs, kept=None):
-    loop = runtime.device_loop(bundle, kept=kept)
+def _wired_loop(runtime, bundle, given, now, acted, inputs, outputs):
+    loop = runtime.device_loop(bundle)
+    device = read_device_bundle(bundle)
+    at = 0
     for k, name in enumerate(inputs):
-        loop.input(name, lambda k=k: int(given["readings"][now[0], k]))
+        if k < len(device.inputs_kinds) and device.inputs_kinds[k] == 1:
+            size = device.inputs_shapes[k][0] * device.inputs_shapes[k][1] * device.inputs_shapes[k][2]
+            loop.frame(name, lambda at=at, size=size: given["frames"][now[0], at:at + size])
+            at += size
+        else:
+            loop.input(name, lambda k=k: int(given["readings"][now[0], k]))
     for k, name in enumerate(outputs):
         loop.output(name, lambda decision, k=k: acted[-1].__setitem__(k, decision))
     return loop
@@ -266,7 +273,8 @@ def _taken(tick, feedback, outputs):
 
 
 def run_device(bundles, given, settings, runtime=RUNTIME):
-    """The device loop (arithmetic.md, 16h) on a device bundle. Given: readings (ticks, inputs) int32; presses (ticks,
+    """The device loop (arithmetic.md, 16h) on a device bundle. Given: readings (ticks, inputs) int32; frames (ticks,
+    all the frame inputs' bytes concatenated in the DEVICE section's order) uint8; presses (ticks,
     feedback sources), 1 when the source is given a call of its kind before the tick (a press, a target or a side, its
     value in `values`); optionally values, calls (per output, bits CALL_TAUGHT and CALL_REFERENCE), and per tick,
     before it and in this order: saves (1: a local snapshot and a copy are taken), restarts (RESTART_OWN: a fresh
@@ -284,12 +292,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     values, calls = given.get("values"), given.get("calls")
 
     def opened():
-        loop = runtime.device_loop(bundles["device.n3b"])
-        for k, name in enumerate(inputs):
-            loop.input(name, lambda k=k: int(given["readings"][now[0], k]))
-        for k, name in enumerate(outputs):
-            loop.output(name, lambda decision, k=k: acted[-1].__setitem__(k, decision))
-        return loop
+        return _wired_loop(runtime, bundles["device.n3b"], given, now, acted, inputs, outputs)
 
     loop = opened()
     handles = [loop.feedback(name) for name in feedback]
@@ -365,7 +368,7 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
                      "readers": "u1", "heartbeat": "u1", "nights": "<i4", "windows": "u1", "local": "u1", "copy": "u1"})}
 
 # kind -> dtypes of the given arrays a set may leave out (absent means none)
-OPTIONAL = {"device": {"values": "<i4", "calls": "u1", "saves": "u1", "restarts": "u1", "skipped": "<u4"}}
+OPTIONAL = {"device": {"frames": "u1", "values": "<i4", "calls": "u1", "saves": "u1", "restarts": "u1", "skipped": "<u4"}}
 
 
 def _as_bytes(array, dtype):

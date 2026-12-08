@@ -10,14 +10,14 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-07",
+  "date": "2026-12-08",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "device": "device_v1's bundle and its first 1801 ticks, then 1799 more; saves before ticks [601, 1201, 1801, 2000, 3561], a restart before tick 2050 from the save before tick 2000, skipped ticks {1900: 30, 2050: 20, 2980: 40}"
  },
  "bundles": {
-  "device.n3b": "aa9439e7928d0aec872fe285ca9854690378c79f350f2ad47f5514d394d56c5d"
+  "device.n3b": "7d168cf9ee5c68d5856115e49064836bc688a885e18cabd9a06bc61f9ff96cd5"
  },
  "files": {
   "readings": {
@@ -139,7 +139,7 @@
     5,
     20236
    ],
-   "sha256": "bec48ca99745b930c92acca549a26a570a9722b5e9d20429af7bdb83cba1c988"
+   "sha256": "0794aad88da850304081c1084dae59d1b15f2cd0110f86af6b49fde6cda1f3d2"
   },
   "copy": {
    "dtype": "u1",
@@ -147,7 +147,7 @@
     5,
     20128
    ],
-   "sha256": "4e6a0b5885068838eda020bf0b2c439a12bfdac21592afea5abe4e992959db90"
+   "sha256": "0d15d0692a724f61ddefbafbd509e37f6bf1ad64108a105815d4597708dcd448"
   }
  }
 }

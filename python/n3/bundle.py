@@ -348,9 +348,12 @@ def _check_acting(parts):
 
 DEVICE_TAG, PART_TAG = 16, 32
 NAME_BYTES, MAX_PARTS, MAX_NAMES = 32, 13, 16
+DEVICE = 16
 _DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBBBBII"), struct.Struct("<BBBx"), struct.Struct("<BBBx")
+_INPUT = struct.Struct("<BBHHH")                       # an input's kind, reserved, its height, width, channels (bundle.md, 17)
 FEEDBACK_KINDS = ("press", "target", "side")            # bundle.md, 17: what a feedback source gives
 _KINDS = {"node": 1, "reader": 2}
+READING, FRAME_INPUT = 0, 1
 
 
 @dataclass(frozen=True)
@@ -372,6 +375,8 @@ class DeviceBundle:
     outputs: tuple
     feedback: tuple                 # (name, the output it corrects, the class a press names or None, its kind)
     mute: int = 0                   # 0 none, 1 at night, 2 within the day too (bundle.md, 17)
+    inputs_kinds: tuple = ()        # per input: 0 a reading, 1 a frame (empty: every input a reading)
+    inputs_shapes: tuple = ()       # per input: (height, width, channels), 1, 1, 1 for a reading
 
 
 def _name(text):
@@ -386,8 +391,12 @@ def write_device_bundle(device):
     head = _DEVICE.pack(device.device_id, len(device.parts), len(device.inputs), len(device.outputs),
                         len(device.feedback), device.commissioning_nights, device.mute, 0, device.tick_us,
                         device.day_ticks)
+    kinds = tuple(device.inputs_kinds) or (0,) * len(device.inputs)
+    shapes = tuple(device.inputs_shapes) or ((1, 1, 1),) * len(device.inputs)
     payload = (head + b"".join(_PART.pack(_KINDS[p.kind], p.sender_id, p.index) for p in device.parts)
-               + b"".join(_name(n) for n in (*device.inputs, *device.outputs))
+               + b"".join(_name(n) for n in device.inputs)
+               + b"".join(_INPUT.pack(kind, 0, *shape) for kind, shape in zip(kinds, shapes))
+               + b"".join(_name(n) for n in device.outputs)
                + b"".join(_name(n) + _FEEDBACK.pack(output, 0 if named is None else named + 1,
                                                     FEEDBACK_KINDS.index(kind))
                           for n, output, named, kind in device.feedback))
@@ -434,6 +443,8 @@ def read_device_bundle(data):
         raise ValueError(f"device bundle: a tick of at least 1 us and a day of at least 2 ticks, not {tick_us}, {day}")
     rows = [r.take(_PART) for _ in range(n_parts)]
     inputs = tuple(_read_name(r) for _ in range(n_inputs))
+    names = tuple(r.take(_INPUT) for _ in range(n_inputs))
+    inputs_kinds, inputs_shapes = _input_table(names)
     outputs = tuple(_read_name(r) for _ in range(n_outputs))
     feedback = tuple((_read_name(r), *_named(r.take(_FEEDBACK))) for _ in range(n_feedback))
     if r.at != len(r.data):
@@ -453,7 +464,7 @@ def read_device_bundle(data):
         if PART_TAG + k not in payloads:
             raise ValueError(f"device bundle: PART {k} is missing")
         part = DevicePart(kinds[kind], sender, index, bytes(payloads[PART_TAG + k]))
-        _check_part(part)
+        _check_part(part, inputs_kinds, inputs_shapes, inputs)
         parts.append(part)
     for o, name in enumerate(outputs):
         deciding = [p for p in parts if p.kind == "reader" and p.index == o]
@@ -477,7 +488,27 @@ def read_device_bundle(data):
                              f"{classes[output]} classes")
         if named is not None and named >= classes[output]:
             raise ValueError(f"device bundle: feedback {name!r} names class {named}, of {classes[output]}")
-    return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback, mute)
+    return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback, mute,
+                        inputs_kinds, inputs_shapes)
+
+
+def _input_table(names):
+    """The inputs' kinds and shapes from their table (bundle.md, 17): an input's kind above 1, a reading of another
+    shape than 1 x 1 x 1, a frame with a side or its channels 0, all refused."""
+    inputs_kinds, inputs_shapes = [], []
+    for kind, reserved, height, width, channels in names:
+        if kind > 1:
+            raise ValueError(f"device bundle: an input's kind is 0 a reading or 1 a frame, not {kind}")
+        if reserved != 0:
+            raise ValueError("device bundle: an input's reserved byte is 0 (bundle.md, 17)")
+        shape = (height, width, channels)
+        if kind == READING and shape != (1, 1, 1):
+            raise ValueError(f"device bundle: a reading's shape is 1 x 1 x 1, not {shape}")
+        if kind == FRAME_INPUT and not all(shape):
+            raise ValueError(f"device bundle: a frame's sides and channels are 1 or more, not {shape}")
+        inputs_kinds.append(kind)
+        inputs_shapes.append(shape)
+    return tuple(inputs_kinds), tuple(inputs_shapes)
 
 
 def _named(entry):
@@ -488,13 +519,22 @@ def _named(entry):
     return output, None if named == 0 else named - 1, FEEDBACK_KINDS[kind]
 
 
-def _check_part(part):
+def _check_part(part, inputs_kinds, inputs_shapes, inputs):
     bundle = read_bundle(part.bundle)
     if part.kind == "node":
         if bundle.policy is None or bundle.front is None:
             raise ValueError(f"device bundle: part {part.sender_id} is not a node bundle")
-        if bundle.sampler is None:
-            raise ValueError(f"device bundle: node {part.sender_id} has no SAMPLER section")
+        kind, shape = inputs_kinds[part.index], inputs_shapes[part.index]
+        if kind == READING:
+            if bundle.sampler is None:
+                raise ValueError(f"device bundle: node {part.sender_id} has no SAMPLER section")
+        else:
+            if bundle.sampler is not None:
+                raise ValueError(f"device bundle: node {part.sender_id} of a frame has a SAMPLER section")
+            if tuple(bundle.front.declared.input_shape) != shape:
+                raise ValueError(
+                    f"device bundle: node {part.sender_id}'s front reads {tuple(bundle.front.declared.input_shape)}, "
+                    f"not its frame {shape} of input {inputs[part.index]!r}")
         sender = bundle.policy.sender_id
     else:
         if bundle.resolver is None or bundle.receiver is None:

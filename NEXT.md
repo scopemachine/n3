@@ -108,20 +108,36 @@ the commit.
    graph's blob version 2). A rebuilt bundle has another fingerprint, so the
    board's snapshot is not taken back and its wish is taught again: move it
    once, on the release's pin, after item 1.
-3. **The release, with its boundary stated.** The stable boundary from release
-   on: the bundle, the protocol and the project file, versioned (the graph
-   blob and its operation sets already are). The documents and this file said
-   as v1. Pre-alpha (decision 19) ends here by decision, not by drift. The
-   owner's leaning for numbers (9 Dec 2026): iterative, as Linux's are, 1.0
-   then 1.1, each format and the protocol versioned by a whole number of its
-   own. Open for that decision: (a) the device calls (`n3_device_*` and the
-   port a firmware fills) are what firmwares outside n³'s tree call, as
-   programs call a kernel's system calls, so "the C API may change" would
-   break them at each release: they join the boundary, or change only after
-   a release that warns; (b) whether a 1.x runtime takes back a 1.0 snapshot,
-   so a pin move no longer costs a board what it was taught; (c) milestones
-   named by what they hold ("the body") rather than "v2", so the numbers stay
-   iterative.
+3. **The release, with its boundary stated.** Pre-alpha (decision 19) ends
+   here by decision, not by drift; the documents and this file said as v1.
+   The policy that decision writes is the owner's call (9 Dec 2026, from "I
+   can see that scaling fast, but each device call would need to be as
+   stable as syscalls"):
+   - *Numbers*, iterative as Linux's: 1.0, then 1.1 for the next release
+     whatever it holds; the major only for a break of the stable boundary,
+     rare and announced. Milestones are named by what they hold ("the
+     body"), not "v2"; the "v2" of decisions 66 and 72 and of this file is
+     renamed with them at the release.
+   - *The stable boundary*: the bundle, the protocol, the project file and
+     the snapshot, each versioned by a whole number of its own (the graph
+     blob and its operation sets already are); and the calls a firmware
+     makes (`n3_device_*`, and the port it fills), as stable as a kernel's
+     system calls. A runtime reads every format version since 1.0, so a new
+     release runs an old bundle without a rebuild, takes back its snapshot,
+     and a board keeps what it was taught across a pin move. The rest of the
+     C API (nodes, readers and parts used on their own) promises nothing.
+   - *Stable means additive*: a call never changes its meaning; a new need
+     gets a new call (as Linux's `openat2` beside `openat`), and a call that
+     may grow options takes a sized struct whose missing fields read as zero,
+     the old behaviour (decisions 62 and 68).
+   - *Two tiers*, as decision 19 already labels spec sections: a device call
+     and its spec section are stable or experimental, marked in `n3.h` and
+     the spec. An experimental one may change in any 1.x and becomes stable
+     once a project depends on it. Today every device section (16b to 16l)
+     is experimental, so before 1.0 one review of the 21 device calls says
+     which become stable; the acting calls (`_target`, `_side`, `_taught`,
+     `_reference`) and frame inputs (`_frame`), days old and used only by
+     the robot's series, are candidates to stay experimental.
 
 **Not in v1, and where each item went.**
 

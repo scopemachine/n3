@@ -31,6 +31,9 @@ What n³ promises is not a network that learns but **a local system that adapts*
 > listening to them, and tells its readers so. Everything runs where the sensors are: no cloud, no host training after
 > youth, no gradients; integer rules, the same result on every runtime.
 
+Its focus is small and medium systems (decision 72): a single device sized to its budget, or a robot or body made of
+a few such devices. An item joins the plan only when a project of that size needs it.
+
 What would be new, as far as the literature checked shows (section 13):
 
 - **adaptation after deployment on a feedback budget**: a correction, or only the side of a mistake, taken at once or

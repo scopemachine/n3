@@ -667,3 +667,33 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     and every bundle and graph is built again (FRONT's header and the graph's blob change layout); a frame input costs
     its bytes in the device's block. `arithmetic.md` 1 and 16h, `bundle.md` 2 and 17, `ops.md`, `front.md` 2,
     `deployment.md`.
+72. **The focus is small and medium systems; v1 closes on the road, with its acting reader made general on series 09's
+    pilot lives, and the full Webots job opens v2** (9 Dec 2026; the owner's go, from the analysis of
+    n³'s direction, `docs/analysis.md`, and its review). Two parts. (1) **The focus.** Small is one device: one
+    processor with integer arithmetic, no heap, a few sensors and outputs, feedback from a person or the device's own
+    senses, sized by a stated budget, working with no network. Medium is one robot or one body of a few such devices,
+    a device per part only where sensors or actuators sit apart (43), at most one centre coordinating slowly, units
+    made in copies of what one unit learnt (67, 69). An item joins the plan only when a named small or medium project
+    needs it, inside its budget, with its experiment or its measured tick in hand; use by larger systems is neither
+    denied nor a reason. Out of focus, not parked: general model hosting; cloud and broker machinery in the product
+    (MQTT, twins, registries, OTA, fleet dashboards: n³'s duty ends at named outputs, the report and snapshot bytes);
+    a ROS 2 node shipped by n³ (a project's thin wrapper is its own); colony consensus as a system (43). The network
+    built first stays, frozen, until a project whose sensors sit apart states why. Outside models enter today as
+    frozen fronts or as slow supervisors outside the tick. Two entry points are conditional, each on its trigger: an
+    importer of quantised ONNX models into graphs, narrow to n³'s operations, when a named project brings a front
+    trained outside n³; and a reader extension point, held to the front contract's checks (declared state and bounds,
+    a safe value, refused whole, vectors; `front.md`), when an outside learner shows on a device that it keeps those
+    guarantees (the board's "Health on outside models"). Whether n³ needs a split for outside models stays the
+    owner's. The owner's body graph is v2 research, as the rest of the body is. (2) **v1.** 66's road stands done
+    (step 5, read 8 Dec 2026: 11 of 14 bars, 0.31 worse events a lap against the lab model's 0.48). What remains: the
+    acting reader made general for features that barely varied in teaching (16l's step and ridge, by a decision of
+    its own when chosen), proved by its tests and vectors, a lab arm with such features, series 09's 6-day pilot lives
+    (seeds 0 to 3: `all` at most 2 worse events a lap on each calm day and within 1 of `camera`'s second, no spin) and
+    the road robot run again with every step 5 bar that passed still passing; light-habit moved onto that pin; and the
+    release, with its stable boundary stated. The full series 09 job (77-day lives, bars 1 to 8, the fleet of three)
+    is v2's first job. Refines 66: its Webots milestone moves to v2, but for the pilot lives. Why: the spin was found
+    closed-loop in Webots (series 09: a rescued robot gives no correction that undoes the bias), so the fix is proved
+    there or not at all; step 5 already put the robot on n³'s runtime; and Webots is also v2's first body. What it
+    costs, stated at the release: v1's evidence in a physical world is pilot lives in calm, not the full job with its
+    fault, wear, restart and fleet bars. Why a focus: a device layer drifts into a general platform when "useful for
+    large systems eventually" counts as a reason (`docs/analysis.md`, sections 6 and 13). `NEXT.md`, v1.

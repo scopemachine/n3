@@ -7,6 +7,8 @@ sensors and stops listening to them. One spec and one bundle format; nodes and r
 into bundles; one runtime, in portable C99, that runs them on any board and is reached from other languages through
 bindings (Python's today). N³ reads as "n cubed"; in code the name is `n3`.
 
+It is built for small and medium systems: a single device sized to its budget, or a robot or body made of a few such devices.
+
 Three kinds of part: a **node** perceives (one sensor stream in, one small message out, its own checks); a
 **reader** decides one output from the messages it hears and learns from feedback (readers of one task settle which
 of them acts: the resolver role); a **device** is the hardware that hosts them, with one radio and one clock, and its

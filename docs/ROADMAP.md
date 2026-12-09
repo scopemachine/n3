@@ -19,11 +19,13 @@ read it.
 
 ## v1 is ready when one robot acts on n³'s own runtime
 
-Decision 66 (7 Dec 2026, the owner's scope; branch `v1-next`): one device drives a simulated robot through what the
-lab showed (taught by a demonstration, corrected at once, the side of its mistakes, a dead sensor muted within the day
-and taken up, rebased only while the world has moved, a copy given to other units). Proved on series 06's road
-(`route`, `reroute`, `detour`) through the device loop, then by a robot in Webots, n³ linked into its controller as
-into a firmware. The list and its order: `NEXT.md`, v1. Bodies and messages between devices are v2's.
+Decisions 66 and 72 (7 and 9 Dec 2026, the owner's scope; branch `v1-next`): one device drives a simulated
+robot through what the lab showed (taught by a demonstration, corrected at once, the side of its mistakes, a dead
+sensor muted within the day and taken up, rebased only while the world has moved, a copy given to other units),
+proved on series 06's road (`route`, `reroute`, `detour`) through the device loop on n³'s own runtime (done, step 5).
+Still to come: the acting reader generalised for features that barely varied in teaching, proved on series 09's
+Webots pilot lives, light-habit moved onto the release's pin, and the release with its stable boundary stated. The
+full series 09 Webots job opens v2. The list and its order: `NEXT.md`, v1. Bodies and messages between devices are v2's.
 
 ## Now
 
@@ -370,10 +372,18 @@ log is the day of light of serial-experiments `lift-your-skinny-fingers`.
 | Radio: ESP-NOW tests, entrainment, device-level liveness, tiers | a second board (the relations test bed) |
 | Security and the final wire format | anything travels over the air |
 | ESP-NN, Zephyr | a project needs the speed or the vendor |
-| MQTT export, the change gate | a gateway; energy measured on boards |
-| RL beyond the bandit | after the reader learns from corrections on the board |
+| The change gate | energy measured on boards |
+| RL beyond the bandit | after the reader learns from corrections on the board; an outside RL learner enters by the reader extension point, below |
+| An importer of quantised ONNX models into graphs, narrow to n³'s operations (decision 72) | a named project brings a front trained outside n³ |
+| A reader extension point, held to the front contract's checks (decision 72) | an outside learner shows on a device that it keeps those checks (the board's "Health on outside models"); the split itself is the owner's |
 | The vehicle and server-watcher scenarios | after relations with a delay exist |
 | A night aligned to a real clock (an RTC, a gateway's time; `arithmetic.md` 17) | a project with a clock states when its night falls; until then a firmware that knows the time gives it as skipped ticks after a restart (16k) |
+
+**Out of focus** (decision 72), not parked: no trigger brings these back short of restating the focus. General model
+hosting; cloud and broker machinery in the product (MQTT export, twins, registries, OTA, fleet dashboards, LLM
+labelling: a project's or a host's tooling, since n³'s duty ends at named outputs, the report and snapshot bytes); a
+ROS 2 node shipped by n³ (a project's thin wrapper is its own); colony consensus, gossip and federated aggregation
+as a system (43). The network built first stays, frozen, until a project whose sensors sit apart states why.
 
 ## Hardening backlog
 

@@ -158,6 +158,21 @@ calling n³ an engine asks of it). Ideas, not decisions; each enters through its
   quantised ONNX models into graphs, about two or three stages the size of decision 71's (A), with fully connected,
   depthwise and strided convolutions, a residual add, a clamp, a lookup table, signed zero points; transformers are
   out of reach.
+- *An acting reader and features that never varied in teaching* (series 09, 9 Dec 2026, building step 6). With the
+  camera and ground sensors the robot drives; adding a new kind of sensor as raw levels (light, range, wheel speeds),
+  each alone, makes it spin. Those levels barely moved while the demonstrator taught, and the reader's ridge (16l, a
+  fixed amount in codes' units) lets such a feature take a large weight; wheel speeds and the turn rate also teach the
+  reader to repeat its own turn (self-motion). The owner's call: fixed in the project first (code-like node types,
+  self-motion kept from the turn), the raw levels kept as a measured arm; whether 16l should scale its ridge per
+  feature, or weigh a feature by its spread in teaching, was left open. Later the same day: the project fix did not
+  hold (seeds 1-3, two calm days: `camera` about 2 worse events a lap, `fixed` on every sensor 8-33, `all` 39-54 with
+  110-160 rescues), and a wider spread floor in the node types changed nothing (n³ standardises features itself). The
+  spin comes from 16l's target step: it is normalised over the whole input, so when most features barely change
+  from one state to the next, a correction (step 0.5) moves the output by nearly as much everywhere and stays as a
+  bias (the turn jumps from 0.07 to -0.52 rad/s at the first correction and holds). A step of 0.03 softens it but
+  does not reach `camera`. The owner (9 Dec 2026): both, the ridge and the step, are for v1, addressed before series
+  09 runs. Candidates: a step on the features' deviation from their teaching means, or one local to the state (a
+  kernel); a ridge per feature, or features weighed by their spread in teaching.
 - *What a snapshot holds while calls pend* (the owner, 8 Dec 2026, from step 5's pilot). `taught` and a reference day
   pend until the next tick (16h), so a copy snapshotted between `taught` and that tick is a device still teaching; on
   the new unit its reference day is refused with nothing changed (16l) and it holds its last target for good. Series

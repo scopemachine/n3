@@ -6,7 +6,6 @@ project = "n3-demo-frame"
 format = 0
 
 [board]
-target = "esp32s3"
 tick_ms = 100
 
 [needs]
@@ -34,7 +33,6 @@ rebase_s = 0
 [[feedback]]
 output = "scene"
 from = "button-1"
-per_day = 3
 
 [[devices]]
 name = "board"

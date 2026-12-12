@@ -332,7 +332,7 @@ flowchart LR
 - **The reset** (decision 45): a third kind of feedback, from a source the project states (light-habit's long press).
   Natural weighs each class as in youth, so a day's presses cannot outweigh youth's moments, and in a toy no reader
   without one taught a changed habit again and kept it. On a reset the output keeps each class's statistics scaled to
-  weigh a day of presses (`feedback.per_day`), and every moment weighs one afterwards. Two familiar classes given a
+  weigh a day of presses (the firmware's count of them), and every moment weighs one afterwards. Two familiar classes given a
   new answer read 29.1 points better after the night, the rest of their tasks +0.6; a reset given by mistake costs the
   rest 4.1 for the rest of the life. Kept as one moment or dropped, the past taught a little faster but cost the rest
   4.4 and 5.8 and a slip 9.7 and 11.2; the board's full step at once costs 9 to 10 everywhere else (`reteach`).

@@ -21,7 +21,6 @@ DEPLOYMENT = """
 project = "example"
 format = 0
 [board]
-target = "esp32s3"
 tick_ms = 100
 [[inputs]]
 name = "light"

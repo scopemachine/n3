@@ -5,7 +5,6 @@ project = "n3-demo"
 format = 0
 
 [board]
-target = "esp32s3"
 tick_ms = 100
 
 [needs]
@@ -38,15 +37,12 @@ rebase_s = 0
 [[feedback]]
 output = "night-light"
 from = "button-1"
-per_day = 3
 
 [[feedback]]
 output = "reading-light"
 from = "button-2"
-per_day = 3
 
 [health]
-report = "usb-log"
 mute = "day"                          # a dead sensor is muted within the day
 commissioning_s = 172800              # the first two days after installation
 

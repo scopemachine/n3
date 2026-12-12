@@ -138,6 +138,19 @@ worse events a lap on the calm days) and none on the new.
      which become stable; the acting calls (`_target`, `_side`, `_taught`,
      `_reference`) and frame inputs (`_frame`), days old and used only by
      the robot's series, are candidates to stay experimental.
+   - *The project file, before it freezes* (`n3-config-simplify-todo.md`,
+     the owner's go, 12 Dec 2026). Its item 1 is done (decision 74): n³
+     stops reading `board.target`, `health.report`, `feedback.per_day` and
+     `devices.tick_share`, warns where a file still states one and leaves it
+     alone; `format` is the file's version, and a builder refuses a newer
+     one. Bundles and vectors unchanged. Left: the projects' files (light-habit,
+     held, series 07's and series 09's projects) drop the four keys when
+     their pins move; light-habit reads its reset weight from a table of
+     its own (`[firmware.reset_day]`, 12 Dec 2026, uncommitted there), so its
+     pin can pass decision 74. The proposal's items 2 to 4 wait:
+     the derivations (3) on their decision 53 jobs; node and reader defaults
+     in code (2) and a deployment built from code (4) on the owner's call
+     whether they come before the release.
 
 **Not in v1, and where each item went.**
 

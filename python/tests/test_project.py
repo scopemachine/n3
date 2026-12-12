@@ -42,7 +42,6 @@ BOUNDARY = """
 project = "t"
 format = 0
 [board]
-target = "esp32s3"
 tick_ms = 100
 [needs]
 reaction_s = 30
@@ -272,7 +271,6 @@ FRAME_BOUNDARY = """
 project = "t-cam"
 format = 0
 [board]
-target = "esp32s3"
 tick_ms = 100
 [needs]
 reaction_s = 30
@@ -414,7 +412,6 @@ CAMERA_SIZED = """
 project = "sizes"
 format = 0
 [board]
-target = "esp32s3"
 tick_ms = 100
 [needs]
 reaction_s = 30

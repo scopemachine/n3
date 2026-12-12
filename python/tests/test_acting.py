@@ -696,7 +696,6 @@ project = "robot"
 format = 0
 
 [board]
-target = "esp32s3"
 tick_ms = 100
 
 [[inputs]]
@@ -753,7 +752,7 @@ def test_an_output_that_acts_and_its_sources_load():
     (('kind = "target"', 'kind = "press"'), "press"),
     (('kind = "target"', 'kind = "pull"'), "kind"),
     (("side_step = 100\n", ""), "side_step"),
-    (('kind = "target"', 'kind = "target"\nper_day = 3'), "per_day"),
+    (('kind = "target"', 'kind = "target"\nclass = "left"'), "class"),
     (('kind = "target"', 'kind = "side"\nside_step = 50'), "side"),
     (("kept_bytes = 131072", "kept_bytes = 0"), "kept"),
 ])

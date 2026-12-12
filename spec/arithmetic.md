@@ -465,7 +465,7 @@ decision stays and its margin to the other classes grows, up to the target's. W_
 logit within ±2^41 for up to 512 features, and every product within int64 (at most 2^61).
 
 **A reset** (decisions 45 and 52) forgets with a weight, not wholly: with `m`, a whole number of presses per day
-(at least 1), passed by the project's firmware from its `feedback.per_day` (`deployment.md`):
+(at least 1), passed by the project's firmware, about how many corrections a day it expects (`deployment.md`, "Moved out"):
 
 ```
 W[j][c] = rdiv(W[j][c], m)
@@ -645,7 +645,7 @@ no score tonight is neither flagged nor reinstated, and its last scored night st
 
 **The report**, each night, per node: sender id, worth, r2(p → y), r2(o → y) (Q16), flagged, damaged, muted, and
 **severity** = clamp(rdiv((baseline − worth) × 256, baseline), 0, 255) once a baseline is known (0 when the baseline
-is 0); per input, whether it was named. Where it goes is the project's (`health.report`): its place on the wire is not yet specified.
+is 0); per input, whether it was named. Where it goes is the firmware's (`deployment.md`, "Moved out"): its place on the wire is not yet specified.
 
 **Within the day** (decisions 41 and 70), only on a device that mutes `day`. Each node also keeps a **window**: the
 day's counted ticks (those with a previous code) taken in runs of W = 250, the first 125 its fit half and the next 125

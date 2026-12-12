@@ -2,9 +2,22 @@
 settings. n³ reads only its own keys and leaves the project's alone; a value the project has not stated is None, and
 `require` refuses to go on without it rather than fall back on a default."""
 import tomllib
+import warnings
 from dataclasses import dataclass
 
-FORMAT = 0
+FORMAT = 0                          # the file's version (decision 74): 0 while pre-alpha, changed in place
+
+MOVED = {                           # keys n³ no longer reads, and where each belongs (decision 74)
+    ("board", "target"): "the firmware's build chooses the chip (ESP-IDF set-target, a CMake toolchain, "
+                         "a Cargo target)",
+    ("health", "report"): "the firmware chooses where the report goes",
+    ("feedback", "per_day"): "the firmware passes it to n3_device_reset as the day",
+    ("devices", "tick_share"): "nothing uses it; a tick budget comes back with the candidates fitted to it",
+}
+
+
+class MovedKey(UserWarning):
+    """The file states a key n³ no longer reads; n³ leaves it to the project."""
 
 
 class NotStated(LookupError):
@@ -29,7 +42,6 @@ class Stated:
 
 @dataclass(frozen=True)
 class Board(Stated):
-    target: str
     tick_ms: float = None
     worst_tick_ms: float = None
     _prefix = "board."
@@ -83,7 +95,6 @@ class Output(Stated):
 class Feedback(Stated):
     output: str
     source: str
-    per_day: float = None
     class_: str = None              # the class a press names; None: a press says "wrong"
     kind: str = "press"             # press, target or side (bundle.md, 17)
     side_step: float = None         # a side: how far it moves the output, in the output's unit
@@ -104,7 +115,6 @@ class Node:
 
 @dataclass(frozen=True)
 class Health(Stated):
-    report: str = None
     commissioning_s: float = None
     mute: str = None
     _prefix = "health."
@@ -116,7 +126,6 @@ class Device(Stated):
     inputs: tuple = ()
     outputs: tuple = ()
     bytes: int = None
-    tick_share: float = None
     kept_bytes: int = None
 
     @property
@@ -165,12 +174,12 @@ def parse(text):
 
 
 def _deployment(doc):
-    if doc.get("format") != FORMAT:
-        raise ValueError(f"format must be {FORMAT} (draft), not {doc.get('format')!r}")
+    _check_format(doc.get("format"))
+    _warn_moved(doc)
     board = doc.get("board", {})
     deployment = Deployment(
         project=_text(doc, "project", ""),
-        board=Board(target=_text(board, "target", "board."), tick_ms=_positive(board, "tick_ms", "board."),
+        board=Board(tick_ms=_positive(board, "tick_ms", "board."),
                     worst_tick_ms=_positive(board, "worst_tick_ms", "board.")),
         needs=Needs(reaction_s=_positive(doc.get("needs", {}), "reaction_s", "needs.")),
         inputs=tuple(_input(table) for table in doc.get("inputs", [])),
@@ -184,6 +193,22 @@ def _deployment(doc):
         raise ValueError(f"board.worst_tick_ms ({worst}) does not fit board.tick_ms ({tick})")
     _check_boundary(deployment)
     return deployment
+
+
+def _check_format(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"format must be stated, the file's version as a whole number (this n³ reads {FORMAT}), "
+                         f"not {value!r}")
+    if value > FORMAT:
+        raise ValueError(f"format {value} is newer than this n³ reads ({FORMAT}): build it with a newer n³")
+
+
+def _warn_moved(doc):
+    for (table, key), home in MOVED.items():
+        stated = doc.get(table, {})
+        if any(key in t for t in (stated if isinstance(stated, list) else [stated]) if isinstance(t, dict)):
+            warnings.warn(f"{table}.{key} is no longer n³'s (decision 74): {home}. n³ leaves it alone", MovedKey,
+                          stacklevel=4)
 
 
 def _check_boundary(d):
@@ -334,38 +359,30 @@ def _feedback(table):
         raise ValueError(f"{where}side_step must be stated for a side: how far it moves the output")
     if kind != "side" and side_step is not None:
         raise ValueError(f"{where}side_step is for a side source")
-    if kind != "press":
-        for key in ("class", "per_day"):
-            if key in table:
-                raise ValueError(f"{where}{key} is for a press; a {kind} names no class")
-    return Feedback(output=_text(table, "output", where), source=source,
-                    per_day=_positive(table, "per_day", where), class_=named, kind=kind, side_step=side_step)
+    if kind != "press" and "class" in table:
+        raise ValueError(f"{where}class is for a press; a {kind} names no class")
+    return Feedback(output=_text(table, "output", where), source=source, class_=named, kind=kind,
+                    side_step=side_step)
 
 
 HEALTH_MUTES = ("night", "day")
 
 
 def _health(table):
-    report = table.get("report")
-    if report is not None:
-        report = _text(table, "report", "health.")
     mute = table.get("mute")
     if mute is not None:
         if mute not in HEALTH_MUTES:
             raise ValueError(f'health.mute must be "night" or "day", not {mute!r}')
         if table.get("commissioning_s") is None:
             raise ValueError("health.mute is a mute without health: health.commissioning_s is not stated")
-    return Health(report=report, commissioning_s=_positive(table, "commissioning_s", "health."), mute=mute)
+    return Health(commissioning_s=_positive(table, "commissioning_s", "health."), mute=mute)
 
 
 def _device(table):
     name = _text(table, "name", "devices.")
     where = f"devices.{name}."
-    share = _positive(table, "tick_share", where)
-    if share is not None and share > 1:
-        raise ValueError(f"{where}tick_share must be at most 1, not {share!r}")
     return Device(name=name, inputs=_texts(table, "inputs", where) or (), outputs=_texts(table, "outputs", where) or (),
-                  bytes=_whole(table, "bytes", where, least=1), tick_share=share,
+                  bytes=_whole(table, "bytes", where, least=1),
                   kept_bytes=_whole(table, "kept_bytes", where, least=0))
 
 

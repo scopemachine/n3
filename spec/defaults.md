@@ -100,8 +100,8 @@ stage 2 (hand vs derived vs oracle on held out real light, read by presses, time
 
 | Setting | From | Proposed rule | Status |
 | --- | --- | --- | --- |
-| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` and `tick_share` | cover the reaction window within budget without drifting past it; cap the slowest constant by the reaction window and the tick budget | settled for leaky banks (decisions 54 and 55): taught by presses, the capped bank held the two-step wish with no flips, the hand bank flipped about 80 times; other fronts open |
+| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | cover the reaction window within budget without drifting past it; cap the slowest constant by the reaction window and the tick budget | settled for leaky banks (decisions 54 and 55): taught by presses, the capped bank held the two-step wish with no flips, the hand bank flipped about 80 times; other fronts open |
 | Encoding sampler | `inputs.range`, the recorded experience | score candidate encodings (for example log vs linear) on the experience by held out separation; keep what fits the budget | open |
-| Corrections step | told learning kind (`kept_bytes`), `feedback.per_day` | natural is the default where `kept_bytes` allows; where corrections alone must be used, derive step from the expected corrections per day | open |
+| Corrections step | told learning kind (`kept_bytes`), the corrections expected a day (a key that comes back with this derivation, decision 74) | natural is the default where `kept_bytes` allows; where corrections alone must be used, derive step from the expected corrections per day | open |
 | Rebase time | whether the output decides or acts, the world rate measured on the experience | 0 where the level itself is what the output answers, the shift from `rebase_s` where the usual must be taken away, behind the gate where the output acts | open |
 | Heard set | device `bytes`, node units, relevance on the experience | all nodes by default; prune by scored relevance within the budget only where the job shows it holds | open |

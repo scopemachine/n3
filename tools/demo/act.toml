@@ -8,7 +8,6 @@ project = "n3-demo-act"
 format = 0
 
 [board]
-target = "esp32s3"
 tick_ms = 100
 
 [needs]
@@ -57,10 +56,8 @@ side_step = 40
 [[feedback]]
 output = "night-light"
 from = "button-1"
-per_day = 3
 
 [health]
-report = "usb-log"
 mute = "night"
 commissioning_s = 172800
 

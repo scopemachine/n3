@@ -7,7 +7,6 @@ project = "n3-demo-labels"
 format = 0
 
 [board]
-target = "esp32s3"
 tick_ms = 100
 
 [needs]

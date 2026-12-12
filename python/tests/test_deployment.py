@@ -1,7 +1,7 @@
 """spec/deployment.md: what a project states, read by n³'s tools; the project's own keys are left alone."""
 import pytest
 
-from n3.deployment import NotStated, parse
+from n3.deployment import FORMAT, MovedKey, NotStated, parse
 
 LIGHT = """
 project = "light-habit"
@@ -9,7 +9,6 @@ format = 0
 
 [board]
 name = "smart-lights"
-target = "esp32s3"
 
 [needs]
 
@@ -28,7 +27,7 @@ gpio = 6
 
 def test_a_project_states_its_board_and_inputs():
     d = parse(LIGHT)
-    assert (d.project, d.board.target) == ("light-habit", "esp32s3")
+    assert d.project == "light-habit"
     light, = d.inputs
     assert (light.name, light.kind, light.range, light.rest, light.stuck_after_s) == (
         "light", "photoresistor", (0, 4095), (0, 5), 300)
@@ -53,9 +52,7 @@ def test_an_input_finds_by_name():
 
 
 @pytest.mark.parametrize("change, message", [
-    (("format = 0", "format = 1"), "format"),
     (('project = "light-habit"\n', ""), "project"),
-    (('target = "esp32s3"', ""), "target"),
     (("rest = [0, 5]", "rest = [5, 0]"), "rest"),
     (("rest = [0, 5]", "rest = [0, 5000]"), "rest"),
     (("range = [0, 4095]", 'range = "all"'), "range"),
@@ -69,7 +66,7 @@ def test_what_a_project_states_wrongly_is_refused(change, message):
 
 
 def test_a_measured_worst_tick_must_fit_the_tick():
-    text = LIGHT.replace('target = "esp32s3"', 'target = "esp32s3"\ntick_ms = 50\nworst_tick_ms = 76')
+    text = LIGHT.replace('name = "smart-lights"', 'name = "smart-lights"\ntick_ms = 50\nworst_tick_ms = 76')
     with pytest.raises(ValueError, match="worst_tick_ms"):
         parse(text)
 
@@ -88,10 +85,8 @@ rebase_s = 0
 [[feedback]]
 output = "led-1"
 from = "button-1"
-per_day = 3
 
 [health]
-report = "usb-log"
 commissioning_s = 604800
 
 [[devices]]
@@ -99,7 +94,6 @@ name = "board-a"
 inputs = ["light"]
 outputs = ["led-1", "led-2"]
 bytes = 65536
-tick_share = 0.2
 kept_bytes = 131072
 """
 
@@ -109,11 +103,11 @@ def test_a_project_states_its_boundary():
     assert [(o.name, o.classes, o.rebase_s) for o in d.outputs] == [("led-1", ("off", "on"), 600),
                                                                     ("led-2", ("off", "on"), 0)]
     fb, = d.feedback
-    assert (fb.output, fb.source, fb.per_day) == ("led-1", "button-1", 3)
-    assert (d.health.report, d.health.commissioning_s) == ("usb-log", 604800)
+    assert (fb.output, fb.source, fb.kind) == ("led-1", "button-1", "press")
+    assert d.health.commissioning_s == 604800
     board, = d.devices
     assert (board.name, board.inputs, board.outputs) == ("board-a", ("light",), ("led-1", "led-2"))
-    assert (board.bytes, board.tick_share, board.kept_bytes) == (65536, 0.2, 131072)
+    assert (board.bytes, board.kept_bytes) == (65536, 131072)
     assert d.output("led-2").classes == ("off", "on") and d.device_of("led-1") is board
 
 
@@ -126,7 +120,7 @@ def test_a_boundary_not_stated_is_absent():
     d = parse(LIGHT)
     assert d.outputs == () and d.feedback == () and d.devices is None
     assert parse(BOUNDARY.replace("rebase_s = 600\n", "")).output("led-1").rebase_s is None
-    assert d.health.report is None and d.health.commissioning_s is None
+    assert d.health.commissioning_s is None
     with pytest.raises(NotStated, match=r"health\.commissioning_s.*baseline"):
         d.health.require("commissioning_s", "each node's healthy baseline")
 
@@ -159,7 +153,6 @@ def test_a_device_may_keep_nothing_across_nights():
     (('name = "led-2"', 'name = "led-1"'), "led-1"),
     (('output = "led-1"', 'output = "led-3"'), "led-3"),
     (('from = "button-1"', 'from = ""'), "from"),
-    (("per_day = 3", "per_day = 0"), "per_day"),
     (('from = "button-1"', 'from = "button-1"\nclass = "dim"'), "dim"),
     (('from = "button-1"', 'from = "button-1"\nclass = 1'), "class"),
     (('classes = ["off", "on"]\nrebase_s = 600', 'classes = ["off", "dim", "on"]\nrebase_s = 600'), "wrong"),
@@ -171,7 +164,6 @@ def test_a_device_may_keep_nothing_across_nights():
     (('outputs = ["led-1", "led-2"]', 'outputs = ["led-1", "led-2", "led-2"]'), "led-2"),
     (("bytes = 65536", "bytes = 0"), "bytes"),
     (("bytes = 65536", "bytes = 1.5"), "bytes"),
-    (("tick_share = 0.2", "tick_share = 1.5"), "tick_share"),
     (("kept_bytes = 131072", "kept_bytes = -1"), "kept_bytes"),
 ])
 def test_a_boundary_stated_wrongly_is_refused(change, message):
@@ -195,8 +187,6 @@ def test_an_input_or_output_sits_on_one_device():
 FRAME = """
 project = "cam-bot"
 format = 0
-[board]
-target = "esp32s3"
 [[inputs]]
 name = "camera"
 kind = "camera"
@@ -231,3 +221,49 @@ def test_a_frame_input_is_refused_when_it_states_the_wrong_keys(change, message)
 def test_a_reading_input_needs_its_range():
     with pytest.raises(ValueError, match="range"):
         parse(FRAME.replace('kind = "camera"\nshape = [8, 8, 3]', 'kind = "photoresistor"'))
+
+
+@pytest.mark.parametrize("format_, message", [
+    ("1", r"format 1 is newer than this n³ reads \(0\)"),
+    ("-1", "format"),
+    ('"0"', "format"),
+    ("0.0", "format"),
+    ("true", "format"),
+])
+def test_a_format_newer_than_the_builder_or_not_a_version_is_refused(format_, message):
+    with pytest.raises(ValueError, match=message):
+        parse(LIGHT.replace("format = 0", f"format = {format_}"))
+
+
+def test_the_format_is_required_and_is_0_while_pre_alpha():
+    with pytest.raises(ValueError, match="format"):
+        parse(LIGHT.replace("format = 0\n", ""))
+    assert FORMAT == 0                                                   # changed in place (decision 19)
+
+
+MOVED = [                                                                # decision 74: key, where, what it moved to
+    ("board.target", ('name = "smart-lights"', 'name = "smart-lights"\ntarget = "esp32s3"'), "firmware's build"),
+    ("health.report", ("commissioning_s = 604800", 'commissioning_s = 604800\nreport = "usb-log"'), "firmware"),
+    ("feedback.per_day", ('from = "button-1"', 'from = "button-1"\nper_day = 3'), "n3_device_reset"),
+    ("devices.tick_share", ("bytes = 65536", "bytes = 65536\ntick_share = 0.2"), "tick budget"),
+]
+
+
+@pytest.mark.parametrize("key, change, home", MOVED)
+def test_a_key_n3_no_longer_reads_is_left_alone_with_a_warning_naming_its_home(key, change, home):
+    with pytest.warns(MovedKey, match=rf"{key}.*{home}"):
+        d = parse(BOUNDARY.replace(*change))
+    assert d == parse(BOUNDARY)
+
+
+def test_a_moved_key_warns_once_however_often_it_is_stated_and_even_stated_wrongly():
+    twice = BOUNDARY.replace('from = "button-1"', 'from = "button-1"\nper_day = 0') + (
+        '\n[[feedback]]\noutput = "led-2"\nfrom = "button-2"\nper_day = "a few"\n')
+    with pytest.warns(MovedKey) as warned:
+        parse(twice)
+    assert len(warned) == 1
+
+
+def test_a_file_that_states_no_moved_key_warns_nothing(recwarn):
+    parse(BOUNDARY)
+    assert not [w for w in recwarn if issubclass(w.category, MovedKey)]

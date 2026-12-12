@@ -17,14 +17,18 @@ the results, in its bundles.
 - **n³ reads only the keys below.** Every other table and key belongs to the project (its pins, LEDs, buttons, its
   own settings) and n³ leaves it alone. A key below that is stated wrongly (wrong type, out of range) is refused.
 - **Each value should say where it comes from** (a measurement, an experiment, a decision), in a comment.
+- **`format` is the file's version** (decision 74): 0 while pre-alpha, changed in place (decision 19); 1 at the
+  release; a later version that adds a key raises it. A builder refuses a file whose format is newer than its own,
+  naming both, so that no key it does not know is ignored in silence.
+- **Keys n³ no longer reads** (decision 74) are the project's like any other: n³ leaves them alone and warns, naming
+  where each belongs now (below, "Moved out").
 
 ## Keys
 
 | Key | Type | Meaning | Used for |
 | --- | --- | --- | --- |
 | `project` | text, required | the project's name | provenance |
-| `format` | 0, required | this format | refusing a file of another format |
-| `board.target` | text, required | the chip, as ESP-IDF names it (`esp32s3`) | the device build |
+| `format` | whole number, required: 0 | the file's version (above, "Rules") | refusing a file newer than the builder |
 | `board.tick_ms` | number > 0 | the device's tick length, chosen from the measured worst case with a margin (`arithmetic.md` 16d) | every setting counted in ticks |
 | `board.worst_tick_ms` | number > 0 | the worst-case tick measured on the board with the project's bundles (the `bench` firmware) | checking that `tick_ms` holds it |
 | `needs.reaction_s` | number > 0 | how long a sustained change, or a recovery, may take to be confirmed | the alarm's window and hold (`defaults.md`, "Deriving settings") |
@@ -54,15 +58,12 @@ the results, in its bundles.
 | `feedback.kind` | `press`, `target` or `side`; `press` when not stated | what the source gives: a press, to an output that decides; a target ("the value should be this now", a person driving or taking the wheel) or a side ("it erred high" or "low", from the device's own sensors, as a line sensor's side), to an output that acts (decision 65) | the DEVICE section's feedback kind (`arithmetic.md`, 16h and 16l) |
 | `feedback.side_step` | number > 0, in the output's unit; required for a side source | how far a side moves the output on its recent inputs (the lab's robot: a twentieth of its range) | the ACT section's side step, rounded, at least 1 |
 | `feedback.class` | text: one of its output's classes | what a press from this source says: "it should be this class now"; not stated, a press says "wrong", which names the other class of an output of two | the correction a press makes (`arithmetic.md`, 16h) |
-| `feedback.per_day` | number > 0 | about how many corrections a day are expected; never a promise | a reset's weight: the past a reset leaves weighs one day of presses (decisions 45 and 52; times `arithmetic.md` 16e and 16f's reset), carried into the generated header by a project's build tool |
-| `health.report` | text | the name n³ hands the health report to the project under | the report (`arithmetic.md`, 16g; its place on the wire not yet specified) |
 | `health.mute` | `"night"` or `"day"` | whether the device mutes a dead sensor, and when: at night, or also within the day on two windows in a row; not stated, health reports and mutes nothing (decision 70) | the mute (`arithmetic.md`, 16g; `bundle.md` 17); `day` doubles health's memory per node |
 | `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | the nights of commissioning that set each node's baseline, against which the report measures severity (`arithmetic.md`, 16g; not derived yet) |
 | `[[devices]]` | table per device | which board senses and decides what, within what budget | where nodes and readers run |
 | `devices.name` | text, required, unique | the device's name | finding it |
 | `devices.inputs`, `devices.outputs` | lists of stated inputs and outputs | what this device senses and decides | where nodes and readers run |
 | `devices.bytes` | whole number > 0 | the block n³ gets on this device: its parts' states, statistics and scratch | refused when what the device's bundle needs is more (below, "A device's block") |
-| `devices.tick_share` | number, 0 < share ≤ 1 | the share of each tick n³ may use | which candidates fit (not derived yet) |
 | `devices.kept_bytes` | whole number ≥ 0 | what the firmware keeps for n³ across restarts (flash): a local snapshot (`arithmetic.md`, 16i) | how its readers learn (decision 36): natural with some, corrections alone with 0; a device whose largest local snapshot does not fit is refused; with 0 the build checks none, and what the firmware keeps (a corrections reader's readout, the days) is its own |
 | `[[nodes]]` | table per node | the nodes n³ builds, each an instance of a node type (below, "Node types") | the device's nodes |
 | `nodes.name` | text, required, unique among nodes, outputs and devices | the node's name, and its bundle's | finding it |
@@ -75,7 +76,7 @@ devices; an output while no input is stated (nothing could serve it); feedback f
 naming a class its output does not have, or with no class for an output of more than two classes; an output that
 acts without `range`, `safe` or a `rebase_s` above 0, or with `classes` or `confirm_step`; `range`, `safe` or
 `slew_per_s` on an output that decides; a press on an output that acts, a target or a side on one that decides; a
-side without `side_step`, two sides for one output, or `class` or `per_day` on a target or a side; an output that acts
+side without `side_step`, two sides for one output, or `class` on a target or a side; an output that acts
 on a device that keeps no bytes for its rows (16l keeps them, decision 65); a
 device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
 none. A node whose front needs a plug-in the runtime does not offer is refused when its bundle is opened
@@ -83,6 +84,18 @@ none. A node whose front needs a plug-in the runtime does not offer is refused w
 stated; a type that is not
 `module:Class`. When a project is built (`n3.project`): a type that is not a node type, an instance whose type does
 not read its input's kind and range, a sample outside 0 to 255.
+
+## Moved out
+
+Keys n³ read once and reads no longer (decision 74). A file that states one is not refused: n³ warns and leaves it
+alone, and a project may keep it in a table of its own.
+
+| Key | Where it belongs |
+| --- | --- |
+| `board.target` | the firmware's build, which chooses the chip: ESP-IDF's `set-target`, a CMake toolchain, a Cargo target |
+| `health.report` | the firmware, which chooses where the report goes (a log, an LED, a radio); the report itself is in the tick's (`arithmetic.md`, 16g) |
+| `feedback.per_day` | the firmware: the `day` it passes to `n3_device_reset`, a reset's weight (`arithmetic.md`, 16e and 16f) |
+| `devices.tick_share` | none yet: a tick budget comes back with the candidates fitted to it (decision 53) |
 
 ## Derived settings
 
@@ -100,9 +113,9 @@ not read its input's kind and range, a sample outside 0 to 255.
 | The nodes a reader hears | its device's nodes, its reader type | the nodes its type's `hears` names, one group each in that order; by default every node on its device, in ascending sender id (`project.build_project`) |
 | A node's input bytes | the node type's `sample`, `inputs.range`, `inputs.shape` | for readings, the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`); for a frame, its bytes as they are, with no table |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); the readers decide (`build.node_parts`) |
-| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` and `tick_share` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.plugins.leaky_bank.derived_taus`), when the node type states none; other fronts open (`defaults.md`, Deriving settings) |
+| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.plugins.leaky_bank.derived_taus`), when the node type states none; other fronts open (`defaults.md`, Deriving settings) |
 | Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the node type `sample()` |
-| Corrections step | told learning kind (`kept_bytes`), `feedback.per_day` | open (decision 53): natural default; step derived only for the corrections fallback; today stated in `outputs.step` |
+| Corrections step | told learning kind (`kept_bytes`), the corrections expected a day (not stated today, decision 74) | open (decision 53): natural default; step derived only for the corrections fallback; today stated in `outputs.step` |
 | Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
 | Heard set | device `bytes`, node units, relevance on the experience | open (decision 53): all nodes by default today (`project.build_project`); pruning by scored relevance awaits the 03 stage 2 job |
 
@@ -172,19 +185,19 @@ For an output that acts, a reader type chooses only the nodes it hears (`hears`)
 
 Decision 31: a project states its boundary and n³ builds the inside: the nodes (fronts from their node types), a
 reader per output, the links, health and the membership; a project may design node types (above), and n³ derives
-the rest of each node, gives the parts their ids and wires them. Read today
-and not yet used to build anything: `health.report` and the devices' budgets other than `kept_bytes`. Still to come,
-each with the part of n³ that uses it:
+the rest of each node, gives the parts their ids and wires them. Still to come, each with the part of n³ that uses
+it, and each key it needs entering the file with it (decision 74):
 
 - the derivation of the representation and learning settings from stated needs (decision 53): front time constants and jitter, the encoding sampler, the corrections step, the rebase time and the heard set; each formula waits on the serial-experiments 03 stage 2 job, and until then the project still states them explicitly;
 - the input kinds a plug-in can serve, and refusing an input that no node type reads (`front.md`, 7);
 - outputs that are values given on a period by an output that does not act (an output that acts gives its value
   every tick: `outputs.acts`, decision 65);
-- feedback sources of a third kind, a reset: "forget what I taught you about this output" — the reset itself is
-  specified in `arithmetic.md` 16e and 16f (decisions 45 and 52), with `feedback.per_day` its weight; what remains
+- feedback sources of a third kind, a reset: "forget what I taught you about this output"; the reset itself is
+  specified in `arithmetic.md` 16e and 16f (decisions 45 and 52), its weight passed by the firmware; what remains
   is naming its source in the file, for the device to call it;
 - refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
-- what `feedback.per_day` sets.
+- a tick budget per device, with the candidates fitted within it;
+- the corrections expected a day, with the corrections step derived from them.
 
 The boundary as a whole, for one board (the keys above; the project's own keys left out):
 
@@ -207,15 +220,12 @@ rebase_s = 0
 [[feedback]]
 output = "led-1"
 from = "button-1"                 # a press: "this decision was wrong"
-per_day = 3                       # a few a day; never a promise
 
 [[feedback]]
 output = "led-2"
 from = "button-2"
-per_day = 3
 
 [health]
-report = "usb-log"
 mute = "night"                    # not stated: health reports, mutes nothing
 commissioning_s = 604800          # the first week after installation
 
@@ -224,7 +234,6 @@ name = "board-a"
 inputs = ["light"]
 outputs = ["led-1", "led-2"]
 bytes = 65536
-tick_share = 0.2
 kept_bytes = 131072               # 0: the readers learn from corrections alone
 ```
 
@@ -237,7 +246,6 @@ project = "light-habit"
 format = 0
 
 [board]
-target = "esp32s3"
 tick_ms = 100               # n³'s default tick: a press shows on its LED within 100 ms
 
 [needs]
@@ -258,7 +266,6 @@ rebase_s = 0                # on when dark: the light's level itself is what it 
 [[feedback]]
 output = "led-1"
 from = "button-1"           # its pin is the firmware's, not n³'s
-# per_day: to state
 
 # led-2 and button-2: the same
 

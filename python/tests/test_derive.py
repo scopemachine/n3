@@ -37,7 +37,6 @@ DEPLOYMENT = """
 project = "example"
 format = 0
 [board]
-target = "esp32s3"
 tick_ms = 100
 [needs]
 reaction_s = 30
@@ -100,7 +99,6 @@ project = "light-habit"
 format = 0
 
 [board]
-target = "esp32s3"
 
 [[inputs]]
 name = "light"

@@ -731,3 +731,21 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     as `camera` does, 0 to 2.7). The pilot's bar still fails, on seeds 1 to 3, and only in lives where health's day rule
     (41, 70) muted a healthy camera on a calm day, on both rules: that is health's, and v1 waits on it (72); so does
     step 5's road run again with every bar that passed still passing. Refines 65. `arithmetic.md` 16l; `defaults.md`.
+74. **The project file keeps what the builder uses, and its format is its version** (12 Dec 2026, the owner's call;
+    `NEXT.md`, v1, item 3). The runtime never reads the deployment file; the builder does. A key belongs in it when the
+    builder uses it or every build must agree on it. n³ stops reading four keys: `board.target`, the chip, which the
+    firmware's own build chooses (ESP-IDF's `set-target`, a CMake toolchain, a Cargo target); `health.report`, where
+    the report goes, a firmware's sink (a log, an LED, a radio); `feedback.per_day`, whose one use was a reset's
+    weight, which the firmware passes to `n3_device_reset` as its `day`; and `devices.tick_share`, which nothing
+    used. A file that still states one is not refused: by the file's own rule every key n³ does not read is the
+    project's, so the builder leaves it alone and warns, naming where it belongs now. Bundles and vectors do not
+    change. **The format is the file's version**: 0 while pre-alpha, changed in place (19); 1 at the release; a later
+    version that adds a key raises it, and a builder refuses a file whose format is newer than its own, naming both.
+    Without that, an older builder would ignore the new key and build a device that behaves otherwise than its file
+    says. Refines 31 and 53: the expected rate of corrections and the tick's share leave what a project states, and
+    each comes back, by a raise of the format, with the derivation that uses it (the corrections step for a device
+    that keeps nothing; candidates fitted within a tick). Why now: the release makes the file stable, and a key frozen
+    before anything uses it freezes a meaning nobody tested. Considered and not taken: refusing a removed key (it
+    breaks the rule that every other key is the project's, and every pinned project with it); keeping `per_day` as a
+    stated need for the corrections step to come (the owner's call: the firmware owns the number until that
+    derivation exists). Rests on no experiment: no output changes. `deployment.md`, Rules and Keys.

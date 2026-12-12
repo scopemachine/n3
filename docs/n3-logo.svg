@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img">
+  <title>n³</title>
+  <style>
+    svg:root { color: #0f172a; }
+    @media (prefers-color-scheme: dark) { svg:root { color: #e2e8f0; } }
+    @media (max-width: 48px) { svg:root .w11 { display: none; } svg:root .w16 { display: inline; } }
+  </style>
+  <path class="w11" fill="currentColor" d="M46.5 75.75 L127 29.5 L214 79.75 L214 179.75 L143.75 220.25 L143.75 233 L225 186.25 L225 73.25 L127 16.75 L35.75 69.5 Z"/>
+  <path class="w11" fill="currentColor" d="M216.75 71.75 L125 124.75 L131.5 133.75 L222.25 81.25 Z"/>
+  <path class="w16" display="none" fill="currentColor" d="M49.25 77.25 L127 32.25 L211.5 81.25 L211.5 178.5 L143.75 217.25 L143.75 235.75 L227.5 187.75 L227.5 72 L127 13.75 L33.25 68 Z"/>
+  <path class="w16" display="none" fill="currentColor" d="M215.5 69.5 L123.5 122.75 L133 135.75 L223.5 83.5 Z"/>
+  <path fill="currentColor" d="M30 75 L49 86 L49 102 C56 94 63 94 74 100.5 L106 119 C122 128 136 151 136 179 L136 236 L126.5 241.5 L117 236 L117 170 C117 152 112 141.5 98 133.5 L74 119.5 C60 111.5 49 111 49 129 L49 197 L30 186 Z"/>
+</svg>

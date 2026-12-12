@@ -23,8 +23,9 @@ Decisions 66 and 72 (7 and 9 Dec 2026, the owner's scope; branch `v1-next`): one
 robot through what the lab showed (taught by a demonstration, corrected at once, the side of its mistakes, a dead
 sensor muted within the day and taken up, rebased only while the world has moved, a copy given to other units),
 proved on series 06's road (`route`, `reroute`, `detour`) through the device loop on n³'s own runtime (done, step 5).
-Still to come: the acting reader generalised for features that barely varied in teaching, proved on series 09's
-Webots pilot lives, light-habit moved onto the release's pin, and the release with its stable boundary stated. The
+Still to come: series 09's Webots pilot lives passing their bar on the acting reader generalised for features that
+barely varied in teaching (decision 73, done; the pilot waits on health's day mute, which names a healthy camera),
+light-habit moved onto the release's pin, and the release with its stable boundary stated. The
 full series 09 Webots job opens v2. The list and its order: `NEXT.md`, v1. Bodies and messages between devices are v2's.
 
 ## Now
@@ -98,6 +99,16 @@ a reaction window later) and delayed folds for teaching that knows the process (
 serial-experiments 03's fold job.
 
 ## Done since the scope was set
+
+**A reader that acts steps on the deviation from its teaching means, and its ridge is a bound** (12 Dec 2026;
+decision 73; `arithmetic.md` 16l, `defaults.md`). A target's step and a side's move the readout on each feature's
+deviation from the reference's means, giving back from the bias what the weights take at the means; the side's trace
+sums the deviations and starts again when a reference day ends; the ridge is α = 1/4 (P_A = 2^18). The device's block
+holds each acting reader's deviation (two bytes a feature: `device_act_v1` 90,424 bytes). **A change of outputs:**
+`act_v1` (205 targets and 35 sides; the readout's error 54 against a constant's 122, was 85) and `device_act_v1` (202
+targets and 241 sides; error 44 against 80, was 39; dim 80, was 76; the copy 50, was 47) regenerated; every other set
+identical. Python 653 passed, C both builds, `make analyze` clean, Rust's checks pass. Series 09's pilot lives:
+the spin gone in every life; the bar still fails where health muted a healthy camera (`NEXT.md`, v1 item 1).
 
 **One snapshot format, in two scopes** (7 Dec 2026; decision 69; `arithmetic.md` 16i). Snapshot version 2 replaces
 saved bytes, days and kept bytes: a copy (the readers, for another unit) and a local snapshot (the readers and the

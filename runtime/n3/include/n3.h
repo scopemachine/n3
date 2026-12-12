@@ -697,6 +697,7 @@ typedef struct {
     int64_t *sum_f, *sum_ff;
     uint32_t reference_ticks, reference_left;
     int32_t *trace;
+    int16_t *deviation; /* the last tick's input less its teaching mean (arithmetic.md, 16l) */
 } n3_acting_t;
 
 /* What one acting tick did (16l, "In the report"). */

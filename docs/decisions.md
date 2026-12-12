@@ -697,3 +697,37 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     costs, stated at the release: v1's evidence in a physical world is pilot lives in calm, not the full job with its
     fault, wear, restart and fleet bars. Why a focus: a device layer drifts into a general platform when "useful for
     large systems eventually" counts as a reason (`docs/analysis.md`, sections 6 and 13). `NEXT.md`, v1.
+
+73. **A reader that acts steps on the deviation from its teaching means, and its ridge is sized as a bound** (9 Dec
+    2026; the owner's go, 12 Dec 2026, on the lab arm and the pilot lives below). Two
+    rules in 16l, both the textbook cure for an adaptive filter fed inputs of large mean and little spread (from
+    memory: such inputs spread the input's eigenvalues, and a least-mean-squares step spent on them is a bias in
+    disguise). (1) **The step.** A target's step and a side's move the readout on each feature's deviation from its
+    teaching mean (the reference's M, which taught already takes), δ = x − μ, with the bias an input of X_BIAS beside
+    it; what a step adds to the weights it takes back from the bias at the means, so a moment at the means changes
+    only by the bias's share, and a moment away from them by its deviation. The side's trace sums δ. A feature with
+    no kept message has δ = 0. The readout's stored form, its value, the rows and the snapshot are unchanged; with a
+    step of 256 a moment still reads its target at once. Before, the step spread over x: features that barely moved
+    but sat far from 0 took most of a correction, and series 09's first correction became a lasting turn (0.07 to
+    -0.52 rad/s) that no later correction undid, as the rescued robot never left the line. (2) **The ridge.** The
+    bias takes no ridge, so the refit was already the ridge regression about the features' means; what let a
+    near-constant feature take a large weight was the ridge's size, α = 0.001 of a standard deviation squared, below
+    the spread of almost any feature. α = 1/4 (P_A = 2^18) bounds the weights, Σ w² ≤ Var(t) / (4λ): a move of the
+    whole input by one standard deviation moves the refitted value by at most one standard deviation of the
+    teaching's targets, and a feature that varied by less than half a standard deviation in teaching is weighed down
+    rather than stretched. What it costs: a feature alone in its direction with a full standard deviation of spread
+    is shrunk by a fifth at the refit (the steps after it adapt); features that move together, as a camera's do, are
+    hardly touched. Considered and not taken: a cap on each weight times its code's span (a second bound beside the
+    ridge, with a share to choose, and harsher on a lone informative feature than on the near-constant one it is
+    for); a step on the deviation standardised by its teaching spread (it stretches exactly the features that barely
+    varied). Not changed: 16e's readers, which step on a class's mistake and which light-habit relies on; whether
+    they need the same waits for a project that shows it; and a group that falls silent still reads 0 in the value
+    (16b). Rests on: serial-experiments 06's lab arm with features that barely varied in teaching (`n3-flat`,
+    12 Dec 2026, seeds 43-48 paired: the new rule costs the road nothing, `design` new - old -0.00 [-0.14, +0.14]
+    worse events a lap, and takes the still features, `flat - design` +0.04 [-0.15, +0.22]; the old rule did not spin
+    there either, so 1/16 was not needed and the proof of the cure is series 09's) and series 09's pilot lives (12
+    Dec 2026, seeds 0 to 3, each life on both rules: on the old rule every `all` and `levels` life spins from its
+    first calm day, 31 to 73 worse events a lap; on this one none does, and every life that keeps its camera drives
+    as `camera` does, 0 to 2.7). The pilot's bar still fails, on seeds 1 to 3, and only in lives where health's day rule
+    (41, 70) muted a healthy camera on a calm day, on both rules: that is health's, and v1 waits on it (72); so does
+    step 5's road run again with every bar that passed still passing. Refines 65. `arithmetic.md` 16l; `defaults.md`.

@@ -418,7 +418,7 @@ void n3_reader_card(const n3_reader_t *reader, const n3_reader_state_t *state, u
 
 /* --- the tick ---------------------------------------------------------------------------------------------------- */
 
-static int fresh(const n3_reader_t *reader, const n3_reader_state_t *state, uint32_t heard_at)
+int n3_reader_fresh(const n3_reader_t *reader, const n3_reader_state_t *state, uint32_t heard_at)
 {
     return heard_at != 0 && state->counters.ticks - heard_at <= 2u * reader->heartbeat_ticks;
 }
@@ -511,7 +511,7 @@ static void decide(const n3_reader_t *reader, n3_reader_state_t *state)
     (void)n3_receiver_begin(receiver, &round, state->features, state->round, n3_round_bytes(receiver));
     round.muted = state->muted;
     for (s = 0; s < receiver->n_senders; s++) {
-        if (state->kept_len[s] != 0 && fresh(reader, state, state->heard_at[s])) {
+        if (state->kept_len[s] != 0 && n3_reader_fresh(reader, state, state->heard_at[s])) {
             (void)n3_receiver_hear(receiver, &round, state->features, state->kept + (size_t)s * N3_RADIO_FRAME_BYTES,
                                    state->kept_len[s]);
         }
@@ -538,7 +538,7 @@ static uint8_t is_active(const n3_reader_t *reader, const n3_reader_state_t *sta
 {
     uint8_t k;
     for (k = 0; k < state->n_known && k < N3_MAX_KNOWN_READERS; k++) {
-        if (state->known_id[k] < reader->sender_id && fresh(reader, state, state->known_at[k])) {
+        if (state->known_id[k] < reader->sender_id && n3_reader_fresh(reader, state, state->known_at[k])) {
             return 0;
         }
     }

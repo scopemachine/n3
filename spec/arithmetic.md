@@ -843,7 +843,7 @@ features (an arithmetic bound: the refit's products below, decision 71).
 ```
 V = 2^8          the readout's fraction: a value in 1/256 of the output's unit
 W_MAX = 2^24;  B_MAX = 2^40;  X_BIAS = 64 (16e's)
-P_A = 1049       the ridge: 0.001 × 64^2 × 2^8 (α = 0.001 of one standard deviation squared, in A's units)
+P_A = 2^18       the ridge: 1/4 × 64^2 × 2^8 (α = 1/4 of one standard deviation squared, in A's units; decision 73)
 N_A = 2^24       the rows it keeps at most, and the ticks a reference sums at most
 BAR = 154        the gate: 0.6 of the reference's deviation, in 1/256
 S_MIN = 4 × 256  the least deviation divided by (16e's D_MIN)
@@ -857,7 +857,7 @@ and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] 
 (int64); the **gate**: per feature a running mean m[j] (int32) and square v[j] (int64), the ticks since they started,
 and whether it is open; the **reference**, per feature a mean M[j] and deviation S[j] (int32), and whether it is set;
 a reference's sums, per feature Σ f and Σ f² (int64), and their ticks; the **trace** τ[j] (int32); the last tick's
-input x and whether it was usable; the last target given; the value last acted, a.
+input x, its deviation δ (int16) and whether it was usable; the last target given; the value last acted, a.
 
 **A usable tick** is one with a qualifying kept message (16b's step 3; with none, 16b's decision is 255): a tick on
 which every group it hears is muted or expired is not. On a tick that is not, nothing below updates, and the reader
@@ -876,6 +876,18 @@ open:        x[j] = clamp(rdiv(M[j] + div((F − m[j]) × S[j], max(isqrt(v[j]),
 `>>` is the arithmetic shift (16e's), isqrt the integer square root (13), r the LEARNING section's shift. Open, each
 feature is standardised by its running statistics and put back on the reference's scale, which the readout was taught
 on (decision 40). Every product is below 2^37.
+
+**Its deviation**, each usable tick, after its input: how far each feature is from its teaching mean, in whole z
+units (decision 73):
+
+```
+μ[j] = rdiv(M[j], 256) while the reference is set, else 0                  (the teaching means)
+δ[j] = x[j] − μ[j]
+δ[j] = 0               for a feature of a group with no qualifying kept message (16b): it reads 0
+```
+
+so |δ| ≤ 1022. The steps below move the readout on δ, not on x: a feature that hardly varied in teaching has δ near
+0 however large its mean, and takes nearly nothing of a step.
 
 **The gate** is looked at every G = 2^max(r − 3, 0) ticks once the running statistics have run 2^r ticks, while the
 reference is set and no reference day runs; otherwise it is closed. Looked at, with `shift[j] = div(|m[j] − M[j]| ×
@@ -897,8 +909,8 @@ a      = clamp(asked, a − slew, a + slew) when slew > 0, else asked        (a 
 So a reader that hears nothing usable moves to its safe value within its slew (decision 65), and the output's
 callback gets a, an `int32`, every tick.
 
-**The trace**, each usable tick while acting, after the value: `τ[j] = rdiv(τ[j] × TRACE, 256) + x[j]`, so |τ| <
-2^13. It starts at 0 when acting starts.
+**The trace**, each usable tick while acting, after the value: `τ[j] = rdiv(τ[j] × TRACE, 256) + δ[j]`, so |τ| <
+2^14. It starts at 0 when acting starts and when a reference day ends.
 
 **A target** t (a whole number within the range) says "the value should be t now". It is for the input of the value
 last acted: the last tick's x, as a press is for the last decision. If that tick was usable, the row is kept
@@ -907,23 +919,29 @@ one output):
 
 ```
 n += 1;  s[i] += u[i];  G[i][l] += u[i] × u[l];  c[i] += u[i] × t
-S = Σ over j of x[j]² + X_BIAS²                                            (int64, < 2^27)
+S = Σ over j of δ[j]² + X_BIAS²                                            (the last tick's δ; int64, < 2^29)
 e = t × V − (B + Σ over j of W[j] × x[j])                                 (the last tick's x, |e| < 2^42)
-W[j] = sat(W[j] + rdiv(step × x[j] × e, 256 × S))                          (sat: to ±W_MAX)
-B    = sat(B    + rdiv(step × X_BIAS² × e, 256 × S))                       (sat: to ±B_MAX)
+W[j] = sat(W[j] + rdiv(step × δ[j] × e, 256 × S))                          (sat: to ±W_MAX)
+B    = sat(B − Σ over j of ΔW[j] × μ[j] + rdiv(step × X_BIAS² × e, 256 × S))   (sat: to ±B_MAX)
 ```
 
-With a step of 256 the moment reads t at once. Every product is below 2^62.
+ΔW[j] is what the line above changed W[j] by, after saturation. The step is 16e's on the moment's deviation, the bias an
+input of X_BIAS beside it: what the step adds to the weights it takes from the bias at the teaching means, so the value
+changes by about Σ ΔW[j] × δ[j] plus the bias's own share, X_BIAS² / S of the step, and a moment at the means changes by
+that share alone. With a step of 256 the moment reads t at once, as before. Every product is below 2^62.
 
 **A side** says which way the output erred: +1 too high, −1 too low (a line sensor's side, a bumper's, decision 39).
 While acting, with the trace up to the last tick, it moves the output on its recent inputs the other way by the ACT
 section's side step σ (in the output's units); while teaching it changes nothing.
 
 ```
-S = Σ over j of τ[j]² + X_BIAS²                                            (int64, < 2^35)
+S = Σ over j of τ[j]² + X_BIAS²                                            (int64, < 2^37)
 e = −side × σ × V
-W[j] = sat(W[j] + rdiv(τ[j] × e, S));  B = sat(B + rdiv(X_BIAS² × e, S))
+W[j] = sat(W[j] + rdiv(τ[j] × e, S));  B = sat(B − Σ over j of ΔW[j] × μ[j] + rdiv(X_BIAS² × e, S))
 ```
+
+with ΔW and μ as for a target, so a side, as a target, moves the output on the recent
+deviations from the teaching means and the bias by its own share.
 
 **Taught** (a device call, the owner's choice: decision 65) ends the teaching: refused while acting, with no rows
 (n = 0) or when the refit is refused, and then nothing changes. It refits (below), sets W° and B° to the readout,
@@ -952,6 +970,13 @@ w[i] = y[i] − Σ over k > i of rdiv(L[k][i] × w[k], 2^20)                   i
 W°[j] = sat(w[j + 1]);  B° = w[0] × X_BIAS
 ```
 
+The bias takes no ridge, so the refit is the ridge regression of t on the features about their means, whatever the
+means, and P_A is sized as a bound on what it learns (decision 73). Its weights, in exact arithmetic, satisfy Σ w[j]²
+≤ Var(t) / (4λ) with λ = P_A / 2^8 = 1024, a quarter of one standard deviation (64) squared: a move of the whole
+input by one standard deviation (in Euclidean length) moves the refitted value by at most one standard deviation of
+the teaching's targets. A feature that varied by less than half a standard deviation in teaching is weighed down
+for it rather than stretched, so a change in acting that teaching never showed it does not swing the value.
+
 Mutes are taken up as in 16f: a feature of a group whose every sender is muted has A's row and column 0 but for
 A[i][i] = P_A, and b[i] = 0, so its weight comes out 0. While acting, what was learnt at once is kept on what is heard:
 `W[j] = sat(W°[j] + W[j] − W°_before[j])` for every feature heard and `W°[j]` (0) for the others, `B = sat(B° + B −
@@ -967,8 +992,8 @@ refuses them.
 
 **Across restarts** (16i): the rows travel in a snapshot, as natural's statistics, taken back under 16i's rule with
 these bounds: n ≤ N_A, |s[i]| ≤ 511 n, |G[i][l]| ≤ 511² n, G[i][i] ≥ 0, |c[i]| ≤ 511 × 2^15 n. The phase, the readouts W, B,
-W°, B° and the reference travel in the bytes 16i gives. What a restart drops: the running statistics (the gate is
-closed until they have run 2^r ticks again), the trace, the last tick's input and target, and the sums of a teaching
+W°, B° and the reference travel in the bytes 16i gives. What a restart drops: the running statistics (the gate is closed
+until they have run 2^r ticks again), the trace, the last tick's input, deviation and target, and the sums of a teaching
 or a reference day: a restart while teaching keeps its rows and takes the reference over the teaching ticks after it,
 and a reference day that ran starts again.
 

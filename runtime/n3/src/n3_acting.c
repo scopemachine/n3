@@ -11,7 +11,7 @@
 #define B_MAX (1LL << 40)
 #define X_BIAS 64
 #define X_LIMIT 511
-#define RIDGE 1049                  /* P_A: 0.001 x 64^2 x 2^8 */
+#define RIDGE (1 << 18)             /* P_A: 1/4 x 64^2 x 2^8 */
 #define N_ROWS (1u << 24)           /* N_A */
 #define BAR 154                     /* 0.6 of the reference's deviation, in 1/256 */
 #define S_MIN (4 * 256)
@@ -78,7 +78,7 @@ size_t n3_acting_bytes(const n3_reader_t *reader)
     if (reader == NULL || !acts(reader) || features == 0) {
         return 0;
     }
-    return (size_t)reader->receiver.n_groups + 4ull * 5 * features + 8ull * 3 * features + 64u;
+    return (size_t)reader->receiver.n_groups + 4ull * 5 * features + 8ull * 3 * features + 2ull * features + 64u;
 }
 
 int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory, size_t bytes,
@@ -121,6 +121,8 @@ int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory
     acting->sum_ff = (int64_t *)(void *)at;
     at += (size_t)features * sizeof(int64_t);
     acting->trace = (int32_t *)(void *)at;
+    at += (size_t)features * sizeof(int32_t);
+    acting->deviation = (int16_t *)(void *)at;
     for (g = 0; g < reader->receiver.n_groups; g++) {
         acting->group_input[g] = group_input != NULL ? group_input[g] : g;
     }
@@ -317,6 +319,28 @@ static uint8_t gate(const n3_reader_t *reader, const n3_acting_t *acting)
     return any;
 }
 
+/* The teaching mean in whole z (16l, "Its deviation"): the reference's mean, or 0 while it is not set. */
+static int64_t teaching_mean(const n3_acting_t *acting, uint16_t j)
+{
+    return acting->reference_set ? n3_rdiv(acting->reference_mean[j], 256) : 0;
+}
+
+/* A bit per group with a qualifying kept message (16b's step 3, as the reader's decide pools them): a sender of it
+ * keeps one and is neither muted nor expired. Its features then read their mean over those senders, else 0. */
+static void groups_present(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t present[32])
+{
+    const n3_receiver_t *r = &reader->receiver;
+    uint8_t s;
+    memset(present, 0, 32);
+    for (s = 0; s < r->n_senders; s++) {
+        n3_sender_t sender;
+        if (state->kept_len[s] != 0 && !((state->muted[s >> 3] >> (s & 7u)) & 1u) &&
+            n3_reader_fresh(reader, state, state->heard_at[s]) && n3_receiver_sender(r, s, &sender) == N3_OK) {
+            present[sender.group >> 3] = (uint8_t)(present[sender.group >> 3] | (1u << (sender.group & 7u)));
+        }
+    }
+}
+
 static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting)
 {
     const uint8_t r = reader->rebase_shift;
@@ -341,16 +365,31 @@ static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting
     } else if (acting->running >= ((uint32_t)1 << r) && acting->running % every == 0) {
         acting->gate_open = gate(reader, acting);
     }
-    for (j = 0; j < reader->receiver.n_features; j++) {
-        int64_t x = state->features[j];
-        if (acting->gate_open) {
-            const int64_t sd = (int64_t)isqrt64((uint64_t)acting->square[j]);
-            const int64_t big = (int64_t)state->features[j] * 256;
-            x = n3_rdiv(acting->reference_mean[j] +
-                            (big - acting->mean[j]) * acting->reference_deviation[j] / (sd > S_MIN ? sd : S_MIN),
-                        256);
+    {
+        uint8_t g, present[32];
+        groups_present(reader, state, present);
+        for (g = 0; g < reader->receiver.n_groups; g++) {
+            uint16_t units_g = 0, start_g = 0, u;
+            const int heard = (present[g >> 3] >> (g & 7u)) & 1u;
+            (void)n3_receiver_group_units(&reader->receiver, g, &units_g);
+            (void)n3_receiver_group_start(&reader->receiver, g, &start_g);
+            for (u = 0; u < units_g; u++) {
+                int64_t x;
+                j = (uint16_t)(start_g + u);
+                x = state->features[j];
+                if (acting->gate_open) {
+                    const int64_t sd = (int64_t)isqrt64((uint64_t)acting->square[j]);
+                    const int64_t big = (int64_t)state->features[j] * 256;
+                    x = n3_rdiv(acting->reference_mean[j] +
+                                    (big - acting->mean[j]) * acting->reference_deviation[j] /
+                                        (sd > S_MIN ? sd : S_MIN),
+                                256);
+                }
+                state->input[j] = (int16_t)clamp64(x, -X_LIMIT, X_LIMIT);
+                acting->deviation[j] =
+                    (int16_t)(heard ? state->input[j] - teaching_mean(acting, j) : 0);
+            }
         }
-        state->input[j] = (int16_t)clamp64(x, -X_LIMIT, X_LIMIT);
     }
 }
 
@@ -371,6 +410,7 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
     const int status = checked(reader, state, acting);
     int64_t asked;
     uint16_t j;
+    int day_ended;
 
     if (status != N3_OK) {
         return status;
@@ -390,8 +430,10 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
             acting->reference_ticks++;
         }
     }
+    day_ended = 0;
     if (acting->reference_day && --acting->reference_left == 0) {
         acting->reference_day = 0;
+        day_ended = 1;
         if (acting->reference_ticks > 0) {
             take_reference(reader, acting);
         }
@@ -409,8 +451,11 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
     acting->value = (int32_t)asked;
     if (acting->phase == N3_PHASE_ACTING && acting->usable) {
         for (j = 0; j < reader->receiver.n_features; j++) {
-            acting->trace[j] = (int32_t)(n3_rdiv((int64_t)acting->trace[j] * TRACE, 256) + state->input[j]);
+            acting->trace[j] = (int32_t)(n3_rdiv((int64_t)acting->trace[j] * TRACE, 256) + acting->deviation[j]);
         }
+    }
+    if (day_ended) { /* the trace starts at 0 when a reference day ends (16l) */
+        memset(acting->trace, 0, (size_t)reader->receiver.n_features * sizeof(int32_t));
     }
     report->value = acting->value;
     report->phase = acting->phase;
@@ -460,17 +505,21 @@ int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_act
         }
     }
     if (acting->phase == N3_PHASE_ACTING) {
+        int64_t give_back = 0;
         for (i = 0; i < features; i++) {
-            sum += (int64_t)state->input[i] * state->input[i];
+            sum += (int64_t)acting->deviation[i] * acting->deviation[i];
         }
         den = STEP_FULL * sum;
         error = (int64_t)target * V - readout(reader, state, acting);
         for (i = 0; i < features; i++) {
+            const int32_t before_w = state->weights[i];
             state->weights[i] = (int32_t)clamp64(
-                state->weights[i] + n3_rdiv((int64_t)reader->step * state->input[i] * error, den), -W_MAX, W_MAX);
+                before_w + n3_rdiv((int64_t)reader->step * acting->deviation[i] * error, den), -W_MAX, W_MAX);
+            give_back += (int64_t)(state->weights[i] - before_w) * teaching_mean(acting, i);
         }
-        acting->bias = clamp64(acting->bias + n3_rdiv((int64_t)reader->step * X_BIAS * X_BIAS * error, den), -B_MAX,
-                               B_MAX);
+        acting->bias = clamp64(acting->bias - give_back +
+                                   n3_rdiv((int64_t)reader->step * X_BIAS * X_BIAS * error, den),
+                               -B_MAX, B_MAX);
     }
     return 1;
 }
@@ -497,11 +546,16 @@ int n3_acting_side(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
         sum += (int64_t)acting->trace[j] * acting->trace[j];
     }
     error = -(int64_t)side * reader->act.side_step * V;
-    for (j = 0; j < reader->receiver.n_features; j++) {
-        state->weights[j] = (int32_t)clamp64(state->weights[j] + n3_rdiv(acting->trace[j] * error, sum), -W_MAX,
-                                             W_MAX);
+    {
+        int64_t give_back = 0;
+        for (j = 0; j < reader->receiver.n_features; j++) {
+            const int32_t before_w = state->weights[j];
+            state->weights[j] = (int32_t)clamp64(before_w + n3_rdiv(acting->trace[j] * error, sum), -W_MAX, W_MAX);
+            give_back += (int64_t)(state->weights[j] - before_w) * teaching_mean(acting, j);
+        }
+        acting->bias = clamp64(acting->bias - give_back + n3_rdiv((int64_t)X_BIAS * X_BIAS * error, sum), -B_MAX,
+                               B_MAX);
     }
-    acting->bias = clamp64(acting->bias + n3_rdiv((int64_t)X_BIAS * X_BIAS * error, sum), -B_MAX, B_MAX);
     return 1;
 }
 

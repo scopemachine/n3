@@ -53,24 +53,15 @@ instead of closing v1. The scope of v1 is one device driving one robot on n³'s
 runtime, proved on series 06's road, general across the sensor kinds a project
 states, and released against a stated stable boundary.
 
-Why the fix comes first: series 09 (board inbox, 9 Dec 2026) showed the acting
-reader spins when a sensor kind's levels barely varied in teaching (the
-whole-input-normalised step turns its first correction into a lasting bias,
-0.07 to -0.52 rad/s, and the ridge lets a near-constant feature take a large
-weight). "One robot acts" is only proved for the views already tried until
-16l's step and ridge are per feature. Both are uncentred: the step divides by
-Σ x² and the refit ridges G / n, so a feature with a large mean and little
-spread dominates both and acts as a second bias. That is a known problem of
-adaptive filters (from memory: a large mean spreads the input's eigenvalues),
-whose usual cure is to centre the inputs and give the bias a step of its own:
-engineering, not research. Candidates: a step on the features' deviation from
-their teaching means (the usual cure), or one local to the state; a ridge per
-feature, or features weighed by their spread in teaching, or a bound on each
-feature's influence (its weight times its code's span within a stated share of
-the output's range, in the manner of 16l's other bounds). It changes outputs
-and vectors and refines decision 65, so the choice gets a decision of its own.
-Spec first (16l), tests first, the affected vectors regenerated and named in
-the commit.
+The fix (decision 73, the owner's go 12 Dec 2026): 16l's steps move the
+readout on each feature's deviation from its teaching mean, the side's trace
+sums those deviations, and the ridge is a bound (α = 1/4). Series 09 had
+shown the reader spin when a sensor kind's levels barely varied in teaching:
+the whole-input step turned its first correction into a lasting bias (0.07 to
+-0.52 rad/s), and a ridge below almost any feature's spread let a
+near-constant feature take a large weight. On the pilot lives, the same seeds
+on both rules, every `all` and `levels` life spins on the old rule (31 to 73
+worse events a lap on the calm days) and none on the new.
 
 **Done: steps 1 to 5.**
 
@@ -103,6 +94,15 @@ the commit.
    spin; and the step 5 road robot run again on the new rule, every step 5 bar
    that passed still passing (a bar fixed before the run). The full series 09
    job (77-day lives, bars 1 to 8, the fleet of three) opens v2 below.
+   Done: the rule, its tests and vectors (decision 73), the lab arm
+   (serial-experiments 06 `n3-flat`: no cost on the road; the old rule did not
+   spin there). Read 12 Dec 2026: the pilot's bar fails on seeds 1 to 3, every
+   failing life one where health's day rule (decisions 41 and 70) muted a
+   healthy camera on a calm day, on both rules (2 lives in 12 on the old, 7 on
+   the new: a robot that drives well gives the day rule more still stretches).
+   What remains: why the camera is named (series 09, its window scores), the
+   health change that follows, by a decision of its own, then the pilot again
+   on the same bar; and the step 5 road run (the server).
 2. **light-habit moved onto the v1 pin.** Its calls already moved (`43acc80`,
    at `bc1af46`); what is left is its bundle rebuilt past decision 71 (the
    graph's blob version 2). A rebuilt bundle has another fingerprint, so the
@@ -228,21 +228,6 @@ calling n³ an engine asks of it). Ideas, not decisions; each enters through its
   (declared state and bounds, a safe value, refused whole, vectors), when an outside learner shows on a device that
   it keeps them (the board's "Health on outside models"). Until then outside models enter as frozen fronts or slow
   supervisors; whether n³ needs a split for them is the owner's.
-- *An acting reader and features that never varied in teaching* (series 09, 9 Dec 2026, building step 6). With the
-  camera and ground sensors the robot drives; adding a new kind of sensor as raw levels (light, range, wheel speeds),
-  each alone, makes it spin. Those levels barely moved while the demonstrator taught, and the reader's ridge (16l, a
-  fixed amount in codes' units) lets such a feature take a large weight; wheel speeds and the turn rate also teach the
-  reader to repeat its own turn (self-motion). The owner's call: fixed in the project first (code-like node types,
-  self-motion kept from the turn), the raw levels kept as a measured arm; whether 16l should scale its ridge per
-  feature, or weigh a feature by its spread in teaching, was left open. Later the same day: the project fix did not
-  hold (seeds 1-3, two calm days: `camera` about 2 worse events a lap, `fixed` on every sensor 8-33, `all` 39-54 with
-  110-160 rescues), and a wider spread floor in the node types changed nothing (n³ standardises features itself). The
-  spin comes from 16l's target step: it is normalised over the whole input, so when most features barely change
-  from one state to the next, a correction (step 0.5) moves the output by nearly as much everywhere and stays as a
-  bias (the turn jumps from 0.07 to -0.52 rad/s at the first correction and holds). A step of 0.03 softens it but
-  does not reach `camera`. The owner (9 Dec 2026): both, the ridge and the step, are for v1, addressed before series
-  09 runs. Candidates: a step on the features' deviation from their teaching means, or one local to the state (a
-  kernel); a ridge per feature, or features weighed by their spread in teaching.
 - *What a snapshot holds while calls pend* (the owner, 8 Dec 2026, from step 5's pilot). `taught` and a reference day
   pend until the next tick (16h), so a copy snapshotted between `taught` and that tick is a device still teaching; on
   the new unit its reference day is refused with nothing changed (16l) and it holds its last target for good. Series

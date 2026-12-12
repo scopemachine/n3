@@ -346,11 +346,12 @@ class Reader:
         a, n = self._acting, self._reader.receiver.n_features
 
         def ints(field, size):
-            return np.frombuffer(ffi.buffer(field, size * n), {4: np.int32, 8: np.int64}[size]).copy()
+            return np.frombuffer(ffi.buffer(field, size * n), {2: np.int16, 4: np.int32, 8: np.int64}[size]).copy()
         return SimpleNamespace(phase=a.phase, value=a.value, gate_open=bool(a.gate_open),
                                reference_set=bool(a.reference_set), reference_day=bool(a.reference_day),
                                reference_mean=ints(a.reference_mean, 4), reference_deviation=ints(a.reference_deviation, 4),
                                mean=ints(a.mean, 4), square=ints(a.square, 8), trace=ints(a.trace, 4),
+                               deviation=ints(a.deviation, 2),
                                weights_fit=ints(a.weights_fit, 4), bias_fit=a.bias_fit, rows=self._rows.count)
 
     def correct(self, right):

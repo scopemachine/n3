@@ -114,6 +114,37 @@ def features(codes):
     return SCALE * (np.asarray(codes) - 8)
 
 
+def centred_reader(step=256, shift=4, act=None):
+    """Two inputs of four units: feature 0 sits at 300 z (code 8, one z a code), the rest at 16 z a code (code 8 is 0)."""
+    tables = (SenderTable(4, 0, np.array([16, 256, 256, 256], np.uint16), np.array([4664, -2048, -2048, -2048], np.int16)),
+              SenderTable(5, 1, np.full(PER, 256, np.uint16), np.full(PER, -2048, np.int16)))
+    receiver = Receiver(tables, np.zeros((2 * PER, 1), np.int8), np.zeros(1, np.int32))
+    return Reader(reader_to_bundle(ReaderParts(receiver, ResolverPolicy(20, 1, 20, 20), Learning.acts(shift, step),
+                                               act or Act(-1000, 1000, 7, 0, 100))))
+
+
+def centred_features(codes):
+    codes = np.asarray(codes)
+    out = SCALE * (codes - 8)
+    out[0] = 300 + codes[0] - 8
+    return out
+
+
+def teach_centred(reader, codes_of, target_of, ticks, rng):
+    for t in range(ticks):
+        codes = codes_of(t, rng)
+        reader.step(heard(codes, t))
+        reader.target(target_of(centred_features(codes)))
+
+
+def rdiv_py(n, d):
+    return (n + d // 2) // d if n >= 0 else -((-n + d // 2) // d)
+
+
+def means_of(reader):
+    return np.array([rdiv_py(int(m), 256) for m in reader.acting.reference_mean], np.int64)
+
+
 def teach(reader, codes_of, target_of, ticks, rng):
     """A demonstration: every tick heard, then the target for it."""
     for t in range(ticks):
@@ -157,7 +188,7 @@ def test_taught_refits_the_demonstration_and_starts_acting():
     for t in range(400, 450):
         codes = random_codes(t, rng)
         errors.append(reader.step(heard(codes, t)).acting.value - linear(features(codes)))
-    assert np.abs(errors).max() <= 2
+    assert np.abs(errors).max() <= 64        # the ridge (16l) shrinks a lone feature by about a fifth; a constant errs by hundreds
 
 
 def test_taught_is_refused_without_rows_and_once_acting():
@@ -278,6 +309,155 @@ def test_a_reader_that_acts_refuses_a_press_a_reset_and_a_forget():
         _check(lib.n3_reader_forget(reader._reader, reader._state), "n3_reader_forget")
 
 
+# --- a reader that acts steps on the deviation from its teaching means (arithmetic.md, 16l, decision 73) ------------
+
+
+def balanced_codes(t, rng):
+    """Feature 0 constant at 300, feature 1 alternating -64 and 64 (mean 0), the rest 0."""
+    codes = np.full(2 * PER, 8)
+    codes[1] = 12 if t % 2 else 4
+    return codes
+
+
+def test_a_near_constant_feature_takes_nothing_of_a_target_step():
+    rng = np.random.default_rng(11)
+    reader = centred_reader()
+
+    def codes(t, rng):
+        out = np.full(2 * PER, 8)
+        out[1] = rng.integers(0, 16)
+        return out
+
+    teach_centred(reader, codes, lambda f: int(2 * f[1]), 300, rng)
+    reader.taught()
+    reader.step(heard([8, 15, 8, 8, 8, 8, 8, 8], 300))
+    before = reader.readout.weights[:, 0].astype(np.int64).copy()
+    y = int(reader.readout.bias[0] + reader.input.astype(np.int64) @ before)
+    reader.target(1000 if y < 0 else -1000)
+    delta = reader.readout.weights[:, 0].astype(np.int64) - before
+    assert abs(delta[0]) <= 1                          # at its teaching mean: no share of the step
+    assert abs(delta[1]) > 100                         # the feature that deviated takes the step
+
+
+def test_a_full_step_makes_the_moment_read_its_target_at_once_centered():
+    rng = np.random.default_rng(12)
+    reader = centred_reader()
+    teach_centred(reader, balanced_codes, lambda f: int(f[1]), 200, rng)
+    reader.taught()
+    reader.step(heard([8, 15, 8, 8, 8, 8, 8, 8], 300))
+    x = reader.input.astype(np.int64)
+    reader.target(400)
+    readout = reader.readout
+    y = int(readout.bias[0] + x @ readout.weights[:, 0].astype(np.int64))
+    assert abs(y - 400 * 256) <= 16 + int(np.abs(x).sum())
+
+
+def test_a_moment_at_the_teaching_means_moves_only_by_the_bias_share():
+    rng = np.random.default_rng(13)
+    reader = centred_reader()
+
+    def codes(t, rng):
+        out = rng.integers(0, 16, 2 * PER)
+        out[0] = 8
+        return out
+
+    teach_centred(reader, codes, lambda f: int(f[1]), 300, rng)
+    reader.taught()
+    mu = means_of(reader)
+    reader.step(heard([8, 15, 15, 15, 15, 15, 15, 15], 300))
+    x = reader.input.astype(np.int64)
+    before_w = reader.readout.weights[:, 0].astype(np.int64)
+    before_b = int(reader.readout.bias[0])
+    y = before_b + int(x @ before_w)
+    target = 1000 if y < 0 else -1000
+    error = target * 256 - y
+    total = int(((x - mu) ** 2).sum()) + 64 * 64
+    share = rdiv_py(256 * 64 * 64 * error, 256 * total)
+    reader.target(target)
+    after_w = reader.readout.weights[:, 0].astype(np.int64)
+    change_at_means = int(reader.readout.bias[0]) - before_b + int((after_w - before_w) @ mu)
+    assert abs(change_at_means - share) <= int(np.abs(mu).sum()) + 8
+    assert abs(change_at_means) * 4 < abs(error)       # not the whole error, as a step on x gave
+
+
+def test_a_side_at_the_means_moves_only_the_bias_and_away_moves_the_deviated_feature():
+    for codes, moves in (([8] * 8, False), ([8, 15, 8, 8, 8, 8, 8, 8], True)):
+        reader = centred_reader()
+        teach_centred(reader, balanced_codes, lambda f: int(f[1]), 200, np.random.default_rng(14))
+        reader.taught()
+        for t in range(10):
+            reader.step(heard(codes, 300 + t))
+        before_w = reader.readout.weights[:, 0].astype(np.int64).copy()
+        before_b = int(reader.readout.bias[0])
+        assert reader.side(1) == 1
+        delta = reader.readout.weights[:, 0].astype(np.int64) - before_w
+        assert delta[0] == 0                           # feature 0 never deviated from 300
+        if moves:
+            assert delta[1] != 0
+        else:
+            assert not delta.any()                     # every feature at its mean: the trace is 0
+            assert int(reader.readout.bias[0]) != before_b
+
+
+def test_a_group_with_no_kept_message_takes_no_step():
+    rng = np.random.default_rng(15)
+    reader = centred_reader()
+
+    def codes(t, rng):
+        out = np.full(2 * PER, 8)
+        out[1] = rng.integers(0, 16)
+        out[PER:] = 15                                 # the second group sits at 112 z throughout teaching
+        return out
+
+    teach_centred(reader, codes, lambda f: int(2 * f[1]), 200, rng)
+    reader.taught()
+    for t in range(50):                                # only the first group is heard; the second expires (2 x 20 ticks)
+        reader.step(heard([8, 15, 8, 8, 8, 8, 8, 8], 200 + t, senders=(SENDERS[0],)))
+    before = reader.readout.weights[:, 0].astype(np.int64).copy()
+    y = int(reader.readout.bias[0] + reader.input.astype(np.int64) @ before)
+    reader.target(1000 if y < 0 else -1000)
+    delta = reader.readout.weights[:, 0].astype(np.int64) - before
+    assert not delta[PER:].any()                       # silent group: deviation 0, though it reads 0 far from its mean 112
+    assert delta[1] != 0
+
+
+def test_the_ridge_bounds_what_a_barely_varying_feature_learns():
+    rng = np.random.default_rng(16)
+    reader = centred_reader()
+    targets = []
+
+    def codes(t, rng):
+        out = np.full(2 * PER, 8)
+        out[0] = 8 + (1 if rng.integers(0, 2) else -1)         # 300 +/- 1 z
+        out[1] = 12 if rng.integers(0, 2) else 4               # +/- 64 z, as often as feature 0 moves
+        return out
+
+    def target(f):
+        targets.append(int(100 * np.sign(f[0] - 300) + 100 * np.sign(f[1])))
+        return targets[-1]
+
+    teach_centred(reader, codes, target, 400, rng)
+    reader.taught()
+    w = reader.readout.weights[:, 0].astype(np.float64) / 256     # output units per z (the readout's are x256)
+    bound = float(np.var(np.array(targets, np.float64))) / (4 * 1024)
+    assert float(w @ w) <= bound * 1.25 + 0.05         # the bound of 16l, up to integer rounding
+    assert abs(w[0]) < abs(w[1])                       # equal correlation with the target, a hundredth of the spread
+
+
+def test_a_reference_days_end_restarts_the_trace():
+    reader = centred_reader()
+    teach_centred(reader, balanced_codes, lambda f: int(f[1]), 200, np.random.default_rng(17))
+    reader.taught()
+    for t in range(10):
+        reader.step(heard([8, 15, 8, 8, 8, 8, 8, 8], 300 + t))
+    assert reader.acting.trace[1] != 0
+    reader.reference(10)
+    for t in range(10):
+        reader.step(heard([8] * 8, 310 + t))
+    assert not reader.acting.reference_day
+    assert not reader.acting.trace.any()
+
+
 # --- an output that acts on the device loop (arithmetic.md, 16h and 16l) -------------------------------------------
 
 from pathlib import Path   # noqa: E402
@@ -336,7 +516,7 @@ def test_targets_teach_and_taught_starts_acting_through_the_loop():
     after = run(loop, clock, 60)
     assert after[0].taught == ("wheel",) and after[-1].acting["wheel"].phase == 1
     error = np.mean([abs(t.acting["wheel"].value - wish(clock[0] - 60 + k)) for k, t in enumerate(after)])
-    assert error < 100 and len(acted) == 180
+    assert error < 125 and len(acted) == 180     # the ridge (16l) shrinks the refit; a constant errs by about 153 here
 
 
 def test_a_side_moves_the_value_and_a_reference_day_begins():
@@ -437,7 +617,7 @@ def test_two_taught_outputs_each_follow_their_own_wish():
     assert all(t.acting["left"].phase == 1 and t.acting["right"].phase == 1 for t in after)
     for name, wish in (("left", wish_left), ("right", wish_right)):
         error = np.mean([abs(t.acting[name].value - wish(clock[0] - 60 + k)) for k, t in enumerate(after)])
-        assert error < 100
+        assert error < 125     # the ridge (16l) shrinks the refit; a constant errs by about 153 here
     assert len(acted["left"]) == len(acted["right"]) == 180
 
 

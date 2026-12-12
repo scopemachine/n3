@@ -138,8 +138,8 @@ and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
 - `rust/apps/microbit` runs every plug-in set from flash, bit for bit, and checks every struct's layout as the board's
   compiler gives it. `probe-rs` flashes it and returns its exit code.
 - Timings: a conv step takes 57.7 ms, a leaky-bank probe step 3.2 ms.
-- A device takes the block its bundle needs: 129,312 bytes for `device_v1` and 124,176 for `device_act_v1` on the host's
-  layout (`n3_device_report_t` is 1,824 bytes, apart).
+- A device takes the block its bundle needs: 98,432 bytes for `device_v1` and 90,424 for `device_act_v1` on the host's
+  layout (`n3_device_report_t` is 1,848 bytes, apart).
 - A natural reader's statistics (70,744 bytes at 64 features) do not fit, so readers there learn from corrections
   alone until per-part limits exist.
 

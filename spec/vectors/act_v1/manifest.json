@@ -7,7 +7,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-08",
+  "date": "2026-12-09",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -23,14 +23,14 @@
    "shape": [
     640
    ],
-   "sha256": "9f8554d8ef50b49e162776136f13cdc4f2c7df6108c56e372c514b6f3e2fce40"
+   "sha256": "c850eafad0b6fade2ad9462a9dd7c50edde3d587d0d7779a7e2dd2c2c9650b27"
   },
   "values": {
    "dtype": "<i4",
    "shape": [
     640
    ],
-   "sha256": "6402d5a511d6b8162148700467f47313b6890fedf0f65fab9a6c569a015d196d"
+   "sha256": "462d764eb916c5c3df4f12c743a45b64a3c82b275000b3788bcd8c78d95c18b5"
   },
   "heard": {
    "dtype": "u1",
@@ -63,7 +63,7 @@
     640,
     8
    ],
-   "sha256": "07213b3261d8be8226e77e5372c75a934450b85f245fc2e1fb36edd15206ee81"
+   "sha256": "ec70af280e5ae2f98a399c058085281d9b3a68fae35f5dc2bcd90e0191ce4c44"
   },
   "readout": {
    "dtype": "<i8",
@@ -71,7 +71,7 @@
     640,
     17
    ],
-   "sha256": "1b2aa75145507bc417f4838ff364f2c96f8098317b1c5746580cc895dcba18a7"
+   "sha256": "de2102f42fa714c33adb4ba418741abeb83ed417d1c86167840b3a1da8bd71c4"
   }
  }
 }

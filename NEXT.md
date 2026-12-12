@@ -48,7 +48,7 @@ Until the closed loop and self-motion hold, "adaptive and self-maintaining" is t
 
 Decisions 66 and 72: steps 1 to 5 stand as done and are collapsed below; the
 acting reader's generality fix comes first (the price of the control claim),
-proved on the series 09 Webots pilot lives; the full Webots job opens v2
+proved on the series 09 Webots pilot lives; the full Webots job goes to vNext
 instead of closing v1. The scope of v1 is one device driving one robot on n³'s
 runtime, proved on series 06's road, general across the sensor kinds a project
 states, and released against a stated stable boundary.
@@ -93,16 +93,23 @@ worse events a lap on the calm days) and none on the new.
    events a lap on each calm day and within 1 of `camera`'s second, with no
    spin; and the step 5 road robot run again on the new rule, every step 5 bar
    that passed still passing (a bar fixed before the run). The full series 09
-   job (77-day lives, bars 1 to 8, the fleet of three) opens v2 below.
+   job (77-day lives, bars 1 to 8, the fleet of three) goes to vNext below.
    Done: the rule, its tests and vectors (decision 73), the lab arm
    (serial-experiments 06 `n3-flat`: no cost on the road; the old rule did not
    spin there). Read 12 Dec 2026: the pilot's bar fails on seeds 1 to 3, every
    failing life one where health's day rule (decisions 41 and 70) muted a
    healthy camera on a calm day, on both rules (2 lives in 12 on the old, 7 on
    the new: a robot that drives well gives the day rule more still stretches).
-   What remains: why the camera is named (series 09, its window scores), the
-   health change that follows, by a decision of its own, then the pilot again
-   on the same bar; and the step 5 road run (the server).
+   Why the camera is named (series 09's README, 12 Dec 2026): health's window
+   scores its second half about its first half's means, so a straight and then
+   its corner score a healthy camera 0 twice running. The pilot again with
+   health reporting only (the owner's call; the mute is a project's option):
+   no spin, `all` within 1 of `camera` on every seed, and "at most 2 on each
+   calm day" failed at the edge on seeds 1 and 3 (2.3 and 3.0, where `camera`
+   alone gives 2.7). The owner (12 Dec 2026): accepted, recorded as a fail at
+   the edge, as step 5's bars 7 and 11c. What remains of item 1: the step 5
+   road run (the server, n³ pinned at the new rule). Health stays experimental
+   in 1.0 (item 3; vNext below, "Health by what a failure costs").
 2. **light-habit moved onto the v1 pin.** Its calls already moved (`43acc80`,
    at `bc1af46`); what is left is its bundle rebuilt past decision 71 (the
    graph's blob version 2). A rebuilt bundle has another fingerprint, so the
@@ -113,11 +120,12 @@ worse events a lap on the calm days) and none on the new.
    The policy that decision writes is the owner's call (9 Dec 2026, from "I
    can see that scaling fast, but each device call would need to be as
    stable as syscalls"):
-   - *Numbers*, iterative as Linux's: 1.0, then 1.1 for the next release
-     whatever it holds; the major only for a break of the stable boundary,
-     rare and announced. Milestones are named by what they hold ("the
-     body"), not "v2"; the "v2" of decisions 66 and 72 and of this file is
-     renamed with them at the release.
+   - *Numbers*, iterative as Linux's, not semver (the owner, 12 Dec 2026):
+     1.0, then 1.1 for the next release whatever it holds; the major only
+     for a break of the stable boundary, rare and announced. What follows
+     v1 is vNext (the owner, 12 Dec 2026): a set of candidates, below, from
+     which the owner chooses the focus and then the release it becomes; the
+     "v2" of decisions 66 and 72 is that set.
    - *The stable boundary*: the bundle, the protocol, the project file and
      the snapshot, each versioned by a whole number of its own (the graph
      blob and its operation sets already are); and the calls a firmware
@@ -138,6 +146,10 @@ worse events a lap on the calm days) and none on the new.
      which become stable; the acting calls (`_target`, `_side`, `_taught`,
      `_reference`) and frame inputs (`_frame`), days old and used only by
      the robot's series, are candidates to stay experimental.
+     Health stays experimental in 1.0 (the owner, 12 Dec 2026): its section
+     16g, its project keys (`health.*`) and the health parts of the device
+     report, so its response can be reshaped by what a failure costs in any
+     1.x.
    - *The project file, before it freezes* (`n3-config-simplify-todo.md`,
      the owner's go, 12 Dec 2026). Its item 1 is done (decision 74): n³
      stops reading `board.target`, `health.report`, `feedback.per_day` and
@@ -147,19 +159,17 @@ worse events a lap on the calm days) and none on the new.
      held, series 07's and series 09's projects) drop the four keys when
      their pins move; light-habit reads its reset weight from a table of
      its own (`[firmware.reset_day]`, 12 Dec 2026, uncommitted there), so its
-     pin can pass decision 74. The proposal's items 2 to 4 wait:
-     the derivations (3) on their decision 53 jobs; node and reader defaults
-     in code (2) and a deployment built from code (4) on the owner's call
-     whether they come before the release.
+     pin can pass decision 74. The proposal's items 2 to 4 come after the
+     release (the owner, 12 Dec 2026; vNext below).
 
 **Not in v1, and where each item went.**
 
 - The full Webots job (series 09's 77-day lives, bars 1 to 8, wear and restart
-  days, a fleet of three given the copy): v2's first job (below). v1 holds the
+  days, a fleet of three given the copy): vNext (below). v1 holds the
   Webots pilot lives under remaining item 1, which is where the series 09
   finding lives; the documents must say which evidence is pilot and which is
   the full job, so neither is overstated.
-- Messages between devices, bodies and the owner's body graph: v2.
+- Messages between devices, bodies and the owner's body graph: vNext.
 - Memory beyond statistics, rows and snapshots; sequences and sub-rhythms;
   readers per mode; a rhythm of the reader's own: research (series 08, board
   M4). Today's memory is natural's statistics, an acting reader's rows, the
@@ -169,7 +179,7 @@ worse events a lap on the calm days) and none on the new.
   box at 0.89 to 1.30 m and tells the robot's own push from the world's, but
   surprise opens too late to teach from; passing needed an oracle gate from
   3 m reading the front units, not the codes. Whether a reader may hear front
-  units while surprised, or a code may grow, is a v2 architecture question,
+  units while surprised, or a code may grow, is a vNext architecture question,
   not a v1 feature.
 - Readers beyond the linear readers: no v1 work. The one flexible shape with
   evidence is the gated second readout of `foresee`, and it waits on its
@@ -194,7 +204,10 @@ worse events a lap on the calm days) and none on the new.
   for the owner to settle flexibly and securely. The runtime half stands
   (decision 67); the gesture and the link stay the project's.
 
-## v2: a body (after v1)
+## vNext: what may follow v1
+
+The candidates after v1 (the owner, 12 Dec 2026): the owner chooses the focus
+among them, and that choice names the release. The largest is a body.
 
 Research first, in serial-experiments, before anything enters n³. Its first
 job is the full series 09 Webots job (series 09, `boring-machine-disturbed-sleep`):
@@ -211,8 +224,8 @@ leg is felt first by its direct neighbours, which balance it out (more force, a 
 body coordinates over the graph. With it: readers per mode and a rhythm the device keeps itself (series 08,
 `remember`), self-motion, relations and health across devices.
 
-**To consider for v2** (the owner, 7 Dec 2026, from two questions: what kernels teach about many platforms, and what
-calling n³ an engine asks of it). Ideas, not decisions; each enters through its own decision when v2 is planned.
+**Also to consider** (the owner, 7 Dec 2026, from two questions: what kernels teach about many platforms, and what
+calling n³ an engine asks of it). Ideas, not decisions; each enters through its own decision when vNext's focus is chosen.
 
 - *A port contract.* What a firmware wires today by hand (the clock, a snapshot's saving and loading, the radio,
   the log) as one written contract with generic fallbacks, each platform a port of it (ESP-IDF, the micro:bit, a
@@ -246,11 +259,41 @@ calling n³ an engine asks of it). Ideas, not decisions; each enters through its
   the new unit its reference day is refused with nothing changed (16l) and it holds its last target for good. Series
   06's harness now ticks once before copying; a firmware can fall into the same trap. Ways out: refuse a copy-scope
   snapshot while a `taught` pends, take pending calls into the snapshot, or report the refusal where a firmware sees it.
-- *Going straight to v2: taken, with the pilot kept in v1* (decision 72, 9 Dec
+- *Health by what a failure costs* (the owner, 12 Dec 2026, from series 09's pilot, where health's day mute switched
+  off a healthy camera and cost the robot its drive). Where it comes from: mutes have mostly not paid (decision 37:
+  muting at a severity cost on calm days; series 05: slower trust after relapses cost; decision 70: the mute opt-in
+  because only a robot's dead camera showed a gain), and the false mutes cost a lot (series 08's knee, series 09's
+  camera), because a mute is all or nothing and is undone only after two good nights. The owner's idea, whole: weigh
+  a doubtful sensor down instead of switching it off, act by how many of the crucial sensors are degraded, and grade
+  the response by how much a sensor's failure matters to the project, by analogy with soft, firm and hard real-time
+  (an analogy, not those terms): a failure tolerated and reported; attenuated (weights, actions); or critical, where
+  the sensor is muted or the system's goal becomes reaching a safe state that risks no one around it or the
+  operation. Holistic, since what is acceptable depends on the body: a lamp, a robot, later perhaps vehicles, drones
+  or boats (not planes; not a short-term concern). A shape discussed the same day, not decided: the stakes are the
+  project's to state (per input and output; n³ cannot know a lamp from a boat), how much an output relies on a
+  sensor is measured (its share of the output's value), and how sure health is of a sensor is measured, as a
+  confidence that moves both ways within the day; n³ gives weights that follow confidence (a ridge per node, the
+  mute its limit), caution on an output (its slew and safe value, 16l) and a mode the device reports (normal,
+  degraded, critical), while reaching a safe state is the project's behaviour (land, dock, stop), as the Simplex
+  pattern hands a learned controller over to a simple trusted one (from memory); n³'s fixed floor drove a stuck
+  camera far better than the lab's (06, step 5). What the stakes set: the evidence health needs before it acts, a
+  hair trigger for a critical sensor, patience for a tolerated one; one rule at one operating point is what fails
+  today. What it rests on first: a detector that tells a still road from a dead camera (series 09's diagnosis: the
+  window's halves are scored about the first half's means). A first job, cheap, on series 06's road: today's mute,
+  graded weights, graded with a declared critical tier handing over to a safe stop; measured on calm days' false
+  alarms, fault days, time in the safe state and mistakes while degraded. What the release needs from it: health's
+  project keys (`health.mute`, `commissioning_s`) and section 16g stay in the experimental tier until this lands
+  (item 3, two tiers), so the project file's stable part does not freeze an all-or-nothing mute.
+- *The project file, simpler* (`n3-config-simplify-todo.md`, items 2 to 4; the
+  owner, 12 Dec 2026: after the release): node and reader defaults in code, so
+  a project's `args` override rather than require; the derivations, one key at
+  a time, each on its decision 53 job (`outputs.step`, `rebase_s`, the heard
+  set); deployments built from code, with a bit-for-bit test against the file.
+- *Going straight to vNext: taken, with the pilot kept in v1* (decision 72, 9 Dec
   2026). v1 releases after the road robot on n³'s runtime
   (step 5, held 8 Dec 2026), the series 09 acting-reader fix proved on its
   Webots pilot lives, and light-habit's pin move; the full series 09 job is
-  v2's first job, its devices and messages added there. What it costs, stated
+  a vNext job, its devices and messages added there. What it costs, stated
   in v1's release: the physical-world evidence is pilot lives (6 days, calm
   bars), not the full 77-day job with its fault, wear, restart and fleet bars.
 
@@ -303,9 +346,9 @@ v1 on `v1-next` (decisions 66 to 72): steps 1 to 5 done (the acting reader,
 the copy, one block and one snapshot, the road robot on n³'s runtime); next,
 the acting reader generalised for near-constant features, proved on series
 09's Webots pilot lives, light-habit moved onto the release's pin, then the
-release with its stable boundary stated. Then v2, opened by the
-full series 09 Webots job as its first body,
-the walker and body graph as research first; memory, sequences and
+release with its stable boundary stated. Then vNext, its focus the owner's
+choice among the candidates (the full series 09 Webots job, the walker and
+body graph as research first, the project file made simpler); memory, sequences and
 learning-from-consequences stay in serial-experiments until an experiment pays
 for them. light-habit keeps recording real days. What is being done across the
 repositories, and what waits, is on the research board (`../board.md`); this file keeps n³'s versions and stages.

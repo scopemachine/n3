@@ -437,7 +437,7 @@ static int light_tick(const n3_node_t *n, n3_node_state_t *s, uint8_t value, n3_
 static void test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass(void)
 {
     static const n3_front_plugin_t *const set[] = {&brittle_bank};
-    const n3_plugins_t offered = {set, 1};
+    const n3_plugins_t offered = {N3_PLUGINS_SIZES, set, 1};
     uint8_t kept[4096];
     n3_report_t report, twin_report;
     int t, same = 1;

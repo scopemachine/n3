@@ -115,8 +115,12 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
     uint8_t i;
     int status;
 
-    if (front == NULL || plugins == NULL || bundle == NULL || (plugins->count != 0 && plugins->list == NULL)) {
+    if (front == NULL || !n3_plugins_sized(plugins) || bundle == NULL ||
+        (plugins->count != 0 && plugins->list == NULL)) {
         return N3_ERR_ARGUMENT;
+    }
+    if (n3_plugins_ask_more(plugins)) {
+        return N3_ERR_UNSUPPORTED;
     }
     memset(front, 0, sizeof *front);
     if ((status = n3_open_section(&c, bundle, len, N3_TAG_FRONT)) != N3_OK) {

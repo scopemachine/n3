@@ -57,7 +57,7 @@ int n3_device_run(n3_device_t *device, n3_after_tick_t after, void *context)
         uint32_t skipped;
         int status;
         n3_pacemaker_begin(&pacemaker);
-        status = n3_device_tick(device, &report);
+        status = n3_device_tick(device, &report, sizeof report);
         if (after != NULL) {
             after(context, &report, status);
         }

@@ -72,6 +72,10 @@ typedef struct {
 static unit_t unit;       /* the device under test */
 static n3_device_t *device; /* the one that opened last in `unit` */
 static n3_device_report_t tick;
+static n3_device_acting_report_t tick_acting;
+static n3_health_report_t tick_health;
+static n3_health_window_t tick_window;
+static int tick_window_closed;
 static size_t now_tick;
 static int32_t acted[OUTPUTS];
 
@@ -297,14 +301,14 @@ static void give_feedback(const set_t *s, size_t t)
 static void check_tick(const set_t *s, size_t t)
 {
     const uint16_t taken[TAKEN] = {tick.presses, tick.learnt, tick.resets, tick.forgets,
-                                   tick.targets, tick.sides,  tick.taught, tick.referenced};
+                                   tick_acting.targets, tick_acting.sides,  tick_acting.taught, tick_acting.referenced};
     uint8_t packed[NODE_REPORT];
     size_t k;
     CHECK(memcmp(tick.decisions, want_decisions + t * s->n_outputs, s->n_outputs) == 0);
     CHECK(memcmp(acted, want_acted + t * s->n_outputs, s->n_outputs * sizeof acted[0]) == 0);
     CHECK(memcmp(taken, want_taken + t * TAKEN, sizeof taken) == 0);
     for (k = 0; s->has_acting && k < s->n_outputs; k++) {
-        pack_acting(&tick.acting[k], packed);
+        pack_acting(&tick_acting.acting[k], packed);
         CHECK(memcmp(packed, want_acting + (t * s->n_outputs + k) * ACT_REPORT, ACT_REPORT) == 0);
     }
     for (k = 0; k < s->nodes; k++) {
@@ -329,9 +333,9 @@ static void check_window(size_t t, size_t *window)
     const uint32_t event = (uint32_t)row[0] | ((uint32_t)row[1] << 8) | ((uint32_t)row[2] << 16) |
                            ((uint32_t)row[3] << 24);
     CHECK(event == t);
-    CHECK(tick.window.n_inputs == INPUTS || tick.window.n_inputs == 2);
-    for (k = 0; k < tick.window.n_inputs && k < INPUTS; k++) {
-        CHECK(tick.window.inputs[k].flags == row[4u + k]);
+    CHECK(tick_window.n_inputs == INPUTS || tick_window.n_inputs == 2);
+    for (k = 0; k < tick_window.n_inputs && k < INPUTS; k++) {
+        CHECK(tick_window.inputs[k].flags == row[4u + k]);
     }
     (*window)++;
 }
@@ -366,12 +370,15 @@ static void replay(const char *root, const set_t *s)
             CHECK(n3_device_missed(device, given_skipped[t]) >= 0);
         }
         give_feedback(s, t);
-        CHECK(n3_device_tick(device, &tick) == N3_OK);
+        CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
+        CHECK(n3_device_acting(device, &tick_acting) == N3_OK);
+        CHECK(n3_device_health(device, &tick_health) == N3_OK);
+        tick_window_closed = n3_device_window(device, &tick_window);
         if (tick.night && night < s->nights) {
-            check_night(&tick.health, want_nights + night * s->nodes_total * FIELDS, s->nodes_total);
+            check_night(&tick_health, want_nights + night * s->nodes_total * FIELDS, s->nodes_total);
             night++;
         }
-        if (tick.window_closed) {
+        if (tick_window_closed) {
             CHECK(window < s->windows);
             if (window < s->windows) {
                 check_window(t, &window);
@@ -409,18 +416,18 @@ static void test_the_wiring_and_what_the_device_refuses(void)
     CHECK(n3_device_open(unit.block, sizeof unit.block, bundle, bundle_len, NULL, &none) == N3_ERR_ARGUMENT);
     CHECK(n3_device_open(unit.block, sizeof unit.block, bundle, bundle_len, &n3_standard_plugins, NULL) ==
           N3_ERR_ARGUMENT);
-    CHECK(n3_device_tick(&blank, &tick) == N3_ERR_STATE);
+    CHECK(n3_device_tick(&blank, &tick, sizeof tick) == N3_ERR_STATE);
     CHECK(n3_device_press(&blank, 0) == N3_ERR_STATE);
-    CHECK(n3_device_tick(NULL, &tick) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_tick(NULL, &tick, sizeof tick) == N3_ERR_ARGUMENT);
     memcpy(copy, bundle, bundle_len);
     copy[0] ^= 0xFF;
     CHECK(open_on(&unit, copy) == N3_ERR_BUNDLE && none == NULL);
-    CHECK(n3_device_tick(none, &tick) == N3_ERR_ARGUMENT); /* a refused open leaves nothing to run */
+    CHECK(n3_device_tick(none, &tick, sizeof tick) == N3_ERR_ARGUMENT); /* a refused open leaves nothing to run */
 
     CHECK(open_fresh() == N3_OK);
-    CHECK(n3_device_tick(device, &tick) == N3_ERR_STATE); /* no input wired yet */
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_ERR_STATE); /* no input wired yet */
     CHECK(n3_device_input(device, "light-window", read_given, (void *)0) == N3_OK);
-    CHECK(n3_device_tick(device, &tick) == N3_ERR_STATE); /* the lamp's is not */
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_ERR_STATE); /* the lamp's is not */
     CHECK(n3_device_input(device, "sound", read_given, NULL) == N3_ERR_MISSING);
     CHECK(n3_device_input(device, "light-window-and-more", read_given, NULL) == N3_ERR_MISSING);
     CHECK(n3_device_input(device, "light", read_given, NULL) == N3_ERR_MISSING);
@@ -431,8 +438,8 @@ static void test_the_wiring_and_what_the_device_refuses(void)
     CHECK(n3_device_press(device, -1) == N3_ERR_ARGUMENT && n3_device_press(device, FEEDBACK) == N3_ERR_ARGUMENT);
     CHECK(n3_device_input(device, "light-lamp", read_given, (void *)1) == N3_OK);
     now_tick = 0;
-    CHECK(n3_device_tick(device, NULL) == N3_ERR_ARGUMENT);
-    CHECK(n3_device_tick(device, &tick) == N3_OK); /* outputs need no action wired */
+    CHECK(n3_device_tick(device, NULL, sizeof tick) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK); /* outputs need no action wired */
     CHECK(n3_device_missed(device, 5) >= 0 && device->rhythm.ticks == 6);
     CHECK(n3_device_missed(NULL, 5) == N3_ERR_ARGUMENT);
 }
@@ -454,7 +461,8 @@ static void test_a_device_answers_what_a_binding_asks(void)
     CHECK(n3_device_input_index(NULL, input_names[0]) == N3_ERR_ARGUMENT);
     CHECK(n3_device_tick_us(device) == device->tick_us && device->tick_us > 0 && n3_device_tick_us(NULL) == 0);
     wire();
-    CHECK(n3_device_tick(device, &tick) == N3_OK && tick.acts == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
+    CHECK(n3_device_acting(device, &tick_acting) == N3_OK && tick_acting.acts == 0);
 }
 
 /* arithmetic.md, 16h (decisions 45 and 52): a reset pends with its day weight and is taken at the next tick, before
@@ -474,13 +482,13 @@ static void test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed(
     CHECK(handle == 0);
     CHECK(n3_device_reset(device, handle, 3) == N3_OK);
     now_tick = 0;
-    CHECK(n3_device_tick(device, &tick) == N3_OK && tick.resets == 1 && tick.presses == 0 && tick.learnt == 0);
-    CHECK(n3_device_tick(device, &tick) == N3_OK && tick.resets == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.resets == 1 && tick.presses == 0 && tick.learnt == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.resets == 0);
     CHECK(n3_device_press(device, handle) == N3_OK);
-    CHECK(n3_device_tick(device, &tick) == N3_OK && tick.presses == 1 && tick.learnt == 1); /* it folded a mistake */
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.presses == 1 && tick.learnt == 1); /* it folded a mistake */
     CHECK(n3_device_press(device, handle) == N3_OK);
     CHECK(n3_device_reset(device, handle, 3) == N3_OK);
-    CHECK(n3_device_tick(device, &tick) == N3_OK && tick.resets == 1 && tick.presses == 1);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.resets == 1 && tick.presses == 1);
 }
 
 static int same_muted(const n3_device_t *a, const n3_device_t *b, uint8_t k)
@@ -532,7 +540,7 @@ static void teach(int handle, size_t count)
     for (k = 0; k < count; k++) {
         CHECK(n3_device_press(device, handle) == N3_OK);
         now_tick = k;
-        CHECK(n3_device_tick(device, &tick) == N3_OK);
+        CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
     }
 }
 
@@ -564,13 +572,13 @@ static void test_a_device_opens_empty_and_a_forget_goes_back_to_the_bundles_read
     CHECK(!same_readout(device, fresh, k)); /* the presses taught it something */
     CHECK(n3_device_forget(device, handle) == N3_OK);
     CHECK(n3_device_reset(device, handle, 3) == N3_OK);
-    CHECK(n3_device_tick(device, &tick) == N3_OK && tick.forgets == 1 && tick.resets == 1 && tick.presses == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.forgets == 1 && tick.resets == 1 && tick.presses == 0);
     CHECK(same_readout(device, fresh, k));
     if (device->reader_kept[k] != 255) {
         CHECK(device->natural[device->reader_kept[k]].count[0] == 0 &&
               device->natural[device->reader_kept[k]].count[1] == 0);
     }
-    CHECK(n3_device_tick(device, &tick) == N3_OK && tick.forgets == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.forgets == 0);
 }
 
 /* --- a snapshot (arithmetic.md, 16i and 16k; decisions 67 and 69) ------------------------------------------------- */
@@ -599,7 +607,7 @@ static void live_on(unit_t *u, size_t ticks)
                 CHECK(n3_device_press(device, (int)k) == N3_OK);
             }
         }
-        CHECK(n3_device_tick(device, &tick) == N3_OK);
+        CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
     }
 }
 
@@ -871,13 +879,15 @@ static void test_the_days_come_back_after_a_restart(void)
     /* Both now live the same ticks: the next night falls on the same tick, with the baseline the commissioning set. */
     for (now_tick = 0, ticks = 0; now_tick < DAY; now_tick++) {
         n3_device_report_t other;
-        CHECK(n3_device_tick(device, &tick) == N3_OK && n3_device_tick(restored, &other) == N3_OK);
+        CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && n3_device_tick(restored, &other, sizeof other) == N3_OK);
         CHECK(tick.night == other.night);
         if (other.night) {
             ticks = now_tick;
+            n3_health_report_t other_health;
+            CHECK(n3_device_health(restored, &other_health) == N3_OK && n3_device_health(device, &tick_health) == N3_OK);
             for (k = 0; k < NODES; k++) {
-                CHECK(other.health.nodes[k].baseline == tick.health.nodes[k].baseline);
-                CHECK(other.health.nodes[k].baseline != N3_HEALTH_NONE);
+                CHECK(other_health.nodes[k].baseline == tick_health.nodes[k].baseline);
+                CHECK(other_health.nodes[k].baseline != N3_HEALTH_NONE);
             }
         }
     }
@@ -944,8 +954,8 @@ static void test_days_that_cannot_be_the_devices_are_refused(void)
     CHECK(n3_device_load(restored, bad, len) == N3_OK && restored->rhythm.day == day);
     wire_inputs(restored);
     now_tick = 0;
-    CHECK(n3_device_tick(restored, &tick) == N3_OK && tick.night == 1 && restored->rhythm.nights == NIGHTS + 1);
-    CHECK(n3_device_tick(restored, &tick) == N3_OK && tick.night == 1 && restored->rhythm.day == 7);
+    CHECK(n3_device_tick(restored, &tick, sizeof tick) == N3_OK && tick.night == 1 && restored->rhythm.nights == NIGHTS + 1);
+    CHECK(n3_device_tick(restored, &tick, sizeof tick) == N3_OK && tick.night == 1 && restored->rhythm.day == 7);
 }
 
 /* --- device_label_v1: sources that name their class (decision 63) ------------------------------------------------- */
@@ -1060,7 +1070,7 @@ static void test_a_device_lives_in_the_block_its_bundle_needs(void)
     }
     wire_inputs(opened);
     now_tick = 0;
-    CHECK(n3_device_tick(opened, &tick) == N3_OK);
+    CHECK(n3_device_tick(opened, &tick, sizeof tick) == N3_OK);
 
     memset(block.block, FILL, sizeof block.block);
     CHECK(n3_device_open(block.block, sizeof block.block, bundle, bundle_len, &n3_standard_plugins, &opened) == N3_OK);
@@ -1185,7 +1195,53 @@ static void test_a_frame_is_asked_by_index_and_wired_by_kind(const char *root)
     CHECK(n3_device_input(frame_device, "camera", read_given, NULL) == N3_ERR_ARGUMENT);
     CHECK(n3_device_frame(frame_device, "sound", fill_given, NULL) == N3_ERR_MISSING);
     CHECK(n3_device_frame(frame_device, "camera", NULL, NULL) == N3_ERR_ARGUMENT);
-    CHECK(n3_device_tick(frame_device, &tick) == N3_ERR_STATE);
+    CHECK(n3_device_tick(frame_device, &tick, sizeof tick) == N3_ERR_STATE);
+}
+
+/* A short report size is refused with nothing changed and no tick taken (16h, decision 75); a larger one gets
+ * every known field and zeros beyond. The experimental reads give the last tick's acting, health and window. */
+static void test_a_short_report_is_refused_and_the_experimental_parts_are_read_after_the_tick(void)
+{
+    static uint8_t wide[sizeof tick + 16];
+    n3_device_acting_report_t acting;
+    n3_health_report_t health;
+    n3_health_window_t window;
+    n3_plugins_t small_plugins = {N3_PLUGINS_SIZES, NULL, 0};
+    size_t need = 77;
+    int handle;
+    CHECK(open_fresh() == N3_OK);
+    wire();
+    now_tick = 0;
+    handle = n3_device_feedback(device, feedback_names[0]);
+    CHECK(handle == 0 && n3_device_press(device, handle) == N3_OK);
+    small_plugins.plugins_bytes = (uint16_t)(sizeof small_plugins - 2);
+    CHECK(n3_device_needs(bundle, bundle_len, &small_plugins, &need) == N3_ERR_ARGUMENT && need == 77);
+    CHECK(n3_device_open(unit.block, sizeof unit.block, bundle, bundle_len, &small_plugins, &unit.device) ==
+          N3_ERR_ARGUMENT);
+    {   /* a newer firmware's longer list: read when what this runtime does not know is zero, refused otherwise */
+        struct { n3_plugins_t known; uint8_t newer[8]; } longer;
+        memset(&longer, 0, sizeof longer);
+        longer.known = n3_standard_plugins;
+        longer.known.plugins_bytes = (uint16_t)sizeof longer;
+        CHECK(n3_device_needs(bundle, bundle_len, &longer.known, &need) == N3_OK && need != 77);
+        need = 77;
+        longer.newer[7] = 1;
+        CHECK(n3_device_needs(bundle, bundle_len, &longer.known, &need) == N3_ERR_UNSUPPORTED && need == 77);
+    }
+    CHECK(n3_device_tick(device, &tick, sizeof tick - 1) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_tick(device, &tick, 0) == N3_ERR_ARGUMENT);
+    CHECK(device->rhythm.ticks == 0); /* no tick was taken, and the press still pends */
+    memset(wide, 0xFF, sizeof wide);
+    CHECK(n3_device_tick(device, (n3_device_report_t *)wide, sizeof wide) == N3_OK);
+    CHECK(((n3_device_report_t *)wide)->presses == 1 && device->rhythm.ticks == 1);
+    CHECK(wide[sizeof tick] == 0 && wide[sizeof wide - 1] == 0); /* zeros beyond the known fields */
+    CHECK(n3_device_acting(device, &acting) == N3_OK && acting.acts == 0 && acting.targets == 0);
+    CHECK(n3_device_health(device, &health) == N3_OK && health.n_nodes == 0);
+    CHECK(n3_device_window(device, &window) == 0 && window.n_inputs == 0);
+    CHECK(n3_device_acting(device, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_health(NULL, &health) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_window(device, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.presses == 0);
 }
 
 int main(int argc, char **argv)
@@ -1210,6 +1266,7 @@ int main(int argc, char **argv)
     test_a_day_bundle_needs_more_than_night_by_each_nodes_two_halves(root);
     test_a_mute_is_refused_above_two_and_without_health();
     test_a_device_lives_in_the_block_its_bundle_needs();
+    test_a_short_report_is_refused_and_the_experimental_parts_are_read_after_the_tick();
 #ifdef N3_DEVICE_GUARDS
     test_a_damaged_guard_stops_the_next_call();
 #endif

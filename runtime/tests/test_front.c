@@ -124,7 +124,7 @@ static void test_conv_opens_node_v1_and_declares_its_ports(void)
 static void test_a_plugin_the_runtime_does_not_offer_is_unsupported(void)
 {
     static const n3_front_plugin_t *const others[] = {&graph2};
-    const n3_plugins_t none = {NULL, 0}, wrong = {others, 1};
+    const n3_plugins_t none = {N3_PLUGINS_SIZES, NULL, 0}, wrong = {N3_PLUGINS_SIZES, others, 1};
     n3_front_t front;
 
     CHECK(n3_front_open(&front, &none, bundle, bundle_len) == N3_ERR_UNSUPPORTED);
@@ -148,7 +148,8 @@ static void test_a_plugin_compiled_at_other_sizes_is_not_offered(void)
 {
     static const n3_front_plugin_t *const same_set[] = {&same_sizes}, *const wider_set[] = {&wider},
                                           *const older_set[] = {&older};
-    const n3_plugins_t same = {same_set, 1}, wide = {wider_set, 1}, old = {older_set, 1};
+    const n3_plugins_t same = {N3_PLUGINS_SIZES, same_set, 1}, wide = {N3_PLUGINS_SIZES, wider_set, 1},
+              old = {N3_PLUGINS_SIZES, older_set, 1};
     n3_front_t front;
 
     CHECK(n3_front_open(&front, &same, bundle, bundle_len) == N3_OK);
@@ -252,7 +253,7 @@ static void test_a_step_fills_every_port_within_its_range(void)
 static void test_a_unit_outside_its_range_fails_the_step_not_the_runtime(void)
 {
     static const n3_front_plugin_t *const lying[] = {&liar}, *const broken[] = {&failing};
-    const n3_plugins_t with_liar = {lying, 1}, with_failing = {broken, 1};
+    const n3_plugins_t with_liar = {N3_PLUGINS_SIZES, lying, 1}, with_failing = {N3_PLUGINS_SIZES, broken, 1};
     n3_front_t front;
 
     CHECK(n3_front_open(&front, &with_liar, bundle, bundle_len) == N3_OK);
@@ -309,7 +310,7 @@ static uint8_t card_flags(void)
 static void test_a_node_sends_the_port_ids_its_front_declares(void)
 {
     static const n3_front_plugin_t *const set[] = {&renumbered};
-    const n3_plugins_t offered = {set, 1};
+    const n3_plugins_t offered = {N3_PLUGINS_SIZES, set, 1};
     uint8_t out[N3_RADIO_FRAME_BYTES];
     n3_report_t report;
     size_t written = 0;
@@ -331,7 +332,7 @@ static void test_a_node_sends_the_port_ids_its_front_declares(void)
 static void test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_front(void)
 {
     static const n3_front_plugin_t *const set[] = {&flaky};
-    const n3_plugins_t offered = {set, 1};
+    const n3_plugins_t offered = {N3_PLUGINS_SIZES, set, 1};
     uint32_t ticks;
 
     breaking = 0;
@@ -373,7 +374,7 @@ static void test_a_front_that_keeps_a_state_steps_from_one_buffer_into_another(v
 static void test_a_state_the_header_and_the_runtime_disagree_on_is_refused(void)
 {
     static const n3_front_plugin_t *const set[] = {&unstarted};
-    const n3_plugins_t without_start = {set, 1};
+    const n3_plugins_t without_start = {N3_PLUGINS_SIZES, set, 1};
     n3_front_t front;
 
     CHECK(open_changed_in(state_bundle, state_bundle_len, FRONT_AT + 76, 20, 1) == N3_ERR_BUNDLE); /* it declares 24 */

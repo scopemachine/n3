@@ -68,6 +68,10 @@ changing nÂ³'s source. This is decision 30's split: a front is a plug-in, and nÂ
 ## Rules for the spec and the code
 
 - **Tests before code.** Every new rule, error case and parser gets its test first.
+- **Two tiers for what a firmware calls.** Every device call and port function in `n3.h` ends its line with
+  `/* @stable */` or `/* @experimental */` (`spec/arithmetic.md`, the Maturity paragraph before 16b), and the Rust
+  and Python faces mark their experimental methods `@experimental`. A new device call starts experimental and
+  becomes stable once a project depends on it; a stable one never changes its meaning (decision 75).
 - **Spec before implementation.** A rule that a device computes goes into `spec/` before anyone implements it, in
   integers only.
 - **Bit for bit.** The Python reference and the C runtime give the same result for every input, checked against the

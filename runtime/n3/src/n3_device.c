@@ -772,8 +772,11 @@ int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugi
     plan_t plan;
     layout_t layout;
     int status;
-    if (bundle == NULL || plugins == NULL || bytes == NULL) {
+    if (bundle == NULL || !n3_plugins_sized(plugins) || bytes == NULL) {
         return N3_ERR_ARGUMENT;
+    }
+    if (n3_plugins_ask_more(plugins)) {
+        return N3_ERR_UNSUPPORTED;
     }
     status = survey(&plan, bundle, len, plugins);
     if (status == N3_OK) {
@@ -791,8 +794,11 @@ int n3_device_open(void *block, size_t block_bytes, const uint8_t *bundle, size_
     plan_t plan;
     layout_t layout;
     int status;
-    if (block == NULL || bundle == NULL || plugins == NULL || device == NULL || !n3_aligned8(block)) {
+    if (block == NULL || bundle == NULL || !n3_plugins_sized(plugins) || device == NULL || !n3_aligned8(block)) {
         return N3_ERR_ARGUMENT;
+    }
+    if (n3_plugins_ask_more(plugins)) {
+        return N3_ERR_UNSUPPORTED;
     }
     status = survey(&plan, bundle, len, plugins);
     if (status == N3_OK) {
@@ -1028,7 +1034,7 @@ static int press(n3_device_t *d, uint8_t k, uint8_t named)
 }
 
 /* 16h step 1: a target source's last target (kept as a row: its bit in `targets`), a side source's last side. */
-static void take_acting_feedback(n3_device_t *d, uint8_t f, n3_device_report_t *report)
+static void take_acting_feedback(n3_device_t *d, uint8_t f, n3_device_acting_report_t *report)
 {
     const uint8_t k = d->output_reader[d->feedback_output[f]], a = d->reader_acting[k];
     if (a == NOT_KEPT) {
@@ -1051,7 +1057,7 @@ static void take_acting_feedback(n3_device_t *d, uint8_t f, n3_device_report_t *
 }
 
 /* 16h step 1, then: per output that acts, a pending taught, then a pending reference day. */
-static void take_acting_calls(n3_device_t *d, n3_device_report_t *report)
+static void take_acting_calls(n3_device_t *d, n3_device_acting_report_t *report)
 {
     uint8_t o;
     for (o = 0; o < d->n_outputs; o++) {
@@ -1126,26 +1132,26 @@ static void take_presses(n3_device_t *d, n3_device_report_t *report)
             }
             report->presses = (uint16_t)(report->presses | (1u << f));
         }
-        take_acting_feedback(d, f, report);
+        take_acting_feedback(d, f, &d->last_acting);
     }
-    take_acting_calls(d, report);
+    take_acting_calls(d, &d->last_acting);
 }
 
 /* Health's night, its mutes and unmutes in every reader that hears those senders, then the natural refits (16g). */
 static void run_night(n3_device_t *d, n3_device_report_t *report)
 {
     uint8_t k, line;
-    const int has_health = d->commissioning > 0 && n3_health_night(&d->health, d->health_work, &report->health) == N3_OK;
+    const int has_health = d->commissioning > 0 && n3_health_night(&d->health, d->health_work, &d->last_health) == N3_OK;
     for (k = 0; k < d->n_readers; k++) {
         remember_muted(d, k);
-        for (line = 0; has_health && line < report->health.n_nodes; line++) {
-            if (report->health.nodes[line].flags & N3_HEALTH_MUTED_TONIGHT) {
-                (void)n3_reader_mute(&d->readers[k], &d->reader_states[k], report->health.nodes[line].sender);
+        for (line = 0; has_health && line < d->last_health.n_nodes; line++) {
+            if (d->last_health.nodes[line].flags & N3_HEALTH_MUTED_TONIGHT) {
+                (void)n3_reader_mute(&d->readers[k], &d->reader_states[k], d->last_health.nodes[line].sender);
             }
         }
-        for (line = 0; has_health && line < report->health.n_nodes; line++) {
-            if (report->health.nodes[line].flags & N3_HEALTH_UNMUTED_TONIGHT) {
-                (void)n3_reader_unmute(&d->readers[k], &d->reader_states[k], report->health.nodes[line].sender);
+        for (line = 0; has_health && line < d->last_health.n_nodes; line++) {
+            if (d->last_health.nodes[line].flags & N3_HEALTH_UNMUTED_TONIGHT) {
+                (void)n3_reader_unmute(&d->readers[k], &d->reader_states[k], d->last_health.nodes[line].sender);
             }
         }
         take_up(d, k, d->muted_before[k]);
@@ -1159,15 +1165,15 @@ static void run_night(n3_device_t *d, n3_device_report_t *report)
 
 /* The window after health observes, on a device that mutes day: when it closes every reader takes the mute up at
  * once (arithmetic.md, 16g). */
-static void run_window(n3_device_t *d, n3_device_report_t *report)
+static void run_window(n3_device_t *d)
 {
     int closed;
     if (d->commissioning == 0 || d->mute != N3_HEALTH_MUTE_DAY) {
         return;
     }
-    closed = n3_health_window(&d->health, d->health_work, &report->window);
+    closed = n3_health_window(&d->health, d->health_work, &d->last_window);
     if (closed == 1) {
-        report->window_closed = 1;
+        d->window_closed = 1;
         take_up_mutes(d);
     }
 }
@@ -1225,7 +1231,7 @@ static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t
     }
     if (d->commissioning > 0) {
         (void)n3_health_observe(&d->health, codes, at);
-        run_window(d, report);
+        run_window(d);
     }
     for (k = 0; k < d->n_readers; k++) {
         const uint8_t slot = (uint8_t)(d->n_nodes + k);
@@ -1264,14 +1270,14 @@ static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t
     }
 }
 
-static int do_tick(n3_device_t *device, n3_device_report_t *report)
+static int do_tick(n3_device_t *device, n3_device_report_t *report, size_t report_size)
 {
     int32_t readings[N3_DEVICE_MAX_NAMES];
     n3_now_t at;
     int status = usable(device);
     uint8_t k;
 
-    if (status != N3_OK || report == NULL) {
+    if (status != N3_OK || report == NULL || report_size < sizeof *report) {
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }
     for (k = 0; k < device->n_inputs; k++) {
@@ -1279,7 +1285,11 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report)
             return N3_ERR_STATE;
         }
     }
-    memset(report, 0, sizeof *report);
+    memset(report, 0, report_size);
+    memset(&device->last_acting, 0, sizeof device->last_acting);
+    memset(&device->last_health, 0, sizeof device->last_health);
+    memset(&device->last_window, 0, sizeof device->last_window);
+    device->window_closed = 0;
     report->n_nodes = device->n_nodes;
     report->n_readers = device->n_readers;
     for (k = 0; k < device->n_nodes; k++) {
@@ -1290,7 +1300,7 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report)
     }
     for (k = 0; k < device->n_outputs; k++) {
         if (device->reader_acting[device->output_reader[k]] != NOT_KEPT) {
-            report->acts = (uint16_t)(report->acts | (1u << k));
+            device->last_acting.acts = (uint16_t)(device->last_acting.acts | (1u << k));
         }
     }
     take_presses(device, report);
@@ -1316,12 +1326,12 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report)
         if (device->reader_acting[r] != NOT_KEPT) {
             if (report->reader_status[r] == N3_OK) {
                 (void)n3_acting_tick(&device->readers[r], &device->reader_states[r],
-                                     &device->acting[device->reader_acting[r]], &report->acting[k]);
+                                     &device->acting[device->reader_acting[r]], &device->last_acting.acting[k]);
             } else {
-                report->acting[k].value = device->acting[device->reader_acting[r]].value;
+                device->last_acting.acting[k].value = device->acting[device->reader_acting[r]].value;
             }
             if (device->act[k] != NULL) {
-                device->act[k](device->act_context[k], report->acting[k].value);
+                device->act[k](device->act_context[k], device->last_acting.acting[k].value);
             }
             continue;
         }
@@ -1825,9 +1835,54 @@ int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len)
     return guarded(device, do_load(device, in, len));
 }
 
-int n3_device_tick(n3_device_t *device, n3_device_report_t *report)
+int n3_device_tick(n3_device_t *device, n3_device_report_t *report, size_t report_size)
 {
-    return guarded(device, do_tick(device, report));
+    return guarded(device, do_tick(device, report, report_size));
+}
+
+static int do_health(const n3_device_t *device, n3_health_report_t *health)
+{
+    const int status = usable(device);
+    if (status != N3_OK || health == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    *health = device->last_health;
+    return N3_OK;
+}
+
+static int do_window(const n3_device_t *device, n3_health_window_t *window)
+{
+    const int status = usable(device);
+    if (status != N3_OK || window == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    *window = device->last_window;
+    return device->window_closed;
+}
+
+static int do_acting(const n3_device_t *device, n3_device_acting_report_t *acting)
+{
+    const int status = usable(device);
+    if (status != N3_OK || acting == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    *acting = device->last_acting;
+    return N3_OK;
+}
+
+int n3_device_health(const n3_device_t *device, n3_health_report_t *health)
+{
+    return guarded(device, do_health(device, health));
+}
+
+int n3_device_window(const n3_device_t *device, n3_health_window_t *window)
+{
+    return guarded(device, do_window(device, window));
+}
+
+int n3_device_acting(const n3_device_t *device, n3_device_acting_report_t *acting)
+{
+    return guarded(device, do_acting(device, acting));
 }
 
 int n3_device_missed(n3_device_t *device, uint32_t n)

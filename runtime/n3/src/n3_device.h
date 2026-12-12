@@ -58,6 +58,10 @@ struct n3_device {
     volatile uint8_t taught[N3_DEVICE_MAX_NAMES];     /* per output: a pending taught */
     volatile uint8_t referenced[N3_DEVICE_MAX_NAMES]; /* per output: a pending reference day */
     uint8_t fingerprint[N3_DEVICE_FINGERPRINT];       /* the bundle's, for what is saved (16i) */
+    n3_device_acting_report_t last_acting;             /* the last tick's acting parts (16h, experimental) */
+    n3_health_report_t last_health;                    /* the last tick's night report, if a night ran (16g) */
+    n3_health_window_t last_window;                    /* the window that closed at the last tick, if one did */
+    uint8_t window_closed;                             /* 1 when a window closed at the last tick */
     n3_rhythm_t rhythm;
     n3_health_t health;
     n3_health_work_t *health_work;

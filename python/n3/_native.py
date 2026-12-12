@@ -102,7 +102,7 @@ def offer(library, *symbols):
             _outside["list"].append(plugin)
             taken.add(key)
     pointers = ffi.new("const n3_front_plugin_t *[]", _outside["list"])
-    _outside["set"] = ffi.new("n3_plugins_t *", {"list": pointers, "count": len(_outside["list"])})
+    _outside["set"] = ffi.new("n3_plugins_t *", {"plugins_bytes": ffi.sizeof("n3_plugins_t"), "list": pointers, "count": len(_outside["list"])})
     _outside["pointers"] = pointers
 
 

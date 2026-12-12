@@ -534,7 +534,7 @@ static void test_damaged_device_bundles_are_refused_or_run_safely(const fuzzed_d
         (void)n3_device_input(device, d->inputs[1], read_constant, NULL);
         for (t = 0; t < 3; t++) {
             give_any_feedback(d);
-            status = n3_device_tick(device, &device_report);
+            status = n3_device_tick(device, &device_report, sizeof device_report);
             CHECK(status == N3_OK || is_error(status));
         }
     }
@@ -555,7 +555,7 @@ static void open_taught(const fuzzed_device_t *d)
         if (t == 6) {
             (void)n3_device_taught(device, d->outputs[0]);
         }
-        CHECK(n3_device_tick(device, &device_report) == N3_OK);
+        CHECK(n3_device_tick(device, &device_report, sizeof device_report) == N3_OK);
     }
     CHECK(d != &acting_device || device->acting[0].phase == 1); /* its saved block and rows are an acting reader's */
 }
@@ -604,7 +604,7 @@ static void test_damaged_snapshots_are_refused_or_taken_safely(const fuzzed_devi
         taken[of]++;
         for (t = 0; t < 3; t++) {
             give_any_feedback(d);
-            status = n3_device_tick(device, &device_report);
+            status = n3_device_tick(device, &device_report, sizeof device_report);
             CHECK(status == N3_OK || is_error(status));
         }
     }
@@ -664,7 +664,7 @@ static void test_statistics_within_their_bounds_refit_safely(void)
         for (t = 0; t < 3; t++) {
             int status;
             (void)n3_device_press(device, t & 1);
-            status = n3_device_tick(device, &device_report);
+            status = n3_device_tick(device, &device_report, sizeof device_report);
             CHECK(status == N3_OK || is_error(status));
         }
     }

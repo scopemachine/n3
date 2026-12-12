@@ -933,8 +933,10 @@ back whole on any unit of the bundle, then a reference day on a new unit; `n3 sn
 on the host.
 Names are resolved once, when the firmware wires them; a tick takes the presses since the last one, runs the night
 when the day is over, reads each input once, samples it for each node, runs the parts in their order and calls each
-output on a change. `n3_device_tick(&board, &report)` runs one tick for a firmware that keeps its own loop, and the
-report says what the tick did (decisions, cards, frames, the night's health), for a log or a radio. Python offers the
+output on a change. `n3_device_tick(&board, &report, sizeof report)` runs one tick for a firmware that keeps its own
+loop, and the report says what the tick did (decisions, cards, frames), for a log or a radio; the last night's health
+report, a closed window and what an output that acts did are experimental and read after the tick, through
+`n3_device_health`, `n3_device_window` and `n3_device_acting` (arithmetic.md, 16h; decision 75). Python offers the
 same through the binding (`n3.runtime.DeviceLoop`), and so will any
 other language's binding.
 

@@ -123,27 +123,27 @@ impl Tick {
         self.learnt >> source.0 & 1 != 0
     }
 
-    /// The source's target was taken before the tick (kept as a row when that tick was usable).
+    /// The source's target was taken before the tick (kept as a row when that tick was usable). `@experimental` (16l).
     pub fn target_taken(&self, source: Feedback) -> bool {
         self.targets >> source.0 & 1 != 0
     }
 
-    /// The source's side was taken before the tick.
+    /// The source's side was taken before the tick. `@experimental` (16l).
     pub fn side_taken(&self, source: Feedback) -> bool {
         self.sides >> source.0 & 1 != 0
     }
 
-    /// The output's teaching ended before the tick.
+    /// The output's teaching ended before the tick. `@experimental` (16l).
     pub fn taught(&self, output: Output) -> bool {
         self.taught >> output.0 & 1 != 0
     }
 
-    /// The output's reference day began before the tick.
+    /// The output's reference day began before the tick. `@experimental` (16l).
     pub fn referenced(&self, output: Output) -> bool {
         self.referenced >> output.0 & 1 != 0
     }
 
-    /// What the output did at the tick, None for an output that decides.
+    /// What the output did at the tick, None for an output that decides. `@experimental` (16l).
     pub fn acting(&self, output: Output) -> Option<Acting> {
         (self.acts >> output.0 & 1 != 0).then_some(self.acting[output.0])
     }
@@ -153,12 +153,12 @@ impl Tick {
         self.night
     }
 
-    /// A window closed after health observed this tick.
+    /// A window closed after health observed this tick. `@experimental` (16g).
     pub fn window_closed(&self) -> bool {
         self.window_closed
     }
 
-    /// The closed window's per-input lines, if it closed this tick.
+    /// The closed window's per-input lines, if it closed this tick. `@experimental` (16g).
     pub fn window(&self) -> Option<&[WindowLine]> {
         self.window_closed.then_some(&self.window[..self.window_n_inputs as usize])
     }
@@ -229,7 +229,7 @@ impl<'a, 'r> Device<'a, 'r> {
         Ok(Input(k))
     }
 
-    /// Wires a frame input `name` to `fill`, which fills the frame's bytes (`&mut [u8]` of the input's shape) at each
+    /// Wires a frame input (`@experimental`) `name` to `fill`, which fills the frame's bytes (`&mut [u8]` of the input's shape) at each
     /// tick. The closure must outlive the device. `Error::Missing` for a name the device does not have,
     /// `Error::Argument` for a reading input (wire it with `input`).
     pub fn frame<F: FnMut(&mut [u8])>(&mut self, name: &str, fill: &mut F) -> Result<Input> {
@@ -250,7 +250,7 @@ impl<'a, 'r> Device<'a, 'r> {
     }
 
     /// An input's kind and shape (bundle.md, 17): 0 a reading of shape [1, 1, 1], 1 a frame of its shape. A firmware
-    /// or binding asks rather than reading the device.
+    /// or binding asks rather than reading the device. `@experimental`, with frame inputs.
     pub fn input_shape(&self, input: Input) -> Result<(u8, [u16; 3])> {
         let mut shape = [0u16; 3];
         // SAFETY: an opened device; the shape is written within 3 elements.
@@ -303,20 +303,20 @@ impl<'a, 'r> Device<'a, 'r> {
         Error::check(unsafe { n3_device_forget(self.device(), source.0 as i32) }).map(drop)
     }
 
-    /// A target source's target, "the value should be this now", taken at the next tick (16h, 16l). `Error::Argument`
+    /// A target source's target (`@experimental`), "the value should be this now", taken at the next tick (16h, 16l). `Error::Argument`
     /// for a source of another kind or a value outside its output's range.
     pub fn target(&mut self, source: Feedback, value: i32) -> Result<()> {
         // SAFETY: an opened device.
         Error::check(unsafe { n3_device_target(self.device(), source.0 as i32, value) }).map(drop)
     }
 
-    /// A side source's side: +1 its output erred high, -1 low, taken at the next tick. `Error::Argument` otherwise.
+    /// A side source's side (`@experimental`): +1 its output erred high, -1 low, taken at the next tick. `Error::Argument` otherwise.
     pub fn side(&mut self, source: Feedback, side: i32) -> Result<()> {
         // SAFETY: an opened device.
         Error::check(unsafe { n3_device_side(self.device(), source.0 as i32, side) }).map(drop)
     }
 
-    /// Ends an acting output's teaching at the next tick (16l). `Error::Missing` for a name the device does not have,
+    /// Ends an acting output's teaching at the next tick (`@experimental`, 16l). `Error::Missing` for a name the device does not have,
     /// `Error::Argument` for an output that decides.
     pub fn taught(&mut self, output: &str) -> Result<()> {
         let name = c_name(output)?;
@@ -324,7 +324,7 @@ impl<'a, 'r> Device<'a, 'r> {
         Error::check(unsafe { n3_device_taught(self.device(), name.as_ptr().cast()) }).map(drop)
     }
 
-    /// A reference day for an acting output from the next tick: a copy at work on another unit (16i, 16l).
+    /// A reference day for an acting output from the next tick (`@experimental`): a copy at work on another unit (16i, 16l).
     pub fn reference(&mut self, output: &str) -> Result<()> {
         let name = c_name(output)?;
         // SAFETY: an opened device; the name is NUL-terminated.
@@ -365,13 +365,21 @@ impl<'a, 'r> Device<'a, 'r> {
         // SAFETY: the room's fields, apart; the C runtime acts through the contexts the room's own fields gave.
         unsafe {
             (*room).acted = [NOT_ACTED; NAMES];
-            Error::check(n3_device_tick(self.device.as_ptr(), addr_of_mut!((*room).report)))?;
+            Error::check(n3_device_tick(
+                self.device.as_ptr(),
+                addr_of_mut!((*room).report),
+                core::mem::size_of::<n3_device_report_t>(),
+            ))?;
             let report = &*addr_of!((*room).report);
-            let closed = report.window_closed != 0;
+            // The experimental parts of the tick (16g, 16l), read after it until the next one (16h, decision 75).
+            let mut acting_c: n3_device_acting_report_t = core::mem::zeroed();
+            Error::check(n3_device_acting(self.device.as_ptr(), &mut acting_c))?;
+            let mut window_c: n3_health_window_t = core::mem::zeroed();
+            let closed = Error::check(n3_device_window(self.device.as_ptr(), &mut window_c))? == 1;
             let mut window = [WindowLine::default(); NAMES];
             if closed {
-                let n = (report.window.n_inputs as usize).min(NAMES);
-                for (i, line) in report.window.inputs.iter().enumerate().take(n) {
+                let n = (window_c.n_inputs as usize).min(NAMES);
+                for (i, line) in window_c.inputs.iter().enumerate().take(n) {
                     window[i] = WindowLine {
                         named: line.flags & (N3_HEALTH_WINDOW_NAMED as u8) != 0,
                         muted: line.flags & (N3_HEALTH_WINDOW_MUTED as u8) != 0,
@@ -381,22 +389,22 @@ impl<'a, 'r> Device<'a, 'r> {
             Ok(Tick {
                 decisions: report.decisions,
                 acted: (*room).acted,
-                acting: report.acting.map(|a| Acting {
+                acting: acting_c.acting.map(|a| Acting {
                     value: a.value,
                     phase: a.phase,
                     gate_open: a.gate_open != 0,
                     usable: a.usable != 0,
                 }),
-                acts: report.acts,
+                acts: acting_c.acts,
                 presses: report.presses,
                 learnt: report.learnt,
-                targets: report.targets,
-                sides: report.sides,
-                taught: report.taught,
-                referenced: report.referenced,
+                targets: acting_c.targets,
+                sides: acting_c.sides,
+                taught: acting_c.taught,
+                referenced: acting_c.referenced,
                 night: report.night != 0,
                 window_closed: closed,
-                window_n_inputs: if closed { report.window.n_inputs } else { 0 },
+                window_n_inputs: if closed { window_c.n_inputs } else { 0 },
                 window,
             })
         }

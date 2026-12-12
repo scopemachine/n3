@@ -749,3 +749,27 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     breaks the rule that every other key is the project's, and every pinned project with it); keeping `per_day` as a
     stated need for the corrections step to come (the owner's call: the firmware owns the number until that
     derivation exists). Rests on no experiment: no output changes. `deployment.md`, Rules and Keys.
+75. **The tick report holds only stable fields, and it is sized** (12 Dec 2026; the owner's go). Before 1.0, in one
+    pass, `n3_device_tick` takes the size of the report it fills, as Linux's `openat2` takes its struct's size: a size
+    below the report's at 1.0 is refused (`N3_ERR_ARGUMENT`, nothing changed, no tick taken), one from that up to this
+    runtime's gets the fields it covers (a later release adds fields only at the end), and a larger one gets every
+    field this runtime knows and zeros beyond. The report keeps only stable fields (presses, learnt, resets, forgets,
+    the night flag, decisions, readings, the per-part reports and statuses, and what was sent). The experimental parts
+    move out and are read through experimental calls of their own after the tick, valid until the next: the acting
+    bits and each acting output's report (16l), the last night's health report and the window that closed with its
+    report (16g). The device keeps those parts of its last tick in its block. The plug-in list `n3_plugins_t`, which
+    `n3_device_needs` and `n3_device_open` take, gets its size as compiled as its first field, following
+    `n3_front_plugin_t`'s precedent, with the same refusal below the 1.0 size; a longer list from a newer firmware is
+    read when what this runtime does not know is zero and refused otherwise (`N3_ERR_UNSUPPORTED`, as `openat2`'s
+    `E2BIG`), so a request it cannot honour is never dropped in silence. The per-part reports inside the tick report
+    (`n3_report_t`, `n3_reader_report_t`, the node and reader APIs' own) are stable and frozen there: arrays of them
+    cannot grow without moving what follows, so a new fact about a part goes in a field of the report's own, at its
+    end. The two tiers then never share a struct. Why: stable means additive, and a sized struct can grow only at its
+    end, so an experimental field carried in the middle of the report (the acting bits and `acting[]`, health's report
+    and window) would move every stable field after it if a 1.x reshaped it. Considered and not taken: keeping the
+    experimental fields at the report's end, where a reshape would still move stable fields the report already had
+    after them in a caller's buffer and would freeze an experimental layout into the stable one; a size field inside
+    the report struct rather than a size argument (the argument, as `openat2` takes it, lets a newer firmware's larger
+    struct be refused or zero-filled without the runtime trusting a field only it can set, and a field inside would be
+    writable by any caller between calls). No output changes bit for bit: this is a refactor of the API, not of any
+    rule. Refines 19, 62 and 68. `arithmetic.md` 16g, 16h, 16l; `front.md`, 3; `runtime/n3/include/n3.h`.

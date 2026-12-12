@@ -14,6 +14,26 @@ static inline int64_t n3_rdiv(int64_t n, int64_t d)
     return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
 }
 
+/* A plug-in list (front.md, 3): its size as compiled must reach the record's at 1.0 (today this runtime's). */
+static inline int n3_plugins_sized(const n3_plugins_t *plugins)
+{
+    return plugins != NULL && plugins->plugins_bytes >= sizeof(n3_plugins_t);
+}
+
+/* A newer caller's longer list asks for something this runtime cannot honour unless its unknown tail is zero (as
+ * openat2's E2BIG): bounded by the 16-bit size. */
+static inline int n3_plugins_ask_more(const n3_plugins_t *plugins)
+{
+    const uint8_t *tail = (const uint8_t *)plugins + sizeof(n3_plugins_t);
+    size_t k;
+    for (k = 0; k + sizeof(n3_plugins_t) < plugins->plugins_bytes; k++) {
+        if (tail[k] != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Memory the caller gave must be aligned for the 8-byte words n3 keeps in it. */
 static inline int n3_aligned8(const void *memory) { return ((uintptr_t)memory & 7u) == 0; }
 

@@ -125,11 +125,18 @@ typedef struct {
 #define N3_OPS_VERSION 2
 extern const n3_front_plugin_t n3_graph_plugin;
 
-/* The plug-ins a runtime offers: the only ones its bundles may name. */
+/* The plug-ins a runtime offers: the only ones its bundles may name. `plugins_bytes`, first and always first, is
+ * the size of this record as the caller was compiled, which N3_PLUGINS_SIZES sets (front.md, 3): a size below the
+ * 1.0 size is refused (N3_ERR_ARGUMENT, nothing changed); a larger one's known fields stand at these offsets, and a
+ * non-zero field this runtime does not know is N3_ERR_UNSUPPORTED (as openat2's E2BIG). Set
+ * the rest by name, so a field added later leaves its source valid. */
 typedef struct {
+    uint16_t plugins_bytes;
     const n3_front_plugin_t *const *list;
     uint8_t count;
 } n3_plugins_t;
+
+#define N3_PLUGINS_SIZES .plugins_bytes = sizeof(n3_plugins_t)
 
 typedef struct {
     const n3_front_plugin_t *plugin;
@@ -464,7 +471,8 @@ typedef struct {
     uint8_t *round; /* the rounds' heard bits and counts (n3_round_bytes of them) */
 } n3_node_state_t;
 
-/* What one tick did. */
+/* What one tick did. @stable and frozen: an array of it sits in the device's tick report (decision 75), so a new
+ * fact goes in a field of the report's own, at its end. */
 typedef struct {
     uint8_t sent;  /* 0 or N3_KIND_PORTS: heartbeats are the device's */
     uint8_t valid; /* N3_VALID_*: which listening scores have a value this tick */
@@ -566,7 +574,7 @@ typedef struct {
     uint8_t rebase_started;
 } n3_reader_state_t;
 
-/* What one tick did. */
+/* What one tick did. @stable and frozen, as n3_report_t: an array of it sits in the device's tick report. */
 typedef struct {
     uint8_t decision; /* N3_NO_DECISION when no kept message qualified */
     uint8_t role;     /* N3_ROLE_ACTIVE, or 0 on standby */
@@ -874,9 +882,9 @@ uint8_t n3_sample(const n3_sampler_t *sampler, int32_t reading);
 #define N3_DEVICE_NAME_BYTES 32
 #define N3_DEVICE_SLOTS (N3_MAX_HOSTED + 1)
 
-typedef int32_t (*n3_read_t)(void *context);              /* an input's reading */
-typedef void (*n3_fill_t)(void *context, uint8_t *frame, size_t bytes); /* a frame input's bytes (arithmetic.md, 16h) */
-typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decision, or an acting output's value */
+typedef int32_t (*n3_read_t)(void *context);              /* an input's reading; @stable */
+typedef void (*n3_fill_t)(void *context, uint8_t *frame, size_t bytes); /* a frame input's bytes (arithmetic.md, 16h); @experimental */
+typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decision, or an acting output's value; @stable */
 
 #define N3_DEVICE_FINGERPRINT 4
 #define N3_SNAPSHOT_COPY 0  /* a snapshot's scope: what the readers learnt, for another unit (arithmetic.md, 16i) */
@@ -894,26 +902,20 @@ typedef struct n3_device n3_device_t;
 /* A static block for a device of `bytes` (n3_device_needs, or devices.bytes in the project's file): aligned to 8. */
 #define N3_DEVICE_BLOCK(name, bytes) uint64_t name[((bytes) + 7u) / 8u]
 
-/* What one tick of the loop did. */
+/* What one tick of the loop did: stable fields only (16h, decision 75). The experimental parts of the tick are
+ * read after it, through n3_device_health, n3_device_window and n3_device_acting. */
 typedef struct {
     uint16_t presses;  /* a bit per feedback source taken before the tick */
     uint16_t learnt;   /* a bit per feedback source whose press changed the readout (a mistake) */
     uint16_t resets;   /* a bit per feedback source whose reset was taken before the tick */
     uint16_t forgets;  /* a bit per feedback source whose forget was taken before the tick */
-    uint8_t night;     /* 1 when a night ran before the tick; `health` holds its report on a device with health */
+    uint8_t night;     /* 1 when a night ran before the tick */
     uint8_t n_nodes, n_readers, n_frames;
     uint8_t decisions[N3_DEVICE_MAX_NAMES]; /* per output, its reader's decision this tick (N3_NO_DECISION: none) */
-    uint16_t targets, sides;                /* a bit per feedback source whose target (kept as a row) or side was taken */
-    uint16_t taught, referenced;            /* a bit per output whose taught or reference day was taken */
-    uint16_t acts;                          /* a bit per output that acts (16l): its `acting` entry is then the tick's */
-    n3_acting_report_t acting[N3_DEVICE_MAX_NAMES]; /* per output that acts, its tick (16l); zero for the others */
-    n3_report_t nodes[N3_MAX_HOSTED];             /* in ascending sender id */
-    n3_reader_report_t readers[N3_MAX_HOSTED];    /* in ascending sender id */
+    n3_report_t nodes[N3_MAX_HOSTED];             /* in ascending sender id; frozen, as its struct says */
+    n3_reader_report_t readers[N3_MAX_HOSTED];    /* in ascending sender id; likewise */
     uint8_t node_sender[N3_MAX_HOSTED], reader_sender[N3_MAX_HOSTED]; /* their sender ids */
     int node_status[N3_MAX_HOSTED], reader_status[N3_MAX_HOSTED];     /* a refused tick's error, else 0 */
-    n3_health_report_t health;
-    uint8_t window_closed; /* 1 when a window closed this tick (arithmetic.md, 16g) */
-    n3_health_window_t window;
     /* what the device sent, by slot (the nodes, then the readers, then the heartbeat): NULL and 0 where it sent nothing */
     const uint8_t *sent[N3_DEVICE_SLOTS];
     size_t sent_len[N3_DEVICE_SLOTS];
@@ -927,70 +929,85 @@ typedef struct {
 /* The block a device bundle (bundle.md, 17) needs, in bytes, with the plug-ins its nodes may name: every check
  * n3_device_open makes, and nothing written. N3_ERR_BUNDLE for a bundle that cannot run, N3_ERR_UNSUPPORTED beyond what
  * n3 supports for one part or the formats (13 parts, 255 nights), N3_ERR_ARGUMENT for a NULL argument. */
-int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugins, size_t *bytes);
+int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugins, size_t *bytes); /* @stable */
 /* Opens a device bundle in `block`, `block_bytes` long and aligned to 8 (N3_DEVICE_BLOCK): lays the device out in it,
  * each region at the bundle's own size, every reader as its bundle gives it and its statistics empty, and gives the
  * device in `*device`. The bundle must outlive the device. Refused with nothing written, and `*device` unchanged: as
  * n3_device_needs for the bundle, N3_ERR_BUFFER for a block shorter than it says, N3_ERR_ARGUMENT for a NULL argument
  * or a block not aligned to 8. A longer block leaves the rest unused. */
 int n3_device_open(void *block, size_t block_bytes, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
-                   n3_device_t **device);
+                   n3_device_t **device); /* @stable */
 /* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have, N3_ERR_ARGUMENT
  * when a reading's callback is wired to a frame input, or a frame's to a reading input. */
-int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context);
-int n3_device_frame(n3_device_t *device, const char *name, n3_fill_t fill, void *context);
-int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context);
+int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context); /* @stable */
+int n3_device_frame(n3_device_t *device, const char *name, n3_fill_t fill, void *context); /* @experimental */
+int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context); /* @stable */
 /* An input's kind and shape (bundle.md, 17), for a firmware or binding that asks rather than reading the device:
  * the kind, 0 a reading or 1 a frame, written into `shape` as height, width and channels; N3_ERR_ARGUMENT for an
  * index outside the inputs, or a NULL argument. */
-int n3_device_input_shape(const n3_device_t *device, uint8_t index, uint16_t shape[3]);
+int n3_device_input_shape(const n3_device_t *device, uint8_t index, uint16_t shape[3]); /* @experimental */
 /* Where an input or an output is in the report (its readings and decisions), by its name: >= 0, N3_ERR_MISSING for a
  * name the device does not have. A binding asks instead of reading the device. */
-int n3_device_input_index(const n3_device_t *device, const char *name);
-int n3_device_output_index(const n3_device_t *device, const char *name);
+int n3_device_input_index(const n3_device_t *device, const char *name); /* @stable */
+int n3_device_output_index(const n3_device_t *device, const char *name); /* @stable */
 /* The tick its bundle was built for, in microseconds; 0 for no device. */
-uint32_t n3_device_tick_us(const n3_device_t *device);
+uint32_t n3_device_tick_us(const n3_device_t *device); /* @stable */
 /* A feedback source's handle (>= 0) for n3_device_press, _target or _side. */
-int n3_device_feedback(n3_device_t *device, const char *name);
+int n3_device_feedback(n3_device_t *device, const char *name); /* @stable */
 #define N3_FEEDBACK_PRESS 0 /* a feedback source's kind (bundle.md, 17) */
 #define N3_FEEDBACK_TARGET 1
 #define N3_FEEDBACK_SIDE 2
 /* A target source's target: "the value should be this now" (arithmetic.md, 16h and 16l); the last one given before a
  * tick counts. N3_ERR_ARGUMENT for a source of another kind or a value outside its output's range. */
-int n3_device_target(n3_device_t *device, int feedback, int32_t value);
+int n3_device_target(n3_device_t *device, int feedback, int32_t value); /* @experimental */
 /* A side source's side: +1 its output erred high, -1 low; the last before a tick counts. */
-int n3_device_side(n3_device_t *device, int feedback, int side);
+int n3_device_side(n3_device_t *device, int feedback, int side); /* @experimental */
 /* Ends an acting output's teaching at the next tick (16l, taught). N3_ERR_MISSING for a name it does not have,
  * N3_ERR_ARGUMENT for an output that does not act. */
-int n3_device_taught(n3_device_t *device, const char *output);
+int n3_device_taught(n3_device_t *device, const char *output); /* @experimental */
 /* A reference day for an acting output at the next tick: its gate's reference taken again over the device's next day
  * (a copy of a taught device on another unit, 16i and 16l). */
-int n3_device_reference(n3_device_t *device, const char *output);
+int n3_device_reference(n3_device_t *device, const char *output); /* @experimental */
 /* A press of a source: a correction of its output's last decision, naming the class the bundle gives the source, or
  * "wrong" (arithmetic.md, 16h). One byte written, so any task may call it; taken at the next tick. */
-int n3_device_press(n3_device_t *device, int feedback);
+int n3_device_press(n3_device_t *device, int feedback); /* @stable */
 /* A reset: its output's reader forgets to one `day` of presses (arithmetic.md, 16h). Taken at the next tick, before
  * that source's press. day must be a whole number of presses per day, at least 1. */
-int n3_device_reset(n3_device_t *device, int feedback, uint32_t day);
+int n3_device_reset(n3_device_t *device, int feedback, uint32_t day); /* @stable */
 /* A forget: its output's reader goes back to the readout its bundle gave it, and a natural reader's statistics
  * empty (16h). Taken at the next tick, before that source's reset and press. A device may offer both, from one source
  * or two: which one a person's gesture means is the firmware's. */
-int n3_device_forget(n3_device_t *device, int feedback);
+int n3_device_forget(n3_device_t *device, int feedback); /* @stable */
 /* What the device learnt as a snapshot (arithmetic.md 16i, decisions 67 and 69): N3_SNAPSHOT_COPY, the readers'
  * readouts and statistics, for another unit; N3_SNAPSHOT_LOCAL, the same and the device's days and health's record
  * (16k), for the firmware to keep across restarts. Every field is written one by one and a SHA-256 seals the whole.
  * `out` may be NULL to probe the length, which `written` receives; N3_ERR_ARGUMENT
  * for another scope or a short `len`. */
-int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, size_t len, size_t *written);
+int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, size_t len, size_t *written); /* @stable */
 /* Takes a snapshot of either scope back, on a device opened from the same bundle, whole or not at all:
  * N3_ERR_BUNDLE for a damaged one, one of another bundle or version, or fields beyond what 16i (and, local, 16k)
  * gives, and then nothing changes. A local one also sets the days and health's record and the mutes. On another unit
  * the firmware then starts a reference day for each output that acts (n3_device_reference). */
-int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len);
-/* One tick (arithmetic.md, 16h). N3_ERR_STATE while an input has no reading wired. */
-int n3_device_tick(n3_device_t *device, n3_device_report_t *report);
+int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len); /* @stable */
+/* One tick (arithmetic.md, 16h): `report_size` is the size of `report` as the caller was compiled, as openat2 takes
+ * its struct's size: below the report's size at 1.0, N3_ERR_ARGUMENT with nothing changed and no tick taken; up to
+ * this runtime's, the fields it covers (a release adds fields only at the end); above it, every known field is written
+ * and the rest zeroed. N3_ERR_STATE while an input has no reading wired. */
+int n3_device_tick(n3_device_t *device, n3_device_report_t *report, size_t report_size); /* @stable */
+/* The experimental parts of the last tick (16h, 16g, 16l), valid until the next one, through calls of their own so no
+ * experimental field sits in the stable report: the last night's health report (zero when no night ran at that tick,
+ * or the device has no health); whether a window closed at that tick and, then, its report (1 if one did, else 0);
+ * and the acting bits with each acting output's report (zero for the outputs that decide). */
+typedef struct {
+    uint16_t targets, sides, taught, referenced, acts;
+    n3_acting_report_t acting[N3_DEVICE_MAX_NAMES];
+} n3_device_acting_report_t;
+
+int n3_device_health(const n3_device_t *device, n3_health_report_t *health);                   /* @experimental */
+int n3_device_window(const n3_device_t *device, n3_health_window_t *window);                   /* @experimental */
+int n3_device_acting(const n3_device_t *device, n3_device_acting_report_t *acting);            /* @experimental */
 /* n ticks were skipped (16d): 1 when a heartbeat is due at the next tick, else 0. */
-int n3_device_missed(n3_device_t *device, uint32_t n);
+int n3_device_missed(n3_device_t *device, uint32_t n); /* @stable */
 
 #ifdef __cplusplus
 }

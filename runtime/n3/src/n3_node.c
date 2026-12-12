@@ -205,8 +205,11 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_pl
 {
     int status;
 
-    if (node == NULL || bundle == NULL || plugins == NULL) {
+    if (node == NULL || bundle == NULL || !n3_plugins_sized(plugins)) {
         return N3_ERR_ARGUMENT;
+    }
+    if (n3_plugins_ask_more(plugins)) {
+        return N3_ERR_UNSUPPORTED;
     }
     memset(node, 0, sizeof *node);
     if ((status = n3_front_open(&node->front, plugins, bundle, len)) != N3_OK ||

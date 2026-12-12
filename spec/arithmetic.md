@@ -323,7 +323,17 @@ other; the alarm would learn too small a spread and fire on ordinary scene chang
 change, so the values become close to independent, as the events the alarm rule was measured on (E3). Peer
 deviation follows the same rule (section 12); cross-modal distance takes a value when the partner is heard.
 
-## 16b. The reader *(experimental)*
+**Maturity** (device calls, sections 16b to 16l). **Stable**: a device call a project depends on, marked `@stable`
+in `n3.h`: it never changes its meaning, and a new need gets a new call. **Experimental**: a device call no project on
+hardware depends on yet, marked `@experimental` in `n3.h`: it may change in any release and becomes stable once a
+project depends on it. Experimental here: health (16g), with its project keys, its part of the local snapshot
+(16i) and of the days it keeps (16k), and the calls that read its last night and window after a tick (16h); a
+reader that acts (16l), with its target, side, taught and reference calls and the call that reads its last tick
+(16h); frame inputs, with the call that gives an input's kind and shape (16h); and natural readers (16f). No experimental field sits inside a struct a stable call
+fills: the tick report (16h) holds stable fields only, and the experimental parts of a tick are read through
+experimental calls of their own after it. Everything else in sections 16b to 16l is stable.
+
+## 16b. The reader
 
 A **reader** decides one output: it listens to senders, pools their latest messages and reads them out. Readers of
 one task settle among themselves which of them acts: the **resolver** role, set by the RESOLVER section. A reader is
@@ -414,7 +424,7 @@ so a tick never waits for a task of lower priority. A Rust binding enforces the 
 the state mutably; a state may move between threads but not be shared); in C it is a contract, which a port layer
 may check (the owner task recorded, compared at each call, in debug builds).
 
-## 16e. A reader that learns from corrections *(experimental)*
+## 16e. A reader that learns from corrections
 
 A reader whose bundle has a LEARNING section (`bundle.md`, 15) **learns**: its readout learns from corrections on its
 mistakes (decision 26; corrections alone, decision 36, until natural is specified). Everything else is section 16b's.
@@ -663,7 +673,7 @@ lap, as a stuck camera's do, and one window names it (decision 70).
 Not yet: relations to nodes on other devices, wear's warning (decision 37), relevance and the classes redundant and
 unrelated.
 
-## 16h. The device loop *(experimental)*
+## 16h. The device loop
 
 What a device does with its device bundle (`bundle.md`, 17), so that a firmware only wires: per input a **reading** (a
 whole number) or a **frame** (bytes of the input's shape, as a camera's picture; decision 71), an **action** per output
@@ -707,7 +717,25 @@ takes the frame's bytes as they are, the front's input of the same shape.
 A refused node or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
 rest of the tick to run.
 
-## 16i. What a device keeps and copies: a snapshot *(experimental)*
+**The tick report** (`n3_device_tick`, sized) holds only stable fields: per feedback source the presses taken, which
+of them changed a readout, and the resets and forgets taken; whether a night ran; each output's decision; each input's
+reading; the part counts, senders, per-part reports and tick statuses; and what the device sent (by slot, in order, and
+the heartbeat). A caller gives the report's size as compiled, as `openat2` takes its struct's size: a size below the
+report's at 1.0 is refused (`N3_ERR_ARGUMENT`, nothing changed, no tick taken); a size from that up to this runtime's
+gets the fields it covers, since a later release adds fields only at the end; a larger one gets every field this
+runtime knows and zeros beyond. The per-part reports in it are frozen: arrays of them cannot grow without moving
+what follows, so a new fact about a part goes in a field of the report's own, at its end. The plug-in list
+(`n3_plugins_t`) is sized likewise, its first field the size as compiled (`front.md`, 3): a size below the list's at
+1.0 is refused with nothing changed, and a longer list with a field this runtime does not know set is refused
+(`N3_ERR_UNSUPPORTED`).
+
+**Experimental reads of the last tick**, valid until the next tick, through calls of their own: the last night's
+health report (16g), zero when no night ran at that tick or the device has no health; whether a window closed at
+that tick and, if so, its report (16g), zero when none did; and the acting bits (targets, sides, taught, referenced,
+which outputs act) with each acting output's report (16l), zero for outputs that decide. The device keeps the last
+tick's experimental parts in its block until the next tick.
+
+## 16i. What a device keeps and copies: a snapshot
 
 A device gives what it learnt as one format, the **snapshot**, for its firmware to keep and give back (decisions 67
 and 69). It writes one in either of two scopes:
@@ -997,8 +1025,8 @@ until they have run 2^r ticks again), the trace, the last tick's input, deviatio
 or a reference day: a restart while teaching keeps its rows and takes the reference over the teaching ticks after it,
 and a reference day that ran starts again.
 
-**In the report:** the value acted, the phase, whether the gate is open, whether a target and a side were taken, and
-whether a refit ran or was refused.
+**In the experimental read of the last tick (16h):** the value acted, the phase, whether the gate is open, whether a
+target and a side were taken, and whether a refit ran or was refused.
 
 ## 17. Not yet specified
 

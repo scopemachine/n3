@@ -60,6 +60,11 @@ The declarations follow from the parameters alone: the same blob always declares
 - **learn(target, ...)** (optional): reserved; not specified until a run shows that changing a published front pays
   on a device.
 - **vectors:** blobs, inputs and the units they must give, in the layout of section 5.
+- **the plug-in list's size** (C): `n3_plugins_t` starts with its size as compiled (`N3_PLUGINS_SIZES`, the same
+  precedent as the record's sizes below), and a runtime refuses a list whose size is below the list's at 1.0
+  with `N3_ERR_ARGUMENT`, changing nothing; a larger list's known fields are read at their offsets when the rest
+  is zero, and refused with `N3_ERR_UNSUPPORTED` otherwise, since it asks for what this runtime cannot honour (as
+  `openat2` refuses with `E2BIG`).
 - **its record's sizes** (C): a plug-in is compiled apart from the runtime, against an `n3.h` that may be older or
   newer. Its record starts with the size of the record and of the declarations as it was compiled
   (`N3_FRONT_PLUGIN_SIZES`), and these two stay first in every version of `n3.h`, so any runtime can read them. A

@@ -467,7 +467,7 @@ class LoopTick:
     nodes: dict
     readers: dict
     heartbeat: bytes
-    window: object = None   # the window that closed on this tick's observe, or None (arithmetic.md, 16g)
+    window: object = None   # @experimental: the window that closed on this tick's observe, or None (arithmetic.md, 16g)
     targets: tuple = ()     # the target sources whose target was kept as a row (arithmetic.md, 16l)
     sides: tuple = ()       # the side sources whose side moved the readout
     taught: tuple = ()      # the outputs whose teaching ended before the tick
@@ -780,7 +780,7 @@ class DeviceLoop:
         self._inputs.add(name)
 
     def frame(self, name, fill):
-        """Wires a frame input to `fill()`: each tick's frame as bytes or a uint8 array of the input's shape."""
+        """Wires a frame input (@experimental) to `fill()`: each tick's frame as bytes or a uint8 array of the input's shape."""
         if name not in self.bundle.inputs:
             raise KeyError(f"the device has no frame {name!r}")
         cache = [None]
@@ -816,19 +816,19 @@ class DeviceLoop:
         _check(lib.n3_device_forget(self._device, feedback), "n3_device_forget")
 
     def target(self, feedback, value):
-        """A target source's target (arithmetic.md, 16h and 16l): "the value should be this now", at the next tick."""
+        """A target source's target (@experimental; arithmetic.md, 16h and 16l): "the value should be this now", at the next tick."""
         _check(lib.n3_device_target(self._device, feedback, int(value)), "n3_device_target")
 
     def side(self, feedback, side):
-        """A side source's side: +1 its output erred high, -1 low, at the next tick."""
+        """A side source's side (@experimental): +1 its output erred high, -1 low, at the next tick."""
         _check(lib.n3_device_side(self._device, feedback, int(side)), "n3_device_side")
 
     def taught(self, output):
-        """Ends an acting output's teaching at the next tick (16l)."""
+        """Ends an acting output's teaching at the next tick (@experimental, 16l)."""
         self._wired(lib.n3_device_taught(self._device, output.encode()), "taught", output)
 
     def reference(self, output):
-        """A reference day for an acting output from the next tick: a copy on another unit (16i, 16l)."""
+        """A reference day for an acting output from the next tick: a copy on another unit (@experimental, 16i, 16l)."""
         self._wired(lib.n3_device_reference(self._device, output.encode()), "reference", output)
 
     _SCOPES = {"local": C.N3_SNAPSHOT_LOCAL, "copy": C.N3_SNAPSHOT_COPY}
@@ -869,7 +869,7 @@ class DeviceLoop:
             else:
                 raise ValueError(f"{name} gives frames as bytes or a uint8 array of shape {shape}, not {value!r:.40}")
             self._frame_data[name][0] = data
-        status, r = lib.n3_device_tick(self._device, self._report), self._report
+        status, r = lib.n3_device_tick(self._device, self._report, ffi.sizeof("n3_device_report_t")), self._report
         if status == C.N3_ERR_STATE:
             unwired = [n for n in self.bundle.inputs if n not in self._inputs]
             raise RuntimeError(f"no input or frame wired for {', '.join(unwired)}")
@@ -885,15 +885,20 @@ class DeviceLoop:
         readers = {r.reader_sender[k]: ReaderReport(n.decision, n.role, n.used, n.sent,
                                                           _bytes(n.card, C.N3_CARD_BYTES), sent(r.n_nodes + k))
                    for k, n in ((k, r.readers[k]) for k in range(r.n_readers))}
+        health, win, acting_c = ffi.new("n3_health_report_t *"), ffi.new("n3_health_window_t *"), ffi.new("n3_device_acting_report_t *")
+        _check(lib.n3_device_health(self._device, health), "n3_device_health")
+        window_closed = lib.n3_device_window(self._device, win)
+        _check(window_closed, "n3_device_window")
+        _check(lib.n3_device_acting(self._device, acting_c), "n3_device_acting")
         night = None
         if r.night:
-            night = Night(_health_night(r.health, self.bundle.inputs) if self.bundle.commissioning_nights else None)
-        window = _health_window(r.window, self.bundle.inputs) if r.window_closed else None
+            night = Night(_health_night(health, self.bundle.inputs) if self.bundle.commissioning_nights else None)
+        window = _health_window(win, self.bundle.inputs) if window_closed == 1 else None
         feedback, outputs = [name for name, *_ in self.bundle.feedback], self.bundle.outputs
         acts = {o for p in self.bundle.parts if p.kind == "reader" and read_bundle(p.bundle).act is not None
                 for o in (self.bundle.outputs[p.index],)}
-        acting = {name: ActingReport(r.acting[k].value, r.acting[k].phase, bool(r.acting[k].gate_open),
-                                     bool(r.acting[k].usable))
+        acting = {name: ActingReport(acting_c.acting[k].value, acting_c.acting[k].phase, bool(acting_c.acting[k].gate_open),
+                                     bool(acting_c.acting[k].usable))
                   for k, name in enumerate(outputs) if name in acts}
         return LoopTick(presses=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.presses >> k & 1),
                         learnt=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.learnt >> k & 1),
@@ -904,10 +909,10 @@ class DeviceLoop:
                         nodes=nodes, readers=readers,
                         heartbeat=_bytes(r.heartbeat, r.heartbeat_len) if r.heartbeat_len else b"",
                         window=window,
-                        targets=tuple(n for k, n in enumerate(feedback) if r.targets >> k & 1),
-                        sides=tuple(n for k, n in enumerate(feedback) if r.sides >> k & 1),
-                        taught=tuple(n for k, n in enumerate(outputs) if r.taught >> k & 1),
-                        referenced=tuple(n for k, n in enumerate(outputs) if r.referenced >> k & 1),
+                        targets=tuple(n for k, n in enumerate(feedback) if acting_c.targets >> k & 1),
+                        sides=tuple(n for k, n in enumerate(feedback) if acting_c.sides >> k & 1),
+                        taught=tuple(n for k, n in enumerate(outputs) if acting_c.taught >> k & 1),
+                        referenced=tuple(n for k, n in enumerate(outputs) if acting_c.referenced >> k & 1),
                         acting=acting)
 
 

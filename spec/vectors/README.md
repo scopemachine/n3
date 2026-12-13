@@ -205,7 +205,7 @@ A reader that acts (`arithmetic.md`, 16l; decision 65), as a robot steers by two
 sensors, each read by a leaky-bank node on device 40 (senders 4 and 5, node_state_v1's bank, each its own light), and
 a reader that acts on both (sender 26, task 1; one group per node, each its own input), range -1000 to 1000, safe 0,
 slew 120 a tick, side step 40, the gate's window 2^6 ticks, a target's step 128. Each light repeats a lap of 64 ticks
-(the gate's window, as the lab's is a lap) with fresh noise; the wish is four times the first light less the second.
+(the gate's window, as a simulated robot's is a lap) with fresh noise; the wish is four times the first light less the second.
 A person drives for 200 ticks (a target every tick, op 6), the device is taught at 200 (op 8), then acts: a target
 where it is more than 200 off (at a chance of 0.15 a tick), a side (op 7) where it is more than 80 off (0.3). Both
 lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second node is muted at

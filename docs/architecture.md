@@ -29,7 +29,7 @@ What n³ promises is not a network that learns but **a local system that adapts*
 > per device. n³ builds the rest to fit it: many cheap, fixed, different views of each sensor; a reader per output that
 > learns fast from little feedback and consolidates at night; and a device that names its broken sensors, stops
 > listening to them, and tells its readers so. Everything runs where the sensors are: no cloud, no host training after
-> youth, no gradients; integer rules, the same result on every runtime.
+> youth (the build, where each node is fitted on recorded experience), no gradients; integer rules, the same result on every runtime.
 
 Its focus is small and medium systems (decision 72): a single device sized to its budget, or a robot or body made of
 a few such devices. An item joins the plan only when a project of that size needs it.
@@ -644,27 +644,7 @@ joins it.
 
 ## 12. Order of work
 
-Each step is spec, vectors, Python, C, tests first. light-habit's board is the first test bed, for one device: one
-input read through its leaky-bank nodes, a reader per LED learning from presses, all built by n³ from light-habit's
-deployment file.
-
-1. **The front contract and its registry** (5.2): done; conv the first plug-in, the leaky bank the first that keeps a
-   state.
-2. **The project boundary** (section 3): read and checked, a node and a reader built from it; still to come, the
-   input kinds a plug-in can serve, and the device built from it.
-3. **The standard plug-ins that need no training** (5.2): the leaky bank (done), random features, the standard
-   samplers, with `propose`.
-4. **The reader** (section 6): rebasing and corrections on mistakes (done); its state kept across restarts, natural
-   refitted each night, the take-ups of newcomers and mutes; then outputs that act (a value every tick, a step at
-   once, the side, the gate). In the runtimes it grows from the receiver, not from a head per node: a sender's gain
-   and offset tables already standardise its codes unit by unit, and rebasing changes only what fills them.
-5. **Relations, re-expressed** (5.3, 8.2): the fixed kinds as one primitive (identity and the published projection,
-   d = 0, and a node's code as last sent); a refactor, every output of every vector set unchanged bit for bit.
-6. **Health and growth** (section 7): the nightly scores over a node's device-mates and two relations, the report,
-   the mute and reinstatement where the project asks, within the day on two windows in a row, and the report's place on the wire
-   (section 9); then growth for coverage over candidates from `propose`, one step a night, through the guard.
-7. **Several devices** (section 8): links drawn at random and kept, the radio, only for sensors that sit apart; where
-   the reader sits waits for `long-life`.
+The roadmap (`docs/ROADMAP.md`) holds it.
 
 ## 13. Prior art and where n³ differs
 
@@ -953,19 +933,9 @@ log says stay the project's: they are its interface and its storage, not n³'s. 
 firmware repeats and that carries no choice, such as placing an embedded bundle where n³ reads it
 (`n3_bundle_aligned`).
 
-### 14.9 Order and what stays open
-
-1. `NodeV1`, instances in `n3.toml`, `n3 build` from them, today's plug-ins wrapped as `FrontV1` classes: the demo
-   built from files (done).
-2. The device bundle, the device loop and the table sampler for scalar inputs, in C and through the binding (done);
-   light-habit's firmware on the device loop, holding no n³ logic, in its own repository (done; 14.8).
-3. `ReaderV1` (14.3b): reader types that configure today's reader rules, named by the outputs in `n3.toml` (done).
-4. `OpsV1` and graphs (decisions 50 and 51): conv and the leaky bank rewritten as `FrontV1` graphs, the FRONT
-   section carries the graph, and the C plug-ins become operations; `graph` is the one front n³ ships, and an
-   operation outside the set stays possible as an operation plug-in (14.4). Done.
-5. A sampler for frames (a crop, a channel, a frame difference), from the operations.
-6. Retiring the Python runtime: done (decision 49). The binding carries every vector set and the demo; `n3.runtime` is the public face, `n3._native` the private C loading, `n3.parts` the bundle parts.
+### 14.9 What stays open
 
 A node built this way decides nothing: its readers do, and health watches its sensor (decisions 48 and 58).
 
-Open: how a node type's `train` records its provenance (the data, the seed).
+Open: a sampler for frames (a crop, a channel, a frame difference), from the operations, and how a node type's `train`
+records its provenance (the data, the seed).

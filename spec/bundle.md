@@ -3,7 +3,7 @@
 Status: draft 3 (27 Nov 2026). A bundle describes a node, a receiver or a reader as data. C compiles it into `const`
 arrays; Rust embeds the same bytes. Everything is little-endian; every section starts on a 4-byte boundary.
 
-**Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
+**Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board) and
 checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
 (several nodes or devices) and anything no project uses yet; it may change or go without notice. Experimental
 here: PROJECTIONS (section 9), PEERS (10) and RESOLVER (14); everything else is stable.

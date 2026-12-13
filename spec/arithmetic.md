@@ -2,7 +2,7 @@
 
 Status: draft 3 (27 Nov 2026). Sections 1–8: the vertical slice (input → front → ports → v0 codes → receiver →
 decision). Sections 9–16: the node's own checks and its tick (milestone 4).
-**Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
+**Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board) and
 checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
 (several nodes or devices) and anything no project uses yet; it may change or go without notice. Experimental here: peer
 deviation and cross-modal distance (section 12), mute and unmute (13), liveness (15) and the reader (16b, until the

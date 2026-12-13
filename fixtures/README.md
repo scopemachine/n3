@@ -1,8 +1,8 @@
 # Fixtures
 
 The trained cores and the data that `tools/` uses to fit nodes, measure accuracy and generate the golden vectors.
-With them the repository needs nothing outside itself. `tools/make_fixtures.py` extracted them from the
-experiments' outputs (15 Nov 2026); `tools/data.py` reads them. Plain arrays, no pickle.
+With them the repository needs nothing outside itself. `tools/make_fixtures.py` extracted them (15 Nov 2026);
+`tools/data.py` reads them. Plain arrays, no pickle.
 
 | File | Content |
 | --- | --- |
@@ -12,13 +12,12 @@ experiments' outputs (15 Nov 2026); `tools/data.py` reads them. Plain arrays, no
 
 ## Sources and licences
 
-- **Digits:** MNIST (Y. LeCun, C. Cortes, C. J. C. Burges), downsampled to 14 × 14, with the original session's
-  augmentation of the training pool. MNIST is distributed under CC BY-SA 3.0.
+- **Digits:** MNIST (Y. LeCun, C. Cortes, C. J. C. Burges), downsampled to 14 × 14, with the training pool
+  augmented. MNIST is distributed under CC BY-SA 3.0.
 - **Spoken digits:** the Free Spoken Digit Dataset (Z. Jackson and contributors), CC BY-SA 4.0, turned into
-  log-mel images by the experiments' front end (`experiments/nn/audio.py`).
-- **Latin, Greek:** rendered by the original session's `tasks.py` from the system fonts of the experiments'
-  container (DejaVu, FreeFont, Liberation, Noto, TeX Gyre, URW base35, Carlito, Caladea, GFS, Open Sans,
+  log-mel images.
+- **Latin, Greek:** rendered from system fonts (DejaVu, FreeFont, Liberation, Noto, TeX Gyre, URW base35, Carlito, Caladea, GFS, Open Sans,
   Roboto, Cantarell). These are rendered bitmaps, not the fonts.
-- **Shapes, counting:** drawn procedurally by the same script.
+- **Shapes, counting:** drawn procedurally for this set.
 
 Being derived from CC BY-SA data, these files are shared under CC BY-SA as well.

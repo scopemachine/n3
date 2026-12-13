@@ -592,7 +592,7 @@ ACT = Act(-1000, 1000, 0, 120, 40)
 def act_set():
     """Two light nodes (senders 4 and 5, the leaky-bank light node, each its own light) and a reader that acts on
     their difference, as a robot steers by two cameras round a track: each light repeats a lap of 2^ACT_SHIFT ticks
-    (the gate's window, as the lab's is a lap) with fresh noise. A person drives for ACT_TEACH ticks (a target every tick), the
+    (the gate's window, as a simulated robot's is a lap) with fresh noise. A person drives for ACT_TEACH ticks (a target every tick), the
     device is taught, then acts: a correction (a target) now and then where it is far off, a side where it is off;
     both lights dimmed by half over ACT_DIM while the wish is the undimmed scene's (the gate's case); the second node
     muted and unmuted; a reference day at ACT_REFERENCE."""

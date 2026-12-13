@@ -2,64 +2,106 @@
 
 # n³
 
-n³ is an engine for local adaptive systems: it builds them sized to their budget. A project states what it senses,
-what it must decide or do, what feedback it can give and its budget per device; n³ builds the rest: many cheap, fixed
-views of each sensor, a reader per output that learns fast from a little feedback, and a device that names its broken
-sensors and, where the project asks, stops listening to them. One spec and one bundle format; nodes and readers
-built once, by n³'s builder, into bundles; one runtime, in portable C99, that runs them on any board and is reached
-from other languages through bindings (Python's and Rust's). N³ reads as "n cubed"; in code the name is `n3`.
+An engine for local adaptive systems, sized to their budget.
 
-It is built for small and medium systems: a single device sized to its budget, or a robot or body made of a few such
-devices. What that costs, measured in two real firmwares: in light-habit, an ESP32-S3 board that learns two lights
-from button presses, n³'s runtime is 52 KB of flash built for size, its bundle 10 KB, and the whole device, all it has
-learnt included, lives in one 12 KB block of RAM the firmware hands it, with no heap. On a BBC micro:bit v2, held, a
-device that learns how it is held, takes 91 KB of the 512 KB of flash and 18 KB of the 128 KB of RAM for its whole
-firmware, n³ and the app together. For that, a device gets several views of each sensor, a reader per output that
-learns on the device, a nightly health report and a clock that survives restarts.
-[docs/runtimes.md](docs/runtimes.md) has the measurements.
+A project states what it senses, what it must decide or do, what feedback it can give and what each device may spend.
+n³ builds the rest:
 
-Three kinds of part: a **node** perceives (one sensor stream in, one small message out, its own checks); a
-**reader** decides one output from the messages it hears and learns from feedback (readers of one task settle which
-of them acts: the resolver role); a **device** is the hardware that hosts them, with one radio and one clock, and its
-**Rhythm Machine** gives them one tick and one heartbeat. A device with one node is a complete system; the network is
-an extension (`docs/architecture.md`, section 8).
+- **many cheap, fixed views** of each sensor;
+- **a reader per output** that learns on the device from a little feedback, at once and again each night;
+- **a health report** naming a broken sensor and, where the project asks, a mute that stops listening to it.
 
-Where it is going: [docs/architecture.md](docs/architecture.md) (the direction, in three layers: perceive, fixed
-and different views of each sensor through fronts that are plug-ins under one contract; adapt, a reader per output
-that learns from feedback at once and at night; keep itself, health per device, a report and a dead sensor muted).
-Where things stand: [docs/ROADMAP.md](docs/ROADMAP.md) (what v0 is for, now and parked) and
-[docs/decisions.md](docs/decisions.md) (what was decided and why). Spec sections are labelled stable or experimental.
+Everything runs in integers where the sensors are, with no cloud and no gradients. There is one runtime, in portable
+C99, used from Python and Rust through bindings, and the same bundle gives the same result everywhere, bit for bit.
+n³ is for small and medium systems: a single device, or a robot or body made of a few. It reads as "n cubed"; in code
+the name is `n3`.
 
-## The parts
+## How it fits together
+
+```mermaid
+flowchart LR
+    P["project file<br/>and node types"] -->|"n3 build"| B["one bundle<br/>per device"]
+    B --> R["C runtime<br/>on a board or a host"]
+    F["feedback on site"] --> R
+```
+
+- A **node** perceives: one sensor stream in, one small message out, with its own checks.
+- A **reader** decides one output, or drives it, from the messages it hears, and learns from feedback.
+- A **device** is the hardware that hosts them, with one clock. A device with one node is already a complete system.
+
+## Quick start
+
+You need Python 3.13 or newer, `gcc` and `make`. n³'s C library builds on first use.
+
+```
+git clone https://github.com/scopemachine/n3 && cd n3
+python -m venv .venv && . .venv/bin/activate
+pip install numpy cffi
+export PYTHONPATH=python
+
+python -m n3 check                        # the golden vectors, on your machine
+python -m n3 derive tools/demo/n3.toml    # what n³ derives from a project's file
+python tools/demo.py                      # a simulated board with a failing sensor
+```
+
+The demo takes a few minutes and writes `out/demo/trace.js`; open `tools/viewer/demo.html` to replay it.
+
+## A project
+
+A project is an `n3.toml` and the node types it names: Python classes inheriting `n3.v1.NodeV1`, run only while the
+project is built. An output may also name a reader type, inheriting `n3.v1.ReaderV1`. `n3 build` fits each node on a
+recording of its sensor (`inputs.recording`) and writes one bundle per device, which a firmware opens with the C or
+Rust calls. [`tools/demo/`](tools/demo) is a worked example, which hands the builder its recordings in code;
+[`spec/deployment.md`](spec/deployment.md) specifies the file and the types.
+
+```
+n3 derive  n3.toml                    what n³ derives from a project's file
+n3 build   n3.toml [--out build]      a project's device bundles, one file per device
+n3 inspect node.n3b                   what a bundle holds
+n3 check   [set ...]                  the golden vectors on the C runtime
+n3 snapshot bundle.n3b snapshot.bin   whether a device of the bundle takes a snapshot
+```
+
+In a checkout, `n3` is `python -m n3`.
+
+## What it costs
+
+| Firmware | Flash | RAM |
+| --- | --- | --- |
+| ESP32-S3, a board learning two lights from button presses: n³'s runtime and bundle | 52 KB and 10 KB | 12 KB, everything learnt included |
+| BBC micro:bit v2, a whole firmware, n³ and the app together | 91 KB of 512 KB | 18 KB of 128 KB |
+
+No heap. [docs/runtimes.md](docs/runtimes.md) has the measurements and how they were taken.
+
+## Status
+
+Pre-alpha until 1.0: formats change in place. Health and the calls for outputs that act are experimental, as marked in
+[`n3.h`](runtime/n3/include/n3.h). The strongest results are in simulation and on small boards. Nothing travels over the
+air yet ([SECURITY.md](SECURITY.md)).
+
+## The repository
 
 | Part | What it is |
 | --- | --- |
-| `spec/` | the rules, the bundle, the protocol, the plug-in contract and the operations; `spec/fronts/`, the rules of the fronts n³ ships as graphs (conv, the leaky bank); `spec/vectors/`, the golden vectors every runtime must reproduce |
-| `runtime/` | the engine: the C runtime (`n3/`, with `n3.h`), the plug-in set it ships (`n3_plugins/`: `graph`), its ports (FreeRTOS), its tests and n³'s firmware for ESP chips |
-| `python/n3` | the builder (a project's file to bundles), the runtime's public face in Python (`n3.runtime`, over the private `n3._native` binding to the C runtime), the bundle parts (`n3.parts`) and the `n3` command |
-| `tools/` | the demo and its viewer, vector generation, the image |
-
-```
-n3 derive  deployment.toml                       what n³ derives from a project's file
-n3 inspect node.n3b                              what a bundle holds
-n3 check   [set ...]                             the golden vectors on the C runtime
-n3 build   n3.toml [--out build]                 a project's device bundles, one file per device
-```
-
-A project's node types are Python classes inheriting `n3.v1.NodeV1`, and its `n3.toml` names an instance of one per
-node (`spec/deployment.md`, "Node types"; `tools/demo/` is an example); an output may name a reader type, a class
-inheriting `n3.v1.ReaderV1` ("Reader types"). In this repository the command runs as
-`python -m n3` in n³'s image (`AGENTS.md`, Running); the package will be `n3-engine`.
+| `spec/` | the rules every runtime follows, and the golden vectors in `spec/vectors/` |
+| `runtime/` | the C runtime (`n3/`, with `n3.h`), its plug-in set, its ports, tests and ESP firmware |
+| `python/` | the builder, the `n3` command and the Python binding (`n3.runtime`) |
+| `rust/` | the Rust binding, safe and `no_std`, and the micro:bit firmware |
+| `tools/` | the demo and its viewer, vector generation, the checks |
 
 ## Documentation
 
-The rules are in `spec/`, the authority for everything that runs, and [docs/architecture.md](docs/architecture.md)
-says the design and draws it. Measurements and results live in serial-experiments, one series per question.
-serial-experiments is ScopeMachine's research lab and is not public yet: the series and job names cited in the spec
-and the decisions name its experiments, and each decision states the results it rests on, so the numbers are here
-even where the runs behind them are not.
-[AGENTS.md](AGENTS.md) is for anyone working on n³, people or agents: where each kind of knowledge goes, the rules for
-the spec and the code, robustness, the layout, and how to run the tests, the demo and the board.
+| To | Read |
+| --- | --- |
+| understand the design | [docs/architecture.md](docs/architecture.md) |
+| know the exact rules | [spec/](spec) |
+| see the boards, bindings and ports | [docs/runtimes.md](docs/runtimes.md) |
+| know why something is as it is | [docs/decisions.md](docs/decisions.md) |
+| see what is open | [docs/ROADMAP.md](docs/ROADMAP.md) |
+| contribute | [CONTRIBUTING.md](CONTRIBUTING.md), and [AGENTS.md](AGENTS.md) for the working rules |
+
+The spec and the decisions cite experiments by name. Those runs live in a research repository that is not public yet,
+so each decision states the results it rests on.
 
 ## Licence
 

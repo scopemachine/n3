@@ -4,7 +4,7 @@ Status: draft 5 (28 Nov 2026). Covers the v0 ports message, the device heartbeat
 decision and the calibration update. Who sends what: nodes send ports messages and calibration updates, readers
 decisions, devices heartbeats (`arithmetic.md`, sections 16 to 16c).
 
-**Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board, `docs/ROADMAP.md`) and
+**Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board) and
 checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
 (several nodes or devices) and anything no project uses yet; it may change or go without notice. Experimental here: the decision (section 6) and the calibration update (7); everything else is stable.
 

@@ -20,12 +20,10 @@ adding another.
 | ESP firmware | `runtime/apps/esp-idf` | n³'s own firmware for any ESP chip: `conformance`, `bench`, `soak` | ESP32-S3 (checked), ESP32-C3 (builds) |
 | micro:bit firmware | `rust/apps/microbit` | n³'s conformance firmware: the plug-in sets, every struct's layout, each step timed | BBC micro:bit v2 (nRF52833) |
 
-**Retired:** the Python runtime (decision 49). Python is now n³'s builder and one binding. It is no longer a second
-implementation, because two implementations by the same hands mostly agree on the same misreadings.
+Python is n³'s builder and one binding, not a second implementation: two implementations by the same hands mostly agree
+on the same misreadings (decision 49).
 
-**Projects on them:**
-- light-habit runs the C runtime on an ESP32-S3 through ESP-IDF.
-- `microbit-v2/held` runs it on the micro:bit through Rust.
+**On boards today:** an ESP32-S3 firmware through ESP-IDF, and a BBC micro:bit v2 firmware through Rust.
 
 ## The C runtime
 
@@ -133,11 +131,11 @@ and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
   - `bench`: the worst tick.
   - `soak`: long runs, logged on the host.
 - The conv node of `node_v1` takes 13.8 ms a tick (median). 1.65 million ticks over 23 hours ran with no missed tick.
-- What n³ costs in a real firmware, light-habit's (13 Dec 2026, `idf.py size-components`, the pin `0a5f2ae`): the
-  runtime (`libn3.a`) is 52,884 bytes of flash built for size (`-Os`) and 62,045 at ESP-IDF's debug level (`-Og`, as
-  light-habit ships), with no static RAM of its own; the port and FreeRTOS glue add 332 bytes. The bundle is 9,824
-  bytes of flash, and the device, all it has learnt included, lives in the block the firmware gives it: 12,064 bytes
-  needed, 13,312 given. No heap.
+- What n³ costs in a real firmware, a board learning two lights from button presses (13 Dec 2026,
+  `idf.py size-components`): the runtime (`libn3.a`) is 52,884 bytes of flash built for size (`-Os`) and 62,045 at
+  ESP-IDF's debug level (`-Og`, as that firmware ships), with no static RAM of its own; the port and FreeRTOS glue add
+  332 bytes. The bundle is 9,824 bytes of flash, and the device, all it has learnt included, lives in the block the
+  firmware gives it: 12,064 bytes needed, 13,312 given. No heap.
 
 **BBC micro:bit v2** (nRF52833: Cortex-M4F at 64 MHz, 512 KB flash, 128 KB RAM; Rust, no OS):
 - `rust/apps/microbit` runs every plug-in set from flash, bit for bit, and checks every struct's layout as the board's
@@ -147,7 +145,7 @@ and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
   layout (`n3_device_report_t` is 1,848 bytes, apart).
 - A natural reader's statistics (70,744 bytes at 64 features) do not fit, so readers there learn from corrections
   alone until per-part limits exist.
-- held's whole firmware, n³ and the app together (13 Dec 2026, release build, `arm-none-eabi-size`): 93,608 bytes of
+- A whole firmware, n³ and the app together (13 Dec 2026, release build, `arm-none-eabi-size`): 93,608 bytes of
   flash (`.text` 74,768, `.rodata` 18,840) of 512 KB, and 18,080 bytes of RAM (`.data`, `.bss`, `.uninit`) of
   128 KB, its device block (15,360 bytes given) included; its bundle is 15,024 bytes.
 

@@ -8,8 +8,7 @@ spec and the code, and how to run things. The README says what n³ is.
 1. **`README.md`**: what n³ is, its three kinds of part.
 2. **`docs/architecture.md`**: the direction: three layers (perceive, adapt, keep itself), from the units on.
 3. **`docs/decisions.md`**: what was decided and why. Before changing a rule, read the decision the spec names for it.
-4. **`docs/ROADMAP.md`**: what is being done, what is parked and what it waits for, and what needs the maintainer's
-   approval.
+4. **`docs/ROADMAP.md`**: what is open, and what is parked and what it waits for.
 5. **`spec/`**: the rules. Everything that runs must agree with them.
 
 ## Where each kind of knowledge goes
@@ -74,13 +73,13 @@ changing n³'s source. This is decision 30's split: a front is a plug-in, and n�
   becomes stable once a project depends on it; a stable one never changes its meaning (decision 75).
 - **Spec before implementation.** A rule that a device computes goes into `spec/` before anyone implements it, in
   integers only.
-- **Bit for bit.** The Python reference and the C runtime give the same result for every input, checked against the
-  golden vectors in `spec/vectors/`. The one runtime is the C runtime; Python reaches it through `n3.runtime`
+- **Bit for bit.** Every runtime and binding gives the same result for every input, checked against the golden vectors
+  in `spec/vectors/`. The one runtime is the C runtime; Python reaches it through `n3.runtime`
   (the private binding `n3._native` underneath), and the harness is `check_vectors(folder, runtime)`.
 - **Pre-alpha, no version bumps** (decision 19). Formats change in place, and the vectors are regenerated in place.
   - A refactor leaves every output unchanged bit for bit. To check one, regenerate the vectors into `out/` and compare
     with `spec/vectors/`: only the manifests' dates and draft labels may differ.
-  - A change that is meant to change outputs says so in its commit and in the roadmap.
+  - A change that is meant to change outputs says so in its commit and in a decision.
 - **n³ owns rules, a project owns its values** (decision 21). A project states what it needs in its deployment file
   (`spec/deployment.md`). n³ derives the rest, and it never substitutes a default for something left unstated. A
   finding from one project enters n³ only as a general rule whose parameters a deployment sets.
@@ -93,8 +92,8 @@ changing n³'s source. This is decision 30's split: a front is a plug-in, and n�
 
 ## Robustness
 
-How n³ is written so that it can be trusted. These rules apply to every implementation (the Python reference, the C
-runtime, the Rust binding) and to the spec. They follow the classic principles of robust programming
+How n³ is written so that it can be trusted. These rules apply to the C runtime, its
+bindings and the spec. They follow the classic principles of robust programming
 (M. Bishop, "Robust Programming"), adapted to a runtime that lives on small devices, listens to a radio and runs
 bundles it did not build.
 
@@ -155,7 +154,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 
 | Check | Command | What it catches |
 | --- | --- | --- |
-| Golden vectors | `make -C runtime test`, `pytest python/tests` (the reference, and the C runtime through the binding) | Any difference from the reference, bit for bit |
+| Golden vectors | `make -C runtime test`, `pytest python/tests` (the C runtime, directly and through the binding) | Any difference from the vectors, bit for bit |
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a plug-in set that differs through the binding |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
@@ -169,8 +168,8 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 ## Running
 
 Everything runs in a podman image (`localhost/n3-env`: the experiments' image plus gcc, make and cffi), without
-network. Nothing is installed on the host. The repository needs nothing outside itself. `tools/run.sh` puts `python/`
-on the Python path; `n3._native` builds the shared library it loads (`make -C runtime lib`, into
+network. Its base image is not published yet: without it, run the same commands directly, with `PYTHONPATH=python` and
+Python (numpy, cffi, pytest, scipy), gcc and make. `tools/run.sh` puts `python/` on the Python path; `n3._native` builds the shared library it loads (`make -C runtime lib`, into
 `out/`) on first use.
 
 ```
@@ -217,8 +216,7 @@ cd rust/apps/microbit && cargo run --release
 ```
 
 Vector paths (folder and name) must stay within the 64 characters the firmware allows SPIFFS. The image builder
-accepts a longer path, but the board cannot read it, so `test_conformance.py` checks every path. Flash only a board
-connected for the work in hand.
+accepts a longer path, but the board cannot read it, so `test_conformance.py` checks every path.
 
 ## Layout
 
@@ -258,4 +256,3 @@ out/         logs and generated files (not versioned)
   - lowercase file names;
   - literature cited from memory is marked as such.
 - **Comments**: delete any that restate the code, and keep the rest to one or two dense lines.
-- No personal information in anything sent outside.

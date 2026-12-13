@@ -1,3 +1,5 @@
+<p align="center"><img src="artwork/n3-logo.svg" alt="n³" width="96"></p>
+
 # n³
 
 n³ is an engine for local adaptive systems: it builds them sized to their budget. A project states what it senses,

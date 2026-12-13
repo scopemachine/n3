@@ -67,7 +67,7 @@ def test_conv_as_a_graph_gives_its_vectors(name, blob, count, inputs, units):
     (LeakyBankParams((0, 3), ()), (1, 2), 12),                                  # no jitter: no jitter port
 ])
 def test_every_converted_leaky_bank_build_runs_its_ports(params, units, state):
-    """Every bank the builders and the tests made from the old plug-in, built from `.make()` instead (NEXT, 2)."""
+    """Every bank the builders and the tests made from the old plug-in, built from `.make()` instead (decision 51)."""
     front, segments = LeakyBank.of(params).make()
     assert front.plugin is GRAPH
     assert tuple(p.units for p in front.declared.ports) == units
@@ -92,7 +92,7 @@ def three_layer_params():
 
 
 def test_every_converted_conv_build_runs_its_ports():
-    """Every conv shape the builders and the tests made from the old plug-in, built from `ConvGraph` (NEXT, 2)."""
+    """Every conv shape the builders and the tests made from the old plug-in, built from `ConvGraph` (decision 51)."""
     tiny = tiny_params()
     front, _ = ConvGraph(tiny, (1.0, 1.0)).make()
     assert front.plugin is GRAPH

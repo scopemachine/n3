@@ -971,7 +971,7 @@ W[j] = sat(W[j] + rdiv(τ[j] × e, S));  B = sat(B − Σ over j of ΔW[j] × μ
 with ΔW and μ as for a target, so a side, as a target, moves the output on the recent
 deviations from the teaching means and the bias by its own share.
 
-**Taught** (a device call, the owner's choice: decision 65) ends the teaching: refused while acting, with no rows
+**Taught** (a device call, the maintainer's choice: decision 65) ends the teaching: refused while acting, with no rows
 (n = 0) or when the refit is refused, and then nothing changes. It refits (below), sets W° and B° to the readout,
 takes the reference from the sums of the teaching's usable ticks (k of them; with none, the reference is not set and
 the gate stays closed), and starts acting:

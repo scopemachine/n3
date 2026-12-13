@@ -136,7 +136,7 @@ output learns, fast; the codes themselves do not** (decision 42).
 
 | What | Speed | Stands |
 | --- | --- | --- |
-| a reader's refit or step on a correction | at once, seconds | settled: 20 corrections a task a day read better than a readout refitted daily on 600 labelled moments (`meaning`); refitted from natural's statistics at each press, the new classes' first days read 4.1 points better as the day is lived, the night unchanged (`awake`); a robot drove best from 25 corrections in 34 days taken at once (`route`), -85 % on new seeds (`reroute`); light-habit's LEDs each learn a behaviour of their own from their buttons (the owner's report from the board, 30 Nov 2026, to be recorded) |
+| a reader's refit or step on a correction | at once, seconds | settled: 20 corrections a task a day read better than a readout refitted daily on 600 labelled moments (`meaning`); refitted from natural's statistics at each press, the new classes' first days read 4.1 points better as the day is lived, the night unchanged (`awake`); a robot drove best from 25 corrections in 34 days taken at once (`route`), -85 % on new seeds (`reroute`); light-habit's LEDs each learn a behaviour of their own from their buttons (the maintainer's report from the board, 30 Nov 2026, to be recorded) |
 | a reader's nightly refit (natural) | nights | settled: names a class youth never showed from 20 corrections a day, costs at most 0.3 where nothing is new (`overnight`, `transfer`); slow on a small budget, about 8 days at 5 a day |
 | whom a reader hears (take-up of newcomers and mutes) | the night it happens | settled (`newcomers`, `route`; decisions 35, 38) |
 | which nodes exist (growth for coverage) | nights to weeks | open (`long-life`) |

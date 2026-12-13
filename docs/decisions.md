@@ -294,7 +294,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     and at 5 presses a day). An undo the same day (a second reset restoring what the first dropped) is open.
     `docs/architecture.md`, 6.
 46. **n³ is an engine for local adaptive systems: one runtime, reached from any language, and its parts kept apart**
-    (2 Dec). The owner's idea, in conversation: n³ is an engine as browsers and games have engines, a structure that
+    (2 Dec). The maintainer's idea: n³ is an engine as browsers and games have engines, a structure that
     works, not a library to build on; what matters is using it from different languages and projects, not having
     kinds of runtime. A project's nodes and readers are built once, by n³'s builder (Python), into bundles; one
     runtime runs them, the C runtime; other languages reach it through bindings (Python's is `n3.c_runtime`, cffi
@@ -311,7 +311,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     costs twice and an outside plug-in ships its kernel twice, and two runtimes written by the same hands agreeing
     mostly catches porting slips, not a misreading of the spec.
 47. **A project describes its nodes in Python classes and its wiring in one file; n³ builds one bundle per device and
-    runs its loop** (2 Dec). The owner's idea, in conversation, refining 46: n³ should be used as an engine, flexible,
+    runs its loop** (2 Dec). The maintainer's idea, refining 46: n³ should be used as an engine, flexible,
     transparent and professional. A node type is a Python class inheriting `NodeV1`, in any module of the project:
     what it reads, its sampler (any Python function of a reading, tabulated by n³), its front, what it is fitted on;
     it runs at build time only. Fronts and samplers are classes inheriting `FrontV1` and `SamplerV1` whose `build`
@@ -327,7 +327,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     written twice outside the bundle, every plug-in written in two languages, and every firmware wrote the device loop
     itself. `docs/architecture.md`, 14.
 48. **Readers get a class of their own; the operation set is versioned apart; a node without a head carries no
-    canaries** (2 Dec). The owner's answer to the open questions of 47, in conversation: readers will be experimented
+    canaries** (2 Dec). The maintainer's answer to the open questions of 47: readers will be experimented
     on, so an output may name a reader type, a class inheriting `ReaderV1` whose members (what it hears, how it
     learns, its starting readout) are optional, a type overriding none being n³'s standard reader; a reader type
     configures a reader whose rule the runtimes have (16e, 16f), and a new way of reading enters the spec once an
@@ -340,7 +340,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     paces, and a runtime must say plainly which graphs it can run; canaries on headless nodes would guard what cannot
     happen. `docs/architecture.md`, 14.3b and 14.4.
 49. **The Python runtime is retired: C is the only runtime, and Python is the builder and one binding** (2 Dec). The
-    owner's cut, refined in conversation: front, node, resolver, reader, health, liveness, rhythm and the device loop
+    maintainer's cut, refined: front, node, resolver, reader, health, liveness, rhythm and the device loop
     run only in C. In Python, `n3.runtime` is the public face (`Node`, `Resolver`, `Device`, `DeviceLoop`, `Health`,
     `Liveness`, `Rhythm`, `Front`, `offer`, `N3Error`, the report types and the `N3_*` constants), `n3._native` is
     private (finding and building `libn3.so`, the cffi declarations from `n3.h` as the compiler reads it, error
@@ -357,10 +357,10 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     C API is added for fitting. Refines 46 (the Python runtime no longer stays even as a reference; the golden
     vectors are the contract, checked through `n3.conformance` on the C runtime alone).
 50. **A graph travels as the blob of one front plug-in, its layout stated and checked, its storage set by its ranges**
-    (2 Dec). How 47's graphs reach a bundle, the owner having left the operations' form open ("whatever makes more
-    sense"): a graph is the blob of a front plug-in every runtime offers, `graph`, so the FRONT section, the plug-in
-    contract (30) and a front's identity (32) stay as they are, and a C plug-in stays possible beside it (the escape
-    hatch of 14.4). Each value's range follows from its inputs', which sets its storage (u8 to i32, so conv's
+    (2 Dec). How 47's graphs reach a bundle, the maintainer having left the operations' form open ("whatever makes
+    more sense"): a graph is the blob of a front plug-in every runtime offers, `graph`, so the FRONT section, the
+    plug-in contract (30) and a front's identity (32) stay as they are, and a C plug-in stays possible beside it (the
+    escape hatch of 14.4). Each value's range follows from its inputs', which sets its storage (u8 to i32, so conv's
     activations keep one byte each) and refuses at open any graph whose arithmetic could leave int32. The blob states
     what open derives (each value's shape, range, storage, scratch and state offsets) and a runtime checks it, so a
     step runs from the blob alone and a runtime keeps no table per graph (a C front holds 256 bytes of parameters);
@@ -427,8 +427,8 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     shift, at its stated time constant; on the hand bank (shifts to 16) the step reader went from 119 steady flips
     and 2.5 % wrong to none; on the capped bank, whose residual is a tenth of a code, no rule showed. Its bar that no
     rule costs anything on the capped bank failed only on a natural reader hearing change units, which is 67 %
-    wrong under every rule (below); the owner adopted the carry on that reading. The price: the state holds the mean
-    times 2^shift, so a graph whose carry could leave int32 is refused at build and at open, which bounds a leaky
+    wrong under every rule (below); the maintainer adopted the carry on that reading. The price: the state holds the
+    mean times 2^shift, so a graph whose carry could leave int32 is refused at build and at open, which bounds a leaky
     bank on bytes in Q8 at shift 15 (the light probe's 6,550 s mean at 0.1 s no longer fits; the bank n³ ships for it
     stops at 3,280 s). Every vector set with a leaky operation was regenerated (a change of outputs). The same job
     found what decision 55's "calibration magnifies" was: not the residual but the transient. A person presses in
@@ -436,14 +436,14 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     natural reader folds that row for good: a job of its own. Open: the readers' rebasing (`arithmetic.md`, 16e)
     keeps its running mean and deviation with the same floor shift.
 57. **The rules of the fronts n³ ships live in the spec; the standard set lives with the runtime** (5 Dec 2026, the
-    owner's call). Refines 51 and 46. Since 51 the fronts n³ ships (conv, the leaky bank) are graphs: their folders
-    under `plugins/` held one rule document each, and `plugins/n3_plugins` the C set that offers `graph`. A rule is
-    the spec's, so their documents moved to `spec/fronts/` (`conv.md`, `leaky-bank.md`); the set moved to
+    maintainer's call). Refines 51 and 46. Since 51 the fronts n³ ships (conv, the leaky bank) are graphs: their
+    folders under `plugins/` held one rule document each, and `plugins/n3_plugins` the C set that offers `graph`. A
+    rule is the spec's, so their documents moved to `spec/fronts/` (`conv.md`, `leaky-bank.md`); the set moved to
     `runtime/n3_plugins` beside the rest of the C, and `plugins/` left the tree and the Python path. Their builders
     stay `python/n3/plugins/<name>.py`. An outside plug-in keeps the folder AGENTS.md describes, in its own
     repository or project. No rule, format or output changed. A project that names n³'s component path (light-habit's
     `CMakeLists.txt`) changes it when its pin moves.
-58. **A node has no head, no canaries and no shadow** (6 Dec 2026, the owner's call). Refines 48; closes 5 and 27
+58. **A node has no head, no canaries and no shadow** (6 Dec 2026, the maintainer's call). Refines 48; closes 5 and 27
     until growth. Since 48 nodes built by the engine carried neither a head nor canaries; heads, canaries, the shadow
     front and rollback lived on only in nodes built the old way (`node_v1`, `node_state_v1`, the simulation). They
     leave the format, the runtime, the builder and the tests: the HEAD, CANARIES and SHADOW sections, a node's class
@@ -460,14 +460,14 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     carried by every reader of the code. The guard comes with growth, its canaries recording codes
     (`docs/architecture.md`, 7.3).
 
-59. **The Rhythm Machine owns a device's time** (6 Dec 2026; `NEXT.md`, stage 0.5). Every part read its own clock:
+59. **The Rhythm Machine owns a device's time** (6 Dec 2026). Every part read its own clock:
     the device and the Rhythm Machine counted skipped ticks, health and the nodes and readers did not, so health's day
     shrank, freshness stopped in a gap and trace ids drifted. Now the Rhythm Machine hands each part one now a tick (the
     tick, the night, the place in the day, whether the tick before was skipped), and each rule says what a skipped tick
     means for it (`arithmetic.md`, 16j). Refines 21 and 22: the pacemaker still says when, the night still comes D ticks
     after the last. Restarts keep the place in the day in the stage's second part.
-60. **A device keeps its days across restarts, in bytes of their own** (6 Dec 2026, the owner's call; `NEXT.md`,
-    stage 0.5). After a restart the night came D ticks after boot, and health's nights, commissioning, baselines and
+60. **A device keeps its days across restarts, in bytes of their own** (6 Dec 2026, the maintainer's call).
+    After a restart the night came D ticks after boot, and health's nights, commissioning, baselines and
     mutes started again, so a muted sensor was heard again by every reader; light-habit's board restarts whenever the
     serial logger connects. Now a device gives its days (the place in the day, the nights run, and per node health's
     mute, run of good nights, last worth, baseline and commissioning record) as bytes beside its readers' (16i), and
@@ -480,19 +480,19 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     between the last save and the restart, and the time off, are lost unless the firmware knows them and gives them as
     skipped ticks. A night aligned to a real clock waits for a project that has one (`arithmetic.md`, 17). Refines 55
     and 59.
-61. **A device takes its natural readers' statistics back after a restart** (6 Dec 2026, the owner's call). Since 36
-    a natural reader's statistics were the device's kept bytes, which the caller places, yet `n3_device_open` started
-    them empty, so a restart lost every press a natural reader had folded (the readout came back with 16i's bytes, but
-    the next refit forgot it). Now opening marks the kept bytes with the device's mark, their length and its bundle's
-    fingerprint, and takes each natural reader's statistics back when they carry them and lie within what folds and
-    resets can give; otherwise that reader starts empty, as before (`arithmetic.md`, 16i). The device says which
-    readers it took back. The bounds of each sum do not make statistics the sums of real rows, so the refit's solve
-    now also refuses |z| or |w| at 2^36, which real rows never reach (16f): no output of real statistics changes, and
-    damaged ones cannot overflow. The kept bytes are what precedes the refit's work area in `n3_device_kept_t`
-    (`N3_DEVICE_KEPT_BYTES`), so a firmware keeps those alone. `device_time_v1` regenerated: after its restart the
-    natural readers keep their statistics. Refines 36 and 55.
-62. **A device's limits are its project's, written by the build** (6 Dec 2026, the owner's call; `NEXT.md`,
-    "Throughout: the engine"). n³ holds a device in fixed memory with no heap, in arrays sized when the firmware
+61. **A device takes its natural readers' statistics back after a restart** (6 Dec 2026, the maintainer's call). Since
+    36 a natural reader's statistics were the device's kept bytes, which the caller places, yet `n3_device_open`
+    started them empty, so a restart lost every press a natural reader had folded (the readout came back with 16i's
+    bytes, but the next refit forgot it). Now opening marks the kept bytes with the device's mark, their length and
+    its bundle's fingerprint, and takes each natural reader's statistics back when they carry them and lie within what
+    folds and resets can give; otherwise that reader starts empty, as before (`arithmetic.md`, 16i). The device says
+    which readers it took back. The bounds of each sum do not make statistics the sums of real rows, so the refit's
+    solve now also refuses |z| or |w| at 2^36, which real rows never reach (16f): no output of real statistics
+    changes, and damaged ones cannot overflow. The kept bytes are what precedes the refit's work area in
+    `n3_device_kept_t` (`N3_DEVICE_KEPT_BYTES`), so a firmware keeps those alone. `device_time_v1` regenerated: after
+    its restart the natural readers keep their statistics. Refines 36 and 55.
+62. **A device's limits are its project's, written by the build** (6 Dec 2026, the maintainer's call).
+    n³ holds a device in fixed memory with no heap, in arrays sized when the firmware
     compiles, and those sizes were n³'s own constants (4 nodes, 4 readers and 2 natural readers a device): every
     project got the same, a 9-stream wearable was refused (serial-experiments 07, `notice`) and an S3 with 8 MB of
     PSRAM got a small chip's caps. Now a project states each device's budget (`devices.bytes`, `devices.kept_bytes`),
@@ -506,77 +506,78 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     bundle's shape without rebuilding firmware; the deployment file and the build's checks stay as they are for it.
     Per-part limits (a node's units, a reader's features and classes) are not yet derived. Since a firmware's files
     could see other limits than the runtime it links, the library passes the header to whatever links it, and a
-    device opened at sizes that are not the runtime's is refused before anything is written (the owner's go, 6 Dec
-    2026, after Linux's sized structs and its refusal of modules built for another configuration). Refines 36 and 53.
-63. **A press names its class** (6 Dec 2026, the owner's go; the micro:bit's `held`). A project may state the class a
-    feedback source's press names (`feedback.class`): the press says "it should be this class now", and corrects
-    the output's reader as a correction naming that class does (`arithmetic.md` 16e and 16f), so a button per class
-    teaches an output of any number of classes, as a word's label will. A source that names none says "wrong", for an
-    output of two classes only, as before; a "wrong" source on more classes, or a class its reader lacks, is refused
-    when the deployment loads and when the bundle opens. The DEVICE section carries it in a byte that was reserved,
-    0 for "wrong", so every bundle built before reads as it did. The device call becomes `n3_device_press`: what a
-    press means is the bundle's, not the call's. Unchanged: a press on a decision that was already its class changes
-    nothing (both kinds of reader learn from mistakes). Why: the rule was specified and measured at the reader (26, 36
-    and 44: corrections that name the right class, 20 a task a day), and the device loop only lacked the wiring, since
-    light-habit's outputs have two classes. Open: whether a press that confirms a right decision should teach
-    (55's empty natural reader never learns the class it already shows; 44's full step at once cost 9 points on what
-    the reader knew), to be tried on the board before any series. Refines 31 and 55.
-64. **A press may confirm a right decision, by a step of its own** (6 Dec 2026, the owner's go; the micro:bit's
-    `held`). The owner's idea, from `held`: teach the right position, not only say "wrong". Since 63 a press names its
-    class, but on a decision that already was that class it changed nothing. A reader of corrections now takes a
-    confirmation with its own confirm step (`outputs.confirm_step`, 0 when not stated): the same normalised step as a
-    mistake's, so on the confirmed moment the decision stays and its margin grows. 0 keeps every reader as it was, and
-    every bundle built before is rebuilt (19: the LEARNING section grows by the confirm step and two reserved bytes).
-    A natural reader takes no confirm step: a confirmation folded into its statistics would weigh the class it
-    already shows, which nothing has measured. Why: 63 left it open, with evidence both ways (55's empty natural
-    reader never learns the class it already shows; 44's full step at once cost 9 points on what the reader knew). A
-    step of its own lets the board try a small one without touching the mistake's. What it tests: on `held`, whether
-    confirming presses keep a taught way of holding from flipping near its edges, and at what step (`NEXT.md` in
-    `microbit-v2`). Open: a series only if the board shows the problem and no step can be chosen from it; a natural
-    reader's confirmation. Refines 63.
+    device opened at sizes that are not the runtime's is refused before anything is written (the maintainer's
+    decision, 6 Dec 2026, after Linux's sized structs and its refusal of modules built for another configuration).
+    Refines 36 and 53.
+63. **A press names its class** (6 Dec 2026, the maintainer's decision; the micro:bit's `held`). A project may state
+    the class a feedback source's press names (`feedback.class`): the press says "it should be this class now", and
+    corrects the output's reader as a correction naming that class does (`arithmetic.md` 16e and 16f), so a button per
+    class teaches an output of any number of classes, as a word's label will. A source that names none says "wrong",
+    for an output of two classes only, as before; a "wrong" source on more classes, or a class its reader lacks, is
+    refused when the deployment loads and when the bundle opens. The DEVICE section carries it in a byte that was
+    reserved, 0 for "wrong", so every bundle built before reads as it did. The device call becomes `n3_device_press`:
+    what a press means is the bundle's, not the call's. Unchanged: a press on a decision that was already its class
+    changes nothing (both kinds of reader learn from mistakes). Why: the rule was specified and measured at the reader
+    (26, 36 and 44: corrections that name the right class, 20 a task a day), and the device loop only lacked the
+    wiring, since light-habit's outputs have two classes. Open: whether a press that confirms a right decision should
+    teach (55's empty natural reader never learns the class it already shows; 44's full step at once cost 9 points on
+    what the reader knew), to be tried on the board before any series. Refines 31 and 55.
+64. **A press may confirm a right decision, by a step of its own** (6 Dec 2026, the maintainer's decision; the
+    micro:bit's `held`). The maintainer's idea, from `held`: teach the right position, not only say "wrong". Since 63
+    a press names its class, but on a decision that already was that class it changed nothing. A reader of corrections
+    now takes a confirmation with its own confirm step (`outputs.confirm_step`, 0 when not stated): the same
+    normalised step as a mistake's, so on the confirmed moment the decision stays and its margin grows. 0 keeps every
+    reader as it was, and every bundle built before is rebuilt (19: the LEARNING section grows by the confirm step and
+    two reserved bytes). A natural reader takes no confirm step: a confirmation folded into its statistics would weigh
+    the class it already shows, which nothing has measured. Why: 63 left it open, with evidence both ways (55's empty
+    natural reader never learns the class it already shows; 44's full step at once cost 9 points on what the reader
+    knew). A step of its own lets the board try a small one without touching the mistake's. What it tests: on `held`,
+    whether confirming presses keep a taught way of holding from flipping near its edges, and at what step (the
+    micro:bit's `held`). Open: a series only if the board shows the problem and no step can be chosen from it; a
+    natural reader's confirmation. Refines 63.
 65. **An output that acts is taught by a demonstration on the device, then learns at once behind the gate, with no
-    night** (7 Dec 2026; the owner's calls: a device call ends the demonstration, and an output that hears nothing
-    goes to its safe value; `NEXT.md`, stage 1). An output may act: a whole value every tick within a range the
-    project states, with a safe value and, if stated, a slew limit (`arithmetic.md` 16l). It starts **teaching**: a
-    person drives, the firmware hands the device a target each tick, the device acts it and keeps the tick as a row of
-    statistics; a device call ends the teaching, the readout is refitted from the rows (a ridge on the target) and the
-    gate's reference is taken from the codes the teaching saw. Then it **acts** its readout: a person's target is taken
-    at once (39's normalised step) and kept as a row, and a side source moves the output on its recent inputs the
-    other way (39). It has no nightly refit and no carry at night; a mute or an unmute (34, 38) is taken up by a refit
-    from the rows on what is heard, keeping what was learnt at once. It is rebased only behind the gate (40). A copy of
-    a taught device's bytes may be given to another unit of the same bundle, whose gate then takes its reference again
-    over its first day there. When nothing it hears is usable, it goes to its safe value. Why: put together for the
-    first time, this design drove 71 to 97 % fewer worse events than a fixed driver in every seed, at no cost in calm;
-    one day of demonstration was within three (bar 3); taught from nothing by corrections or a held wheel it was not
-    (bar 1, four arms), so a demonstration made on the device is the start, and none made on the host before it runs
-    (55's line: the owner, 6 Dec 2026); a copy whose gate measured against its own first day drove within a unit taught
-    itself, while a copy carrying its teacher's reference took the other unit for a moved world and rebased on most
-    calm ticks (bars 4 and 5; `clone`, server, 6 seeds). The gate is insurance: without it five seeds drove as well and
-    one ran away for days (`ungated`, local, 6 seeds). With it no life ran away in 36, so a nightly refit had nothing
-    to stop and bought nothing, and carry at night made dim days dearer (`nights`, server, 12 seeds: bar 7 null, bar 8
-    failed). **What the integers change, and step 3 re-measures** (`route` and `reroute` on n³'s runtime): the gate's
-    running statistics are a leaky mean and deviation over about 2^r ticks in place of the lab's window of a lap's
-    codes, which a device cannot hold; the step, the trace and the ridge are integer forms of the lab's; and the lab's
-    demonstrator wavered on purpose (its dither), which a person driving may not. **Open**: teaching from nothing, a
-    reset or forget for an output that acts, the mute within the day (41), and self-motion (the output as an input to
-    health's relations). Refines 26, 36, 39, 40 and 55.
-66. **v1 is one robot that acts, simulated, on n³'s own runtime** (7 Dec 2026; the owner's scope, after 20 set v0's).
-    v1 is feature-complete when one device drives a simulated robot through what the lab showed: taught by a
+    night** (7 Dec 2026; the maintainer's calls: a device call ends the demonstration, and an output that hears
+    nothing goes to its safe value). An output may act: a whole value every tick within a range
+    the project states, with a safe value and, if stated, a slew limit (`arithmetic.md` 16l). It starts **teaching**:
+    a person drives, the firmware hands the device a target each tick, the device acts it and keeps the tick as a row
+    of statistics; a device call ends the teaching, the readout is refitted from the rows (a ridge on the target) and
+    the gate's reference is taken from the codes the teaching saw. Then it **acts** its readout: a person's target is
+    taken at once (39's normalised step) and kept as a row, and a side source moves the output on its recent inputs
+    the other way (39). It has no nightly refit and no carry at night; a mute or an unmute (34, 38) is taken up by a
+    refit from the rows on what is heard, keeping what was learnt at once. It is rebased only behind the gate (40). A
+    copy of a taught device's bytes may be given to another unit of the same bundle, whose gate then takes its
+    reference again over its first day there. When nothing it hears is usable, it goes to its safe value. Why: put
+    together for the first time, this design drove 71 to 97 % fewer worse events than a fixed driver in every seed, at
+    no cost in calm; one day of demonstration was within three (bar 3); taught from nothing by corrections or a held
+    wheel it was not (bar 1, four arms), so a demonstration made on the device is the start, and none made on the host
+    before it runs (55's line: the maintainer, 6 Dec 2026); a copy whose gate measured against its own first day drove
+    within a unit taught itself, while a copy carrying its teacher's reference took the other unit for a moved world
+    and rebased on most calm ticks (bars 4 and 5; `clone`, server, 6 seeds). The gate is insurance: without it five
+    seeds drove as well and one ran away for days (`ungated`, local, 6 seeds). With it no life ran away in 36, so a
+    nightly refit had nothing to stop and bought nothing, and carry at night made dim days dearer (`nights`, server,
+    12 seeds: bar 7 null, bar 8 failed). **What the integers change, and step 3 re-measures** (`route` and `reroute`
+    on n³'s runtime): the gate's running statistics are a leaky mean and deviation over about 2^r ticks in place of
+    the lab's window of a lap's codes, which a device cannot hold; the step, the trace and the ridge are integer forms
+    of the lab's; and the lab's demonstrator wavered on purpose (its dither), which a person driving may not.
+    **Open**: teaching from nothing, a reset or forget for an output that acts, the mute within the day (41), and
+    self-motion (the output as an input to health's relations). Refines 26, 36, 39, 40 and 55.
+66. **v1 is one robot that acts, simulated, on n³'s own runtime** (7 Dec 2026; the maintainer's scope, after 20 set
+    v0's). v1 is feature-complete when one device drives a simulated robot through what the lab showed: taught by a
     demonstration on the device, corrected at once, stepping away from the side it erred by (39), rebased only while
     the world has moved (40), a dead sensor muted within the day (41) and taken up (38), what it learnt copied to other
     units of its bundle (65). Two worlds prove it: series 06's road (`route`, `reroute`, `detour`) through the device
     loop, then a robot in Webots as the final milestone, n³ linked into its controller in C as into a firmware, with
     several kinds of sensor, two outputs that act, restarts and a fleet given one robot's copy; each against bars fixed
-    before its run. Messages between devices, bodies (the walker, the owner's body graph), readers per mode and
+    before its run. Messages between devices, bodies (the walker, the maintainer's body graph), readers per mode and
     self-motion are v2's. Why: every piece of the one robot stands on evidence at layer 05 and a decision, so v1
     moves evidence onto the product without research on its path, but for one rule (41's window on published codes,
     a serial-experiments job first); the walker needs research first (series 08: no layout walks without a reader
     per stride step, and no fixed memory of the body keeps the stride, `remember`). Webots over the other worlds
     considered (series 08's table): a controller in C tests the path a robot maker takes, not a binding; MuJoCo's
     strength is bodies, kept for v2; Gymnasium's worlds hold no real sensor kinds; MiniGrid tests memory; Godot's
-    physics is less exact; PyBullet is no longer actively released. The list and its order: `NEXT.md`, v1.
-67. **What a device learnt travels as a snapshot it writes on a device call** (7 Dec 2026; the owner's calls, from
-    their aim for a copy: "some snapshot method that gets triggered and sends what should be sent somewhere that
+    physics is less exact; PyBullet is no longer actively released. The list and its order: `docs/ROADMAP.md`, v1.
+67. **What a device learnt travels as a snapshot it writes on a device call** (7 Dec 2026; the maintainer's calls,
+    from their aim for a copy: "some snapshot method that gets triggered and sends what should be sent somewhere that
     receives it, and that should be able to be set again on the same device or another"). The firmware asks for a
     snapshot by a device call (`n3_device_snapshot`), mapped to a gesture or command of its own, as `taught`, reset
     and forget are; n³ defines the snapshot's bytes and their checks, and the firmware carries it over whatever link it
@@ -590,8 +591,8 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     would read a struct out of a byte buffer; written by field, a copy moves to any firmware that runs the bundle, and
     the device checks it whole before anything changes. The host checks a snapshot against its bundle by taking it
     back on a device opened from that bundle in the host library: one runtime (49). `arithmetic.md` 16i.
-68. **A device lives in one block of memory, laid out from its bundle** (7 Dec 2026; the owner's go, after the v1
-    review; refines 62). The firmware gives `n3_device_open` one block (an aligned static array, or memory
+68. **A device lives in one block of memory, laid out from its bundle** (7 Dec 2026; the maintainer's decision, after
+    the v1 review; refines 62). The firmware gives `n3_device_open` one block (an aligned static array, or memory
     it sets aside at start) and its length; n³ lays the device out in it from the bundle when it opens: each node, each
     reader and its statistics or rows, health and the scratch, each sized to its own part (a reader's features and
     classes, a node's units and state, health's nodes) rather than to the largest any project could have. The device is
@@ -611,25 +612,26 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     bundle, but would mean rewriting that runtime, and its support for the ESP32-S3's Xtensa core is not official
     (from memory, to check). Node and reader states keep n³'s caps for one part (a node's units, a reader's features) until they too are sized
     by the bundle. `deployment.md`, "A device's block".
-69. **What a device keeps, and what it copies, is a snapshot** (7 Dec 2026; the owner's go, from their question
-    after the v1 review: "should save be just a kind of local snapshot?"; refines 55, 60, 61 and 67). A device writes one
-    format, the snapshot, in two scopes: a **local** snapshot holds what its readers learnt (readouts, statistics,
-    rows) and the unit's own (its days and health's record), for the firmware to keep across restarts; a **copy**
-    leaves the unit's own out, for another unit (67). `n3_device_load` takes either back, checked whole; a local one
-    restores the days and health's record as well. The saved bytes, the days as bytes of their own and the kept
-    bytes that lived across restarts in place go, and with them the kept bytes' mark, length and fingerprint and their
-    take-back on open (61): statistics are working memory in the device's block (68), and a restart gets them back
-    from the last local snapshot. Why: three things to keep (saved bytes, days, kept bytes in memory that survives a
-    restart) asked a firmware for memory it seldom has (an ESP32's memory that survives a restart is a few kB, from
-    memory); light-habit keeps its saved bytes and days in NVS and loses its natural statistics at every power cycle.
-    With parts sized to the bundle (68) the statistics are small enough to write (11.9 kB for `device_act_v1`'s whole
-    snapshot), and one format has one check path. What it costs: a save writes the statistics too, not only the
-    readouts (812 B for `device_act_v1`), so the firmware's cadence (after a press, after a night, every few minutes for
-    the days) writes more flash; NVS levels its wear. `arithmetic.md` 16i and 16k.
-70. **Health reports by default; a project opts in to the mute** (7 Dec 2026; the owner's call, from the probe of the
-    mute within the day). Health's first use is the report: what seems wrong, for whoever repairs the device, where a
-    few false suspicions cost little; its second is adapting, the rest of a body working around a failing part (v2).
-    A device with health scores its nodes and reports every night and mutes nothing unless its project states
+69. **What a device keeps, and what it copies, is a snapshot** (7 Dec 2026; the maintainer's decision, from their
+    question after the v1 review: "should save be just a kind of local snapshot?"; refines 55, 60, 61 and 67). A
+    device writes one format, the snapshot, in two scopes: a **local** snapshot holds what its readers learnt
+    (readouts, statistics, rows) and the unit's own (its days and health's record), for the firmware to keep across
+    restarts; a **copy** leaves the unit's own out, for another unit (67). `n3_device_load` takes either back, checked
+    whole; a local one restores the days and health's record as well. The saved bytes, the days as bytes of their own
+    and the kept bytes that lived across restarts in place go, and with them the kept bytes' mark, length and
+    fingerprint and their take-back on open (61): statistics are working memory in the device's block (68), and a
+    restart gets them back from the last local snapshot. Why: three things to keep (saved bytes, days, kept bytes in
+    memory that survives a restart) asked a firmware for memory it seldom has (an ESP32's memory that survives a
+    restart is a few kB, from memory); light-habit keeps its saved bytes and days in NVS and loses its natural
+    statistics at every power cycle. With parts sized to the bundle (68) the statistics are small enough to write
+    (11.9 kB for `device_act_v1`'s whole snapshot), and one format has one check path. What it costs: a save writes
+    the statistics too, not only the readouts (812 B for `device_act_v1`), so the firmware's cadence (after a press,
+    after a night, every few minutes for the days) writes more flash; NVS levels its wear. `arithmetic.md` 16i and
+    16k.
+70. **Health reports by default; a project opts in to the mute** (7 Dec 2026; the maintainer's call, from the probe of
+    the mute within the day). Health's first use is the report: what seems wrong, for whoever repairs the device,
+    where a few false suspicions cost little; its second is adapting, the rest of a body working around a failing part
+    (v2). A device with health scores its nodes and reports every night and mutes nothing unless its project states
     `health.mute`: `night` mutes by 34's rule; `day` also scores each window of 250 counted ticks within the day,
     reports the sensors each window names, and mutes a sensor named in two windows in a row. Refines 34 and 41: 41's
     window of 250 stays, its single window becomes two in a row, and its default, derived from the budget, is gone.
@@ -642,34 +644,34 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     it on n³'s runtime. The window's sums double health's memory per node, so only a project that asks pays them.
     `arithmetic.md` 16g, `deployment.md`, `bundle.md` 17.
 71. **A project's sizes are its own: an input may be a frame, and only formats and arithmetic fix a limit** (7 Dec 2026;
-    the owner's go, from v1 step 5's plan, which found that the robot's cameras could not reach n³'s device loop: "part
-    of wanting to see n³ actually being used in the experiments, and in the light project, and real hardware is to see
-    where n³ is failing to generalize ... input size also shouldn't be a restriction of n³, should be of the project and
-    its budget, computational resources, etc, as with any other limits"). Three parts. (1) An input gives a **reading**,
-    a whole number sampled through its node's SAMPLER as before, or a **frame**: height × width × channels bytes in the
-    shape its project states; a node of a frame input takes the frame as its front's input, of the same shape, and every
-    node of that input reads the same bytes that tick. (2) What a node or a reader holds is laid out from its bundle, as
-    68 laid out the parts: a front's state, the senders a node or reader keeps, a receiver's senders and groups, a
-    reader's features, classes and readout, the units health scores and their others; n³'s caps for one part (256 bytes
-    of front state, 8 senders kept, 16 senders and 4 groups a receiver, 64 features, 256 weights, 32 classes, 8 units
-    scored and 24 of others) go. (3) A shape's sides and channels, a concat's elements and a graph's operations go up to
-    65,535 (FRONT's header and the graph's blob, version 2), and OpsV2 adds three operations that cameras need, each a
-    general rule: `avgpool2` (the mean of each 2 × 2), `delay` (the value one step before: a frame difference) and
-    `resample` (each element a fixed weighted sum of input elements: a crop, a colour's mix, a log-polar fovea, a mean
-    over any window). What still fixes a limit is a format's (a radio frame's 250 bytes, which bound a node's units; 13
-    parts to a heartbeat; ids; names; 16 inputs, outputs and feedback sources) or an arithmetic bound that keeps a rule
-    exact (a natural reader's 128 features, a reader that acts' 256): each one a rule with its reason, to widen when a
-    project needs it. Why: the robot of step 5 has three cameras of 28 × 28 × 3 bytes, nine nodes, and a reader of 144
-    features; n³ took one whole number an input, kept 8 senders and read 64 features, so the lab's robot could not run
-    on it, and a real camera (320 × 240) would not fit a side of 255. With the views as n³ operations exactly rather
-    than approximations, the robot on n³ differs from the lab's only by n³'s integers, which is what step 5 measures.
-    What it costs: a standalone node or reader takes its memory from its caller, sized by n³ (as rows already did, 16l),
-    and every bundle and graph is built again (FRONT's header and the graph's blob change layout); a frame input costs
-    its bytes in the device's block. `arithmetic.md` 1 and 16h, `bundle.md` 2 and 17, `ops.md`, `front.md` 2,
-    `deployment.md`.
+    the maintainer's decision, from v1 step 5's plan, which found that the robot's cameras could not reach n³'s device
+    loop: "part of wanting to see n³ actually being used in the experiments, and in the light project, and real
+    hardware is to see where n³ is failing to generalize ... input size also shouldn't be a restriction of n³, should
+    be of the project and its budget, computational resources, etc, as with any other limits"). Three parts. (1) An
+    input gives a **reading**, a whole number sampled through its node's SAMPLER as before, or a **frame**: height ×
+    width × channels bytes in the shape its project states; a node of a frame input takes the frame as its front's
+    input, of the same shape, and every node of that input reads the same bytes that tick. (2) What a node or a reader
+    holds is laid out from its bundle, as 68 laid out the parts: a front's state, the senders a node or reader keeps,
+    a receiver's senders and groups, a reader's features, classes and readout, the units health scores and their
+    others; n³'s caps for one part (256 bytes of front state, 8 senders kept, 16 senders and 4 groups a receiver, 64
+    features, 256 weights, 32 classes, 8 units scored and 24 of others) go. (3) A shape's sides and channels, a
+    concat's elements and a graph's operations go up to 65,535 (FRONT's header and the graph's blob, version 2), and
+    OpsV2 adds three operations that cameras need, each a general rule: `avgpool2` (the mean of each 2 × 2), `delay`
+    (the value one step before: a frame difference) and `resample` (each element a fixed weighted sum of input
+    elements: a crop, a colour's mix, a log-polar fovea, a mean over any window). What still fixes a limit is a
+    format's (a radio frame's 250 bytes, which bound a node's units; 13 parts to a heartbeat; ids; names; 16 inputs,
+    outputs and feedback sources) or an arithmetic bound that keeps a rule exact (a natural reader's 128 features, a
+    reader that acts' 256): each one a rule with its reason, to widen when a project needs it. Why: the robot of step
+    5 has three cameras of 28 × 28 × 3 bytes, nine nodes, and a reader of 144 features; n³ took one whole number an
+    input, kept 8 senders and read 64 features, so the lab's robot could not run on it, and a real camera (320 × 240)
+    would not fit a side of 255. With the views as n³ operations exactly rather than approximations, the robot on n³
+    differs from the lab's only by n³'s integers, which is what step 5 measures. What it costs: a standalone node or
+    reader takes its memory from its caller, sized by n³ (as rows already did, 16l), and every bundle and graph is
+    built again (FRONT's header and the graph's blob change layout); a frame input costs its bytes in the device's
+    block. `arithmetic.md` 1 and 16h, `bundle.md` 2 and 17, `ops.md`, `front.md` 2, `deployment.md`.
 72. **The focus is small and medium systems; v1 closes on the road, with its acting reader made general on series 09's
-    pilot lives, and the full Webots job opens v2** (9 Dec 2026; the owner's go, from the analysis of
-    n³'s direction, `docs/analysis.md`, and its review). Two parts. (1) **The focus.** Small is one device: one
+    pilot lives, and the full Webots job opens v2** (9 Dec 2026; the maintainer's decision, from an analysis
+    of n³'s direction and its review). Two parts. (1) **The focus.** Small is one device: one
     processor with integer arithmetic, no heap, a few sensors and outputs, feedback from a person or the device's own
     senses, sized by a stated budget, working with no network. Medium is one robot or one body of a few such devices,
     a device per part only where sensors or actuators sit apart (43), at most one centre coordinating slowly, units
@@ -683,23 +685,24 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     importer of quantised ONNX models into graphs, narrow to n³'s operations, when a named project brings a front
     trained outside n³; and a reader extension point, held to the front contract's checks (declared state and bounds,
     a safe value, refused whole, vectors; `front.md`), when an outside learner shows on a device that it keeps those
-    guarantees (the board's "Health on outside models"). Whether n³ needs a split for outside models stays the
-    owner's. The owner's body graph is v2 research, as the rest of the body is. (2) **v1.** 66's road stands done
-    (step 5, read 8 Dec 2026: 11 of 14 bars, 0.31 worse events a lap against the lab model's 0.48). What remains: the
-    acting reader made general for features that barely varied in teaching (16l's step and ridge, by a decision of
-    its own when chosen), proved by its tests and vectors, a lab arm with such features, series 09's 6-day pilot lives
-    (seeds 0 to 3: `all` at most 2 worse events a lap on each calm day and within 1 of `camera`'s second, no spin) and
-    the road robot run again with every step 5 bar that passed still passing; light-habit moved onto that pin; and the
-    release, with its stable boundary stated. The full series 09 job (77-day lives, bars 1 to 8, the fleet of three)
-    is v2's first job. Refines 66: its Webots milestone moves to v2, but for the pilot lives. Why: the spin was found
-    closed-loop in Webots (series 09: a rescued robot gives no correction that undoes the bias), so the fix is proved
-    there or not at all; step 5 already put the robot on n³'s runtime; and Webots is also v2's first body. What it
-    costs, stated at the release: v1's evidence in a physical world is pilot lives in calm, not the full job with its
-    fault, wear, restart and fleet bars. Why a focus: a device layer drifts into a general platform when "useful for
-    large systems eventually" counts as a reason (`docs/analysis.md`, sections 6 and 13). `NEXT.md`, v1.
+    guarantees (a planned experiment, n³'s health on outside models). Whether n³ needs a split for outside models
+    stays the maintainer's. The maintainer's body graph is v2 research, as the rest of the body is. (2) **v1.** 66's
+    road stands done (step 5, read 8 Dec 2026: 11 of 14 bars, 0.31 worse events a lap against the lab model's 0.48).
+    What remains: the acting reader made general for features that barely varied in teaching (16l's step and ridge, by
+    a decision of its own when chosen), proved by its tests and vectors, a lab arm with such features, series 09's
+    6-day pilot lives (seeds 0 to 3: `all` at most 2 worse events a lap on each calm day and within 1 of `camera`'s
+    second, no spin) and the road robot run again with every step 5 bar that passed still passing; light-habit moved
+    onto that pin; and the release, with its stable boundary stated. The full series 09 job (77-day lives, bars 1 to
+    8, the fleet of three) is v2's first job. Refines 66: its Webots milestone moves to v2, but for the pilot lives.
+    Why: the spin was found closed-loop in Webots (series 09: a rescued robot gives no correction that undoes the
+    bias), so the fix is proved there or not at all; step 5 already put the robot on n³'s runtime; and Webots is also
+    v2's first body. What it costs, stated at the release: v1's evidence in a physical world is pilot lives in calm,
+    not the full job with its fault, wear, restart and fleet bars. Why a focus: a device layer drifts into a general
+    platform when "useful for large systems eventually" counts as a reason.
+    `docs/ROADMAP.md`, v1.
 
 73. **A reader that acts steps on the deviation from its teaching means, and its ridge is sized as a bound** (9 Dec
-    2026; the owner's go, 12 Dec 2026, on the lab arm and the pilot lives below). Two
+    2026; the maintainer's decision, 12 Dec 2026, on the lab arm and the pilot lives below). Two
     rules in 16l, both the textbook cure for an adaptive filter fed inputs of large mean and little spread (from
     memory: such inputs spread the input's eigenvalues, and a least-mean-squares step spent on them is a bias in
     disguise). (1) **The step.** A target's step and a side's move the readout on each feature's deviation from its
@@ -731,45 +734,47 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     as `camera` does, 0 to 2.7). The pilot's bar still fails, on seeds 1 to 3, and only in lives where health's day rule
     (41, 70) muted a healthy camera on a calm day, on both rules: that is health's, and v1 waits on it (72); so does
     step 5's road run again with every bar that passed still passing. Refines 65. `arithmetic.md` 16l; `defaults.md`.
-74. **The project file keeps what the builder uses, and its format is its version** (12 Dec 2026, the owner's call;
-    `NEXT.md`, v1, item 3). The runtime never reads the deployment file; the builder does. A key belongs in it when the
-    builder uses it or every build must agree on it. n³ stops reading four keys: `board.target`, the chip, which the
-    firmware's own build chooses (ESP-IDF's `set-target`, a CMake toolchain, a Cargo target); `health.report`, where
-    the report goes, a firmware's sink (a log, an LED, a radio); `feedback.per_day`, whose one use was a reset's
-    weight, which the firmware passes to `n3_device_reset` as its `day`; and `devices.tick_share`, which nothing
-    used. A file that still states one is not refused: by the file's own rule every key n³ does not read is the
-    project's, so the builder leaves it alone and warns, naming where it belongs now. Bundles and vectors do not
-    change. **The format is the file's version**: 0 while pre-alpha, changed in place (19); 1 at the release; a later
-    version that adds a key raises it, and a builder refuses a file whose format is newer than its own, naming both.
-    Without that, an older builder would ignore the new key and build a device that behaves otherwise than its file
-    says. Refines 31 and 53: the expected rate of corrections and the tick's share leave what a project states, and
-    each comes back, by a raise of the format, with the derivation that uses it (the corrections step for a device
-    that keeps nothing; candidates fitted within a tick). Why now: the release makes the file stable, and a key frozen
-    before anything uses it freezes a meaning nobody tested. Considered and not taken: refusing a removed key (it
-    breaks the rule that every other key is the project's, and every pinned project with it); keeping `per_day` as a
-    stated need for the corrections step to come (the owner's call: the firmware owns the number until that
-    derivation exists). Rests on no experiment: no output changes. `deployment.md`, Rules and Keys.
-75. **The tick report holds only stable fields, and it is sized** (12 Dec 2026; the owner's go). Before 1.0, in one
-    pass, `n3_device_tick` takes the size of the report it fills, as Linux's `openat2` takes its struct's size: a size
-    below the report's at 1.0 is refused (`N3_ERR_ARGUMENT`, nothing changed, no tick taken), one from that up to this
-    runtime's gets the fields it covers (a later release adds fields only at the end), and a larger one gets every
-    field this runtime knows and zeros beyond. The report keeps only stable fields (presses, learnt, resets, forgets,
-    the night flag, decisions, readings, the per-part reports and statuses, and what was sent). The experimental parts
-    move out and are read through experimental calls of their own after the tick, valid until the next: the acting
-    bits and each acting output's report (16l), the last night's health report and the window that closed with its
-    report (16g). The device keeps those parts of its last tick in its block. The plug-in list `n3_plugins_t`, which
-    `n3_device_needs` and `n3_device_open` take, gets its size as compiled as its first field, following
-    `n3_front_plugin_t`'s precedent, with the same refusal below the 1.0 size; a longer list from a newer firmware is
-    read when what this runtime does not know is zero and refused otherwise (`N3_ERR_UNSUPPORTED`, as `openat2`'s
-    `E2BIG`), so a request it cannot honour is never dropped in silence. The per-part reports inside the tick report
-    (`n3_report_t`, `n3_reader_report_t`, the node and reader APIs' own) are stable and frozen there: arrays of them
-    cannot grow without moving what follows, so a new fact about a part goes in a field of the report's own, at its
-    end. The two tiers then never share a struct. Why: stable means additive, and a sized struct can grow only at its
-    end, so an experimental field carried in the middle of the report (the acting bits and `acting[]`, health's report
-    and window) would move every stable field after it if a 1.x reshaped it. Considered and not taken: keeping the
-    experimental fields at the report's end, where a reshape would still move stable fields the report already had
-    after them in a caller's buffer and would freeze an experimental layout into the stable one; a size field inside
-    the report struct rather than a size argument (the argument, as `openat2` takes it, lets a newer firmware's larger
-    struct be refused or zero-filled without the runtime trusting a field only it can set, and a field inside would be
-    writable by any caller between calls). No output changes bit for bit: this is a refactor of the API, not of any
-    rule. Refines 19, 62 and 68. `arithmetic.md` 16g, 16h, 16l; `front.md`, 3; `runtime/n3/include/n3.h`.
+74. **The project file keeps what the builder uses, and its format is its version** (12 Dec 2026, the maintainer's
+    call; `docs/ROADMAP.md`, "Releases and the stable boundary"). The runtime never reads the deployment file; the
+    builder does. A key belongs in it when the builder uses it or every build must agree on it. n³ stops reading four
+    keys: `board.target`, the chip, which the firmware's own build chooses (ESP-IDF's `set-target`, a CMake toolchain,
+    a Cargo target); `health.report`, where the report goes, a firmware's sink (a log, an LED, a radio);
+    `feedback.per_day`, whose one use was a reset's weight, which the firmware passes to `n3_device_reset` as its
+    `day`; and `devices.tick_share`, which nothing used. A file that still states one is not refused: by the file's
+    own rule every key n³ does not read is the project's, so the builder leaves it alone and warns, naming where it
+    belongs now. Bundles and vectors do not change. **The format is the file's version**: 0 while pre-alpha, changed
+    in place (19); 1 at the release; a later version that adds a key raises it, and a builder refuses a file whose
+    format is newer than its own, naming both. Without that, an older builder would ignore the new key and build a
+    device that behaves otherwise than its file says. Refines 31 and 53: the expected rate of corrections and the
+    tick's share leave what a project states, and each comes back, by a raise of the format, with the derivation that
+    uses it (the corrections step for a device that keeps nothing; candidates fitted within a tick). Why now: the
+    release makes the file stable, and a key frozen before anything uses it freezes a meaning nobody tested.
+    Considered and not taken: refusing a removed key (it breaks the rule that every other key is the project's, and
+    every pinned project with it); keeping `per_day` as a stated need for the corrections step to come (the
+    maintainer's call: the firmware owns the number until that derivation exists). Rests on no experiment: no output
+    changes. `deployment.md`, Rules and Keys.
+75. **The tick report holds only stable fields, and it is sized** (12 Dec 2026; the maintainer's decision). Before
+    1.0, in one pass, `n3_device_tick` takes the size of the report it fills, as Linux's `openat2` takes its struct's
+    size: a size below the report's at 1.0 is refused (`N3_ERR_ARGUMENT`, nothing changed, no tick taken), one from
+    that up to this runtime's gets the fields it covers (a later release adds fields only at the end), and a larger
+    one gets every field this runtime knows and zeros beyond. The report keeps only stable fields (presses, learnt,
+    resets, forgets, the night flag, decisions, readings, the per-part reports and statuses, and what was sent). The
+    experimental parts move out and are read through experimental calls of their own after the tick, valid until the
+    next: the acting bits and each acting output's report (16l), the last night's health report and the window that
+    closed with its report (16g). The device keeps those parts of its last tick in its block. The plug-in list
+    `n3_plugins_t`, which `n3_device_needs` and `n3_device_open` take, gets its size as compiled as its first field,
+    following `n3_front_plugin_t`'s precedent, with the same refusal below the 1.0 size; a longer list from a newer
+    firmware is read when what this runtime does not know is zero and refused otherwise (`N3_ERR_UNSUPPORTED`, as
+    `openat2`'s `E2BIG`), so a request it cannot honour is never dropped in silence. The per-part reports inside the
+    tick report (`n3_report_t`, `n3_reader_report_t`, the node and reader APIs' own) are stable and frozen there:
+    arrays of them cannot grow without moving what follows, so a new fact about a part goes in a field of the report's
+    own, at its end. The two tiers then never share a struct. Why: stable means additive, and a sized struct can grow
+    only at its end, so an experimental field carried in the middle of the report (the acting bits and `acting[]`,
+    health's report and window) would move every stable field after it if a 1.x reshaped it. Considered and not taken:
+    keeping the experimental fields at the report's end, where a reshape would still move stable fields the report
+    already had after them in a caller's buffer and would freeze an experimental layout into the stable one; a size
+    field inside the report struct rather than a size argument (the argument, as `openat2` takes it, lets a newer
+    firmware's larger struct be refused or zero-filled without the runtime trusting a field only it can set, and a
+    field inside would be writable by any caller between calls). No output changes bit for bit: this is a refactor of
+    the API, not of any rule. Refines 19, 62 and 68. `arithmetic.md` 16g, 16h, 16l; `front.md`, 3;
+    `runtime/n3/include/n3.h`.

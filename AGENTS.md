@@ -5,12 +5,10 @@ spec and the code, and how to run things. The README says what n³ is.
 
 ## Read first
 
-0. **`../board.md`**, the research board: what is being done now and what waits, across the repositories; for n³,
-   `NEXT.md` keeps the stages. A session starts there and ends by updating it; a new idea goes to its inbox.
 1. **`README.md`**: what n³ is, its three kinds of part.
 2. **`docs/architecture.md`**: the direction: three layers (perceive, adapt, keep itself), from the units on.
 3. **`docs/decisions.md`**: what was decided and why. Before changing a rule, read the decision the spec names for it.
-4. **`docs/ROADMAP.md`**: what is being done, what is parked and what it waits for, and what needs the owner's
+4. **`docs/ROADMAP.md`**: what is being done, what is parked and what it waits for, and what needs the maintainer's
    approval.
 5. **`spec/`**: the rules. Everything that runs must agree with them.
 
@@ -152,7 +150,8 @@ bundles it did not build.
 
 Every change runs these checks, the C and Python ones in the project's podman image without network (`tools/run.sh`),
 the Rust ones on the host. `tools/check.sh` runs them all and prints a line for each, its log in `out/logs`
-(`tools/check.sh quick` leaves out the long fuzz and the micro:bit build; in a git worktree, set `N3_EVIDENCE`).
+(`tools/check.sh quick` leaves out the long fuzz and the micro:bit build). The fixtures are committed; only
+`tools/make_fixtures.py` regenerates them, from a folder of trained cores named by `N3_EVIDENCE`.
 
 | Check | Command | What it catches |
 | --- | --- | --- |
@@ -218,8 +217,8 @@ cd rust/apps/microbit && cargo run --release
 ```
 
 Vector paths (folder and name) must stay within the 64 characters the firmware allows SPIFFS. The image builder
-accepts a longer path, but the board cannot read it, so `test_conformance.py` checks every path. Flash only when the
-owner has connected the board for the work in hand.
+accepts a longer path, but the board cannot read it, so `test_conformance.py` checks every path. Flash only a board
+connected for the work in hand.
 
 ## Layout
 
@@ -252,13 +251,11 @@ out/         logs and generated files (not versioned)
 
 ## Commits and writing
 
-- **Commit only when the owner says so.** Uncommitted work is often held on purpose: ask what it is waiting for.
-- Commit messages are conventional (`feat:`, `fix:`, `docs:`), on `main`, and end with the Co-Authored-By line.
+- Commit messages are conventional (`feat:`, `fix:`, `docs:`).
 - Never commit `.vscode/` or `out/`.
 - **Writing**:
   - no em-dashes;
   - lowercase file names;
   - literature cited from memory is marked as such.
 - **Comments**: delete any that restate the code, and keep the rest to one or two dense lines.
-- No installs without the owner's permission. The roadmap lists the downloads that need approval.
 - No personal information in anything sent outside.

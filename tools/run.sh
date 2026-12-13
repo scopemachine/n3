@@ -7,9 +7,9 @@
 # Mounts (container view):
 #   /work/n3        <- this repository             (read-only)
 #   /work/n3/out    <- out/                        (read-write: logs, generated files)
-#   /work/evidence  <- the experiments' outputs/   (read-only; trained cores and task data)
-# No network. N3_EVIDENCE overrides the evidence folder; N3_IMAGE the image; N3_CPUS / N3_CPUSET / N3_MEM as in
-# the experiments' local_runs/run.sh.
+#   /work/evidence  <- $N3_EVIDENCE, if set         (read-only; trained cores and task data for make_fixtures.py)
+# No network. N3_EVIDENCE names the evidence folder; N3_IMAGE the image; N3_CPUS, N3_CPUSET and N3_MEM the
+# threads, the CPUs pinned and the memory.
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
@@ -18,7 +18,7 @@ if [[ $# -lt 2 ]]; then
 fi
 
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly EVIDENCE="${N3_EVIDENCE:-${ROOT}/../../../Experiments/k-winners-take-all/outputs}"
+readonly EVIDENCE="${N3_EVIDENCE:-}"
 readonly IMAGE="${N3_IMAGE:-localhost/n3-env:latest}"
 readonly LOG_FILE="${ROOT}/out/logs/$1.log"
 shift
@@ -41,7 +41,7 @@ readonly THREADS="${N3_CPUS:-4}"
 pin=()
 [[ -n "${N3_CPUSET:-}" ]] && pin=(taskset -c "${N3_CPUSET}")
 evidence=()
-[[ -d "${EVIDENCE}" ]] && evidence=(-v "$(cd "${EVIDENCE}" && pwd):/work/evidence:ro")
+[[ -n "${EVIDENCE}" && -d "${EVIDENCE}" ]] && evidence=(-v "$(cd "${EVIDENCE}" && pwd):/work/evidence:ro")
 
 start=$(date +%s)
 set +e

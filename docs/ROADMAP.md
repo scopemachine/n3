@@ -1,7 +1,7 @@
 # n³ roadmap
 
 One page: what v0 is for, what is being done, what waits. The direction: `docs/architecture.md`; why things are as
-they are: `docs/decisions.md`; the rules themselves: `spec/`; the stages from here to the aim: `NEXT.md`.
+they are: `docs/decisions.md`; the rules themselves: `spec/`.
 
 ## v0 is ready when the architecture works on a board
 
@@ -19,14 +19,35 @@ read it.
 
 ## v1 is ready when one robot acts on n³'s own runtime
 
-Decisions 66 and 72 (7 and 9 Dec 2026, the owner's scope; branch `v1-next`): one device drives a simulated
-robot through what the lab showed (taught by a demonstration, corrected at once, the side of its mistakes, a dead
-sensor muted within the day and taken up, rebased only while the world has moved, a copy given to other units),
-proved on series 06's road (`route`, `reroute`, `detour`) through the device loop on n³'s own runtime (done, step 5).
-Still to come: series 09's Webots pilot lives passing their bar on the acting reader generalised for features that
-barely varied in teaching (decision 73, done; the pilot read and accepted 12 Dec 2026, the step 5 road run again left),
-light-habit moved onto the release's pin, and the release with its stable boundary stated. The
-full series 09 Webots job goes to vNext, the candidates after v1 from which the owner chooses the next focus. The list and its order: `NEXT.md`, v1. Bodies and messages between devices are vNext candidates.
+Decisions 66 and 72: one device drives a simulated robot through what the lab showed (taught by a demonstration,
+corrected at once, the side of its mistakes, a dead sensor muted within the day and taken up, rebased only while the
+world has moved, a copy given to other units), proved on series 06's road (`route`, `reroute`, `detour`) through the
+device loop on n³'s own runtime. Done: that road, and the acting reader generalised for features that barely varied
+in teaching (decision 73), with series 09's Webots pilot lives read and accepted at the edge (12 Dec 2026) and no cost
+on the road in the lab's arm. Still to come: light-habit moved onto the release's pin, and the release with its stable
+boundary (below).
+
+## Releases and the stable boundary
+
+Pre-alpha (decision 19) ends at 1.0, by decision rather than by drift.
+
+- **Numbers** are iterative, as Linux's are, not semver: 1.0, then 1.1 for the next release whatever it holds. The
+  major number changes only for a break of the stable boundary, rarely and announced.
+- **The stable boundary**: the bundle, the protocol, the project file and the snapshot, each versioned by a whole
+  number of its own; and the calls a firmware makes (`n3_device_*` and the port it fills), as stable as a kernel's system
+  calls. A runtime reads every format version since 1.0, so a new release runs an old bundle without a rebuild and
+  takes back its snapshot: a board keeps what it was taught across an upgrade. The rest of the C API (nodes, readers
+  and parts used on their own) promises nothing.
+- **Stable means additive**: a call never changes its meaning. A new need gets a new call (as Linux's `openat2` beside
+  `openat`), and a call that may grow options takes a sized struct whose missing fields read as zero, the old
+  behaviour (decisions 62, 68 and 75).
+- **Two tiers**: each device call and its spec section is stable or experimental, marked `@stable` or `@experimental`
+  in `n3.h` (decision 75). An experimental call may change in any 1.x and becomes stable once a project depends on
+  it. In 1.0 the acting calls, frame inputs, `_input_shape`, and health with its reads are experimental. The tick
+  report holds stable fields only; the experimental facts are read after the tick through calls of their own.
+
+What follows 1.0 is chosen from a set of candidates: the full series 09 Webots job (77-day lives, a fleet of three
+given the copy), bodies and messages between devices, and health shaped by what a failure costs.
 
 ## Now
 
@@ -44,15 +65,15 @@ full series 09 Webots job goes to vNext, the candidates after v1 from which the 
    familiar behaviour be taught again, both on the device for the firmware to call (decision 55): a reset that keeps
    the past at a day's weight (decisions 45 and 52, `n3_device_reset`) and a forget back to the bundle's readout
    (`n3_device_forget`).
-   Outputs that act (decisions 39, 40 and 65; `NEXT.md`, stage 1): specified in `arithmetic.md` 16l (7 Dec 2026,
+   Outputs that act (decisions 39, 40 and 65): specified in `arithmetic.md` 16l (7 Dec 2026,
    `6d5b05d`): a value every tick within a range, a safe value and a slew; taught by a
    demonstration on the device and ended by `taught`; targets taken at once and kept as rows, sides along a trace;
    rebased only behind the gate; no night, mutes taken up by a refit; a copy (16i) given to other units of the same
-   bundle, its gate re-referenced over its first day. Built (7 Dec 2026, `a7e90f2` on `v1-next`): `act_v1`, the C
+   bundle, its gate re-referenced over its first day. Built (7 Dec 2026, `a7e90f2`): `act_v1`, the C
    reader and device loop, the Python and Rust bindings, the deployment keys and the build. The copy, built as a
-   snapshot (decision 67), and a device-level golden set, `device_act_v1` (below, Done). Still to come, as v1
-   (`NEXT.md`): the mute within the day, then `route`, `reroute` and `detour` on n³'s runtime and the robot in
-   Webots. Meant to change outputs: the action
+   snapshot (decision 67), and a device-level golden set, `device_act_v1` (below, Done). Since done in v1: the mute
+   within the day (decision 70), `route`, `reroute` and `detour` on n³'s runtime, and the robot's Webots pilot.
+   Meant to change outputs: the action
    callback takes an `int32_t`, and the DEVICE section's feedback entries carry a kind (0, a press, for every bundle
    built before); every earlier vector set is unchanged.
 4. **Relations, re-expressed** (5.3, 8.2, 12.5): one primitive for every relation; peer deviation (identity) and
@@ -93,7 +114,7 @@ outside this repository needs it; a plug-in's own vectors in its folder, once th
 gathers sets from more than `spec/vectors`. The package ships no C plug-in sources (decision 51): conv and the leaky
 bank ship as Python graph builders, and the runtime offers `graph` alone.
 
-**When a press folds its moment** (planned, the owner's, 5 Dec 2026; decision 56's open transient): a deployment
+**When a press folds its moment** (planned, the maintainer's, 5 Dec 2026; decision 56's open transient): a deployment
 setting, with an instant default for projects like light-habit (fold the pressed moment, then swap it for the moment
 a reaction window later) and delayed folds for teaching that knows the process (a robot body). Waits for
 serial-experiments 03's fold job.
@@ -108,7 +129,8 @@ holds each acting reader's deviation (two bytes a feature: `device_act_v1` 90,42
 `act_v1` (205 targets and 35 sides; the readout's error 54 against a constant's 122, was 85) and `device_act_v1` (202
 targets and 241 sides; error 44 against 80, was 39; dim 80, was 76; the copy 50, was 47) regenerated; every other set
 identical. Python 653 passed, C both builds, `make analyze` clean, Rust's checks pass. Series 09's pilot lives:
-the spin gone in every life; the bar still fails where health muted a healthy camera (`NEXT.md`, v1 item 1).
+the spin gone in every life; the bar still fails where health muted a healthy camera, and with health
+reporting only it was accepted as a fail at the edge (12 Dec 2026).
 
 **One snapshot format, in two scopes** (7 Dec 2026; decision 69; `arithmetic.md` 16i). Snapshot version 2 replaces
 saved bytes, days and kept bytes: a copy (the readers, for another unit) and a local snapshot (the readers and the
@@ -122,7 +144,7 @@ set leaves out (the sets stay within the flash partition). **A change of outputs
 with the statistics; `device_v1` and `device_label_v1` as before (`acted`'s none is now -2^31), `device_act_v1`
 unchanged in every stored output. Every other set unchanged bit for bit.
 
-**A device-level golden set with an output that acts** (7 Dec 2026; `NEXT.md`, v1 step 3). `device_act_v1`
+**A device-level golden set with an output that acts** (7 Dec 2026; v1 step 3). `device_act_v1`
 (`spec/vectors/README.md`): `tools/demo/act.toml`, an output that acts beside a natural reader and health, through
 teaching, taught, targets and sides, dimming (the gate), a restart on its kept bytes, a dead sensor muted at night and
 taken up at once, and a copy on another unit from a snapshot with its reference day; the saved bytes, the snapshots
@@ -156,7 +178,7 @@ and takes each natural reader's statistics back when they carry them and lie wit
 reaches 2^36, which real statistics never do. **A change of outputs:** `device_time_v1` after its restart; every
 other set unchanged, the fuzz extended to statistics within their bounds.
 
-**A device keeps its days across restarts** (6 Dec 2026; decision 60; `NEXT.md`, stage 0.5, part 2; `arithmetic.md`
+**A device keeps its days across restarts** (6 Dec 2026; decision 60; `arithmetic.md`
 16k). `n3_device_save_days` and `n3_device_restore_days` (`DeviceLoop.save_days`, `restore_days`): the place in the
 day, the nights run and health's record (mutes, runs of good nights, last worths, baselines, the commissioning's
 worths), bytes of their own beside the readers' (16i, unchanged). Taking them back re-mutes in every reader what
@@ -166,7 +188,7 @@ ticks old), replayed in Python and in C; the kept bytes of both kinds are fuzzed
 bit. light-habit, when its pin moves: save the days after each night and every so often (its board restarts when the
 serial logger connects), and restore them at boot beside the readers' bytes.
 
-**The Rhythm Machine owns a device's time** (6 Dec 2026; decision 59; `NEXT.md`, stage 0.5, part 1). One now a tick
+**The Rhythm Machine owns a device's time** (6 Dec 2026; decision 59). One now a tick
 (the tick, the night, the place in the day, whether the tick before was skipped) for every node, reader and health,
 in C and through the binding; the night comes from it in the device loop and in `n3.runtime.Device`. Skipped ticks
 now reach every part: freshness, uptime and trace ids count them, health neither observes them nor pairs across them,
@@ -179,7 +201,7 @@ the room, the sensors, each node's code and when it speaks, the readers and what
 person wants, the presses, and health's verdict each night; a timeline of the twelve days to scrub. The demo's summary
 is unchanged.
 
-**A node has no head, no canaries and no shadow** (6 Dec 2026; decision 58; `NEXT.md`, stage 0). They leave the
+**A node has no head, no canaries and no shadow** (6 Dec 2026; decision 58). They leave the
 format, the runtime, the builder, the tools and the firmware apps; a node sends on change alone, and the header's byte
 4 and the node card's bytes 2, 3 and 10 and flags 3 and 4 are reserved, 0. **A change of outputs:** `node_v1`,
 `node_state_v1` and `resolver_v1` regenerated; `device_v1` (a node report of 32 bytes); `reader_v1`, `natural_v1`
@@ -386,7 +408,7 @@ log is the day of light of serial-experiments `lift-your-skinny-fingers`.
 | The change gate | energy measured on boards |
 | RL beyond the bandit | after the reader learns from corrections on the board; an outside RL learner enters by the reader extension point, below |
 | An importer of quantised ONNX models into graphs, narrow to n³'s operations (decision 72) | a named project brings a front trained outside n³ |
-| A reader extension point, held to the front contract's checks (decision 72) | an outside learner shows on a device that it keeps those checks (the board's "Health on outside models"); the split itself is the owner's |
+| A reader extension point, held to the front contract's checks (decision 72) | an outside learner shows on a device that it keeps those checks (a planned experiment, n³'s health on outside models); the split itself is the maintainer's |
 | The vehicle and server-watcher scenarios | after relations with a delay exist |
 | A night aligned to a real clock (an RTC, a gateway's time; `arithmetic.md` 17) | a project with a clock states when its night falls; until then a firmware that knows the time gives it as skipped ticks after a restart (16k) |
 

@@ -1,6 +1,6 @@
 [package]
 name = "n3-sys"
-version = "0.0.0"
+version.workspace = true
 description = "n³'s C runtime and its shipped plug-ins, built for the target, with bindings generated from n3.h"
 links = "n3"
 edition.workspace = true

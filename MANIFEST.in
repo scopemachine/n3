@@ -1,0 +1,6 @@
+# The sdist carries runtime/ so installing from it builds the C library (setup.py); the Python package, the
+# readme and the licence files ride along by pyproject.toml's declaration.
+graft runtime
+global-exclude *.o
+global-exclude *.pyc
+prune runtime/tests

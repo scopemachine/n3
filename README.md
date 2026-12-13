@@ -62,7 +62,15 @@ n3 check   [set ...]                  the golden vectors on the C runtime
 n3 snapshot bundle.n3b snapshot.bin   whether a device of the bundle takes a snapshot
 ```
 
-In a checkout, `n3` is `python -m n3`.
+In a checkout, `n3` is `python -m n3`. Installed (`pip install` of a checkout or of a release's source archive; the
+package, `n3-engine`, is not on PyPI), the `n3` command is on PATH and every command works with no checkout, container
+or `N3_LIB_DIR` to wire up, because installing compiles the C library from `runtime/` into the package; the installing
+machine needs `gcc` and `make`, and the install says so when they are missing. A project's own C plug-in builds against
+the headers the install carries (`n3._native.include_flags`) and is offered through `n3.runtime.offer`. From a checkout
+the library is still built on first use under `out/`, and `N3_LIB_DIR` still names a folder holding a built library
+(`libn3.so`, `n3_api.h`, `n3_defines.h`) instead. Only `n3.receiver.fit_readout` needs scipy, as the `fit` extra
+(`n3-engine[fit]`). Nothing publishes the package for you: a `v*` tag drafts a release
+(`.github/workflows/release.yml`).
 
 ## What it costs
 

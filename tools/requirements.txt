@@ -1,0 +1,7 @@
+# The pinned Python versions n3 is checked with (the localhost/n3-env image's pip list).
+# CI installs this file; tools/Containerfile installs it too. scipy is here for the tests (test_receiver fits a
+# readout); the installed package needs it only for n3.receiver.fit_readout, hence the `fit` extra in pyproject.toml.
+cffi==2.0.0
+numpy==2.5.4
+pytest==9.2.0
+scipy==1.18.1

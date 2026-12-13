@@ -5,6 +5,7 @@
 #   tools/check.sh quick    without the long fuzz and the micro:bit build
 #
 # The C and Python checks run in the podman image (tools/run.sh), the Rust ones on the host, as AGENTS.md says.
+# N3_NO_PODMAN=1 runs the C and Python checks directly (CI: a runner with the toolchain installed; same logs).
 # Exits 1 when any check fails; every check runs regardless, so one failure does not hide another.
 set -uo pipefail
 
@@ -30,7 +31,12 @@ in_image() { # name command...
     local name="$1" start status
     shift
     start=$(date +%s)
-    "${ROOT}/tools/run.sh" "check_${name}" "$@" > /dev/null 2>&1
+    if [[ -n "${N3_NO_PODMAN:-}" ]]; then
+        (cd "${ROOT}" && PYTHONPATH="${ROOT}/python${PYTHONPATH:+:${PYTHONPATH}}" PYTHONDONTWRITEBYTECODE=1 "$@") \
+            > "${LOGS}/check_${name}.log" 2>&1
+    else
+        "${ROOT}/tools/run.sh" "check_${name}" "$@" > /dev/null 2>&1
+    fi
     status=$?
     record "${name}" "${status}" $(( $(date +%s) - start ))
 }

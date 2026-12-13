@@ -10,7 +10,9 @@ module, not n3.runtime's API.
     offer        offer an outside plug-in's shared library beside n3's
     N3Error      a call the runtime refused; .code is its N3_ERR_*
 
-N3_LIB_DIR names a folder with a built library and its declarations instead of building one from this repository.
+The library is found in this order: N3_LIB_DIR names a folder with a built library and its declarations; a
+checkout's own build (`make -C runtime lib`, run on first use); the library built into the installed package at
+install time (`n3/_lib`, see setup.py).
 """
 import ast
 import operator
@@ -25,8 +27,21 @@ from types import SimpleNamespace
 import numpy as np
 from cffi import FFI
 
-ROOT = Path(__file__).resolve().parents[2]
-LIB_DIR = Path(os.environ.get("N3_LIB_DIR", ROOT / "out" / "c-build" / "lib"))
+PACKAGE = Path(__file__).resolve().parent
+ROOT = PACKAGE.parents[1]
+
+
+def _find_lib_dir(env_value, package_dir, root):
+    """(folder, build_from_a_checkout) for the C library: N3_LIB_DIR, then a checkout's own build (its runtime/
+    Makefile beside python/), then the library inside the installed package."""
+    if env_value:
+        return Path(env_value), False
+    if package_dir.parent.name == "python" and (root / "runtime" / "Makefile").is_file():
+        return root / "out" / "c-build" / "lib", True
+    return package_dir / "_lib", False
+
+
+LIB_DIR, _FROM_CHECKOUT = _find_lib_dir(os.environ.get("N3_LIB_DIR"), PACKAGE, ROOT)
 _BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.floordiv,
            ast.LShift: operator.lshift, ast.RShift: operator.rshift, ast.BitOr: operator.or_}
 
@@ -69,18 +84,25 @@ def _declarations(text):
 
 
 def _build():
-    if "N3_LIB_DIR" not in os.environ:
+    if _FROM_CHECKOUT:
         subprocess.run(["make", "-s", "-C", str(ROOT / "runtime"), "lib"], check=True, stdout=subprocess.DEVNULL)
 
 
-_build()
-_API = (LIB_DIR / "n3_api.h").read_text()
-DEFINES = _defines((LIB_DIR / "n3_defines.h").read_text())
+try:
+    _build()
+    _API = (LIB_DIR / "n3_api.h").read_text()
+    DEFINES = _defines((LIB_DIR / "n3_defines.h").read_text())
+    ffi = FFI()
+    ffi.cdef(_declarations(_API))
+    lib = ffi.dlopen(str(LIB_DIR / "libn3.so"))
+except (OSError, subprocess.CalledProcessError) as refused:
+    raise RuntimeError(
+        "n3.runtime needs the C library built from runtime/ (make -C runtime lib); "
+        f"set N3_LIB_DIR to a folder holding libn3.so, n3_api.h and n3_defines.h (not {LIB_DIR}), "
+        "or run from an n3 checkout, or reinstall n3-engine (installing builds the C library and needs "
+        f"gcc and make): {refused}") from refused
 globals().update(DEFINES)
 C = SimpleNamespace(**DEFINES)
-ffi = FFI()
-ffi.cdef(_declarations(_API))
-lib = ffi.dlopen(str(LIB_DIR / "libn3.so"))
 STANDARD = ffi.addressof(lib, "n3_standard_plugins")
 _outside = {"libraries": [], "list": [STANDARD.list[k] for k in range(STANDARD.count)], "set": STANDARD}
 
@@ -143,8 +165,16 @@ def layout_value(type_name, field):
 
 def include_flags():
     """What a C compiler needs to read n3.h as the library was built: its folders, and no strict aliasing (n3 lays
-    its state over memory it is given)."""
-    return [f"-I{ROOT / 'runtime' / 'n3' / 'include'}", f"-I{ROOT / 'runtime' / 'n3_plugins'}", "-fno-strict-aliasing"]
+    its state over memory it is given). From a checkout, the checkout's headers; installed, the copies the install
+    built into the package (`n3/_lib/include`: n3.h, n3_plugins.h and n3_port.h), so a project's own C plug-in
+    builds against an installed n3 with no checkout. With neither, the folder the library was loaded from."""
+    if PACKAGE.parent.name == "python" and (ROOT / "runtime" / "Makefile").is_file():
+        folders = [ROOT / "runtime" / "n3" / "include", ROOT / "runtime" / "n3_plugins"]
+    elif (PACKAGE / "_lib" / "include").is_dir():
+        folders = [PACKAGE / "_lib" / "include"]
+    else:
+        folders = [LIB_DIR]
+    return [f"-I{folder}" for folder in folders] + ["-fno-strict-aliasing"]
 
 
 # --- buffers ----------------------------------------------------------------------------------------------------

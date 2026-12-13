@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "n3-engine"
+version = "1.0.0"
+description = "n3: an engine for local adaptive systems (the builder, the bundle parts and the n3 command)"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+dependencies = [
+    "cffi>=2.0.0",
+    "numpy>=2.5.4",
+]
+
+[project.optional-dependencies]
+# Only n3.receiver.fit_readout (host-side fitting, no n3 command reaches it) imports scipy, lazily.
+fit = ["scipy>=1.18.1"]
+
+[project.scripts]
+n3 = "n3.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "python" }
+packages = ["n3", "n3.plugins"]
+
+[tool.setuptools.package-data]
+n3 = ["_lib/*.so", "_lib/*.h", "_lib/include/*.h"]

@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  esp-idf:
+    uses: ./.github/workflows/esp-idf.yml
+
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: "4"
+      N3_NO_PODMAN: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # Everything tools/check.sh takes from the machine besides the pinned Python and Rust toolchains:
+      # gcc 14 for the host C checks (the runner's default gcc is 13, and the checks here run gcc 14.2),
+      # make, the ARM gcc with newlib and flip-link for the micro:bit build (rust/apps/microbit/.cargo/config.toml
+      # links with flip-link), and clang/libclang for bindgen (rust/n3-sys/build.rs). The check step sets CC=gcc-14
+      # for the host and CC_thumbv7em_none_eabihf=arm-none-eabi-gcc beside it, because the cc crate reads CC for
+      # every target it compiles, the thumbv7em one included.
+      - name: Install the C and ARM toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-14 libc6-dev make clang libclang-dev \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi
+
+      - name: Install the pinned flip-link
+        run: cargo install flip-link --version 0.1.12 --locked
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.18"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+
+      - name: Install the pinned Python versions
+        run: |
+          python -m pip install --requirement tools/requirements.txt
+          python -m pip install "setuptools>=77"
+
+      - name: Install the pinned Rust toolchain
+        working-directory: rust
+        run: |
+          rustup toolchain install --profile minimal
+          rustup component add clippy rustfmt
+          rustup show active-toolchain
+
+      - name: Every check (tools/check.sh)
+        env:
+          CC: gcc-14
+          CC_thumbv7em_none_eabihf: arm-none-eabi-gcc
+          AR_thumbv7em_none_eabihf: arm-none-eabi-ar
+        run: tools/check.sh
+
+      - name: The installed package, run outside the checkout
+        env:
+          CC: gcc-14
+        run: tools/check_installed.sh
+
+      - name: Upload the check logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: check-logs
+          path: out/logs/
+          if-no-files-found: ignore

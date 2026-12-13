@@ -49,7 +49,16 @@ n3 build   n3.toml [--out build]                 a project's device bundles, one
 A project's node types are Python classes inheriting `n3.v1.NodeV1`, and its `n3.toml` names an instance of one per
 node (`spec/deployment.md`, "Node types"; `tools/demo/` is an example); an output may name a reader type, a class
 inheriting `n3.v1.ReaderV1` ("Reader types"). In this repository the command runs as
-`python -m n3` in n³'s image (`AGENTS.md`, Running); the package will be `n3-engine`.
+`python -m n3` in n³'s image (`AGENTS.md`, Running). Installed (`pip install` of a checkout or of a release's source
+archive; the package is not on PyPI), it is `n3-engine` and the `n3` command is on PATH: every command, `derive`,
+`inspect`, `build`, `snapshot` and `check`, then works in the project with no checkout, container or `N3_LIB_DIR` to
+wire up, because installing compiles the C library from `runtime/` (`make -C runtime lib`) into the package. The
+installing machine needs gcc and make for that build, and the install says so when they are missing. A project's
+own C plug-in builds against the headers the install carries (`n3._native.include_flags`) and is offered through
+`n3.runtime.offer`, with no checkout either. From a checkout the library is still built on first use under `out/`,
+and `N3_LIB_DIR` still names a folder holding a built library (`libn3.so`, `n3_api.h`, `n3_defines.h`) instead.
+Only `n3.receiver.fit_readout` needs scipy, as the `fit` extra (`n3-engine[fit]`); no command reaches it.
+Nothing publishes the package for you: see the release workflow.
 
 ## Documentation
 

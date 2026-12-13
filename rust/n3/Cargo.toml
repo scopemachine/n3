@@ -1,13 +1,13 @@
 [package]
 name = "n3"
-version = "0.0.0"
+version.workspace = true
 description = "n³'s runtime from Rust, safe and without allocation: the C runtime's public face, as n3.runtime is in Python"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-n3-sys = { path = "../n3-sys" }
+n3-sys = { version = "1.0.0", path = "../n3-sys" }
 defmt = { version = "1", optional = true }
 
 [features]

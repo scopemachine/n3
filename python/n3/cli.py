@@ -108,14 +108,21 @@ def inspect_command(args):
 
 
 def check_command(args):
-    from n3.conformance import check_vectors       # loads the C runtime: only the check needs it
     folders = [Path(s) for s in args.sets] or sorted(p.parent for p in VECTORS.glob("*/manifest.json"))
+    if not folders:
+        print(f"no vector sets found under {VECTORS}: name set folders as arguments (n3 check <folder> ...)")
+        return 1
+    try:
+        from n3.conformance import check_vectors   # loads the C runtime: only the check needs it
+    except RuntimeError as refused:
+        print(f"{folders[0].name}: failed ({refused})")
+        return 1
     failed = False
     for folder in folders:
         try:
             wrong = check_vectors(folder)
             result = ", ".join(wrong) if wrong else "ok"
-        except (AssertionError, ValueError) as refused:
+        except (AssertionError, ValueError, RuntimeError) as refused:
             result = f"failed ({refused})"
         failed |= result != "ok"
         print(f"{folder.name}: {result}")

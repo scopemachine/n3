@@ -1,0 +1,28 @@
+name: ESP-IDF build
+
+# Compile-only build of runtime/apps/esp-idf for esp32s3, stated once and called by ci.yml and release.yml.
+# The app needs nothing a runner lacks beyond ESP-IDF itself: it builds from the repository's own CMake files
+# and sdkconfig.defaults(.esp32s3), and the vectors image comes from spec/vectors in the checkout. No board,
+# no serial port, no network and no secrets. The official image carries the v6.0.2 toolchain the projects use;
+# export.sh puts idf.py and the xtensa gcc on the path, as the local activate_idf_v6.0.2.sh does on a host.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  esp-idf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    container: espressif/idf:v6.0.2
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the ESP-IDF app for esp32s3
+        working-directory: runtime/apps/esp-idf
+        shell: bash
+        run: |
+          . "${IDF_PATH}/export.sh"
+          idf.py -B /tmp/n3-esp-build -DSDKCONFIG=/tmp/n3-esp-build/sdkconfig -DIDF_TARGET=esp32s3 build

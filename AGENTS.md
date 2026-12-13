@@ -168,7 +168,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 
 ## Running
 
-Everything runs in a podman image (`localhost/n3-env`: the experiments' image plus gcc, make and cffi), without
+Everything runs in a podman image (`localhost/n3-env`: Python, a C toolchain and `tools/requirements.txt`), without
 network. Nothing is installed on the host. The repository needs nothing outside itself. `tools/run.sh` puts `python/`
 on the Python path; `n3._native` builds the shared library it loads (`make -C runtime lib`, into
 `out/`) on first use.

@@ -317,6 +317,7 @@ def _payloads(data):
 
 def read_bundle(data):
     """bytes -> Bundle. Raises ValueError for a damaged bundle; sections with unknown tags are skipped."""
+    import n3.plugins  # noqa: F401  (registers the plug-ins n3 ships, whose fronts a bundle may hold)
     parts = {}
     for tag, payload in sorted(_payloads(data).items()):
         if tag in _BY_TAG:

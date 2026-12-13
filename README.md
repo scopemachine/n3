@@ -33,7 +33,7 @@ Where things stand: [docs/ROADMAP.md](docs/ROADMAP.md) (what v0 is for, now and 
 ```
 n3 derive  deployment.toml                       what n³ derives from a project's file
 n3 inspect node.n3b                              what a bundle holds
-n3 check   [set ...] [--runtime python|c]        the golden vectors on a runtime
+n3 check   [set ...]                             the golden vectors on the C runtime
 n3 build   n3.toml [--out build]                 a project's device bundles, one file per device
 ```
 
@@ -46,6 +46,9 @@ inheriting `n3.v1.ReaderV1` ("Reader types"). In this repository the command run
 
 The rules are in `spec/`, the authority for everything that runs, and [docs/architecture.md](docs/architecture.md)
 says the design and draws it. Measurements and results live in serial-experiments, one series per question.
+serial-experiments is ScopeMachine's research lab and is not public yet: the series and job names cited in the spec
+and the decisions name its experiments, and each decision states the results it rests on, so the numbers are here
+even where the runs behind them are not.
 [AGENTS.md](AGENTS.md) is for anyone working on n³, people or agents: where each kind of knowledge goes, the rules for
 the spec and the code, robustness, the layout, and how to run the tests, the demo and the board.
 

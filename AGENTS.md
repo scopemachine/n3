@@ -25,11 +25,13 @@ Each kind of knowledge has one home.
 | What was decided and why, each record complete in itself | `docs/decisions.md` |
 | What is being done, what waits | `docs/ROADMAP.md` |
 | How to work on n³: these rules, robustness, running | `AGENTS.md` |
-| Measurements, runs, failed and null results | serial-experiments, one series README per question |
+| Measurements, runs, failed and null results | serial-experiments, one series README per question (not public yet) |
 | History | git |
 
 - Code and spec cite only spec sections. Where the spec says why a rule exists, it names the decision, and a decision
   names the experiment job it rests on. Nothing in n³ cites a notebook.
+- serial-experiments is not public yet, so a citation names a job and the decision states its result in numbers: a
+  reader of n³ alone must find what was measured, never only a pointer to a run they cannot open.
 - No notebooks in n³: a measurement goes to a series, a rule to the spec, a choice to the decisions.
 - Documents describe the current state. Git keeps the history, so they carry no version notes.
 - `docs/architecture.md` is the one design document: there are no separate views of the spec, and its diagrams

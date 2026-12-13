@@ -141,15 +141,19 @@ worse events a lap on the calm days) and none on the new.
    - *Two tiers*, as decision 19 already labels spec sections: a device call
      and its spec section are stable or experimental, marked in `n3.h` and
      the spec. An experimental one may change in any 1.x and becomes stable
-     once a project depends on it. Today every device section (16b to 16l)
-     is experimental, so before 1.0 one review of the 21 device calls says
-     which become stable; the acting calls (`_target`, `_side`, `_taught`,
-     `_reference`) and frame inputs (`_frame`), days old and used only by
-     the robot's series, are candidates to stay experimental.
+     once a project depends on it. That review is done (decision 75,
+     12 Dec 2026): the device calls are marked in `n3.h`, with the acting
+     calls (`_target`, `_side`, `_taught`, `_reference`), frame inputs
+     (`_frame`), `_input_shape`, the health reads (`_health`, `_window`)
+     and `_acting` experimental and the rest stable. The tick report was
+     split to match (decision 75): `n3_device_tick` takes the report's
+     size and fills only stable fields, and the experimental facts (the
+     acting bits and reports, the night's health report and its window)
+     are read afterwards through experimental calls of their own, so the
+     two tiers never share a struct.
      Health stays experimental in 1.0 (the owner, 12 Dec 2026): its section
-     16g, its project keys (`health.*`) and the health parts of the device
-     report, so its response can be reshaped by what a failure costs in any
-     1.x.
+     16g, its project keys (`health.*`) and its reads after the tick, so
+     its response can be reshaped by what a failure costs in any 1.x.
    - *The project file, before it freezes* (`n3-config-simplify-todo.md`,
      the owner's go, 12 Dec 2026). Its item 1 is done (decision 74): n³
      stops reading `board.target`, `health.report`, `feedback.per_day` and

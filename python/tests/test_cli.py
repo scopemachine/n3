@@ -1,6 +1,8 @@
 """The n3 command: what n³ derives from a project's file, what a bundle holds, the golden vectors on either runtime,
 and a project's bundles built and checked."""
+import os
 import shutil
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -35,6 +37,22 @@ def test_inspect_says_what_a_bundle_holds(capsys):
     assert out.startswith("node, sender 4") and "front graph 2" in out
     assert main(["inspect", str(VECTORS / "natural_v1" / "resolver.n3b")]) == 0
     assert "learns natural" in capsys.readouterr().out
+
+
+def test_inspect_in_a_fresh_process_reads_a_graph_bundle(tmp_path):
+    """A subprocess shares no imports with this process, so no other test can have registered `graph` for it."""
+    from n3.bundle import write_bundle
+    from n3.policy import Policy
+    from tests.test_bundle import parts as bundle_parts
+
+    front, ports, _ = bundle_parts()
+    board = tmp_path / "board.n3b"
+    board.write_bytes(write_bundle(front=front, ports=ports, policy=Policy(4, 1, 20, 20, 1234)))
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "python") + os.pathsep + os.environ.get("PYTHONPATH", "")}
+    ran = subprocess.run([sys.executable, "-m", "n3", "inspect", str(board)],
+                         capture_output=True, text=True, env=env, check=False)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert "front graph 2" in ran.stdout
 
 
 def test_inspect_refuses_a_damaged_bundle(tmp_path, capsys):

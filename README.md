@@ -3,11 +3,18 @@
 n³ is an engine for local adaptive systems: it builds them sized to their budget. A project states what it senses,
 what it must decide or do, what feedback it can give and its budget per device; n³ builds the rest: many cheap, fixed
 views of each sensor, a reader per output that learns fast from a little feedback, and a device that names its broken
-sensors and stops listening to them. One spec and one bundle format; nodes and readers built once, by n³'s builder,
-into bundles; one runtime, in portable C99, that runs them on any board and is reached from other languages through
-bindings (Python's today). N³ reads as "n cubed"; in code the name is `n3`.
+sensors and, where the project asks, stops listening to them. One spec and one bundle format; nodes and readers
+built once, by n³'s builder, into bundles; one runtime, in portable C99, that runs them on any board and is reached
+from other languages through bindings (Python's and Rust's). N³ reads as "n cubed"; in code the name is `n3`.
 
-It is built for small and medium systems: a single device sized to its budget, or a robot or body made of a few such devices.
+It is built for small and medium systems: a single device sized to its budget, or a robot or body made of a few such
+devices. What that costs, measured in two real firmwares: in light-habit, an ESP32-S3 board that learns two lights
+from button presses, n³'s runtime is 52 KB of flash built for size, its bundle 10 KB, and the whole device, all it has
+learnt included, lives in one 12 KB block of RAM the firmware hands it, with no heap. On a BBC micro:bit v2, held, a
+device that learns how it is held, takes 91 KB of the 512 KB of flash and 18 KB of the 128 KB of RAM for its whole
+firmware, n³ and the app together. For that, a device gets several views of each sensor, a reader per output that
+learns on the device, a nightly health report and a clock that survives restarts.
+[docs/runtimes.md](docs/runtimes.md) has the measurements.
 
 Three kinds of part: a **node** perceives (one sensor stream in, one small message out, its own checks); a
 **reader** decides one output from the messages it hears and learns from feedback (readers of one task settle which

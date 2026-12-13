@@ -167,9 +167,10 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 
 ## Running
 
-Everything runs in a podman image (`localhost/n3-env`: the experiments' image plus gcc, make and cffi), without
-network. Its base image is not published yet: without it, run the same commands directly, with `PYTHONPATH=python` and
-Python (numpy, cffi, pytest, scipy), gcc and make. `tools/run.sh` puts `python/` on the Python path; `n3._native` builds the shared library it loads (`make -C runtime lib`, into
+Everything runs in a podman image (`localhost/n3-env`: a public Python image plus a C toolchain and
+`tools/requirements.txt`), without network. Without podman, run the same commands directly, with `PYTHONPATH=python`
+and Python (numpy, cffi, pytest, scipy), gcc and make. `tools/run.sh` puts `python/` on the Python path; `n3._native`
+builds the shared library it loads (`make -C runtime lib`, into
 `out/`) on first use.
 
 ```

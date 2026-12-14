@@ -334,13 +334,13 @@ class Reader:
         return _check(lib.n3_acting_taught(self._reader, self._state, self._acting or ffi.NULL,
                                            self._rows or ffi.NULL, self._work or ffi.NULL), "n3_acting_taught")
 
-    def reference(self, day):
-        return _check(lib.n3_acting_reference(self._reader, self._acting or ffi.NULL, int(day)),
-                      "n3_acting_reference")
+    def reference(self):
+        """The unit's own reference, for a copy on another unit: a look, then the teaching's scale (16l)."""
+        return _check(lib.n3_acting_reference(self._reader, self._acting or ffi.NULL), "n3_acting_reference")
 
     @property
     def acting(self):
-        """What 16l keeps beside the readout: the phase, the gate and its reference, the trace, the rows' count."""
+        """What 16l keeps beside the readout: the phase, the gate, the references, the trace, the rows' count."""
         if not self.acts:
             return None
         a, n = self._acting, self._reader.receiver.n_features
@@ -348,8 +348,9 @@ class Reader:
         def ints(field, size):
             return np.frombuffer(ffi.buffer(field, size * n), {2: np.int16, 4: np.int32, 8: np.int64}[size]).copy()
         return SimpleNamespace(phase=a.phase, value=a.value, gate_open=bool(a.gate_open),
-                               reference_set=bool(a.reference_set), reference_day=bool(a.reference_day),
+                               reference_set=bool(a.reference_set), looking=bool(a.looking), own_set=bool(a.own_set),
                                reference_mean=ints(a.reference_mean, 4), reference_deviation=ints(a.reference_deviation, 4),
+                               own_mean=ints(a.own_mean, 4), own_deviation=ints(a.own_deviation, 4),
                                mean=ints(a.mean, 4), square=ints(a.square, 8), trace=ints(a.trace, 4),
                                deviation=ints(a.deviation, 2),
                                weights_fit=ints(a.weights_fit, 4), bias_fit=a.bias_fit, rows=self._rows.count)
@@ -471,7 +472,7 @@ class LoopTick:
     targets: tuple = ()     # the target sources whose target was kept as a row (arithmetic.md, 16l)
     sides: tuple = ()       # the side sources whose side moved the readout
     taught: tuple = ()      # the outputs whose teaching ended before the tick
-    referenced: tuple = ()  # the outputs whose reference day began
+    referenced: tuple = ()  # the outputs whose reference began
     acting: dict = None     # per output that acts, by name: its tick (ActingReport)
 
 
@@ -828,7 +829,8 @@ class DeviceLoop:
         self._wired(lib.n3_device_taught(self._device, output.encode()), "taught", output)
 
     def reference(self, output):
-        """A reference day for an acting output from the next tick: a copy on another unit (@experimental, 16i, 16l)."""
+        """The unit's own reference for an acting output, from the next tick: it was given a copy (@experimental, 16i,
+        16l)."""
         self._wired(lib.n3_device_reference(self._device, output.encode()), "reference", output)
 
     _SCOPES = {"local": C.N3_SNAPSHOT_LOCAL, "copy": C.N3_SNAPSHOT_COPY}
@@ -847,7 +849,7 @@ class DeviceLoop:
 
     def load(self, snapshot):
         """Takes a snapshot of either scope back whole, or refuses it and changes nothing (16i, 16k). On another unit,
-        follow it with a reference day for each output that acts."""
+        follow it with a reference for each output that acts."""
         _check(lib.n3_device_load(self._device, snapshot, len(snapshot)), "n3_device_load")
 
     def missed(self, n):

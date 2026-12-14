@@ -690,20 +690,21 @@ typedef struct {
 } n3_rows_t;
 
 /* What 16l keeps between ticks beside the reader's state: the phase, the readout's bias and its last refit, the gate's
- * running statistics and reference, a reference's sums, the side's trace, the last tick's value and target. The
- * readout's weights are the reader state's. */
+ * running statistics, the reference and the unit's own, their sums, the side's trace, the last tick's value and
+ * target. The readout's weights are the reader state's. */
 typedef struct {
     uint32_t mark;
-    uint8_t phase, reference_set, reference_day, usable, gate_open, has_target;
+    uint8_t phase, reference_set, looking, usable, gate_open, has_target, own_set;
     uint8_t *group_input; /* the input each group of the reader hears, for the gate, into its memory */
     int32_t value, target;
     int64_t bias, bias_fit;
     int32_t *weights_fit, *mean;
     int64_t *square;
     uint32_t running;
-    int32_t *reference_mean, *reference_deviation;
+    int32_t *reference_mean, *reference_deviation; /* the teaching's: the scale the readout reads on */
+    int32_t *own_mean, *own_deviation;             /* what this unit saw when it looked (a copy's) */
     int64_t *sum_f, *sum_ff;
-    uint32_t reference_ticks, reference_left;
+    uint32_t reference_ticks, look_left;
     int32_t *trace;
     int16_t *deviation; /* the last tick's input less its teaching mean (arithmetic.md, 16l) */
 } n3_acting_t;
@@ -741,9 +742,9 @@ int n3_acting_side(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
  * is refused, and then nothing changes. */
 int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
                      n3_natural_work_t *work);
-/* A reference day: the gate's reference taken again over the next `day` ticks (a copy on another unit).
- * N3_ERR_STATE while teaching. */
-int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting, uint32_t day);
+/* The unit's own reference, for a copy on another unit: it looks for a quarter of the gate's window, then reads every
+ * feature on the teaching's scale (16l). N3_ERR_STATE while teaching. */
+int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting);
 /* A take-up (a mute or an unmute): the refit on what is heard, keeping what was learnt at once. 1 when refitted. */
 int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
                     n3_natural_work_t *work);
@@ -965,8 +966,8 @@ int n3_device_side(n3_device_t *device, int feedback, int side); /* @experimenta
 /* Ends an acting output's teaching at the next tick (16l, taught). N3_ERR_MISSING for a name it does not have,
  * N3_ERR_ARGUMENT for an output that does not act. */
 int n3_device_taught(n3_device_t *device, const char *output); /* @experimental */
-/* A reference day for an acting output at the next tick: its gate's reference taken again over the device's next day
- * (a copy of a taught device on another unit, 16i and 16l). */
+/* For an acting output of a device given a copy, at the next tick: the unit looks and takes its own reference, so it
+ * reads its sensors on the scale the copy was taught on (16i and 16l). Ask it where the unit will work. */
 int n3_device_reference(n3_device_t *device, const char *output); /* @experimental */
 /* A press of a source: a correction of its output's last decision, naming the class the bundle gives the source, or
  * "wrong" (arithmetic.md, 16h). One byte written, so any task may call it; taken at the next tick. */
@@ -987,7 +988,7 @@ int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, s
 /* Takes a snapshot of either scope back, on a device opened from the same bundle, whole or not at all:
  * N3_ERR_BUNDLE for a damaged one, one of another bundle or version, or fields beyond what 16i (and, local, 16k)
  * gives, and then nothing changes. A local one also sets the days and health's record and the mutes. On another unit
- * the firmware then starts a reference day for each output that acts (n3_device_reference). */
+ * the firmware then asks a reference of each output that acts (n3_device_reference). */
 int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len); /* @stable */
 /* One tick (arithmetic.md, 16h): `report_size` is the size of `report` as the caller was compiled, as openat2 takes
  * its struct's size: below the report's size at 1.0, N3_ERR_ARGUMENT with nothing changed and no tick taken; up to

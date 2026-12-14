@@ -699,7 +699,7 @@ takes the frame's bytes as they are, the front's input of the same shape.
    taken.
    **Targets and sides** likewise, per source in the same order, to an output that acts (16l): the last target given
    since the last tick, and the last side. Then, per output that acts, a pending **taught** (it ends the teaching)
-   and a pending **reference day** (a copy's gate takes its reference again), each refused with nothing changed when
+   and a pending **reference** (a copy's unit takes its own, 16l), each refused with nothing changed when
    16l refuses it. A forget or a reset for an output that acts is refused when it is called.
 2. **The night,** when the tick's now says it is due (16j), so a night that skipped ticks passed over runs at the
    next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
@@ -756,8 +756,9 @@ The bytes, little-endian:
 | 1 | the nodes health scores (0 without health) |
 | 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
 | 4 | the length of every byte before the digest |
-| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a reference day runs (1 byte each, then 1 byte 0), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, nothing |
+| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs (1 byte each, then 1 byte 0), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, nothing |
 | local only | the device's days (16k) |
+| local only | per reader that acts, in the device's order, its unit's **own reference** (16l): whether it is set (1 byte, then 3 bytes 0), its mean M′ and deviation S′ (features int32 each) |
 | 32 | the SHA-256 of every byte before it |
 
 **Taking one back** (`n3_device_load`), on any device opened from the same bundle, whole or not at all: its length
@@ -767,7 +768,7 @@ it (W within ±W_MAX, B any int32 as 16f's refit gives it, m within ±511 × 256
 whether rebasing started 0 or 1), each acting reader's block within 16l's bounds, each reader's statistics of its shape (its classes and d,
 a weighing even or counted) and within what folds, resets and rows give: for each class, n ≤ N_MAX, |s[i]| ≤ 2^9
 (n + 2), |G[i][l]| ≤ 2^18 (n + 2) and G[i][i] ≥ 0 (16f); the rows within 16l's; and, local, the days as 16k checks
-them. Otherwise it refuses it and nothing changes. (A fold keeps |s| ≤ 511 n and |G| ≤ 511^2 n; a reset's rounding
+them and each own reference's flag 0 or 1, its zeros, and its mean and deviation within 16l's bounds. Otherwise it refuses it and nothing changes. (A fold keeps |s| ≤ 511 n and |G| ≤ 511^2 n; a reset's rounding
 adds at most 2^9 and 2^18 a reset beyond them and divides what came before by m ≥ 2 (with m = 1 it changes nothing),
 so the margin of two rows holds for any number of resets.) Taken, the readouts and statistics replace the readers',
 and a local snapshot's days are taken as 16k says. A snapshot's digest says it arrived whole, not who wrote it: a
@@ -784,9 +785,10 @@ firmware carries it over whatever link it has to whatever keeps it, and any numb
 back. It is checked against the bundle, never the board, so nothing in it names a unit, and its fields are written one
 by one, so it moves between any two firmwares that run the bundle. Health's record and the device's time are not in
 it: they are the unit's own (its sensors' nights, its place in the day), and a unit given a copy commissions its own
-sensors. On a new unit the firmware then starts a reference day for every output that acts (16l), so that its gate
-measures against that unit and not the one it was taught on. A copy goes on learning as any device does: what was
-taught travels, and each unit adapts to its own body.
+sensors. Nor is an acting reader's own reference. On a new unit the firmware then asks a reference of every output
+that acts (16l), so that the unit reads its sensors on the scale the readouts were taught on and its gate measures
+against itself and not the unit it was taught on. A copy goes on learning as any device does: what was taught travels,
+and each unit adapts to its own body.
 
 ## 16j. The device's time
 
@@ -878,13 +880,13 @@ S_MIN = 4 × 256  the least deviation divided by (16e's D_MIN)
 TRACE = 230      the side's trace keeps 230/256 of itself a tick
 ```
 
-**State**, besides 16b's: the **phase**, teaching or acting, and whether a reference day runs; the readout W[j]
+**State**, besides 16b's: the **phase**, teaching or acting, and whether a look runs; the readout W[j]
 (int32) and B (int64), and W°[j], B°, the readout as last refitted (what was learnt at once since is W − W°); the
 **rows** (kept by a local snapshot, as natural's statistics, 16f and 16i): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
 and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] for i ≤ l, and c[i] = Σ u[i] × t
 (int64); the **gate**: per feature a running mean m[j] (int32) and square v[j] (int64), the ticks since they started,
 and whether it is open; the **reference**, per feature a mean M[j] and deviation S[j] (int32), and whether it is set;
-a reference's sums, per feature Σ f and Σ f² (int64), and their ticks; the **trace** τ[j] (int32); the last tick's
+the unit's **own reference**, a mean M′[j] and deviation S′[j] (int32), and whether it is set; a reference's sums, per feature Σ f and Σ f² (int64), and their ticks; the **trace** τ[j] (int32); the last tick's
 input x, its deviation δ (int16) and whether it was usable; the last target given; the value last acted, a.
 
 **A usable tick** is one with a qualifying kept message (16b's step 3; with none, 16b's decision is 255): a tick on
@@ -897,13 +899,18 @@ acts its safe value (below).
 running:     first tick: m[j] = F;  v[j] = 0
              m[j] = m[j] + ((F − m[j]) >> r)
              v[j] = v[j] + (((F − m[j])² − v[j]) >> r)                    (int64; with the new m)
-closed:      x[j] = f[j]
+closed:      x[j] = f[j]                                                  no own reference
+             x[j] = clamp(rdiv(M[j] + d, 256), −511, 511)                 own reference set:
+                    d = F − M′[j]                                         when S[j] < S_MIN or S′[j] < S_MIN
+                    d = div((F − M′[j]) × S[j], S′[j])                    otherwise
 open:        x[j] = clamp(rdiv(M[j] + div((F − m[j]) × S[j], max(isqrt(v[j]), S_MIN)), 256), −511, 511)
 ```
 
 `>>` is the arithmetic shift (16e's), isqrt the integer square root (13), r the LEARNING section's shift. Open, each
 feature is standardised by its running statistics and put back on the reference's scale, which the readout was taught
-on (decision 40). Every product is below 2^37.
+on (decision 40). Closed with an own reference, it is standardised by what this unit saw when it looked, so a unit whose
+sensors read higher or wider than the taught one's is read as that one would have (decision 76); a feature that hardly
+moved in either has no spread to scale by, and is only shifted. Every product is below 2^37.
 
 **Its deviation**, each usable tick, after its input: how far each feature is from its teaching mean, in whole z
 units (decision 73):
@@ -918,8 +925,8 @@ so |δ| ≤ 1022. The steps below move the readout on δ, not on x: a feature th
 0 however large its mean, and takes nearly nothing of a step.
 
 **The gate** is looked at every G = 2^max(r − 3, 0) ticks once the running statistics have run 2^r ticks, while the
-reference is set and no reference day runs; otherwise it is closed. Looked at, with `shift[j] = div(|m[j] − M[j]| ×
-256, max(S[j], S_MIN))`, it is open when every **input** the reader hears (its groups' inputs, as the device's parts
+reference is set and no look runs; otherwise it is closed. It measures this unit against N and T, the own reference's
+M′ and S′ when set, else M and S. Looked at, with `shift[j] = div(|m[j] − N[j]| × 256, max(T[j], S_MIN))`, it is open when every **input** the reader hears (its groups' inputs, as the device's parts
 table gives them; a sender not on the device is an input of its own) has `Σ shift[j] > BAR × K` over its K features:
 every sensor's codes have moved together from the reference by more than 0.6 of its deviation (a dimmed world moves
 them all; a broken sensor moves one; the output's own errors move none much).
@@ -938,7 +945,7 @@ So a reader that hears nothing usable moves to its safe value within its slew (d
 callback gets a, an `int32`, every tick.
 
 **The trace**, each usable tick while acting, after the value: `τ[j] = rdiv(τ[j] × TRACE, 256) + δ[j]`, so |τ| <
-2^14. It starts at 0 when acting starts and when a reference day ends.
+2^14. It starts at 0 when acting starts and when a look ends.
 
 **A target** t (a whole number within the range) says "the value should be t now". It is for the input of the value
 last acted: the last tick's x, as a press is for the last decision. If that tick was usable, the row is kept
@@ -980,10 +987,14 @@ the gate stays closed), and starts acting:
 M[j] = rdiv(Σ f × 256, k);  S[j] = isqrt(max(rdiv(Σ f² × 2^16, k) − M[j]², 0))
 ```
 
-**A reference day** (a device call, while acting) takes the gate's reference again over the device's next day (D
-ticks, 16g), for a copy of a taught device's bytes put to work on another unit of the same bundle (decision 65): the
-gate closes, the sums empty, and for the next D ticks run every usable tick adds to them; then M and S are taken as at
-taught, unless no tick was usable, which leaves the reference as it was. The sums count at most N_A ticks.
+**A reference** (a device call, while acting) is for a copy of a taught device's bytes put to work on another unit of
+the same bundle (decisions 65 and 76): the unit looks at its own sensors and takes its own reference. The gate closes,
+the own reference is dropped, the sums empty, and for the next L = 2^max(r − 2, 0) ticks run, a quarter of the gate's
+window, every usable tick adds to them; then M′ and S′ are taken from them as M and S are at taught, unless no tick was
+usable, which leaves it unset. M and S stay, and travel on in the next copy. A reader whose reference is not set has
+nothing to read on: what the look saw becomes its M and S instead. The look takes no correction from the unit's drive,
+so it should be asked where the unit will work and in its usual conditions: what it sees is what it will take for
+normal.
 
 **The refit**, at taught and, while acting, whenever the reader's muted set changes (a mute or an unmute, 16g and
 16k, taken up at once). It is 16f's factorisation and solve with one target, from the rows:
@@ -1020,10 +1031,11 @@ refuses them.
 
 **Across restarts** (16i): the rows travel in a snapshot, as natural's statistics, taken back under 16i's rule with
 these bounds: n ≤ N_A, |s[i]| ≤ 511 n, |G[i][l]| ≤ 511² n, G[i][i] ≥ 0, |c[i]| ≤ 511 × 2^15 n. The phase, the readouts W, B,
-W°, B° and the reference travel in the bytes 16i gives. What a restart drops: the running statistics (the gate is closed
+W°, B° and the reference travel in the bytes 16i gives, and in a local snapshot the own reference, |M′| ≤ 511 × 256 and
+0 ≤ S′ ≤ 511 × 256, as M and S. What a restart drops: the running statistics (the gate is closed
 until they have run 2^r ticks again), the trace, the last tick's input, deviation and target, and the sums of a teaching
-or a reference day: a restart while teaching keeps its rows and takes the reference over the teaching ticks after it,
-and a reference day that ran starts again.
+or a look: a restart while teaching keeps its rows and takes the reference over the teaching ticks after it,
+and a look that ran starts again.
 
 **In the experimental read of the last tick (16h):** the value acted, the phase, whether the gate is open, whether a
 target and a side were taken, and whether a refit ran or was refused.

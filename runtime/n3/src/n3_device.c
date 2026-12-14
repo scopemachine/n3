@@ -1056,7 +1056,7 @@ static void take_acting_feedback(n3_device_t *d, uint8_t f, n3_device_acting_rep
     }
 }
 
-/* 16h step 1, then: per output that acts, a pending taught, then a pending reference day. */
+/* 16h step 1, then: per output that acts, a pending taught, then a pending reference. */
 static void take_acting_calls(n3_device_t *d, n3_device_acting_report_t *report)
 {
     uint8_t o;
@@ -1074,7 +1074,7 @@ static void take_acting_calls(n3_device_t *d, n3_device_acting_report_t *report)
         }
         if (d->referenced[o] != 0) {
             d->referenced[o] = 0;
-            if (n3_acting_reference(&d->readers[k], &d->acting[a], d->day_ticks) == N3_OK) {
+            if (n3_acting_reference(&d->readers[k], &d->acting[a]) == N3_OK) {
                 report->referenced = (uint16_t)(report->referenced | (1u << o));
             }
         }
@@ -1420,9 +1420,26 @@ static size_t days_bytes(const n3_device_t *d)
     return N3_DEVICE_DAYS_HEAD + (size_t)health_nodes(d) * N3_DEVICE_DAYS_NODE(d->commissioning);
 }
 
+/* An acting reader's own reference (16l): its unit's, so a local snapshot's alone. Its flag, then M' and S'. */
+static size_t own_reference_bytes(const n3_device_t *d, uint8_t k)
+{
+    return acting_reader(d, k) ? 4u + 8u * d->readers[k].receiver.n_features : 0u;
+}
+
+static size_t own_references_bytes(const n3_device_t *d)
+{
+    size_t total = 0;
+    uint8_t k;
+    for (k = 0; k < d->n_readers; k++) {
+        total += own_reference_bytes(d, k);
+    }
+    return total;
+}
+
 static size_t snapshot_bytes(const n3_device_t *d, uint8_t scope)
 {
-    return HEAD + readers_bytes(d) + (scope == N3_SNAPSHOT_LOCAL ? days_bytes(d) : 0u) + N3_DIGEST_BYTES;
+    const size_t unit = scope == N3_SNAPSHOT_LOCAL ? days_bytes(d) + own_references_bytes(d) : 0u;
+    return HEAD + readers_bytes(d) + unit + N3_DIGEST_BYTES;
 }
 
 static uint8_t *put_acting(const n3_device_t *d, uint8_t k, uint8_t *at)
@@ -1431,7 +1448,7 @@ static uint8_t *put_acting(const n3_device_t *d, uint8_t k, uint8_t *at)
     const size_t f = d->readers[k].receiver.n_features;
     at[0] = a->phase;
     at[1] = a->reference_set;
-    at[2] = a->reference_day;
+    at[2] = a->looking;
     at += 4;
     memcpy(at, d->reader_states[k].weights, 4u * f);
     memcpy(at + 4u * f, a->weights_fit, 4u * f);
@@ -1507,7 +1524,7 @@ static uint8_t *put_readout(const n3_device_t *d, uint8_t k, uint8_t *at)
 }
 
 /* 16l, "Across restarts": the phase, the readouts and the reference back; the running statistics, the trace, the
- * last tick and a teaching's or a reference day's sums start again (a reference day that ran starts again). */
+ * last tick and a teaching's or a look's sums start again (a look that ran starts again). */
 static const uint8_t *get_acting(n3_device_t *d, uint8_t k, const uint8_t *at)
 {
     const n3_reader_t *r = &d->readers[k];
@@ -1536,8 +1553,9 @@ static const uint8_t *get_acting(n3_device_t *d, uint8_t k, const uint8_t *at)
     a->value = value;
     a->phase = at[0];
     a->reference_set = at[1];
-    a->reference_day = at[2];
-    a->reference_left = at[2] ? d->day_ticks : 0;
+    if (at[2] != 0) {
+        (void)n3_acting_reference(r, a);
+    }
     at += 4;
     memcpy(d->reader_states[k].weights, at, 4u * f);
     memcpy(a->weights_fit, at + 4u * f, 4u * f);
@@ -1633,6 +1651,60 @@ static void take_days(n3_device_t *d, const uint8_t *at)
     }
 }
 
+/* `at` is zeroed by the caller, as the three bytes after each flag stay. */
+static void put_own_references(const n3_device_t *d, uint8_t *at)
+{
+    uint8_t k;
+    for (k = 0; k < d->n_readers; k++) {
+        const size_t f = d->readers[k].receiver.n_features;
+        if (acting_reader(d, k)) {
+            const n3_acting_t *a = &d->acting[d->reader_acting[k]];
+            at[0] = a->own_set;
+            memcpy(at + 4u, a->own_mean, 4u * f);
+            memcpy(at + 4u + 4u * f, a->own_deviation, 4u * f);
+        }
+        at += own_reference_bytes(d, k);
+    }
+}
+
+static int own_references_valid(const n3_device_t *d, const uint8_t *at)
+{
+    uint8_t k;
+    for (k = 0; k < d->n_readers; k++) {
+        const size_t f = d->readers[k].receiver.n_features;
+        size_t j;
+        if (!acting_reader(d, k)) {
+            continue;
+        }
+        if (at[0] > 1 || at[1] != 0 || at[2] != 0 || at[3] != 0) {
+            return 0;
+        }
+        for (j = 0; j < f; j++) {
+            if (!within(word_at(at + 4u, j), -ACT_F_MAX, ACT_F_MAX) ||
+                !within(word_at(at + 4u + 4u * f, j), 0, ACT_F_MAX)) {
+                return 0;
+            }
+        }
+        at += own_reference_bytes(d, k);
+    }
+    return 1;
+}
+
+static void take_own_references(n3_device_t *d, const uint8_t *at)
+{
+    uint8_t k;
+    for (k = 0; k < d->n_readers; k++) {
+        const size_t f = d->readers[k].receiver.n_features;
+        if (acting_reader(d, k)) {
+            n3_acting_t *a = &d->acting[d->reader_acting[k]];
+            a->own_set = at[0];
+            memcpy(a->own_mean, at + 4u, 4u * f);
+            memcpy(a->own_deviation, at + 4u + 4u * f, 4u * f);
+        }
+        at += own_reference_bytes(d, k);
+    }
+}
+
 static int do_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, size_t len, size_t *written)
 {
     const int status = usable(device);
@@ -1672,6 +1744,8 @@ static int do_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, s
     if (scope == N3_SNAPSHOT_LOCAL) {
         put_days(device, at);
         at += days_bytes(device);
+        put_own_references(device, at);
+        at += own_references_bytes(device);
     }
     n3_sha256(out, (size_t)(at - out), at);
     return N3_OK;
@@ -1709,7 +1783,10 @@ static int snapshot_valid(const n3_device_t *d, const uint8_t *in, size_t len)
         }
         at += statistics_bytes(d, k);
     }
-    return in[5] == N3_SNAPSHOT_LOCAL && !days_valid(d, at) ? N3_ERR_BUNDLE : N3_OK;
+    if (in[5] == N3_SNAPSHOT_LOCAL && (!days_valid(d, at) || !own_references_valid(d, at + days_bytes(d)))) {
+        return N3_ERR_BUNDLE;
+    }
+    return N3_OK;
 }
 
 static int do_load(n3_device_t *device, const uint8_t *in, size_t len)
@@ -1733,6 +1810,7 @@ static int do_load(n3_device_t *device, const uint8_t *in, size_t len)
     }
     if (in[5] == N3_SNAPSHOT_LOCAL) {
         take_days(device, at);
+        take_own_references(device, at + days_bytes(device));
     }
     return N3_OK;
 }

@@ -138,7 +138,7 @@ impl Tick {
         self.taught >> output.0 & 1 != 0
     }
 
-    /// The output's reference day began before the tick. `@experimental` (16l).
+    /// The output's reference began before the tick. `@experimental` (16l).
     pub fn referenced(&self, output: Output) -> bool {
         self.referenced >> output.0 & 1 != 0
     }
@@ -324,7 +324,7 @@ impl<'a, 'r> Device<'a, 'r> {
         Error::check(unsafe { n3_device_taught(self.device(), name.as_ptr().cast()) }).map(drop)
     }
 
-    /// A reference day for an acting output from the next tick (`@experimental`): a copy at work on another unit (16i, 16l).
+    /// The unit's own reference for an acting output, from the next tick (`@experimental`): it was given a copy (16i, 16l).
     pub fn reference(&mut self, output: &str) -> Result<()> {
         let name = c_name(output)?;
         // SAFETY: an opened device; the name is NUL-terminated.
@@ -352,7 +352,7 @@ impl<'a, 'r> Device<'a, 'r> {
     }
 
     /// Takes a snapshot of either scope back whole (16i): `Error::Bundle` for a damaged one, another bundle's or
-    /// another version's, and then nothing changes. After a copy, the firmware starts a reference day for each output
+    /// another version's, and then nothing changes. After a copy, the firmware asks a reference of each output
     /// that acts.
     pub fn load(&mut self, snapshot: &[u8]) -> Result<()> {
         // SAFETY: an opened device; the runtime reads within the snapshot's length.

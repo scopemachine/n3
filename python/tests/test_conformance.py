@@ -121,7 +121,7 @@ def test_the_liveness_set_records_suspicions_and_link_alarms(tmp_path):
 def acting_device_case(n=60):
     """test_acting's device (night-light decides, wheel acts; button-1 presses, hand targets, line sides): taught at
     20, a side at 25, saves before 26 and 30, a restart on the last local snapshot before 28, a copy on another unit
-    before 32 with its reference day."""
+    before 32 with its reference."""
     from tests.test_acting import acting_device
     rng = np.random.default_rng(5)
     presses, values = np.zeros((n, 3), np.uint8), np.zeros((n, 3), np.int32)

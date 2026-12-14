@@ -75,7 +75,7 @@ static void apply_op(uint8_t op, int32_t value, long muted)
     } else if (op == OP_TAUGHT) {
         CHECK(n3_acting_taught(&reader, &state, &acting, &rows, &work) == N3_OK);
     } else if (op == OP_REFERENCE) {
-        CHECK(n3_acting_reference(&reader, &acting, (uint32_t)value) == N3_OK);
+        CHECK(n3_acting_reference(&reader, &acting) == N3_OK);
     }
 }
 
@@ -175,13 +175,12 @@ static void test_a_reader_that_acts_refuses_misuse(void)
     CHECK(n3_acting_side(&reader, &state, &acting, 0) == N3_ERR_ARGUMENT);
     CHECK(n3_acting_side(&reader, &state, &acting, 2) == N3_ERR_ARGUMENT);
     CHECK(n3_acting_taught(&reader, &state, &acting, &rows, &work) == N3_ERR_STATE); /* acting already */
-    CHECK(n3_acting_reference(&reader, &acting, 0) == N3_ERR_ARGUMENT);
-    CHECK(n3_acting_reference(&reader, &blank, 5) == N3_ERR_STATE);
+    CHECK(n3_acting_reference(&reader, &blank) == N3_ERR_STATE);
     CHECK(memcmp(&before, &acting, sizeof acting) == 0); /* a refused call changes nothing */
 
     CHECK(n3_acting_start(&reader, &blank, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_OK);
     CHECK(n3_acting_side(&reader, &state, &blank, 1) == 0);
-    CHECK(n3_acting_reference(&reader, &blank, 5) == N3_ERR_STATE);
+    CHECK(n3_acting_reference(&reader, &blank) == N3_ERR_STATE);
     CHECK(n3_rows_start(&reader, &damaged, damaged_memory, sizeof damaged_memory) == N3_OK);
     CHECK(n3_acting_taught(&reader, &state, &blank, &damaged, &work) == N3_ERR_STATE);
     CHECK(blank.phase == N3_PHASE_TEACHING);

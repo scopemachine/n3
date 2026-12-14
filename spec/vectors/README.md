@@ -209,16 +209,16 @@ slew 120 a tick, side step 40, the gate's window 2^6 ticks, a target's step 128.
 A person drives for 200 ticks (a target every tick, op 6), the device is taught at 200 (op 8), then acts: a target
 where it is more than 200 off (at a chance of 0.15 a tick), a side (op 7) where it is more than 80 off (0.3). Both
 lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second node is muted at
-460 and unmuted at 540 (the reader takes each up at once: the muted group's weights come out 0); a reference day of
-40 ticks starts at 580 (op 9). 205 targets and 35 sides; after teaching the mean error is 54 against a constant's 122;
+460 and unmuted at 540 (the reader takes each up at once: the muted group's weights come out 0); a reference is asked
+at 580 (op 9), and its look of 16 ticks takes the unit's own. 205 targets and 35 sides; after teaching the mean error is 54 against a constant's 122;
 the gate is open on 87 % of dim ticks and on no calm tick. The readout after every tick is part of the set.
 
 Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `acting`.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
-| `ops.bin` | uint8 | 640 | Before the tick: 0 nothing, 1 mute sender 5, 3 unmute it (each taken up: `n3_acting_refit`), 6 a target (`n3_acting_target`), 7 a side (`n3_acting_side`), 8 taught (`n3_acting_taught`), 9 a reference day (`n3_acting_reference`) |
-| `values.bin` | int32 | 640 | The op's value: the target, the side (+1 or -1) or the reference day's ticks; 0 otherwise |
+| `ops.bin` | uint8 | 640 | Before the tick: 0 nothing, 1 mute sender 5, 3 unmute it (each taken up: `n3_acting_refit`), 6 a target (`n3_acting_target`), 7 a side (`n3_acting_side`), 8 taught (`n3_acting_taught`), 9 a reference (`n3_acting_reference`) |
+| `values.bin` | int32 | 640 | The op's value: the target or the side (+1 or -1); 0 otherwise |
 | `heard.bin` | uint8 | 640 × 3 × 140 | Message slots: the two nodes' ports messages of the tick, the device's heartbeat of the tick before |
 | `out.bin` | uint8 | 640 × 140 | As in reader_v1 |
 | `report.bin` | uint8 | 640 × 20 | As in resolver_v1 (the decision is 0 while a message qualifies, 255 otherwise) |
@@ -288,7 +288,7 @@ which keeps the sets within a board's flash partition.
 | `presses.bin` | uint8 | 1801 × 2 | 1 when the feedback source is pressed before that tick, sources in the DEVICE section's order |
 | `decisions.bin` | uint8 | 1801 × 2 | Each output's reader's decision at the tick; 255 before the first |
 | `acted.bin` | int32 | 1801 × 2 | What each output was acted on with at the tick: a decision, or an acting output's value; -2^31 when it was not acted on |
-| `taken.bin` | uint16 | 1801 × 8 | What the tick took, a bit per source or output in the DEVICE section's order: presses, presses that changed the readout, resets, forgets, targets, sides (per source), taught, reference days (per output) |
+| `taken.bin` | uint16 | 1801 × 8 | What the tick took, a bit per source or output in the DEVICE section's order: presses, presses that changed the readout, resets, forgets, targets, sides (per source), taught, references (per output) |
 | `acting.bin` | uint8 | 1801 × 2 × 8 | Per output, its acting report as in `act_v1`; zeros for an output that decides |
 | `nodes.bin` | uint8 | 1801 × 4 × 32 | Each node's report of the tick, packed as in `node_v1` |
 | `readers.bin` | uint8 | 1801 × 2 × 20 | Each reader's report of the tick, packed as in `resolver_v1` |
@@ -382,8 +382,8 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
 
 ## device_act_v1
 
-An output that acts on the device loop (`arithmetic.md`, 16h, 16i and 16l; `bundle.md`, 17 and 18; decisions 65 and
-67): `tools/demo/act.toml` built on a day of 600 ticks, act_v1's track on the demo's board. Two light sensors
+An output that acts on the device loop (`arithmetic.md`, 16h, 16i and 16l; `bundle.md`, 17 and 18; decisions 65,
+67 and 76): `tools/demo/act.toml` built on a day of 600 ticks, act_v1's track on the demo's board. Two light sensors
 (`light-left`, `light-right`), each read by a quicker and a slower leaky-bank node (senders 2 to 5); `steer` acts
 (reader 6: range -1000 to 1000, safe 0, slew 120 a tick, side step 40, the gate's window 2^6 ticks, a target's step
 128; its reader type hears the two quicker nodes alone); `night-light` decides on a natural reader (7); health after
@@ -398,11 +398,11 @@ snapshot); a **restart** before tick 1050 on the local snapshot saved before 100
 steer's rows taken back), so its nights come 49 ticks later.
 The right light reads 0 from tick 1300; the third night, at tick 1849, names it and mutes its two nodes, and `steer`
 takes the mute up at once (it hears one node from then on). Before tick 2100 a **copy**: another unit, with nothing
-of its own, takes the copy snapshot saved before 1201, and `steer` starts a reference day there. The copy's right sensor
+of its own, takes the copy snapshot saved before 1201, and `steer` is asked its reference there. The copy's right sensor
 reads 0.85 x + 150 of what the first unit's read; its days start again, so its first night (at 2700) commissions.
-202 targets and 241 sides; after teaching the mean error is 44 against a constant's 80, 80 while dim, 50 on the copy (a
+202 targets and 243 sides; after teaching the mean error is 44 against a constant's 80, 80 while dim, 54 on the copy (a
 constant's 83). The gate opens on 8 of the dim ticks, at their end, and on no calm tick, and stays closed through the
-copy's reference day and after it.
+copy's look and after it.
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `saves.bin`, `restarts.bin`. Kind:
 `device`, as `device_v1` replays it. Left out (`settings.empty`): `nodes`, `heartbeat`.
@@ -412,12 +412,12 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `
 | `readings.bin` | int32 | 2820 × 2 | As in `device_v1` |
 | `presses.bin` | uint8 | 2820 × 3 | 1 when the source is given a call of its kind before the tick: a press (`n3_device_press`), a target (`n3_device_target`) or a side (`n3_device_side`) |
 | `values.bin` | int32 | 2820 × 3 | The call's value: the target, the side (+1 or -1); 0 for a press and where no call is given |
-| `calls.bin` | uint8 | 2820 × 2 | Per output, bits: 1 taught (`n3_device_taught`), 2 a reference day (`n3_device_reference`) |
+| `calls.bin` | uint8 | 2820 × 2 | Per output, bits: 1 taught (`n3_device_taught`), 2 a reference (`n3_device_reference`) |
 | `saves.bin` | uint8 | 2820 | 1 when a local and a copy snapshot are saved before the tick |
 | `restarts.bin` | uint8 | 2820 | Before the tick, after any save: 1 the device opens again and loads the last local snapshot; 2 another unit, with nothing of its own, loads the last copy snapshot (`n3_device_load`) |
 | `decisions.bin` | uint8 | 2820 × 2 | As in `device_v1` (an output that acts decides 0 while a message qualifies) |
 | `acted.bin` | int32 | 2820 × 2 | What each output was acted on with at the tick: a decision, or an acting output's value; -2^31 when it was not acted on |
-| `taken.bin` | uint16 | 2820 × 8 | What the tick took, a bit per source or output in the DEVICE section's order: presses, presses that changed the readout, resets, forgets, targets, sides (per source), taught, reference days (per output) |
+| `taken.bin` | uint16 | 2820 × 8 | What the tick took, a bit per source or output in the DEVICE section's order: presses, presses that changed the readout, resets, forgets, targets, sides (per source), taught, references (per output) |
 | `acting.bin` | uint8 | 2820 × 2 × 8 | Per output, its acting report as in `act_v1`; zeros for an output that decides |
 | `readers.bin` | uint8 | 2820 × 2 × 20 | As in `device_v1` |
 | `nights.bin` | int32 | 4 × 4 × 6 | Health's report each night, as in `health_v1` |

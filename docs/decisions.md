@@ -778,3 +778,30 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     field inside would be writable by any caller between calls). No output changes bit for bit: this is a refactor of
     the API, not of any rule. Refines 19, 62 and 68. `arithmetic.md` 16g, 16h, 16l; `front.md`, 3;
     `runtime/n3/include/n3.h`.
+76. **A copy's unit looks at its own sensors and reads on its teacher's scale** (14 Dec 2026; the maintainer's
+    decision: the matching goes into n³ with its strengths and its weaknesses, and copying a driver ships as
+    experimental). A copy of a taught reader that acts carries its teacher's reference, M and S. A reference on the new
+    unit (`n3_device_reference`) now gives that unit its own beside it, M′ and S′: the reader looks for
+    L = 2^max(r − 2, 0) ticks, a quarter of the gate's window, and from then on a closed gate reads each feature
+    standardised by what this unit saw and put back on the teaching's scale (moved only, where either deviation is
+    under 16l's floor). The gate measures against the own reference, so it watches for this unit's world to move. M and
+    S stay and travel on; the own reference is kept in a local snapshot and is never in a copy. The call takes no day.
+    Before, it replaced the reference over the unit's first day, and the unit read its own codes on a readout taught on
+    another unit's. Why: a sensor that reads differently on a unit (shifted, bent, exchanged, stuck) looks to the
+    readout like a world it was never taught, and matching each feature's level and spread to the teaching's takes no
+    target. A teacher on top needs nothing from n³: its lessons are targets, which leave the references alone. It is
+    optional. Considered and not taken: moving each feature by its mean alone (on a patched copy of the runtime it was
+    not told apart from standardising at that size: with a sensor difference 15 copies drove, 4 were a bit off and 2
+    lost control, against 15, 3 and 3); keeping the teacher's reference and leaving the unit to its gate (65: such a
+    copy took the other unit for a moved world and rebased on most calm ticks). The look's length is a convention: no
+    other length was tried. Rests on:
+    serial-experiments 09's copy grid (14 Dec 2026, local, exploratory: a taught driver copied to two further units in
+    turn; a life drove under 20 worse events a lap on the worse of the two and lost control over 50, lines drawn after
+    seeing the data). With other senses or wheels on the copies, 3 of 21 lives drove and 17 lost control before; with
+    this rule 18 drove, 3 were a bit off and none lost control, and with a teacher's lessons on top all 21 drove. What
+    it costs and where it is weak: on copies identical to the first unit all 6 lives drove, at a median 0.9 and 1.7
+    worse events a lap on the two units against 0.2 and 0.0 before (one life 13.6; with a teacher 0.2 and 0.0); a look
+    taken in dim light drove in 2 of 3 lives, with days of turning in circles in 2 of 3, and in all 3 with a teacher.
+    Not yet read: the road robot's copies (serial-experiments 06, `n3-clone`). **Open**: a look taken in unusual light,
+    and a gate that asks every input to have moved. Refines 65 and 67. `arithmetic.md` 16h, 16i, 16l; `defaults.md`;
+    `runtime/n3/include/n3.h`.

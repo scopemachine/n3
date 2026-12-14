@@ -31,7 +31,7 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
                reader of corrections (decision 63)
   device_act_v1  tools/demo/act.toml for 2,820 ticks: an output that acts taught, corrected and gated through the
                device loop beside a natural reader, a restart, a dead sensor muted and taken up, and a copy on
-               another unit with its reference day (decisions 65 and 67)
+               another unit with its reference (decisions 65, 67 and 76)
   device_frame_v1  tools/demo/frame.toml for 601 ticks: one frame input (8 x 8 x 3, a moving pattern with noise)
                read by two graph nodes, one reading input read by a leaky bank, a natural reader that decides
                (decision 71)
@@ -585,7 +585,7 @@ def natural_set():
 # --- a reader that acts (arithmetic.md, 16l) ------------------------------------------------------------------------
 
 ACT_ID, ACT_SHIFT, ACT_STEP, ACT_TICKS, ACT_TEACH = 26, 6, 128, 640, 200       # 640 ticks: the board's partition
-ACT_DIM, ACT_MUTE, ACT_UNMUTE, ACT_REFERENCE, ACT_DAY = (330, 430), 460, 540, 580, 40
+ACT_DIM, ACT_MUTE, ACT_UNMUTE, ACT_REFERENCE = (330, 430), 460, 540, 580
 ACT = Act(-1000, 1000, 0, 120, 40)
 
 
@@ -595,7 +595,7 @@ def act_set():
     (the gate's window, as a simulated robot's is a lap) with fresh noise. A person drives for ACT_TEACH ticks (a target every tick), the
     device is taught, then acts: a correction (a target) now and then where it is far off, a side where it is off;
     both lights dimmed by half over ACT_DIM while the wish is the undimmed scene's (the gate's case); the second node
-    muted and unmuted; a reference day at ACT_REFERENCE."""
+    muted and unmuted; a reference at ACT_REFERENCE."""
     rng = np.random.default_rng(16)
     bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
     experience = light(EXPERIENCE, rng)
@@ -623,13 +623,13 @@ def act_set():
         elif t in (ACT_MUTE, ACT_UNMUTE):
             ops[t] = OP_MUTE if t == ACT_MUTE else OP_UNMUTE
         elif t == ACT_REFERENCE:
-            ops[t], values[t] = OP_REFERENCE, ACT_DAY
+            ops[t] = OP_REFERENCE
         elif t > ACT_TEACH and abs(last - wish[t - 1]) > 200 and rng.random() < 0.15:
             ops[t], values[t] = OP_TARGET, wish[t - 1]
         elif t > ACT_TEACH and abs(last - wish[t - 1]) > 80 and rng.random() < 0.3:
             ops[t], values[t] = OP_SIDE, 1 if last > wish[t - 1] else -1
         {OP_TARGET: reader.target, OP_SIDE: reader.side, OP_TAUGHT: lambda v: reader.taught(),
-         OP_REFERENCE: reader.reference, OP_MUTE: lambda v: reader.mute(SECOND_NODE),
+         OP_REFERENCE: lambda v: reader.reference(), OP_MUTE: lambda v: reader.mute(SECOND_NODE),
          OP_UNMUTE: lambda v: reader.unmute(SECOND_NODE)}.get(int(ops[t]), lambda v: None)(int(values[t]))
         tick = device.step({NODE_ID: seen[0][t], SECOND_NODE: seen[1][t]})
         messages.append([tick.nodes[NODE_ID].out, tick.nodes[SECOND_NODE].out])
@@ -644,8 +644,8 @@ def act_set():
                f"range {ACT.low} to {ACT.high}, safe {ACT.safe}, slew {ACT.slew}, side step {ACT.side_step}; taught "
                f"(op 8) at {ACT_TEACH} after a target (op 6) every tick, then targets where off by 200 and sides "
                f"(op 7) where off by 80; both lights at half over {list(ACT_DIM)}; the second node muted (op 1) at "
-               f"{ACT_MUTE} and unmuted (op 3) at {ACT_UNMUTE}; a reference day (op 9) of {ACT_DAY} ticks at "
-               f"{ACT_REFERENCE}",
+               f"{ACT_MUTE} and unmuted (op 3) at {ACT_UNMUTE}; a reference (op 9) at {ACT_REFERENCE}, its look "
+               f"{1 << (ACT_SHIFT - 2)} ticks",
         node="two graphs of the leaky-bank light node (node_state_v1's bank; senders 4 and 5, each its own light) on "
              "the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before "
              "in slot 2"))
@@ -1010,7 +1010,7 @@ def device_act_set():
     """An output that acts on the device loop (arithmetic.md, 16h, 16i and 16l): act_v1's track on the demo's board,
     as tools/demo/act.toml states it, its corrections as act_v1's; a restart on its last local snapshot; a dead sensor
     named and muted at the third night and taken up at once by the reader that acts; then a copy on another unit,
-    from the copy saved after day 1, with its reference day."""
+    from the copy saved after day 1, with its reference."""
     from n3.project import build_project
     rng = np.random.default_rng(24)
     lap, n = 1 << 6, ACT_DEVICE_TICKS
@@ -1049,7 +1049,7 @@ def device_act_set():
                f"lights at half over {list(ACT_DEVICE_DIM)}; saves before {list(ACT_DEVICE_SAVES)}, a restart before "
                f"{ACT_DEVICE_RESTART}; the right light reads 0 over {list(ACT_DEVICE_DEAD)}; a copy on another unit "
                f"before {ACT_DEVICE_COPY} from the last snapshot, its right sensor {ACT_DEVICE_GAIN[0]} x + "
-               f"{ACT_DEVICE_GAIN[1]}, a reference day at once; button-1 every {ACT_DEVICE_PRESSES} ticks"))
+               f"{ACT_DEVICE_GAIN[1]}, a reference at once; button-1 every {ACT_DEVICE_PRESSES} ticks"))
     out = run_device(bundles, given, LEFT_OUT)
     assert out["acted"][:, steer].tolist() == acted                        # the replay acts as the live device did
     value = out["acting"][:, steer, :4].copy().view("<i4")[:, 0]
@@ -1067,7 +1067,7 @@ def device_act_set():
           f"{baseline(calm):.0f}), dim {error[slice(*ACT_DEVICE_DIM)].mean():.0f}, the copy "
           f"{error[copied].mean():.0f} (a constant's {baseline(copied):.0f}); the gate open on "
           f"{gate[slice(*ACT_DEVICE_DIM)].mean():.0%} of dim ticks, {gate[calm].mean():.0%} of calm, "
-          f"{gate[after_reference].mean():.0%} after the copy's reference day; named {named}; steer's senders used "
+          f"{gate[after_reference].mean():.0%} after the copy's reference; named {named}; steer's senders used "
           f"before the third night {used[ACT_DEVICE_NIGHT - 1]}, after {used[ACT_DEVICE_NIGHT]}, on the copy "
           f"{used[ACT_DEVICE_COPY]}; local snapshot {out['local'].shape[1]} B, copy "
           f"{out['copy'].shape[1]} B, light acted {int((out['acted'][:, light_out] != NOT_ACTED).sum())} "
@@ -1075,7 +1075,7 @@ def device_act_set():
     assert (phase[:ACT_DEVICE_TEACH] == 0).all() and (phase[ACT_DEVICE_TEACH:] == 1).all()
     assert error[calm].mean() < baseline(calm) and error[copied].mean() < baseline(copied)
     assert gate[slice(*ACT_DEVICE_DIM)].any() and not gate[calm].any()
-    assert not gate[ACT_DEVICE_COPY:ACT_DEVICE_COPY + DEVICE_DAY].any()      # the copy's reference day: closed
+    assert not gate[ACT_DEVICE_COPY:ACT_DEVICE_COPY + DEVICE_DAY].any()      # the copy's look and its first day: closed
     assert named[2] == [2, 3] and used[ACT_DEVICE_NIGHT] < used[ACT_DEVICE_NIGHT - 1] == used[ACT_DEVICE_COPY]
     assert out["taken"][ACT_DEVICE_COPY, 7] == 1 << steer
 

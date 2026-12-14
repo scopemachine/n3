@@ -155,7 +155,7 @@ def run_reader(bundles, given, settings, runtime=RUNTIME):
 def run_acting(bundles, given, settings, runtime=RUNTIME):
     """One reader that acts on a device of its own (arithmetic.md, 16l). ops: (events,) before the tick: OP_MUTE or
     OP_UNMUTE of the sender in `mute`, OP_TARGET (a target, `values`), OP_SIDE (a side, `values`: +1 or -1),
-    OP_TAUGHT, OP_REFERENCE (a reference day of `values` ticks); heard as for a reader. Outputs: the transmission
+    OP_TAUGHT, OP_REFERENCE; heard as for a reader. Outputs: the transmission
     slot and the packed report as run_reader's, the acting report (value int32, phase, gate open, usable) and the
     readout after each tick (the weights, then the bias, int64)."""
     reader = runtime.reader(bundles["resolver.n3b"])
@@ -163,7 +163,7 @@ def run_acting(bundles, given, settings, runtime=RUNTIME):
     sender = next(iter(device.readers))
     calls = {OP_MUTE: lambda v: reader.mute(settings["mute"]), OP_UNMUTE: lambda v: reader.unmute(settings["mute"]),
              OP_TARGET: reader.target, OP_SIDE: reader.side, OP_TAUGHT: lambda v: reader.taught(),
-             OP_REFERENCE: reader.reference}
+             OP_REFERENCE: lambda v: reader.reference()}
     out, report, acting, readout = [], [], [], []
     for op, value, arrived in zip(given["ops"], given["values"], given["heard"]):
         if op in calls:

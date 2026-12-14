@@ -56,7 +56,7 @@ struct n3_device {
     volatile uint8_t has_target[N3_DEVICE_MAX_NAMES];
     volatile int8_t side[N3_DEVICE_MAX_NAMES];        /* a side source's last side, 0 for none */
     volatile uint8_t taught[N3_DEVICE_MAX_NAMES];     /* per output: a pending taught */
-    volatile uint8_t referenced[N3_DEVICE_MAX_NAMES]; /* per output: a pending reference day */
+    volatile uint8_t referenced[N3_DEVICE_MAX_NAMES]; /* per output: a pending reference */
     uint8_t fingerprint[N3_DEVICE_FINGERPRINT];       /* the bundle's, for what is saved (16i) */
     n3_device_acting_report_t last_acting;             /* the last tick's acting parts (16h, experimental) */
     n3_health_report_t last_health;                    /* the last tick's night report, if a night ran (16g) */

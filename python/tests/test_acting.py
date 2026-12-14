@@ -282,19 +282,62 @@ def test_a_mute_is_taken_up_by_a_refit_on_what_is_heard_keeping_what_was_learnt_
     assert np.array_equal(weights[:PER] - reader.acting.weights_fit[:PER], learnt)
 
 
-def test_a_reference_day_closes_the_gate_and_takes_the_reference_again():
+def look_codes(t):
+    """Sender 4 alternates, so its features vary; sender 5 holds still, so its features do not."""
+    return [10 if t % 2 else 14] * PER + [9] * PER
+
+
+def looked(shift=6):
+    """A taught reader given a reference and run through its look, 2^(shift - 2) ticks."""
     rng = np.random.default_rng(8)
-    reader = two_inputs()
-    teach(reader, random_codes, lambda f: 0, 100, rng)
+    reader = two_inputs(shift=shift)
+    teach(reader, random_codes, lambda f: int(f[0]), 100, rng)
     reader.taught()
-    before = reader.acting.reference_mean.copy()
-    with pytest.raises(N3Error):
-        reader.reference(0)
-    reader.reference(20)
-    for t in range(20):
-        assert not reader.step(heard([12] * 8, 200 + t)).acting.gate_open
-    assert not reader.acting.reference_day
-    assert reader.acting.reference_mean.tolist() == [features([12])[0] * 256] * 8 != before.tolist()
+    before = reader.acting
+    reader.reference()
+    for t in range(2 ** (shift - 2)):
+        assert reader.acting.looking and not reader.step(heard(look_codes(t), 200 + t)).acting.gate_open
+    assert not reader.acting.looking
+    return reader, before
+
+
+def test_a_look_takes_the_units_own_reference_and_keeps_the_teachings():
+    reader, before = looked()
+    after = reader.acting
+    seen = np.array([features(look_codes(t)) for t in range(16)])
+    assert after.own_set
+    assert after.own_mean.tolist() == (seen.mean(axis=0) * 256).astype(int).tolist()
+    assert after.own_deviation.tolist() == (seen.std(axis=0) * 256).astype(int).tolist()
+    assert np.array_equal(after.reference_mean, before.reference_mean)
+    assert np.array_equal(after.reference_deviation, before.reference_deviation)
+
+
+def test_after_a_look_a_unit_reads_on_the_teachings_scale_and_only_shifts_what_did_not_move():
+    reader, _ = looked()
+    a = reader.acting
+    probe = features([3, 4, 5, 6, 7, 8, 9, 10]) * 256
+    reader.step(heard([3, 4, 5, 6, 7, 8, 9, 10], 300))
+    expected = []
+    for j, big in enumerate(probe.tolist()):
+        away, spread, own = big - int(a.own_mean[j]), int(a.reference_deviation[j]), int(a.own_deviation[j])
+        if spread >= 4 * 256 and own >= 4 * 256:
+            away = abs(away) * spread // own * (1 if away >= 0 else -1)
+        x = min(max(rdiv_py(int(a.reference_mean[j]) + away, 256), -511), 511)
+        expected.append(x - rdiv_py(int(a.reference_mean[j]), 256))
+    assert not reader.acting.gate_open
+    assert reader.acting.deviation.tolist() == expected
+
+
+def test_a_look_lasts_a_quarter_of_the_gates_window():
+    reader = two_inputs(shift=5)
+    teach(reader, random_codes, lambda f: 0, 100, np.random.default_rng(8))
+    reader.taught()
+    reader.reference()
+    for t in range(7):
+        reader.step(heard([8] * 8, 200 + t))
+    assert reader.acting.looking and not reader.acting.own_set
+    reader.step(heard([8] * 8, 207))
+    assert not reader.acting.looking and reader.acting.own_set
 
 
 def test_a_reader_that_acts_refuses_a_press_a_reset_and_a_forget():
@@ -444,17 +487,17 @@ def test_the_ridge_bounds_what_a_barely_varying_feature_learns():
     assert abs(w[0]) < abs(w[1])                       # equal correlation with the target, a hundredth of the spread
 
 
-def test_a_reference_days_end_restarts_the_trace():
+def test_a_looks_end_restarts_the_trace():
     reader = centred_reader()
     teach_centred(reader, balanced_codes, lambda f: int(f[1]), 200, np.random.default_rng(17))
     reader.taught()
     for t in range(10):
         reader.step(heard([8, 15, 8, 8, 8, 8, 8, 8], 300 + t))
     assert reader.acting.trace[1] != 0
-    reader.reference(10)
-    for t in range(10):
+    reader.reference()
+    for t in range(4):
         reader.step(heard([8] * 8, 310 + t))
-    assert not reader.acting.reference_day
+    assert not reader.acting.looking
     assert not reader.acting.trace.any()
 
 
@@ -519,7 +562,7 @@ def test_targets_teach_and_taught_starts_acting_through_the_loop():
     assert error < 125 and len(acted) == 180     # the ridge (16l) shrinks the refit; a constant errs by about 153 here
 
 
-def test_a_side_moves_the_value_and_a_reference_day_begins():
+def test_a_side_moves_the_value_and_a_reference_begins():
     loop, clock, _ = wired_loop()
     hand, line = loop.feedback("hand"), loop.feedback("line")
     run(loop, clock, 100, lambda loop, t: loop.target(hand, 50))
@@ -621,7 +664,7 @@ def test_two_taught_outputs_each_follow_their_own_wish():
     assert len(acted["left"]) == len(acted["right"]) == 180
 
 
-def test_a_side_moves_only_its_own_output_and_starts_a_reference_day_only_for_it():
+def test_a_side_moves_only_its_own_output_and_starts_a_reference_only_for_it():
     loop, clock, _ = wired_two(light=lambda t: 120)
     line_left = loop.feedback("line-left")
     teach_both(loop, clock, lambda t: 100, lambda t: -100)
@@ -648,7 +691,7 @@ def test_two_taught_outputs_come_back_after_a_restart_with_their_rows():
     assert tick.acting["left"].phase == 1 and tick.acting["right"].phase == 1
 
 
-def test_a_copy_on_a_new_unit_starts_a_reference_day_per_acting_output_and_both_act():
+def test_a_copy_on_a_new_unit_starts_a_reference_per_acting_output_and_both_act():
     loop, clock, _ = wired_two()
     teach_both(loop, clock, SAW, lambda t: 200 - SAW(t))
     run(loop, clock, 10)
@@ -685,6 +728,58 @@ def test_what_an_acting_output_learnt_comes_back_after_a_restart_with_its_rows()
     with pytest.raises(N3Error):
         again.load(damaged)
     assert again.snapshot() == before                  # refused, nothing changed
+
+
+def taught_loop(light=lambda t: 100 + 60 * np.sin(t / 7)):
+    loop, clock, acted = wired_loop(light=light)
+    hand = loop.feedback("hand")
+    run(loop, clock, 100, lambda loop, t: loop.target(hand, int(light(t - 1))))
+    loop.taught("wheel")
+    run(loop, clock, 10)
+    return loop, clock, acted
+
+
+def test_a_units_look_comes_back_after_a_restart_and_does_not_travel_in_a_copy():
+    brighter = lambda t: 160   # noqa: E731
+    loop, _, _ = taught_loop()
+    travelled = loop.snapshot("copy")
+    unit, at, _ = wired_loop(light=brighter)
+    unit.load(travelled)
+    unit.reference("wheel")
+    run(unit, at, 40)                                              # the look is 2^(4 - 2) ticks
+    restarted, blind = wired_loop(light=brighter), wired_loop(light=brighter)
+    restarted[0].load(unit.snapshot())
+    blind[0].load(travelled)                                       # the same copy, never referenced
+    assert restarted[0].snapshot() == unit.snapshot()
+    # the gate stays shut for a window after a restart, so only the look tells these apart
+    values = [[t.acting["wheel"].value for t in run(device, clock, 15)][5:]
+              for device, clock in ((unit, at), (restarted[0], restarted[1]), (blind[0], blind[1]))]
+    assert values[0] == values[1] != values[2]
+    assert unit.snapshot("copy") == travelled                      # nothing of the unit's own goes on
+
+
+def test_a_local_snapshot_with_an_impossible_look_is_refused():
+    loop, clock, _ = taught_loop()
+    loop.reference("wheel")
+    run(loop, clock, 10)
+    damaged = loop.snapshot()[:-32]
+    damaged = damaged[:-4] + (2 ** 31 - 1).to_bytes(4, "little")      # the last deviation of the last unit's look
+    with pytest.raises(N3Error):
+        loop.load(damaged + hashlib.sha256(damaged).digest())
+
+
+def test_a_look_with_no_reference_to_scale_to_takes_the_reference_itself():
+    loop, clock, _ = wired_loop()
+    hand = loop.feedback("hand")
+    run(loop, clock, 100, lambda loop, t: loop.target(hand, 50))
+    again, at, _ = wired_loop()
+    again.load(loop.snapshot())                                    # rows kept, the teaching's sums dropped (16l)
+    again.taught("wheel")
+    before = run(again, at, 20)[-1].acting["wheel"]
+    again.reference("wheel")
+    run(again, at, 20)
+    at[0] -= 20
+    assert before.phase == 1 and run(again, at, 20)[-1].acting["wheel"].value == before.value
 
 
 # --- an output that acts in the deployment file (deployment.md) -----------------------------------------------------

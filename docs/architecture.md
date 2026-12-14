@@ -287,7 +287,7 @@ differently:
 | a correction | on its mistakes, kept as statistics, the readout refitted from them at once and each night (natural, decisions 36 and 44) | a target, taken at once by a step and kept as a row (decisions 39 and 65) |
 | the night | refits from the statistics | none: the gate keeps learning at once safe, the night bought nothing and carry cost on dim days (`nights`; decision 65); mutes are taken up at once |
 | a reset | the class's past kept as a day of presses, every moment weighing one after it: a changed habit +29.1, the rest +0.6 (`reteach`; decision 45) | none yet: it learns at once |
-| a copy on another unit | its bytes | its bytes, its gate taking its reference again over its first day there (`clone`; decision 65) |
+| a copy on another unit | its bytes | its bytes, read on the teacher's scale after a short look at its own sensors (experimental; decision 76) |
 | feedback without a person | not yet shown | the side it erred on, from its own sensors (-57 % and -74 % worse events, `route`, `reroute`); beside a person's corrections it adds nothing; "worse" alone teaches nothing |
 
 **Figure 3. The reader's two speeds.** Codes reach the reading through rebasing: always for an output that decides,
@@ -361,9 +361,11 @@ flowchart LR
   keeps learning at once safe. Its price: about 0.07 worse events a lap in calm (`ungated`).
 - **The first readout and its copies** (decision 65): one day of a person driving teaches as well as three; corrections
   or a held wheel from nothing do not yet, losing on dim days where a readout taught on little meets a rebased light. A
-  taught unit's bytes drive another unit of the same bundle as well as its own teaching, once its gate measures
-  against its own first day; a copy carrying its teacher's reference takes the unit's difference for a moved world, and
-  a copy that never adapts keeps a standing offset (`clone`).
+  taught unit's bytes drive another unit of the same bundle: the new unit looks at its own sensors for a quarter of the
+  gate's window and from then on reads them on its teacher's scale (decision 76). A copy carrying its teacher's
+  reference alone takes the unit's difference for a moved world, and one that never adapts keeps a standing offset
+  (`clone`). Copying a driver is experimental: it can still lose control, most of all when the new unit looked in poor
+  light.
 
 ### 6.3 Open
 
@@ -909,7 +911,7 @@ learnt and the unit's days, after a press, after a night and every so often) and
 a snapshot of another bundle is refused, and the device starts as its bundle gives it (`spec/arithmetic.md`, 16i,
 16k; decision 69). What one unit learnt reaches others as a copy (`N3_SNAPSHOT_COPY`, decision 67), written when the
 firmware asks (a gesture or a command of its own) and carried over whatever link it has; `n3_device_load` takes it
-back whole on any unit of the bundle, then a reference day on a new unit; `n3 snapshot` checks one against its bundle
+back whole on any unit of the bundle, then a reference (`n3_device_reference`) on a new unit; `n3 snapshot` checks one against its bundle
 on the host.
 Names are resolved once, when the firmware wires them; a tick takes the presses since the last one, runs the night
 when the day is over, reads each input once, samples it for each node, runs the parts in their order and calls each

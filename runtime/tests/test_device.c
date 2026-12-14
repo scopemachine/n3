@@ -116,7 +116,7 @@ static const set_t device_label_v1 = {"device_label_v1", 1201, INPUTS, OUTPUTS, 
                                       {"button-dark", "button-dim", "button-bright", "button-1", "button-on"},
                                       {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS,
                                        N3_FEEDBACK_PRESS}};
-static const set_t device_act_v1 = {"device_act_v1", 2820, INPUTS, OUTPUTS, 3, 4, 3, 11976, 11868, 0, NODES, READERS, 0, 1,
+static const set_t device_act_v1 = {"device_act_v1", 2820, INPUTS, OUTPUTS, 3, 4, 3, 12108, 11868, 0, NODES, READERS, 0, 1,
                                     {"light-left", "light-right"}, {"steer", "night-light"},
                                     {"hand", "line", "button-1"},
                                     {N3_FEEDBACK_TARGET, N3_FEEDBACK_SIDE, N3_FEEDBACK_PRESS}};

@@ -7,11 +7,11 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-09",
+  "date": "2026-12-14",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "reader": "acts (arithmetic.md 16l) on two nodes, the gate's shift 6, a target's step 128, range -1000 to 1000, safe 0, slew 120, side step 40; taught (op 8) at 200 after a target (op 6) every tick, then targets where off by 200 and sides (op 7) where off by 80; both lights at half over [330, 430]; the second node muted (op 1) at 460 and unmuted (op 3) at 540; a reference day (op 9) of 40 ticks at 580",
+  "reader": "acts (arithmetic.md 16l) on two nodes, the gate's shift 6, a target's step 128, range -1000 to 1000, safe 0, slew 120, side step 40; taught (op 8) at 200 after a target (op 6) every tick, then targets where off by 200 and sides (op 7) where off by 80; both lights at half over [330, 430]; the second node muted (op 1) at 460 and unmuted (op 3) at 540; a reference (op 9) at 580, its look 16 ticks",
   "node": "two graphs of the leaky-bank light node (node_state_v1's bank; senders 4 and 5, each its own light) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
  },
  "bundles": {
@@ -23,14 +23,14 @@
    "shape": [
     640
    ],
-   "sha256": "c850eafad0b6fade2ad9462a9dd7c50edde3d587d0d7779a7e2dd2c2c9650b27"
+   "sha256": "94da1a0fe8af53127894cfa46c24073b94bed5705b6c9d2a520946e4929503e0"
   },
   "values": {
    "dtype": "<i4",
    "shape": [
     640
    ],
-   "sha256": "462d764eb916c5c3df4f12c743a45b64a3c82b275000b3788bcd8c78d95c18b5"
+   "sha256": "4c2a879070308f1900a9a22570e6aa5f6b43e0541e1b6fcb0e23ef54bdd3bb80"
   },
   "heard": {
    "dtype": "u1",
@@ -63,7 +63,7 @@
     640,
     8
    ],
-   "sha256": "ec70af280e5ae2f98a399c058085281d9b3a68fae35f5dc2bcd90e0191ce4c44"
+   "sha256": "c4d8cc963d077fff2aba25e8499b320b6cdc3e581adab0cfa7b2dcefdf156cdd"
   },
   "readout": {
    "dtype": "<i8",
@@ -71,7 +71,7 @@
     640,
     17
    ],
-   "sha256": "de2102f42fa714c33adb4ba418741abeb83ed417d1c86167840b3a1da8bd71c4"
+   "sha256": "10e2ec327d9bd0f9e6ba39cbe961678c6b00e02d7d6ae3377258512758b93506"
   }
  }
 }

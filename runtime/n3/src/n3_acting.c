@@ -78,7 +78,7 @@ size_t n3_acting_bytes(const n3_reader_t *reader)
     if (reader == NULL || !acts(reader) || features == 0) {
         return 0;
     }
-    return (size_t)reader->receiver.n_groups + 4ull * 5 * features + 8ull * 3 * features + 2ull * features + 64u;
+    return (size_t)reader->receiver.n_groups + 4ull * 7 * features + 8ull * 3 * features + 2ull * features + 64u;
 }
 
 int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory, size_t bytes,
@@ -114,6 +114,10 @@ int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory
     acting->reference_mean = (int32_t *)(void *)at;
     at += (size_t)features * sizeof(int32_t);
     acting->reference_deviation = (int32_t *)(void *)at;
+    at += (size_t)features * sizeof(int32_t);
+    acting->own_mean = (int32_t *)(void *)at;
+    at += (size_t)features * sizeof(int32_t);
+    acting->own_deviation = (int32_t *)(void *)at;
     at += (size_t)features * sizeof(int32_t);
     at = (uint8_t *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
     acting->sum_f = (int64_t *)(void *)at;
@@ -260,7 +264,16 @@ void n3_rows_take(const n3_reader_t *reader, n3_rows_t *rows, const uint8_t *in)
 
 /* --- the tick ---------------------------------------------------------------------------------------------------- */
 
-static void take_reference(const n3_reader_t *reader, n3_acting_t *acting)
+static void empty_sums(const n3_reader_t *reader, n3_acting_t *acting)
+{
+    memset(acting->sum_f, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
+    memset(acting->sum_ff, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
+    acting->reference_ticks = 0;
+}
+
+/* The mean and deviation, in 1/256, of the features summed since the sums were emptied; 0, taking none, with no tick.
+ * The sums are emptied. */
+static uint8_t take_statistics(const n3_reader_t *reader, n3_acting_t *acting, int32_t *mean_of, int32_t *deviation_of)
 {
     const int64_t k = acting->reference_ticks;
     uint16_t j;
@@ -268,20 +281,32 @@ static void take_reference(const n3_reader_t *reader, n3_acting_t *acting)
         for (j = 0; j < reader->receiver.n_features; j++) {
             const int64_t mean = n3_rdiv(acting->sum_f[j] * 256, k);
             const int64_t variance = n3_rdiv(acting->sum_ff[j] * 65536, k) - mean * mean;
-            acting->reference_mean[j] = (int32_t)mean;
-            acting->reference_deviation[j] = (int32_t)isqrt64((uint64_t)(variance > 0 ? variance : 0));
+            mean_of[j] = (int32_t)mean;
+            deviation_of[j] = (int32_t)isqrt64((uint64_t)(variance > 0 ? variance : 0));
         }
-        acting->reference_set = 1;
     }
-    memset(acting->sum_f, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
-    memset(acting->sum_ff, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
-    acting->reference_ticks = 0;
+    empty_sums(reader, acting);
+    return k > 0;
 }
 
-/* Every input heard has its features moved from the reference by more than BAR on average (16l, "The gate"). */
+/* What a look saw is the unit's own, unless there is no teaching's reference to read it against. */
+static void end_look(const n3_reader_t *reader, n3_acting_t *acting)
+{
+    acting->looking = 0;
+    if (acting->reference_set) {
+        acting->own_set = take_statistics(reader, acting, acting->own_mean, acting->own_deviation);
+    } else {
+        acting->reference_set = take_statistics(reader, acting, acting->reference_mean, acting->reference_deviation);
+    }
+}
+
+/* Every input heard has its features moved from the unit's usual, its own reference's or else the teaching's, by more
+ * than BAR on average (16l, "The gate"). */
 static uint8_t gate(const n3_reader_t *reader, const n3_acting_t *acting)
 {
     const n3_receiver_t *r = &reader->receiver;
+    const int32_t *const usual = acting->own_set ? acting->own_mean : acting->reference_mean;
+    const int32_t *const spread = acting->own_set ? acting->own_deviation : acting->reference_deviation;
     uint8_t g, h, any = 0;
     for (g = 0; g < r->n_groups; g++) {
         int64_t moved = 0, features = 0;
@@ -302,8 +327,8 @@ static uint8_t gate(const n3_reader_t *reader, const n3_acting_t *acting)
             (void)n3_receiver_group_start(r, h, &start_h);
             for (u = 0; u < units_h; u++) {
                 const uint16_t j = (uint16_t)(start_h + u);
-                const int64_t away = acting->mean[j] - acting->reference_mean[j];
-                const int64_t s = acting->reference_deviation[j] > S_MIN ? acting->reference_deviation[j] : S_MIN;
+                const int64_t away = acting->mean[j] - usual[j];
+                const int64_t s = spread[j] > S_MIN ? spread[j] : S_MIN;
                 moved += (away < 0 ? -away : away) * 256 / s;
                 features++;
             }
@@ -323,6 +348,23 @@ static uint8_t gate(const n3_reader_t *reader, const n3_acting_t *acting)
 static int64_t teaching_mean(const n3_acting_t *acting, uint16_t j)
 {
     return acting->reference_set ? n3_rdiv(acting->reference_mean[j], 256) : 0;
+}
+
+/* A feature `away` from a usual value of spread `spread` (both in 1/256), put on the teaching's scale. */
+static int64_t as_taught(const n3_acting_t *acting, uint16_t j, int64_t away, int64_t spread)
+{
+    return n3_rdiv(acting->reference_mean[j] + away * acting->reference_deviation[j] / spread, 256);
+}
+
+/* A feature of this unit as the teaching's would have read it, from what this one saw when it looked. One that hardly
+ * moved in either has no spread to scale by, and is only shifted. */
+static int64_t as_the_taught_unit(const n3_acting_t *acting, uint16_t j, int64_t big)
+{
+    const int64_t away = big - acting->own_mean[j];
+    if (acting->own_deviation[j] < S_MIN || acting->reference_deviation[j] < S_MIN) {
+        return n3_rdiv(acting->reference_mean[j] + away, 256);
+    }
+    return as_taught(acting, j, away, acting->own_deviation[j]);
 }
 
 /* A bit per group with a qualifying kept message (16b's step 3, as the reader's decide pools them): a sender of it
@@ -360,7 +402,7 @@ static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting
     if (acting->running < UINT32_MAX) {
         acting->running++;
     }
-    if (!acting->reference_set || acting->reference_day) {
+    if (!acting->reference_set || acting->looking) {
         acting->gate_open = 0;
     } else if (acting->running >= ((uint32_t)1 << r) && acting->running % every == 0) {
         acting->gate_open = gate(reader, acting);
@@ -380,10 +422,9 @@ static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting
                 if (acting->gate_open) {
                     const int64_t sd = (int64_t)isqrt64((uint64_t)acting->square[j]);
                     const int64_t big = (int64_t)state->features[j] * 256;
-                    x = n3_rdiv(acting->reference_mean[j] +
-                                    (big - acting->mean[j]) * acting->reference_deviation[j] /
-                                        (sd > S_MIN ? sd : S_MIN),
-                                256);
+                    x = as_taught(acting, j, big - acting->mean[j], sd > S_MIN ? sd : S_MIN);
+                } else if (acting->own_set) {
+                    x = as_the_taught_unit(acting, j, (int64_t)state->features[j] * 256);
                 }
                 state->input[j] = (int16_t)clamp64(x, -X_LIMIT, X_LIMIT);
                 acting->deviation[j] =
@@ -410,7 +451,7 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
     const int status = checked(reader, state, acting);
     int64_t asked;
     uint16_t j;
-    int day_ended;
+    int look_ended;
 
     if (status != N3_OK) {
         return status;
@@ -422,7 +463,7 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
     acting->usable = state->decision != N3_NO_DECISION;
     if (acting->usable) {
         input(reader, state, acting);
-        if ((acting->phase == N3_PHASE_TEACHING || acting->reference_day) && acting->reference_ticks < N_ROWS) {
+        if ((acting->phase == N3_PHASE_TEACHING || acting->looking) && acting->reference_ticks < N_ROWS) {
             for (j = 0; j < reader->receiver.n_features; j++) {
                 acting->sum_f[j] += state->features[j];
                 acting->sum_ff[j] += (int64_t)state->features[j] * state->features[j];
@@ -430,13 +471,10 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
             acting->reference_ticks++;
         }
     }
-    day_ended = 0;
-    if (acting->reference_day && --acting->reference_left == 0) {
-        acting->reference_day = 0;
-        day_ended = 1;
-        if (acting->reference_ticks > 0) {
-            take_reference(reader, acting);
-        }
+    look_ended = 0;
+    if (acting->looking && --acting->look_left == 0) {
+        look_ended = 1;
+        end_look(reader, acting);
     }
     if (acting->phase == N3_PHASE_TEACHING) {
         asked = acting->has_target ? acting->target : a->safe;
@@ -454,7 +492,7 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
             acting->trace[j] = (int32_t)(n3_rdiv((int64_t)acting->trace[j] * TRACE, 256) + acting->deviation[j]);
         }
     }
-    if (day_ended) { /* the trace starts at 0 when a reference day ends (16l) */
+    if (look_ended) { /* the trace starts at 0 when a look ends (16l) */
         memset(acting->trace, 0, (size_t)reader->receiver.n_features * sizeof(int32_t));
     }
     report->value = acting->value;
@@ -651,14 +689,16 @@ int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_act
         rows->count == 0 || !refit(reader, state, acting, rows, work, 0)) {
         return N3_ERR_STATE;
     }
-    take_reference(reader, acting);
+    if (take_statistics(reader, acting, acting->reference_mean, acting->reference_deviation)) {
+        acting->reference_set = 1;
+    }
     acting->phase = N3_PHASE_ACTING;
     acting->gate_open = 0;
     memset(acting->trace, 0, (size_t)reader->receiver.n_features * sizeof(int32_t));
     return N3_OK;
 }
 
-int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting, uint32_t day)
+int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting)
 {
     if (reader == NULL || acting == NULL) {
         return N3_ERR_ARGUMENT;
@@ -669,15 +709,11 @@ int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting, uint32_t
     if (acting->mark != ACTING_MARK || acting->phase != N3_PHASE_ACTING) {
         return N3_ERR_STATE;
     }
-    if (day == 0) {
-        return N3_ERR_ARGUMENT;
-    }
-    acting->reference_day = 1;
-    acting->reference_left = day;
+    acting->looking = 1;
+    acting->look_left = reader->rebase_shift > 2 ? (uint32_t)1 << (reader->rebase_shift - 2) : 1u;
+    acting->own_set = 0;
     acting->gate_open = 0;
-    memset(acting->sum_f, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
-    memset(acting->sum_ff, 0, (size_t)reader->receiver.n_features * sizeof(int64_t));
-    acting->reference_ticks = 0;
+    empty_sums(reader, acting);
     return N3_OK;
 }
 

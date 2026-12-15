@@ -808,16 +808,27 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the rule before failed them (+1.24, +7.43, and 10 such days). **Open**: a look taken in unusual light,
     and a gate that asks every input to have moved. Refines 65 and 67. `arithmetic.md` 16h, 16i, 16l; `defaults.md`;
     `runtime/n3/include/n3.h`.
-77. **A reader that acts keeps its small ridge; 73's step stays** (14 Dec 2026; the maintainer's decision, to be held
-    against the road run again before it joins the rest). α is 0.001 of a standard deviation squared once more
-    (P_A = 1049), in place of 73's 1/4. Why: the larger ridge shrinks the refit, so a driver that takes no
-    corrections drives worse on a road it was not taught on, and 1.0 keeps every bar that passed before (72). On
-    serial-experiments 06's road (local, 13 Dec 2026), on the two new roads, the fixed driver was 0.97 and 1.42 worse
-    events a lap than the lab's model of it with the larger ridge, 0.25 and 0.07 with the small one. Nor is the larger
-    ridge what cures the spin: on series 09's pilot lives (13 Dec 2026, health reporting only, seeds 0 to 3) it spins
-    alone, 69 to 220 rescues on the calm days, and the step alone passes the whole bar on all four seeds. What it gives
-    up: the bound on what a barely varying feature learns, so one takes whatever weight the teaching asks of it. On
-    n³'s own `act_v1` set the mean error after teaching is 98 with the small ridge and 54 with the larger, against a
-    constant's 122 (85 before 73's step). Not yet measured with this ridge: 76's copies, whose numbers were taken with
-    the larger one. Considered and not taken: keeping the larger ridge and recording the new road's bar as failed; a
-    ridge between the two (none tried). Refines 73. `arithmetic.md` 16l; `defaults.md`.
+77. **A reader that acts keeps its small ridge; 73's step stays** (14 Dec 2026; the maintainer's decision, held
+    against the road run again on 15 Dec). α is 0.001 of a standard deviation squared once more (P_A = 1049), in place
+    of 73's 1/4. Why: the larger ridge shrinks the refit, so a driver that takes no corrections drives worse on a road
+    it was not taught on, and 1.0 keeps every bar that passed before (72). On serial-experiments 06's road (local, 13
+    Dec 2026), on the two new roads, the fixed driver was 0.97 and 1.42 worse events a lap than the lab's model of it
+    with the larger ridge, 0.25 and 0.07 with the small one. Nor is the larger ridge what cures the spin: on series
+    09's pilot lives (13 Dec 2026, health reporting only, seeds 0 to 3) it spins alone, 69 to 220 rescues on the calm
+    days, and the step alone passes the whole bar on all four seeds. What it gives up: the bound on what a barely
+    varying feature learns, so one takes whatever weight the teaching asks of it. On n³'s own `act_v1` set the mean
+    error after teaching is 98 with the small ridge and 54 with the larger, against a constant's 122 (85 before 73's
+    step). Run again on the server with 76 and this ridge (15 Dec 2026, serial-experiments 06's `n3-route`,
+    `n3-clone`, `n3-detour` and `n3-flat`, seeds 43-48 paired, worse events a lap, a 95 % interval): every bar that
+    passed before 73 passes again but one. The fixed driver on a new road is 0.17 and 0.28 worse than the lab's model
+    of it, what it was before 73 (road c's upper end, 1.0025, is 0.0025 over its bar as it was then); the driver that
+    adapts is 56 % and 53 % better than the fixed one there, within the lab's reach, and its gate stays shut on both
+    roads. A copy against teaching the unit itself is +0.21 [+0.05, +0.37], within, and a copy after days of
+    corrections is within too. A copy of a copy is +0.52 [+0.13, +0.91] a lap and +0.59 [+0.29, +0.89] on calm days,
+    over its bar's mean of 0.5, so that bar **fails at the edge** (+0.11 before 73), recorded as failed and accepted
+    for now by the maintainer: the same twelve lives run locally gave +0.41 and +0.39 with this ridge and +0.30 and +0.40 with
+    the larger, so the ridge did not move it, the machine did (one life moves 0.7 a lap with the BLAS thread count).
+    Sensors that barely varied in teaching (`n3-flat`): +0.28 [-0.33, +0.89], within, one life in six carrying the
+    spread (2.01 a lap against 0.55, 11 rescues), the cost this ridge was expected to bring back; no day of turning in
+    circles in any arm. Considered and not taken: keeping the larger ridge and recording the new road's bar as failed;
+    a ridge between the two (none tried). Refines 73. `arithmetic.md` 16l; `defaults.md`.

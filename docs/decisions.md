@@ -802,6 +802,9 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     it costs and where it is weak: on copies identical to the first unit all 6 lives drove, at a median 0.9 and 1.7
     worse events a lap on the two units against 0.2 and 0.0 before (one life 13.6; with a teacher 0.2 and 0.0); a look
     taken in dim light drove in 2 of 3 lives, with days of turning in circles in 2 of 3, and in all 3 with a teacher.
-    Not yet read: the road robot's copies (serial-experiments 06, `n3-clone`). **Open**: a look taken in unusual light,
+    On serial-experiments 06's road robot, whose units differ a little in cameras and wheels (`n3-clone`, 14 Dec 2026,
+    local, seeds 43-48 paired): a copy against teaching the unit itself +0.19 [-0.08, +0.47] worse events a lap and a
+    copy of a copy +0.30 [+0.11, +0.49], both within the bars a copy is held to, with no day of turning in circles;
+    the rule before failed them (+1.24, +7.43, and 10 such days). **Open**: a look taken in unusual light,
     and a gate that asks every input to have moved. Refines 65 and 67. `arithmetic.md` 16h, 16i, 16l; `defaults.md`;
     `runtime/n3/include/n3.h`.

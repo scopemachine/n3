@@ -210,7 +210,7 @@ A person drives for 200 ticks (a target every tick, op 6), the device is taught 
 where it is more than 200 off (at a chance of 0.15 a tick), a side (op 7) where it is more than 80 off (0.3). Both
 lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second node is muted at
 460 and unmuted at 540 (the reader takes each up at once: the muted group's weights come out 0); a reference is asked
-at 580 (op 9), and its look of 16 ticks takes the unit's own. 205 targets and 35 sides; after teaching the mean error is 54 against a constant's 122;
+at 580 (op 9), and its look of 16 ticks takes the unit's own. 207 targets and 66 sides; after teaching the mean error is 98 against a constant's 122;
 the gate is open on 87 % of dim ticks and on no calm tick. The readout after every tick is part of the set.
 
 Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `acting`.
@@ -400,7 +400,7 @@ The right light reads 0 from tick 1300; the third night, at tick 1849, names it 
 takes the mute up at once (it hears one node from then on). Before tick 2100 a **copy**: another unit, with nothing
 of its own, takes the copy snapshot saved before 1201, and `steer` is asked its reference there. The copy's right sensor
 reads 0.85 x + 150 of what the first unit's read; its days start again, so its first night (at 2700) commissions.
-202 targets and 243 sides; after teaching the mean error is 44 against a constant's 80, 80 while dim, 54 on the copy (a
+214 targets and 222 sides; after teaching the mean error is 44 against a constant's 80, 89 while dim, 51 on the copy (a
 constant's 83). The gate opens on 8 of the dim ticks, at their end, and on no calm tick, and stays closed through the
 copy's look and after it.
 

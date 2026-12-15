@@ -873,7 +873,7 @@ features (an arithmetic bound: the refit's products below, decision 71).
 ```
 V = 2^8          the readout's fraction: a value in 1/256 of the output's unit
 W_MAX = 2^24;  B_MAX = 2^40;  X_BIAS = 64 (16e's)
-P_A = 2^18       the ridge: 1/4 × 64^2 × 2^8 (α = 1/4 of one standard deviation squared, in A's units; decision 73)
+P_A = 1049       the ridge: 0.001 × 64^2 × 2^8 (α = 0.001 of one standard deviation squared, in A's units; decision 77)
 N_A = 2^24       the rows it keeps at most, and the ticks a reference sums at most
 BAR = 154        the gate: 0.6 of the reference's deviation, in 1/256
 S_MIN = 4 × 256  the least deviation divided by (16e's D_MIN)
@@ -1010,11 +1010,9 @@ W°[j] = sat(w[j + 1]);  B° = w[0] × X_BIAS
 ```
 
 The bias takes no ridge, so the refit is the ridge regression of t on the features about their means, whatever the
-means, and P_A is sized as a bound on what it learns (decision 73). Its weights, in exact arithmetic, satisfy Σ w[j]²
-≤ Var(t) / (4λ) with λ = P_A / 2^8 = 1024, a quarter of one standard deviation (64) squared: a move of the whole
-input by one standard deviation (in Euclidean length) moves the refitted value by at most one standard deviation of
-the teaching's targets. A feature that varied by less than half a standard deviation in teaching is weighed down
-for it rather than stretched, so a change in acting that teaching never showed it does not swing the value.
+means. P_A only keeps the solve defined where a feature never varied or two move together: it is far below the spread
+of a feature that varies, so what the teaching asks of one is not shrunk, and a feature that hardly varied takes
+whatever weight the teaching asks of it (decision 77).
 
 Mutes are taken up as in 16f: a feature of a group whose every sender is muted has A's row and column 0 but for
 A[i][i] = P_A, and b[i] = 0, so its weight comes out 0. While acting, what was learnt at once is kept on what is heard:

@@ -808,3 +808,16 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the rule before failed them (+1.24, +7.43, and 10 such days). **Open**: a look taken in unusual light,
     and a gate that asks every input to have moved. Refines 65 and 67. `arithmetic.md` 16h, 16i, 16l; `defaults.md`;
     `runtime/n3/include/n3.h`.
+77. **A reader that acts keeps its small ridge; 73's step stays** (14 Dec 2026; the maintainer's decision, to be held
+    against the road run again before it joins the rest). α is 0.001 of a standard deviation squared once more
+    (P_A = 1049), in place of 73's 1/4. Why: the larger ridge shrinks the refit, so a driver that takes no
+    corrections drives worse on a road it was not taught on, and 1.0 keeps every bar that passed before (72). On
+    serial-experiments 06's road (local, 13 Dec 2026), on the two new roads, the fixed driver was 0.97 and 1.42 worse
+    events a lap than the lab's model of it with the larger ridge, 0.25 and 0.07 with the small one. Nor is the larger
+    ridge what cures the spin: on series 09's pilot lives (13 Dec 2026, health reporting only, seeds 0 to 3) it spins
+    alone, 69 to 220 rescues on the calm days, and the step alone passes the whole bar on all four seeds. What it gives
+    up: the bound on what a barely varying feature learns, so one takes whatever weight the teaching asks of it. On
+    n³'s own `act_v1` set the mean error after teaching is 98 with the small ridge and 54 with the larger, against a
+    constant's 122 (85 before 73's step). Not yet measured with this ridge: 76's copies, whose numbers were taken with
+    the larger one. Considered and not taken: keeping the larger ridge and recording the new road's bar as failed; a
+    ridge between the two (none tried). Refines 73. `arithmetic.md` 16l; `defaults.md`.

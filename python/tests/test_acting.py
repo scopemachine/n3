@@ -188,7 +188,7 @@ def test_taught_refits_the_demonstration_and_starts_acting():
     for t in range(400, 450):
         codes = random_codes(t, rng)
         errors.append(reader.step(heard(codes, t)).acting.value - linear(features(codes)))
-    assert np.abs(errors).max() <= 64        # the ridge (16l) shrinks a lone feature by about a fifth; a constant errs by hundreds
+    assert np.abs(errors).max() <= 2         # the ridge (16l) only keeps the refit solvable: nothing is shrunk
 
 
 def test_taught_is_refused_without_rows_and_once_acting():
@@ -464,27 +464,19 @@ def test_a_group_with_no_kept_message_takes_no_step():
     assert delta[1] != 0
 
 
-def test_the_ridge_bounds_what_a_barely_varying_feature_learns():
+def test_a_barely_varying_feature_takes_the_weight_the_teaching_asks():
     rng = np.random.default_rng(16)
     reader = centred_reader()
-    targets = []
-
     def codes(t, rng):
         out = np.full(2 * PER, 8)
         out[0] = 8 + (1 if rng.integers(0, 2) else -1)         # 300 +/- 1 z
         out[1] = 12 if rng.integers(0, 2) else 4               # +/- 64 z, as often as feature 0 moves
         return out
 
-    def target(f):
-        targets.append(int(100 * np.sign(f[0] - 300) + 100 * np.sign(f[1])))
-        return targets[-1]
-
-    teach_centred(reader, codes, target, 400, rng)
+    teach_centred(reader, codes, lambda f: int(100 * np.sign(f[0] - 300) + 100 * np.sign(f[1])), 400, rng)
     reader.taught()
-    w = reader.readout.weights[:, 0].astype(np.float64) / 256     # output units per z (the readout's are x256)
-    bound = float(np.var(np.array(targets, np.float64))) / (4 * 1024)
-    assert float(w @ w) <= bound * 1.25 + 0.05         # the bound of 16l, up to integer rounding
-    assert abs(w[0]) < abs(w[1])                       # equal correlation with the target, a hundredth of the spread
+    w = reader.readout.weights[:, 0]
+    assert abs(w[0]) > abs(w[1])                       # equal correlation with the target, a hundredth of the spread
 
 
 def test_a_looks_end_restarts_the_trace():
@@ -559,7 +551,7 @@ def test_targets_teach_and_taught_starts_acting_through_the_loop():
     after = run(loop, clock, 60)
     assert after[0].taught == ("wheel",) and after[-1].acting["wheel"].phase == 1
     error = np.mean([abs(t.acting["wheel"].value - wish(clock[0] - 60 + k)) for k, t in enumerate(after)])
-    assert error < 125 and len(acted) == 180     # the ridge (16l) shrinks the refit; a constant errs by about 153 here
+    assert error < 100 and len(acted) == 180
 
 
 def test_a_side_moves_the_value_and_a_reference_begins():
@@ -660,7 +652,7 @@ def test_two_taught_outputs_each_follow_their_own_wish():
     assert all(t.acting["left"].phase == 1 and t.acting["right"].phase == 1 for t in after)
     for name, wish in (("left", wish_left), ("right", wish_right)):
         error = np.mean([abs(t.acting[name].value - wish(clock[0] - 60 + k)) for k, t in enumerate(after)])
-        assert error < 125     # the ridge (16l) shrinks the refit; a constant errs by about 153 here
+        assert error < 100
     assert len(acted["left"]) == len(acted["right"]) == 180
 
 

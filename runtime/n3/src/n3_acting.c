@@ -11,7 +11,7 @@
 #define B_MAX (1LL << 40)
 #define X_BIAS 64
 #define X_LIMIT 511
-#define RIDGE (1 << 18)             /* P_A: 1/4 x 64^2 x 2^8 */
+#define RIDGE 1049                  /* P_A: 0.001 x 64^2 x 2^8 */
 #define N_ROWS (1u << 24)           /* N_A */
 #define BAR 154                     /* 0.6 of the reference's deviation, in 1/256 */
 #define S_MIN (4 * 256)

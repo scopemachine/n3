@@ -9,7 +9,9 @@
 #include "n3_plugins.h"
 
 static const char *const shipped[] = {"conv_v1", "leaky_bank_v1", "graph_v2"};
-static uint32_t blob_words[32768], given_words[32768], expected_words[32768];
+#define FILE_WORDS 32768 /* room for any file of a plug-in's set */
+#define FILE_BYTES (FILE_WORDS * sizeof(uint32_t))
+static uint32_t *blob_words, *given_words, *expected_words; /* FILE_WORDS each, taken by main */
 static char manifest[8192];
 static uint8_t scratch[4096], state_a[4096], state_b[4096];
 static int32_t units[N3_MAX_UNITS];
@@ -38,7 +40,7 @@ static void run_case(const char *root, const char *set, const n3_front_plugin_t 
     int same = 1;
 
     memset(&front, 0, sizeof front);
-    blob_len = load_bundle(root, set, blob, blob_words, sizeof blob_words);
+    blob_len = load_bundle(root, set, blob, blob_words, FILE_BYTES);
     CHECK(plugin->open(front.params, sizeof front.params, (const uint8_t *)blob_words, blob_len, &front.declared) ==
           N3_OK);
     CHECK(front.declared.scratch_bytes <= sizeof scratch);
@@ -46,8 +48,8 @@ static void run_case(const char *root, const char *set, const n3_front_plugin_t 
     for (p = 0; p < front.declared.n_ports; p++) {
         front.units = (uint16_t)(front.units + front.declared.ports[p].units);
     }
-    given_len = load_bundle(root, set, inputs, given_words, sizeof given_words);
-    expected_len = load_bundle(root, set, expected_units, expected_words, sizeof expected_words);
+    given_len = load_bundle(root, set, inputs, given_words, FILE_BYTES);
+    expected_len = load_bundle(root, set, expected_units, expected_words, FILE_BYTES);
     input_bytes = (size_t)front.declared.in_h * front.declared.in_w * front.declared.in_c;
     count = input_bytes ? given_len / input_bytes : 0;
     CHECK(count > 0 && count * input_bytes == given_len && expected_len == count * front.units * 4u);
@@ -98,6 +100,9 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s <vectors root> [set ...]\n", argv[0]);
         return 2;
     }
+    TEST_TAKE(blob_words, FILE_WORDS);
+    TEST_TAKE(given_words, FILE_WORDS);
+    TEST_TAKE(expected_words, FILE_WORDS);
     if (argc == 2) {
         for (k = 0; k < (int)(sizeof shipped / sizeof shipped[0]); k++) {
             test_a_plugins_vectors_hold(argv[1], shipped[k]);

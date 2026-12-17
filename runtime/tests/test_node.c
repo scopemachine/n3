@@ -22,7 +22,9 @@ enum { OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE };
 static const char *const standard_sets[] = {SET, STATE_SET};
 static uint32_t bundle_words[16384], replay_words[16384], state_bundle_words[1024];
 static uint8_t inputs[TICKS][INPUT];
-static uint8_t given[MAX_TICKS * MAX_INPUT], ops[MAX_TICKS], heard[MAX_TICKS * MAX_SLOTS * SLOT];
+#define HEARD_BYTES (MAX_TICKS * MAX_SLOTS * SLOT)
+static uint8_t *heard; /* HEARD_BYTES, taken by main */
+static uint8_t given[MAX_TICKS * MAX_INPUT], ops[MAX_TICKS];
 static uint8_t expected_out[MAX_TICKS * SLOT], expected_report[MAX_TICKS * REPORT];
 static char manifest[4096];
 static const uint8_t *bundle = (const uint8_t *)bundle_words, *state_bundle = (const uint8_t *)state_bundle_words;
@@ -94,7 +96,7 @@ static void test_the_node_reproduces_a_golden_stream(const char *root, const cha
     CHECK(node.scratch_bytes <= sizeof scratch);
     input_bytes = (size_t)node.front.declared.in_h * node.front.declared.in_w * node.front.declared.in_c;
     ticks = load_bundle(root, set, "ops.bin", ops, sizeof ops);
-    slots = load_bundle(root, set, "heard.bin", heard, sizeof heard) / (ticks * SLOT);
+    slots = load_bundle(root, set, "heard.bin", heard, HEARD_BYTES) / (ticks * SLOT);
     CHECK(input_bytes <= MAX_INPUT && slots <= MAX_SLOTS);
     CHECK(load_bundle(root, set, "inputs.bin", given, sizeof given) == ticks * input_bytes);
     CHECK(load_bundle(root, set, "out.bin", expected_out, sizeof expected_out) == ticks * SLOT);
@@ -509,6 +511,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s <vectors root> [node set ...]\n", argv[0]);
         return 2;
     }
+    TEST_TAKE(heard, HEARD_BYTES);
     bundle_len = load_bundle(argv[1], SET, "node.n3b", bundle_words, sizeof bundle_words);
     state_bundle_len = load_bundle(argv[1], STATE_SET, "node.n3b", state_bundle_words, sizeof state_bundle_words);
     load_file(argv[1], SET, "inputs.bin", inputs, sizeof inputs);

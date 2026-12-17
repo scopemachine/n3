@@ -15,8 +15,9 @@
 
 static n3_health_t health;
 static n3_health_work_t work;
-/* Health's memory at its largest, halves at the nodes' own units and others' units. */
-static uint64_t health_memory[65536], work_memory[65536];
+/* Health's memory and work area for up to NODES nodes of UNITS units, any mute and any nights of commissioning; more
+ * units take the heap (large_health_t). */
+static uint64_t health_memory[16384], work_memory[2048];
 static uint8_t ops[EVENTS];
 static int16_t codes[EVENTS * NODES * UNITS];
 static int32_t expected[NIGHTS * NODES * FIELDS];
@@ -272,17 +273,12 @@ static void test_health_sums_stay_exact_and_stop_at_their_limit(void)
     CHECK(health.nodes[0].prev[0] == 1); /* the code is still remembered for the next tick */
 }
 
-/* Health on the heap, for more units than the buffers above hold; aligned by hand, since not every malloc does. */
+/* Health on the heap, for more units than the buffers above hold. */
 typedef struct {
     n3_health_t health;
     n3_health_work_t work;
-    void *memory, *work_memory;
+    size_t held;
 } large_health_t;
-
-static void *aligned8(void *at)
-{
-    return (void *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
-}
 
 static int start_large_health(large_health_t *h, uint8_t n_nodes, const uint8_t *inputs, const uint8_t *units)
 {
@@ -290,22 +286,18 @@ static int start_large_health(large_health_t *h, uint8_t n_nodes, const uint8_t 
     const size_t bytes = n3_health_bytes(n_nodes, inputs, units, 1, N3_HEALTH_MUTE_NIGHT);
     size_t work_bytes;
     memset(&day_at, 0, sizeof day_at);
-    h->work_memory = NULL;
-    h->memory = malloc(bytes + 7u);
-    if (h->memory == NULL || n3_health_start(&h->health, aligned8(h->memory), bytes, n_nodes, senders, inputs, units,
-                                             600, 1, N3_HEALTH_MUTE_NIGHT) != N3_OK) {
+    h->held = test_held();
+    if (n3_health_start(&h->health, test_take(bytes), bytes, n_nodes, senders, inputs, units, 600, 1,
+                        N3_HEALTH_MUTE_NIGHT) != N3_OK) {
         return 0;
     }
     work_bytes = n3_health_work_bytes(&h->health);
-    h->work_memory = malloc(work_bytes + 7u);
-    return h->work_memory != NULL &&
-           n3_health_work_start(&h->work, &h->health, aligned8(h->work_memory), work_bytes) == N3_OK;
+    return n3_health_work_start(&h->work, &h->health, test_take(work_bytes), work_bytes) == N3_OK;
 }
 
-static void free_large_health(large_health_t *h)
+static void free_large_health(const large_health_t *h)
 {
-    free(h->memory);
-    free(h->work_memory);
+    test_release(h->held);
 }
 
 /* Its others are as many units as they send (16g): nodes 2 and 3, of other inputs, copy node 1 over 256 units. */

@@ -19,9 +19,11 @@ static n3_natural_t natural;
 static n3_natural_work_t work;
 /* The memory of a natural reader's statistics and of the refit's work area, at the largest a reader has. */
 static uint64_t natural_memory[10240], work_memory[4096];
-static int32_t expected_readout[MAX_TICKS * READOUT];
+static int32_t *expected_readout; /* MAX_TICKS * READOUT, taken by main */
 static uint32_t bundle_words[4096], replay_words[4096];
-static uint8_t ops[MAX_TICKS], heard[MAX_TICKS * MAX_SLOTS * SLOT], expected_out[MAX_TICKS * SLOT];
+#define HEARD_BYTES (MAX_TICKS * MAX_SLOTS * SLOT)
+static uint8_t *heard; /* HEARD_BYTES, taken by main */
+static uint8_t ops[MAX_TICKS], expected_out[MAX_TICKS * SLOT];
 static uint8_t expected_report[MAX_TICKS * REPORT];
 static char manifest[4096];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
@@ -90,12 +92,12 @@ static void test_the_reader_reproduces_a_golden_stream(const char *root, const c
     replay_len = load_bundle(root, set, "resolver.n3b", replay_words, sizeof replay_words);
     CHECK(n3_reader_open(&reader, replay, replay_len) == N3_OK);
     ticks = load_bundle(root, set, "ops.bin", ops, sizeof ops);
-    slots = load_bundle(root, set, "heard.bin", heard, sizeof heard) / (ticks * SLOT);
+    slots = load_bundle(root, set, "heard.bin", heard, HEARD_BYTES) / (ticks * SLOT);
     CHECK(slots <= MAX_SLOTS);
     CHECK(load_bundle(root, set, "out.bin", expected_out, sizeof expected_out) == ticks * SLOT);
     CHECK(load_bundle(root, set, "report.bin", expected_report, sizeof expected_report) == ticks * REPORT);
     if (reader.kind == N3_LEARN_NATURAL) {
-        CHECK(load_bundle(root, set, "readout.bin", expected_readout, sizeof expected_readout) ==
+        CHECK(load_bundle(root, set, "readout.bin", expected_readout, MAX_TICKS * READOUT * sizeof *expected_readout) ==
               ticks * ((size_t)reader.receiver.n_features + 1) * reader.receiver.n_classes * sizeof(int32_t));
     }
     CHECK(n3_reader_start(&reader, &state, state_memory, sizeof state_memory) == N3_OK);
@@ -196,7 +198,7 @@ static void test_a_reader_learns_only_from_its_mistakes(const char *root)
     CHECK(n3_reader_start(&reader, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_reader_wrong(&reader, &state) == 0); /* no decision yet: nothing to correct */
 
-    CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, sizeof heard) % SLOT == 0);
+    CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, HEARD_BYTES) % SLOT == 0);
     memcpy(first, heard, 2 * SLOT); /* the set's first tick: the node's message and no heartbeat yet */
     for (s = 0; s < 2; s++) {
         if (first[s * SLOT] != 0) {
@@ -234,7 +236,7 @@ static void test_a_confirmation_takes_the_confirm_step(const char *root)
     learning[4] = 64;
     CHECK(n3_reader_open(&reader, data, len) == N3_OK && reader.confirm == 64);
     CHECK(n3_reader_start(&reader, &state, state_memory, sizeof state_memory) == N3_OK);
-    CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, sizeof heard) % SLOT == 0);
+    CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, HEARD_BYTES) % SLOT == 0);
     memcpy(first, heard, 2 * SLOT);
     for (s = 0; s < 2; s++) {
         if (first[s * SLOT] != 0) {
@@ -357,7 +359,7 @@ static void test_a_reset_scales_the_past_to_one_day_of_presses(const char *root)
     CHECK(n3_reader_reset(&reader, &state, 0) == N3_ERR_ARGUMENT);
     CHECK(n3_natural_reset(&reader, &state, &natural, &work, 2) == N3_ERR_MISSING); /* it steps, keeps nothing */
 
-    CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, sizeof heard) % SLOT == 0);
+    CHECK(load_bundle(root, "reader_v1", "heard.bin", heard, HEARD_BYTES) % SLOT == 0);
     memcpy(first, heard, 2 * SLOT);
     for (s = 0; s < 2; s++) {
         if (first[s * SLOT] != 0) {
@@ -445,6 +447,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s <vectors root> [reader set ...]\n", argv[0]);
         return 2;
     }
+    TEST_TAKE(heard, HEARD_BYTES);
+    TEST_TAKE(expected_readout, MAX_TICKS * READOUT);
     bundle_len = load_bundle(argv[1], SET, "resolver.n3b", bundle_words, sizeof bundle_words);
     for (k = 0; argc == 2 && k < (int)(sizeof standard_sets / sizeof standard_sets[0]); k++) {
         test_the_reader_reproduces_a_golden_stream(argv[1], standard_sets[k]);

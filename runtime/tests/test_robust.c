@@ -36,7 +36,8 @@ static n3_natural_work_t natural_work;
 /* A reader's statistics, rows and refit work area, at the largest a reader has. */
 static uint64_t natural_memory[10240], rows_memory[2400], work_memory[4096];
 static uint32_t state_bundle_words[1024];
-static uint8_t inputs[TICKS][INPUT], heard[TICKS][SLOTS][SLOT];
+static uint8_t inputs[TICKS][INPUT];
+static uint8_t (*heard)[SLOTS][SLOT]; /* TICKS of them, taken by main */
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
 static uint8_t *mutated = (uint8_t *)mutated_words;
 static const uint8_t *resolver_set_bundle = (const uint8_t *)resolver_set_words, *reader_bundle = (const uint8_t *)reader_words,
@@ -577,11 +578,13 @@ static void open_taught(const fuzzed_device_t *d)
  * refused with the device unchanged, or taken whole and ticked safely. */
 static void test_damaged_snapshots_are_refused_or_taken_safely(const fuzzed_device_t *d)
 {
-    static uint8_t snapshot[2][SNAPSHOT_MAX], damaged[SNAPSHOT_MAX], before[TEST_DEVICE_BYTES];
+    static uint8_t snapshot[2][SNAPSHOT_MAX], damaged[SNAPSHOT_MAX];
+    uint8_t *before;
     size_t len[2] = {0, 0}, days, need = 0;
     uint8_t scope;
     int k, t, taken[2] = {0, 0}, refused[2] = {0, 0};
 
+    TEST_TAKE(before, TEST_DEVICE_BYTES);
     open_taught(d);
     CHECK(n3_device_needs(d->bundle, d->len, &n3_standard_plugins, &need) == N3_OK && need <= sizeof block);
     for (scope = N3_SNAPSHOT_COPY; scope <= N3_SNAPSHOT_LOCAL; scope++) {
@@ -638,11 +641,12 @@ static void test_statistics_within_their_bounds_refit_safely(void)
 {
     static const char *const names[] = {"light-window", "light-lamp"};
     static uint8_t snapshot[SNAPSHOT_MAX];
-    static uint64_t source_block[TEST_DEVICE_BYTES / 8];
+    uint64_t *source_block;
     n3_device_t *source = NULL;
     size_t len = 0;
     int k, t, taken = 0;
-    CHECK(n3_device_open(source_block, sizeof source_block, device_bundle, device_len, &n3_standard_plugins,
+    TEST_TAKE(source_block, TEST_DEVICE_BYTES / 8);
+    CHECK(n3_device_open(source_block, TEST_DEVICE_BYTES, device_bundle, device_len, &n3_standard_plugins,
                          &source) == N3_OK);
     for (k = 0; k < BUNDLE_MUTATIONS / 10; k++) {
         uint8_t r;
@@ -695,7 +699,8 @@ int main(int argc, char **argv)
     natural_len = load_bundle(root, "natural_v1", "resolver.n3b", natural_words, sizeof natural_words);
     acting_len = load_bundle(root, "act_v1", "resolver.n3b", acting_words, sizeof acting_words);
     load_file(root, SET, "inputs.bin", inputs, sizeof inputs);
-    load_file(root, SET, "heard.bin", heard, sizeof heard);
+    TEST_TAKE(heard, TICKS);
+    load_file(root, SET, "heard.bin", heard, TICKS * sizeof *heard);
     state_bundle_len = load_bundle(root, STATE_SET, "node.n3b", state_bundle_words, sizeof state_bundle_words);
     device_len = load_bundle(root, "device_v1", "device.n3b", device_words, sizeof device_words);
     demo_device.len = device_len;

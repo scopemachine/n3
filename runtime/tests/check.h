@@ -2,6 +2,7 @@
 #ifndef N3_TEST_CHECK_H
 #define N3_TEST_CHECK_H
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +11,63 @@
  * 130 kB), and its guards in a sanitised build. */
 #define TEST_DEVICE_BYTES (192u * 1024u)
 
+/* A test's large buffers come from the heap: the board links every test into one firmware, runs them one at a time and
+ * has 8 MB of PSRAM for all of it. A test holds at most TEST_HEAP_MIB at once, on the host too, and
+ * tools/check_esp_ram.py adds that to what the firmware links static. */
+#define TEST_HEAP_MIB 3u
+#define TEST_HEAP_BUFFERS 32
+
+/* Points `pointer` at `count` zeroed elements of its type. */
+#define TEST_TAKE(pointer, count) ((pointer) = test_take((count) * sizeof *(pointer)))
+
 static int n3_checks = 0, n3_failures = 0;
+static struct {
+    void *at;
+    size_t bytes;
+} n3_buffers[TEST_HEAP_BUFFERS];
+static size_t n3_n_buffers = 0, n3_heap_bytes = 0;
+
+static inline size_t test_misalignment(const void *at)
+{
+    return (uintptr_t)at % 8u;
+}
+
+/* `bytes` zeros, 8-aligned, held until test_release() or report(); exits when the test's heap has no room for them. */
+static inline void *test_take(size_t bytes)
+{
+    const int room = n3_n_buffers < TEST_HEAP_BUFFERS && bytes <= TEST_HEAP_MIB * 1024u * 1024u - n3_heap_bytes;
+    unsigned char *at = room ? calloc(1, bytes) : NULL;
+    if (at != NULL && test_misalignment(at) != 0) { /* ESP-IDF's heap aligns to 4; a host's exact size stays exact */
+        free(at);
+        at = calloc(1, bytes + 7u);
+    }
+    if (at == NULL) {
+        fprintf(stderr, "no room for a test buffer of %lu bytes beside %lu held\n", (unsigned long)bytes,
+                (unsigned long)n3_heap_bytes);
+        exit(2);
+    }
+    n3_buffers[n3_n_buffers].at = at;
+    n3_buffers[n3_n_buffers].bytes = bytes;
+    n3_n_buffers++;
+    n3_heap_bytes += bytes;
+    return at + (8u - test_misalignment(at)) % 8u;
+}
+
+/* How many buffers are held: what test_release() keeps. */
+static inline size_t test_held(void)
+{
+    return n3_n_buffers;
+}
+
+/* Frees every buffer taken after the first `kept`. */
+static inline void test_release(size_t kept)
+{
+    while (n3_n_buffers > kept) {
+        n3_n_buffers--;
+        n3_heap_bytes -= n3_buffers[n3_n_buffers].bytes;
+        free(n3_buffers[n3_n_buffers].at);
+    }
+}
 
 #define CHECK(condition)                                                              \
     do {                                                                              \
@@ -93,6 +150,7 @@ static inline const char *manifest_text(const char *from, const char *key, char 
 
 static inline int report(const char *name)
 {
+    test_release(0);
     printf("%s: %d checks, %d failed\n", name, n3_checks, n3_failures);
     return n3_failures == 0 ? 0 : 1;
 }

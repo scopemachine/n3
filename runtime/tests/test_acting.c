@@ -14,10 +14,13 @@
 enum { OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT, OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE };
 
 static uint32_t bundle_words[4096];
-static uint8_t ops[MAX_TICKS], heard[MAX_TICKS * MAX_SLOTS * SLOT], expected_out[MAX_TICKS * SLOT];
+#define HEARD_BYTES (MAX_TICKS * MAX_SLOTS * SLOT)
+#define READOUT_VALUES (MAX_TICKS * 257)
+static uint8_t *heard;            /* HEARD_BYTES, taken by main */
+static int64_t *expected_readout; /* READOUT_VALUES, taken by main */
+static uint8_t ops[MAX_TICKS], expected_out[MAX_TICKS * SLOT];
 static uint8_t expected_report[MAX_TICKS * REPORT], expected_acting[MAX_TICKS * ACTING];
 static int32_t values[MAX_TICKS];
-static int64_t expected_readout[MAX_TICKS * 257];
 static char manifest[4096];
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
 static size_t bundle_len;
@@ -29,7 +32,9 @@ static n3_rows_t rows;
 static n3_natural_work_t work;
 /* The memory of the rows, of a copy to damage, and of the refit's work area, at the largest d a reader has. */
 #define ROWS_WORDS (2 * 257 + 257 * 258 / 2)
-static uint64_t rows_memory[ROWS_WORDS], damaged_memory[ROWS_WORDS], work_memory[4096];
+#define ROWS_BYTES (ROWS_WORDS * sizeof(uint64_t))
+static uint64_t *rows_memory, *damaged_memory; /* ROWS_WORDS each, taken by main */
+static uint64_t work_memory[4096];
 
 /* A copy of rows in memory of its own, to damage. */
 static void copy_rows(n3_rows_t *to, const n3_rows_t *from)
@@ -99,17 +104,17 @@ static void test_the_reader_reproduces_act_v1(const char *root)
     features = reader.receiver.n_features;
     ticks = load_bundle(root, SET, "ops.bin", ops, sizeof ops);
     CHECK(load_bundle(root, SET, "values.bin", values, sizeof values) == ticks * sizeof(int32_t));
-    slots = load_bundle(root, SET, "heard.bin", heard, sizeof heard) / (ticks * SLOT);
+    slots = load_bundle(root, SET, "heard.bin", heard, HEARD_BYTES) / (ticks * SLOT);
     CHECK(slots <= MAX_SLOTS);
     CHECK(load_bundle(root, SET, "out.bin", expected_out, sizeof expected_out) == ticks * SLOT);
     CHECK(load_bundle(root, SET, "report.bin", expected_report, sizeof expected_report) == ticks * REPORT);
     CHECK(load_bundle(root, SET, "acting.bin", expected_acting, sizeof expected_acting) == ticks * ACTING);
-    CHECK(load_bundle(root, SET, "readout.bin", expected_readout, sizeof expected_readout) ==
+    CHECK(load_bundle(root, SET, "readout.bin", expected_readout, READOUT_VALUES * sizeof *expected_readout) ==
           ticks * (features + 1) * sizeof(int64_t));
     CHECK(n3_reader_start(&reader, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_acting_start(&reader, &acting, acting_memory, sizeof acting_memory, NULL) == N3_OK);
     CHECK(n3_rows_bytes(&reader) == 8 * (2 * (features + 1) + (features + 1) * (features + 2) / 2));
-    CHECK(n3_rows_start(&reader, &rows, rows_memory, sizeof rows_memory) == N3_OK);
+    CHECK(n3_rows_start(&reader, &rows, rows_memory, ROWS_BYTES) == N3_OK);
     CHECK(n3_natural_work_start(&work, (uint16_t)(features + 1), reader.receiver.n_classes, work_memory,
                                 sizeof work_memory) == N3_OK);
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, reader.heartbeat_ticks, reader.period_tenths, &reader.sender_id,
@@ -181,7 +186,7 @@ static void test_a_reader_that_acts_refuses_misuse(void)
     CHECK(n3_acting_start(&reader, &blank, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_OK);
     CHECK(n3_acting_side(&reader, &state, &blank, 1) == 0);
     CHECK(n3_acting_reference(&reader, &blank) == N3_ERR_STATE);
-    CHECK(n3_rows_start(&reader, &damaged, damaged_memory, sizeof damaged_memory) == N3_OK);
+    CHECK(n3_rows_start(&reader, &damaged, damaged_memory, ROWS_BYTES) == N3_OK);
     CHECK(n3_acting_taught(&reader, &state, &blank, &damaged, &work) == N3_ERR_STATE);
     CHECK(blank.phase == N3_PHASE_TEACHING);
 
@@ -199,9 +204,9 @@ static void test_a_reader_that_acts_refuses_misuse(void)
 
     /* memory the rows or the work area cannot live in, and a work area too small or never started */
     CHECK(n3_rows_start(&reader, &damaged, rows_memory, n3_rows_bytes(&reader) - 1) == N3_ERR_BUFFER);
-    CHECK(n3_rows_start(&reader, &damaged, (uint8_t *)rows_memory + 4, sizeof rows_memory - 8) == N3_ERR_ARGUMENT);
-    CHECK(n3_rows_start(&reader, &damaged, NULL, sizeof rows_memory) == N3_ERR_ARGUMENT);
-    CHECK(n3_rows_start(&natural, &damaged, rows_memory, sizeof rows_memory) == N3_ERR_MISSING);
+    CHECK(n3_rows_start(&reader, &damaged, (uint8_t *)rows_memory + 4, ROWS_BYTES - 8) == N3_ERR_ARGUMENT);
+    CHECK(n3_rows_start(&reader, &damaged, NULL, ROWS_BYTES) == N3_ERR_ARGUMENT);
+    CHECK(n3_rows_start(&natural, &damaged, rows_memory, ROWS_BYTES) == N3_ERR_MISSING);
     CHECK(n3_rows_bytes(&natural) == 0 && n3_rows_bytes(NULL) == 0);
     CHECK(n3_natural_work_start(&work, 0, 2, work_memory, sizeof work_memory) == N3_ERR_ARGUMENT);
     CHECK(n3_natural_work_start(&work, N3_ACT_FEATURES + 2, 2, work_memory, sizeof work_memory) == N3_ERR_ARGUMENT);
@@ -270,6 +275,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s <vectors root>\n", argv[0]);
         return 2;
     }
+    TEST_TAKE(heard, HEARD_BYTES);
+    TEST_TAKE(expected_readout, READOUT_VALUES);
+    TEST_TAKE(rows_memory, ROWS_WORDS);
+    TEST_TAKE(damaged_memory, ROWS_WORDS);
     test_the_reader_reproduces_act_v1(argv[1]);
     test_a_reader_that_acts_refuses_misuse();
     test_a_damaged_act_section_is_refused();

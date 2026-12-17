@@ -17,7 +17,7 @@ static uint32_t rotr(uint32_t x, unsigned n) { return (x >> n) | (x << (32u - n)
 
 static void compress(uint32_t h[8], const uint8_t block[64])
 {
-    uint32_t w[64], v[8];
+    uint32_t w[64] = {0}, v[8]; /* zeroed for GCC's analyser, which cannot follow the schedule's recurrence */
     unsigned i;
 
     for (i = 0; i < 16; i++) {

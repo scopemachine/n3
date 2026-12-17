@@ -1202,7 +1202,7 @@ static size_t gather(const n3_device_t *d, uint8_t side, uint8_t first, uint8_t 
     return n;
 }
 
-static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t *readings, const n3_now_t *at)
+static void step_parts(n3_device_t *d, n3_device_report_t *report, const n3_now_t *at)
 {
     const uint8_t now = d->now, before = (uint8_t)(now ^ 1u), beat = (uint8_t)(d->n_nodes + d->n_readers);
     const uint8_t *heard[N3_DEVICE_SLOTS], *input;
@@ -1215,7 +1215,7 @@ static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t
         if (d->input_kind[d->node_input[k]] == INPUT_FRAME) {
             input = d->frame_bytes[d->node_input[k]];
         } else {
-            sampled = n3_sample(&d->samplers[k], readings[d->node_input[k]]);
+            sampled = n3_sample(&d->samplers[k], report->readings[d->node_input[k]]);
             input = &sampled;
         }
         n = gather(d, before, 0, beat, k, heard, lengths, 0);
@@ -1272,7 +1272,6 @@ static void step_parts(n3_device_t *d, n3_device_report_t *report, const int32_t
 
 static int do_tick(n3_device_t *device, n3_device_report_t *report, size_t report_size)
 {
-    int32_t readings[N3_DEVICE_MAX_NAMES];
     n3_now_t at;
     int status = usable(device);
     uint8_t k;
@@ -1311,15 +1310,11 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
     for (k = 0; k < device->n_inputs; k++) {
         if (device->input_kind[k] == INPUT_FRAME) {
             device->fill[k](device->fill_context[k], device->frame_bytes[k], device->input_bytes[k]);
-            readings[k] = 0;
         } else {
-            readings[k] = device->read[k](device->read_context[k]);
+            report->readings[k] = device->read[k](device->read_context[k]);
         }
     }
-    for (k = 0; k < device->n_inputs; k++) {
-        report->readings[k] = readings[k];
-    }
-    step_parts(device, report, readings, &at);
+    step_parts(device, report, &at);
     for (k = 0; k < device->n_outputs; k++) {
         const uint8_t r = device->output_reader[k], decision = report->readers[r].decision;
         report->decisions[k] = decision;

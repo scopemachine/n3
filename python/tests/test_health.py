@@ -61,6 +61,13 @@ def test_the_integer_r2_agrees_with_the_float_one(units, others):
     assert line.between / Q16 == pytest.approx(float_r2(x[1:].astype(float), y[1:].astype(float), fit), abs=2e-3)
 
 
+def test_a_lone_nodes_inward_r2_agrees_with_the_float_one():
+    """With no others, the regression on its own codes is the night's widest: the scratch must still hold it."""
+    y = codes(2000, 16, np.random.default_rng(16))
+    expected = float_r2(y[:-1].astype(float), y[1:].astype(float), fit_rows(2000))
+    assert one_day(y).inward / Q16 == pytest.approx(expected, abs=2e-3)
+
+
 def test_a_code_that_does_not_vary_is_worth_nothing():
     line = one_day(np.full((600, 4), 37, np.int64), [codes(600, 4, np.random.default_rng(1))])
     assert line.inward == line.between == line.worth == 0

@@ -248,7 +248,7 @@ size_t n3_health_work_bytes_at(uint16_t max_units, uint16_t max_others, uint8_t 
     /* the algebra runs over the larger of the units and the others' units */
     const uint16_t largest = max_units > max_others ? max_units : max_others;
     return ((size_t)largest * (largest + 1u) / 2 * 8u) + (size_t)largest * 8u * 4 +
-           (size_t)max_units * 8u * 3 + (size_t)max_others * max_units * 8u +
+           (size_t)max_units * 8u * 3 + (size_t)largest * max_units * 8u +
            ((size_t)largest * (largest + 1u) / 2 + 4u * N3_MAX_NIGHTS) * 4u + n_nodes + 64u;
 }
 
@@ -311,17 +311,14 @@ int n3_health_work_start(n3_health_work_t *work, const n3_health_t *health, void
         at += (size_t)largest * 8u;
         work->ex = (int64_t *)(void *)at;
         at += (size_t)largest * 8u;
-    }
-    work->my = (int64_t *)(void *)at;
-    at += (size_t)max_units * 8u;
-    work->ey = (int64_t *)(void *)at;
-    at += (size_t)max_units * 8u;
-    work->v_units = (int64_t *)(void *)at;
-    at += (size_t)max_units * 8u;
-    work->w = (int64_t *)(void *)at;
-    at += (size_t)max_others * max_units * 8u;
-    {
-        const uint16_t largest = max_units > max_others ? max_units : max_others;
+        work->my = (int64_t *)(void *)at;
+        at += (size_t)max_units * 8u;
+        work->ey = (int64_t *)(void *)at;
+        at += (size_t)max_units * 8u;
+        work->v_units = (int64_t *)(void *)at;
+        at += (size_t)max_units * 8u;
+        work->w = (int64_t *)(void *)at;
+        at += (size_t)largest * max_units * 8u;
         work->l = (int32_t *)(void *)at;
         at += ((size_t)largest * (largest + 1u) / 2 + N3_MAX_NIGHTS) * 4u;
     }

@@ -603,8 +603,10 @@ at night or within the day, and reinstates them when they score again; its reade
 standard deviation; a code beyond it is refused with nothing changed). A node's **mates** are the device's other nodes of the same input (a sensor); its **relations**
 are the two nodes of other inputs with the lowest sender ids on the device (fewer when there are fewer). Its
 **others** are its mates and relations, their codes concatenated in sender-id order: K units, as many as they send
-(the device's block holds their sums, decision 71). A node health scores sends at most 255 units (a node of more is
-refused) and health runs on a device of at most 13 nodes, so K ≤ 12 × 255 = 3060.
+(the device's block holds their sums, decision 71). A node health scores sends at most 255 units and reads at most
+3,060 from its others (K ≤ 3060, what the bounds below are worked out for); a node beyond either is refused. Health
+runs on every node the device hosts, however many (decision 80): what it holds per node grows with K²/2 + K × U, so
+with the nodes that share a sensor.
 
 **The day and its halves.** The day runs from one night to the next; it is D ticks long, a deployment's day (86,400 s)
 over its tick unless set otherwise. A tick is in the **fit** half while its place in the day (16j) is below D / 2,

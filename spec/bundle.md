@@ -283,8 +283,8 @@ reader acts, a target or a side on one whose reader decides, a side on one whose
 or a side that names a class; a PART section missing, or one that is not a valid bundle of its kind; a node without a
 SAMPLER section of a reading's input; an input's kind above 1, a reading of another shape than 1 × 1 × 1, a frame
 with a side or its channels 0; a node of a frame with a SAMPLER section, or whose front's input shape is not its
-frame's (decision 71). Health on a device of more than 13 nodes is refused too (`N3_ERR_UNSUPPORTED`; `arithmetic.md`
-16g).
+frame's (decision 71). Health on a node of more than 255 units, or on one whose mates and relations send more than
+3,060 units together, is refused too (`N3_ERR_UNSUPPORTED`; `arithmetic.md` 16g).
 
 ## 18. ACT (tag 17) *(experimental)*
 

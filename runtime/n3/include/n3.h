@@ -762,7 +762,7 @@ int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acti
 /* --- health on the device: the nightly score, the report and the mute (arithmetic.md, 16g) ---------------------- */
 
 #define N3_MAX_NIGHTS 255       /* nights of commissioning: bundle.md, 17 */
-#define N3_HEALTH_MAX_NODES 13  /* nodes health scores: its sums are bounded for 12 others (arithmetic.md, 16g) */
+#define N3_HEALTH_MAX_OTHERS 3060 /* units a node reads from its others: what 16g's sums are bounded for */
 #define N3_HEALTH_NONE (-1)       /* a report's value that is not known: no score, no baseline */
 #define N3_HEALTH_FLAGGED 1       /* a report line's flags */
 #define N3_HEALTH_DAMAGED 2
@@ -787,7 +787,8 @@ typedef struct {
 } n3_health_half_t;
 
 typedef struct {
-    uint8_t sender, input, units, n_others, others[N3_HEALTH_MAX_NODES]; /* others: node indices, in id order */
+    uint8_t sender, input, units;
+    uint8_t n_relations, relations[2]; /* node indices; its mates are the other nodes of its input */
     uint8_t muted;
     uint16_t others_units;
     uint8_t good_nights, has_last, has_baseline, n_commissioned;
@@ -797,18 +798,30 @@ typedef struct {
     n3_health_half_t half[2]; /* fit, score */
 } n3_health_node_t;
 
+typedef struct {
+    uint8_t sender, input, flags;                     /* flags: N3_HEALTH_FLAGGED ... */
+    int32_t worth, inward, between, baseline, severity; /* Q16 (severity 0-255); N3_HEALTH_NONE when not known */
+} n3_health_line_t;
+
+typedef struct {
+    uint8_t input; /* its health number (arithmetic.md, 16g) */
+    uint8_t flags; /* N3_HEALTH_WINDOW_NAMED and N3_HEALTH_WINDOW_MUTED */
+} n3_health_window_line_t;
+
 /* A device's health between ticks and across nights, as its nodes size it: a shape over memory the caller gives
- * (n3_health_bytes of it, 8-aligned): the nodes, then their commissioning worths, then every node's halves
- * (its units and its others' units of sums), then when the mute is day each node's window of two halves,
- * and a scratch for one tick's others (arithmetic.md, 16g). */
+ * (n3_health_bytes of it, 8-aligned): the nodes, then their commissioning worths and the reports' lines, then every
+ * node's halves (its units and its others' units of sums), then when the mute is day each node's window of two
+ * halves, and a scratch for one tick's others (arithmetic.md, 16g). */
 typedef struct {
     uint32_t mark, day_ticks, nights, commissioning;
     uint8_t n_nodes, has_prev, mute;
     uint16_t window_count; /* counted ticks in the current window (arithmetic.md, 16g) */
-    uint8_t named_before[N3_HEALTH_MAX_NODES]; /* whether the window before named each input, in ascending number */
+    uint8_t *named_before; /* whether the window before named each input, in ascending number */
     n3_health_half_t *window; /* each node's two window halves, NULL unless the mute is day */
     n3_health_node_t *nodes;
     int16_t *x; /* one tick's others, gathered for the sums */
+    n3_health_line_t *lines;               /* the last night's report, a line a node */
+    n3_health_window_line_t *window_lines; /* the last window's report, a line an input */
 } n3_health_t;
 
 /* A night's scratch, kept by no one between nights: a shape over memory the caller gives
@@ -820,33 +833,25 @@ typedef struct {
     int64_t *a, *pivot, *v, *v_units, *mx, *ex, *my, *ey, *w;
     int32_t *l; /* L below the diagonal, in Q20 */
     int32_t *sorted; /* a node's commissioning worths, sorted for the baseline */
+    int32_t *worth; /* each node's worth on the window */
     uint8_t *damaged;
 } n3_health_work_t;
 
 typedef struct {
-    uint8_t sender, input, flags;                     /* flags: N3_HEALTH_FLAGGED ... */
-    int32_t worth, inward, between, baseline, severity; /* Q16 (severity 0-255); N3_HEALTH_NONE when not known */
-} n3_health_line_t;
-
-typedef struct {
     uint8_t n_nodes;
-    n3_health_line_t nodes[N3_HEALTH_MAX_NODES]; /* in sender-id order */
+    const n3_health_line_t *nodes; /* n_nodes of them in sender-id order, in the health's memory until the next night */
 } n3_health_report_t;
 
 typedef struct {
-    uint8_t input; /* its health number (arithmetic.md, 16g) */
-    uint8_t flags; /* N3_HEALTH_WINDOW_NAMED and N3_HEALTH_WINDOW_MUTED */
-} n3_health_window_line_t;
-
-typedef struct {
     uint8_t n_inputs;
-    n3_health_window_line_t inputs[N3_HEALTH_MAX_NODES]; /* in ascending input number (arithmetic.md, 16g) */
+    const n3_health_window_line_t *inputs; /* n_inputs in ascending input number, until the next window closes */
 } n3_health_window_t;
 
-/* The bytes health needs for n nodes (1 to N3_HEALTH_MAX_NODES) with each node's units and the input it reads, nights of
- * commissioning (up to N3_MAX_NIGHTS) and a mute (0 none, 1 at night, 2 within the day); 0 beyond them. Each
- * node's halves are sized by its units and its others' units: health's memory grows with the bundle, not
- * with the largest any device could host. */
+/* The bytes health needs for n nodes with each node's units and the input it reads, nights of commissioning (up to
+ * N3_MAX_NIGHTS) and a mute (0 none, 1 at night, 2 within the day); 0 beyond them, or when a node would read more than
+ * N3_HEALTH_MAX_OTHERS units from its others; SIZE_MAX when no memory holds them. Each node's halves are sized by
+ * its units and its others' units: health's memory grows with the bundle, not with the largest any device could
+ * host, and with the square of what a node reads. */
 size_t n3_health_bytes(uint8_t n_nodes, const uint8_t *inputs, const uint8_t *units, uint32_t commissioning_nights,
                        uint8_t mute);
 /* Health for the nodes a device hosts, over `memory` (`bytes` long, 8-aligned): their sender ids (ascending), the

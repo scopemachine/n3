@@ -854,8 +854,18 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     radio or not; a robot with more sensors than a small board had no way in. What it costs: the report changes shape
     before 1.0 (its arrays hold until the next tick, and what a feedback source gave is a byte of bits);
     `n3_rhythm_start` takes memory for the hosted senders and `n3_rhythm_heartbeat` a frame's number; a device of more
-    than 13 senders beats in more than one frame. Health keeps 13 nodes, what its sums are bounded for: a device of
-    more nodes opens only without it. On the vector sets' devices (64-bit host) the block is 0.5 to 5.5 % smaller than
+    than 13 senders beats in more than one frame. Health kept a limit of 13 nodes here; 80 lifts it. On the vector sets' devices (64-bit host) the block is 0.5 to 5.5 % smaller than
     before, the report the caller holds is 120 bytes against 1,368, and no vector changes. A device of 30 parts and 22
     outputs decides as each output would on a device of its own (`test_device_limits.py`). Rests on no experiment: it
     is the formats' arithmetic. Refines 71 and 75. `bundle.md` 17; `protocol.md` 5; `arithmetic.md` 16c, 16h.
+80. **Health runs on every node of a device; what is bounded is what one node reads** (17 Dec 2026; the maintainer's
+    decision, for beta.2). A node health scores reads at most 3,060 units from its mates and relations, and sends at
+    most 255; a device is no longer refused for its number of nodes. Why: 13 was never the arithmetic's: 16g's sums are
+    bounded per node, by what it reads, and the count of 13 was what keeps 255-unit nodes under that bound, carried
+    into fixed tables. Every device of 13 nodes or fewer is within it, so none that opened is refused and no vector
+    changes. What it costs: health's report and window point into the device's block instead of holding tables of 13
+    (health is experimental); health's memory grows with the square of what a node reads, so many nodes on one sensor
+    are dear; past 3,060 units the device is still refused, and lifting that means working 16g's bounds again, or
+    taking mates differently, which changes scores. A node among 30 scores bit for bit as beside only its mates and
+    relations (`test_health.py`). Rests on no experiment: it is arithmetic. Refines 71 and 79. `arithmetic.md` 16g;
+    `bundle.md` 17; `deployment.md`.

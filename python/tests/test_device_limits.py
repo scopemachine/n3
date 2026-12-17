@@ -4,12 +4,10 @@ import shutil
 from functools import lru_cache
 from pathlib import Path
 
-import numpy as np
-import pytest
 
 from n3.project import build_project
 from n3.rhythm import parse_heartbeat
-from n3.runtime import N3_ERR_UNSUPPORTED, DeviceLoop, N3Error
+from n3.runtime import DeviceLoop
 from tests.test_project import recording
 
 DEMO = Path(__file__).resolve().parents[2] / "tools" / "demo"
@@ -125,8 +123,15 @@ def test_a_node_of_the_twentieth_input_reads_as_one_on_the_first(tmp_path):
 FOURTEEN_NODES = tuple((k % SENSORS, (k // SENSORS) % len(BANKS)) for k in range(14))
 
 
-def test_health_still_scores_at_most_thirteen_nodes(tmp_path):
-    with pytest.raises(N3Error) as refused:
-        DeviceLoop(bundle(tmp_path / "with", SENSORS, FOURTEEN_NODES, ("led-0",), health=True))
-    assert refused.value.code == N3_ERR_UNSUPPORTED
-    assert DeviceLoop(bundle(tmp_path / "without", SENSORS, FOURTEEN_NODES, ("led-0",))).needs > 0
+def test_health_names_and_mutes_a_stuck_sensor_on_a_device_of_fourteen_nodes(tmp_path):
+    loop = DeviceLoop(bundle(tmp_path, SENSORS, FOURTEEN_NODES, ("led-0",), health=True))
+    moving, now, night = recording(1), [0], None
+    loop.input(sensor(0), lambda: int(moving[now[0]]))
+    loop.input(sensor(1), lambda: 1234)
+    for t in range(700):                                                    # the day is 600 ticks: one night
+        now[0] = t
+        night = loop.tick().night or night
+    lines = night.health.nodes
+    assert [line.sender for line in lines] == [p.sender_id for p in loop.bundle.parts if p.kind == "node"]
+    assert len(lines) == 14 and night.health.named == [sensor(1)]
+    assert night.health.muted == [line.sender for line in lines if line.input == sensor(1)]

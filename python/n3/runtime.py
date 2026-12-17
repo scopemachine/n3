@@ -697,8 +697,10 @@ class Health:
 
     def others(self, sender):
         """Its mates and relations (16g), by sender id."""
-        node = self._node(sender)
-        return [self._senders[node.others[k]] for k in range(node.n_others)]
+        nodes, me = self._health.nodes, self._senders.index(sender)
+        relations = [nodes[me].relations[k] for k in range(nodes[me].n_relations)]
+        return [s for k, s in enumerate(self._senders)
+                if k != me and (nodes[k].input == nodes[me].input or k in relations)]
 
     @property
     def muted(self):

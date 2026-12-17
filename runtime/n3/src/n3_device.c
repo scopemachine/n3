@@ -101,7 +101,7 @@ typedef struct {
     uint8_t refit_classes; /* the most classes among them */
     size_t scratch_bytes;  /* the largest a node's tick needs */
     /* what health scores, on a device that has it: each node's sender, the input it reads and its units */
-    uint8_t senders[N3_HEALTH_MAX_NODES], node_inputs[N3_HEALTH_MAX_NODES], units[N3_HEALTH_MAX_NODES];
+    uint8_t senders[N3_MAX_HOSTED], node_inputs[N3_MAX_HOSTED], units[N3_MAX_HOSTED];
 } shape_t;
 
 /* An input's entry in the DEVICE section. */
@@ -279,7 +279,7 @@ static int survey_node(shape_t *s, const part_t *part, const n3_plugins_t *plugi
         return status;
     }
     if (s->commissioning > 0) {
-        if (s->n_nodes >= N3_HEALTH_MAX_NODES || node.units > UINT8_MAX) {
+        if (node.units > UINT8_MAX) {
             return N3_ERR_UNSUPPORTED;
         }
         s->senders[s->n_nodes] = part->row[1];

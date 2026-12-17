@@ -8,7 +8,6 @@ use n3_sys::*;
 use crate::{Bundle, Error, Plugins, Result};
 
 const NAMES: usize = N3_DEVICE_MAX_NAMES as usize;
-const HEALTH_NODES: usize = N3_HEALTH_MAX_NODES as usize;
 const NAME_BYTES: usize = N3_DEVICE_NAME_BYTES as usize;
 const NO_DECISION: u8 = N3_NO_DECISION as u8;
 const NOT_ACTED: i32 = i32::MIN; /* no action this tick: an output that decides kept its decision */
@@ -20,6 +19,7 @@ pub struct DeviceRoom {
     report: n3_device_report_t,
     readings: [i32; NAMES],
     acted: [i32; NAMES],
+    window: [WindowLine; NAMES],
 }
 
 impl DeviceRoom {
@@ -79,8 +79,7 @@ pub struct Tick<'t> {
     acting_outputs: &'t [u8],
     night: bool,
     window_closed: bool,
-    window_n_inputs: u8,
-    window: [WindowLine; HEALTH_NODES],
+    window: &'t [WindowLine],
 }
 
 /// What one input's window did (arithmetic.md, 16g).
@@ -157,7 +156,7 @@ impl Tick<'_> {
 
     /// The closed window's per-input lines, if it closed this tick. `@experimental` (16g).
     pub fn window(&self) -> Option<&[WindowLine]> {
-        self.window_closed.then_some(&self.window[..self.window_n_inputs as usize])
+        self.window_closed.then_some(self.window)
     }
 }
 
@@ -375,9 +374,11 @@ impl<'a, 'r> Device<'a, 'r> {
             Error::check(n3_device_acting(self.device.as_ptr(), &mut acting))?;
             let mut window_c: n3_health_window_t = core::mem::zeroed();
             let closed = Error::check(n3_device_window(self.device.as_ptr(), &mut window_c))? == 1;
-            let mut window = [WindowLine::default(); HEALTH_NODES];
-            let lines = if closed { (window_c.n_inputs as usize).min(HEALTH_NODES) } else { 0 };
-            for (line, heard) in window.iter_mut().zip(&window_c.inputs).take(lines) {
+            // A window that closed has its lines in the block, `n_inputs` of them; otherwise the pointer is NULL.
+            let heard: &[n3_health_window_line_t] =
+                if closed { from_raw_parts(window_c.inputs, window_c.n_inputs as usize) } else { &[] };
+            let window = &mut (&mut (*room).window)[..heard.len()];
+            for (line, heard) in window.iter_mut().zip(heard) {
                 *line = WindowLine {
                     named: heard.flags & (N3_HEALTH_WINDOW_NAMED as u8) != 0,
                     muted: heard.flags & (N3_HEALTH_WINDOW_MUTED as u8) != 0,
@@ -392,7 +393,6 @@ impl<'a, 'r> Device<'a, 'r> {
                 acting_outputs: from_raw_parts(acting.outputs, outputs),
                 night: report.night != 0,
                 window_closed: closed,
-                window_n_inputs: lines as u8,
                 window,
             })
         }

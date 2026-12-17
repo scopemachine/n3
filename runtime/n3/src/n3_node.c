@@ -185,15 +185,15 @@ static int parts_fit_together(const n3_node_t *node)
 }
 
 /* A state buffer in the scratch, padded to 8 bytes. */
-static size_t state_room(const n3_front_t *front)
+static uint64_t state_room(const n3_front_t *front)
 {
-    return ((size_t)front->declared.state_bytes + 7u) & ~(size_t)7u;
+    return ((uint64_t)front->declared.state_bytes + 7u) & ~(uint64_t)7u; /* past a 32-bit size_t at the top */
 }
 
 /* The scratch the front needs (front.md, 6): a state buffer for the state after the step, then its own. */
 static int scratch_for(n3_node_t *node)
 {
-    const uint64_t need = (uint64_t)state_room(&node->front) + node->front.declared.scratch_bytes;
+    const uint64_t need = state_room(&node->front) + node->front.declared.scratch_bytes;
     if (need > UINT32_MAX) {
         return N3_ERR_UNSUPPORTED;
     }
@@ -265,7 +265,7 @@ size_t n3_node_state_bytes(const n3_node_t *node)
     bytes = ((uint64_t)sizes.n_kept + 7u) / 8u + 4ull * 2ull * node->units + 4ull * node->front.units + node->units +
             (uint64_t)sizes.n_kept * N3_RADIO_FRAME_BYTES + sizes.n_kept + 4ull * sizes.n_kept + 4ull * sizes.features +
             sizes.front_state + n3_round_bytes(&node->peers) + 64u;
-    return bytes > SIZE_MAX ? 0 : (size_t)bytes;
+    return bytes > SIZE_MAX ? SIZE_MAX : (size_t)bytes; /* SIZE_MAX: no memory holds it */
 }
 
 int n3_node_start(const n3_node_t *node, n3_node_state_t *state, void *memory, size_t bytes)
@@ -750,7 +750,8 @@ int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t 
     if (scratch_len < node->scratch_bytes || out_len < n3_message_size(&node->ports)) {
         return N3_ERR_BUFFER;
     }
-    room = state_room(front); /* the state after the step goes to the scratch's first buffer, kept on success (front.md, 6) */
+    /* The state after the step goes to the scratch's first buffer, kept on success (front.md, 6). */
+    room = (size_t)state_room(front);
     status = noted(state, n3_front_run(front, input, scratch + room, scratch_len - room, state->front_state, scratch,
                                        state->units));
     if (status == N3_OK) {

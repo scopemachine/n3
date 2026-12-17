@@ -485,9 +485,9 @@ typedef struct {
  * nothing), and a state that n3_node_start did not prepare gives N3_ERR_STATE. A refused call changes nothing. */
 int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins);
 
-/* The memory a node's state needs, at its units, listened senders and front's state; 0 for NULL. It is the
- * arrays the state points into, not the state struct beside it. n3_node_start starts `state` over
- * 8-aligned `memory` (`bytes` long, at least this many): N3_ERR_ARGUMENT for NULL or a misaligned address,
+/* The memory a node's state needs, at its units, listened senders and front's state; 0 for NULL, SIZE_MAX when it
+ * does not fit size_t. It is the arrays the state points into, not the state struct beside it. n3_node_start starts
+ * `state` over 8-aligned `memory` (`bytes` long, at least this many): N3_ERR_ARGUMENT for NULL or a misaligned address,
  * N3_ERR_BUFFER for short memory, and then nothing is written. Starting again over the same memory starts afresh. */
 size_t n3_node_state_bytes(const n3_node_t *node);
 int n3_node_start(const n3_node_t *node, n3_node_state_t *state, void *memory, size_t bytes);

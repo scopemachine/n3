@@ -16,6 +16,7 @@ from tests.helpers import bank_demo, light, on_runtime
 
 READER, SENDER = 21, 4
 W_MAX = T = 1 << 22                 # a weight's bound and the target logit (arithmetic.md, 16e)
+X_BIAS = 64                         # the bias's input
 
 
 def light_node():
@@ -59,6 +60,46 @@ def test_a_reader_reads_back_with_its_learning():
 def test_a_learning_out_of_range_is_refused(bad):
     with pytest.raises(ValueError):
         Learning(**bad)
+
+
+def wide_reader(units_per_sender):
+    """A reader of corrections over one sender a group, every feature held at 511, the largest, and its messages."""
+    ids = range(30, 30 + len(units_per_sender))
+    tables = tuple(SenderTable(i, group, np.zeros(units, np.uint16), np.full(units, 16 * 511, np.int16))
+                   for group, (i, units) in enumerate(zip(ids, units_per_sender)))
+    features = sum(units_per_sender)
+    parts = ReaderParts(Receiver(tables, np.zeros((features, 2), np.int8), np.zeros(2, np.int32)),
+                        ResolverPolicy(READER, 1, 20, 20), Learning())
+    heard = [build_message(Header(i, SENDER_NODE, 0, KIND_PORTS, 0), [(1, np.zeros(units, np.int64))])
+             for i, units in zip(ids, units_per_sender)]
+    return on_runtime(parts), heard
+
+
+def test_a_reader_of_corrections_reads_at_most_4096_features():
+    """16e: at 4,096 features, with every weight and bias at its bound and every input at 511, a correction's terms
+    reach 2^63 - 2^54 and are exact; one feature more is refused."""
+    reader, heard = wide_reader([128] * 32)
+    reader.step(heard)
+    for j in range(4096):
+        reader._state.weights[2 * j], reader._state.weights[2 * j + 1] = -W_MAX, W_MAX
+    reader._state.bias[0], reader._state.bias[1] = -W_MAX, W_MAX
+    assert reader.step(heard).decision == 1
+    assert reader.correct(0) == 1
+
+    def saturated(v):
+        return max(-W_MAX, min(W_MAX, v))
+
+    def rdiv(n, d):
+        return (abs(n) + d // 2) // d * (1 if n >= 0 else -1)
+
+    squares = 4096 * 511 ** 2 + X_BIAS ** 2
+    for c, side in ((0, -1), (1, 1)):
+        error = (T if c == 0 else 0) - side * W_MAX * (1 + 4096 * 511)
+        weight = saturated(side * W_MAX + rdiv(256 * 511 * error, 256 * squares))
+        assert np.all(reader.readout.weights[:, c] == weight)
+        assert reader.readout.bias[c] == saturated(side * W_MAX + rdiv(256 * X_BIAS ** 2 * error, 256 * squares))
+    with pytest.raises(ValueError, match="N3_ERR_BUNDLE"):
+        wide_reader([128] * 32 + [1])
 
 
 def test_a_damaged_learning_section_is_refused():

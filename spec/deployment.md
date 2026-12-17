@@ -141,7 +141,8 @@ scores and their others, a frame input's bytes), so what limits a
 project's sizes is its block and its tick, and else only a format or an arithmetic bound, each with its reason: the
 formats' (13 parts a device and a heartbeat per 250-byte frame, a node's units within one radio frame, ids to 254,
 names of 31 bytes, 16 inputs, outputs and feedback sources, 255 nights of commissioning, a shape's sides and channels
-to 65,535) and the readers' arithmetic (a natural reader's 128 features, a reader that acts' 256). A part beyond them
+to 65,535) and the readers' arithmetic (4,096 features for a reader of corrections, 128 for a natural reader, 256 for
+one that acts). A part beyond them
 is refused when the device opens (`N3_ERR_UNSUPPORTED`).
 
 ## Node types

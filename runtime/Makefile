@@ -6,12 +6,13 @@
 CC ?= gcc
 BUILD ?= ../out/c-build
 VECTORS ?= ../spec/vectors
-WARNINGS := -std=c99 -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Werror
+WARNINGS := -std=c99 -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Wconversion -Werror
 # A device's parts are read out of one block of memory, outside C99's strict aliasing rule (decision 68).
 CODEGEN := -fno-strict-aliasing
 CFLAGS ?= -O2
-# The sanitised build also places guard bytes between a device's regions and checks them on every call.
-SANITIZE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DN3_DEVICE_GUARDS
+# The sanitised build also places guard bytes between a device's regions and checks them on every call. Its
+# instrumentation makes GCC report shifts as sign conversions, so the other builds alone check those.
+SANITIZE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DN3_DEVICE_GUARDS -Wno-sign-conversion
 
 PLUGINS := n3_plugins
 SOURCES := $(wildcard n3/src/*.c) $(wildcard ports/n3_port/*.c) $(foreach p,$(PLUGINS),$(wildcard $(p)/*.c))

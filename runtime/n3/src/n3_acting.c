@@ -78,7 +78,8 @@ size_t n3_acting_bytes(const n3_reader_t *reader)
     if (reader == NULL || !acts(reader) || features == 0) {
         return 0;
     }
-    return (size_t)reader->receiver.n_groups + 4ull * 7 * features + 8ull * 3 * features + 2ull * features + 64u;
+    return (size_t)reader->receiver.n_groups + (size_t)features * 4u * 7u + (size_t)features * 8u * 3u +
+           (size_t)features * 2u + 64u;
 }
 
 int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory, size_t bytes,

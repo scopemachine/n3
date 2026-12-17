@@ -105,7 +105,7 @@ bundles it did not build.
    state that was never started is refused with an error, never followed.
 3. **No dangerous implements.** Anything a caller can corrupt is checked before use: the node state carries a mark
    set by `n3_node_start`. When the caller owns an array, its size is passed and checked.
-4. **"Can't happen" is handled anyway.** Every value that could leave its range (an int32 sum, a counter, a length)
+4. **"Can't happen" is handled anyway.** Every value that could leave its range (a sum or product, a counter, a length)
    has a bound in the spec, and that bound is enforced at the boundary, when a bundle is opened or a message is read.
    Where the spec says so, a value saturates or wraps on purpose.
 5. **Fail safe, and fail whole.** A refused call changes nothing: a refused tick leaves the node as it was. A
@@ -121,7 +121,11 @@ bundles it did not build.
   anything.
 - Check arguments before computing anything from them, even an address.
 - A function that walks a message or a bundle checks it itself, rather than trusting that its caller did.
-- A new int32 sum gets a bound in the spec and a check where its inputs enter (the bundle or the message).
+- An integer sum or product that could leave its type, an int64 one too, gets a bound in the spec that names the
+  sizes it holds for (units, features, classes, nodes). A size that a bundle or a message brings is checked against it
+  there; a size that a constant fixes stops the build (`#error`) when it outgrows it. The bound is tested at its edge,
+  with the worst data, not typical data.
+- Changing or lifting a size means working out again every bound that rests on it, on 32-bit targets too.
 - Nothing walks bytes it has not checked. Every index comes from a size that was checked.
 - New error cases get a test before the code. New parsers get fuzzed (add them to `test_robust.c`).
 - The device runtime has no dynamic memory, no recursion and no unbounded loops.
@@ -141,7 +145,7 @@ bundles it did not build.
 | A snapshot (`n3_device_snapshot`, `n3_device_load`, `DeviceLoop.snapshot`, `DeviceLoop.load`, `n3.snapshot`) | A scope of 0 or 1 and an `out` long enough (`N3_ERR_ARGUMENT`). A load of either scope checks, before anything is taken: the length, the SHA-256 of the whole, the magic, the version, the scope, the reader and node counts, the bundle's fingerprint, every readout's weights, biases and rebasing within their ranges and its zeros, every reader's statistics of their shape and within 16f's and 16l's bounds, and for a local snapshot every field of the days within what health's record can give (`arithmetic.md`, 16i and 16k). A refused snapshot changes nothing. The statistics a device refits from live in the device, empty at open; the refit refuses a solve that leaves its bound (16f) |
 | The device loop (`n3_device_tick`, `DeviceLoop`) | Every input wired before a tick (`N3_ERR_STATE`); a feedback handle within range, and of the call's kind (a press, a target or a side); `taught` and a reference only for an output that acts; a feedback source of the wrong kind for its output in the DEVICE section (`N3_ERR_BUNDLE`); a refused part's tick sends nothing and the rest of the tick runs; an acting reader's block within 16l's bounds, or the whole load is refused |
 | A reader that acts (`n3_acting_*`, `n3_rows_check`, `Reader`) | An ACT section only beside LEARNING's kind acts, with a gate's window, one class, an empty readout and at most 256 features; a range within ±32,767, a safe value within it, a slew and a side step within it (`N3_ERR_BUNDLE`); a target within the range, a side of ±1, taught only while teaching and with rows, a reference only while acting; kept rows of its shape and within what folds give (`arithmetic.md`, 16l), or they start empty; a refit that leaves its bounds is refused and the readout kept |
-| The reader (`n3_reader_open`, `n3_reader_step`, `Reader`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; its senders and their kept messages in memory its caller gives, sized by `n3_reader_state_bytes`; arguments and the state's start mark, as for a node; at most 4 known readers, kept in a fixed array |
+| The reader (`n3_reader_open`, `n3_reader_step`, `Reader`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; its senders and their kept messages in memory its caller gives, sized by `n3_reader_state_bytes`; arguments and the state's start mark, as for a node; at most 4 known readers, kept in a fixed array; a reader of corrections reads at most 4,096 features, a natural one 128 (`N3_ERR_BUNDLE`) |
 | The device's Rhythm Machine (`n3_rhythm_start`, `RhythmMachine`, `Device`) | 1 to 13 hosted senders in ascending order, none with the device's id, and heartbeat ticks ≥ 1. A sender it does not host is refused. A heartbeat gets one card per hosted sender |
 | Errors (`n3.h`) | `N3_ERR_BUNDLE`, `UNSUPPORTED`, `MISSING`, `BUFFER`, `MESSAGE`, `IGNORED`, `ARGUMENT` (a NULL pointer or a count without its array), `STATE` (a state never started, or overwritten), `FRONT` (a front's step failed or broke its ranges). A function that returns nothing does nothing when given NULL |
 
@@ -163,7 +167,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged reader bundles of each kind (an acting one ticked, given targets and sides, taught and refitted), for two devices (`device_v1`'s, and `device_act_v1`'s with an output that acts), each given presses, targets, sides, taught and references between ticks: 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged snapshots of each scope (half resealed, so a good digest hides the damage, a third of the local ones damaged in the days alone) taken back or refused with nothing changed; 300 sets of natural statistics within their bounds but of no rows taken back through a snapshot and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
 | Fuzzing, long | `make -C runtime fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
 | Static analysis | `make -C runtime analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, uninitialised values, on every path |
-| Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Werror` | Questionable code does not build |
+| Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Wconversion -Werror` (the sanitised builds without `-Wsign-conversion`, which their instrumentation misfires) | Questionable code does not build, such as a value narrowed unsaid (an explicit cast is not looked at) |
 
 ## Running
 

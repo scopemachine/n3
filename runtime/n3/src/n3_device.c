@@ -528,34 +528,55 @@ static void *region(void *block, size_t offset)
     return (uint8_t *)block + offset;
 }
 
-/* Each acting reader's groups and the input each hears (16l, the gate): a node's input on the device, an input of
- * its own for a sender that is not. */
+/* The device input group `g` hears through its node, or -1: its senders are not on the device. */
+static int heard_input(const n3_device_t *d, const n3_receiver_t *r, uint8_t g)
+{
+    int input = -1;
+    uint8_t s, j;
+    for (s = 0; s < r->n_senders; s++) {
+        n3_sender_t sender;
+        if (n3_receiver_sender(r, s, &sender) != N3_OK || sender.group != g) {
+            continue;
+        }
+        for (j = 0; j < d->n_nodes; j++) {
+            if (d->nodes[j].sender_id == sender.id) {
+                input = d->node_input[j];
+            }
+        }
+    }
+    return input;
+}
+
+/* The gate's inputs (16l): groups that hear one device input share the first such group's number, and any other group
+ * is an input of its own. Group numbers, so a label fits its byte however many groups there are. */
+static void label_inputs(const n3_device_t *d, const n3_receiver_t *r, uint8_t *group_input)
+{
+    uint8_t first[N3_DEVICE_MAX_NAMES], g;
+    memset(first, UINT8_MAX, sizeof first); /* past the last group */
+    for (g = 0; g < r->n_groups; g++) {
+        const int input = heard_input(d, r, g);
+        if (input < 0) {
+            group_input[g] = g;
+            continue;
+        }
+        if (first[input] == UINT8_MAX) {
+            first[input] = g;
+        }
+        group_input[g] = first[input];
+    }
+}
+
 static void start_acting(n3_device_t *d, const plan_t *p)
 {
-    uint8_t k, g, j;
+    uint8_t k;
     for (k = 0; k < d->n_readers; k++) {
-        const n3_receiver_t *r = &d->readers[k].receiver;
         n3_acting_t *acting;
         if (d->reader_acting[k] == NOT_KEPT) {
             continue;
         }
         acting = &d->acting[d->reader_acting[k]];
         (void)n3_acting_start(&d->readers[k], acting, d->acting_mem[k], p->acting_bytes[k], NULL);
-        for (g = 0; g < r->n_groups; g++) {
-            uint8_t s;
-            acting->group_input[g] = (uint8_t)(N3_DEVICE_MAX_NAMES + g);
-            for (s = 0; s < r->n_senders; s++) {
-                n3_sender_t sender;
-                if (n3_receiver_sender(r, s, &sender) != N3_OK || sender.group != g) {
-                    continue;
-                }
-                for (j = 0; j < d->n_nodes; j++) {
-                    if (d->nodes[j].sender_id == sender.id) {
-                        acting->group_input[g] = d->node_input[j];
-                    }
-                }
-            }
-        }
+        label_inputs(d, &d->readers[k].receiver, acting->group_input);
     }
 }
 
@@ -1412,7 +1433,7 @@ static uint8_t health_nodes(const n3_device_t *d)
 
 static size_t days_bytes(const n3_device_t *d)
 {
-    return N3_DEVICE_DAYS_HEAD + (size_t)health_nodes(d) * N3_DEVICE_DAYS_NODE(d->commissioning);
+    return N3_DEVICE_DAYS_HEAD + (size_t)health_nodes(d) * N3_DEVICE_DAYS_NODE((size_t)d->commissioning);
 }
 
 /* An acting reader's own reference (16l): its unit's, so a local snapshot's alone. Its flag, then M' and S'. */
@@ -1526,25 +1547,8 @@ static const uint8_t *get_acting(n3_device_t *d, uint8_t k, const uint8_t *at)
     n3_acting_t *a = &d->acting[d->reader_acting[k]];
     const size_t f = r->receiver.n_features;
     const int32_t value = a->value;
-    const uint8_t groups = r->receiver.n_groups;
-    uint8_t g;
     (void)n3_acting_start(r, a, d->acting_mem[k], n3_acting_bytes(r), NULL);
-    /* the groups' inputs return to their device's, as at the open */
-    for (g = 0; g < groups; g++) {
-        uint8_t s, j;
-        a->group_input[g] = (uint8_t)(N3_DEVICE_MAX_NAMES + g);
-        for (s = 0; s < r->receiver.n_senders; s++) {
-            n3_sender_t sender;
-            if (n3_receiver_sender(&r->receiver, s, &sender) != N3_OK || sender.group != g) {
-                continue;
-            }
-            for (j = 0; j < d->n_nodes; j++) {
-                if (d->nodes[j].sender_id == sender.id) {
-                    a->group_input[g] = d->node_input[j];
-                }
-            }
-        }
-    }
+    label_inputs(d, &r->receiver, a->group_input); /* the groups' inputs return to their device's, as at the open */
     a->value = value;
     a->phase = at[0];
     a->reference_set = at[1];

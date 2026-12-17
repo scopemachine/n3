@@ -17,6 +17,9 @@
 #define Z_LIMIT 511
 #define RELATIONS 2
 #define WORK_MARK 0x6E33E711u
+#if (N3_MAX_HOSTED - 1) * UINT8_MAX > 3060
+#error "16g bounds health's sums for K <= 3060: work them out again"
+#endif
 
 static size_t half_bytes(uint16_t units, uint16_t others_units)
 {

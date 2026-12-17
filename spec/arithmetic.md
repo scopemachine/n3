@@ -471,8 +471,11 @@ serial-experiments `meaning`): with a step of 256 the corrected moment reads its
 **A confirmation** (decision 64) is a correction naming the class the last decision already was (not 255). It takes
 the same step with the reader's confirm step (`bundle.md`, 15) in place of `step`, and with a confirm step of 0 it
 changes nothing. It moves every logit of the confirmed moment `confirm / 256` of the way to its target, so the
-decision stays and its margin to the other classes grows, up to the target's. W_MAX keeps every
-logit within ±2^41 for up to 512 features, and every product within int64 (at most 2^61).
+decision stays and its margin to the other classes grows, up to the target's.
+
+**Bounds.** It reads at most 4,096 features. With |x| ≤ 511 and |W| ≤ W_MAX, and a snapshot's B any int32 (16i),
+every logit and every e then stays below 2^43 in magnitude, S below 2^30, step × x × e below 2^60 and the bias's
+step × X_BIAS² × e below 2^63, so every sum and product is int64. A bundle with more is refused.
 
 **A reset** (decisions 45 and 52) forgets with a weight, not wholly: with `m`, a whole number of presses per day
 (at least 1), passed by the project's firmware, about how many corrections a day it expects (`deployment.md`, "Moved out"):
@@ -541,7 +544,7 @@ Q = 20              L's fraction bits
    b[i][c] = rdiv(q[c] × rdiv(s[c][i] × 2^8, n[c]), 2^16)                              present c; 0 for the others
    ```
 
-   Every mean is at most 511^2 × 2^8 < 2^26 (A) or 511 × 2^8 < 2^17 (b), and Σ q ≤ 2^16 + 16, so every sum is below
+   Every mean is at most 511^2 × 2^8 < 2^26 (A) or 511 × 2^8 < 2^17 (b), and Σ q ≤ 2^16 + 128, so every sum is below
    2^43.
 3. **Factor** A = L D L^T, the bias first, L unit lower triangular in Q20:
 

@@ -157,6 +157,18 @@ static void test_a_state_that_was_never_started_is_refused(void)
                        &report) == N3_OK);
 }
 
+/* A state no memory holds is never started: where size_t is 32 bits, its size does not fit one. */
+static void test_a_state_that_does_not_fit_is_not_started(void)
+{
+    static n3_node_t vast;
+    n3_node_state_t unstarted;
+    vast.units = 1;
+    vast.front.units = 1;
+    vast.front.declared.state_bytes = UINT32_MAX - 3u;
+    CHECK(n3_node_state_bytes(&vast) > UINT32_MAX - 3u);
+    CHECK(n3_node_start(&vast, &unstarted, state_memory, sizeof state_memory) == N3_ERR_BUFFER);
+}
+
 /* --- what a radio or a damaged bundle can deliver ---------------------------------------------------------------- */
 
 static void mutate(uint8_t *bytes, size_t len)
@@ -577,7 +589,7 @@ static void test_damaged_snapshots_are_refused_or_taken_safely(const fuzzed_devi
     }
     days = len[N3_SNAPSHOT_LOCAL] - len[N3_SNAPSHOT_COPY]; /* local = copy + days */
     for (k = 0; k < BUNDLE_MUTATIONS; k++) {
-        const uint8_t of = (uint8_t)(k & 1u);
+        const uint8_t of = (uint8_t)(k & 1);
         const size_t sealed = len[of] - N3_DIGEST_BYTES;
         size_t cut = len[of];
         int status;
@@ -691,6 +703,7 @@ int main(int argc, char **argv)
         load_bundle(root, "device_act_v1", "device.n3b", acting_device_words, sizeof acting_device_words);
     test_null_arguments_are_refused_not_followed();
     test_a_state_that_was_never_started_is_refused();
+    test_a_state_that_does_not_fit_is_not_started();
     test_damaged_bundles_are_refused_or_run_safely(bundle, bundle_len);
     test_damaged_bundles_are_refused_or_run_safely(state_bundle, state_bundle_len);
     test_forged_fronts_are_refused_or_run_safely(bundle, bundle_len);

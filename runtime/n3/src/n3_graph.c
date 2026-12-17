@@ -171,14 +171,15 @@ static int conv2d_attrs_fit(const op_t *op, const op_t *in, derived_t *d)
 {
     const uint8_t *a = op->attrs;
     const uint32_t kh = a[0], kw = a[1], co = a[2], ci = in->c;
-    const uint32_t taps = kh * kw * ci;
+    const uint32_t taps = kh * kw * ci;          /* below 2^32 at the largest kernel and input */
+    const uint64_t n_weights = (uint64_t)co * taps; /* co times that need not be */
     const uint8_t *multiplier = a + 4, *bias = multiplier + 4u * co, *shift = bias + 4u * co;
     const uint8_t *weights = shift + padded(co);
     const int64_t largest = in->lo < 0 && -in->lo > in->hi ? -in->lo : in->hi;
     uint32_t c, t;
 
-    if (op->attr_len < 4u || kh % 2u == 0 || kw % 2u == 0 || co == 0 || a[3] != 0 ||
-        op->attr_len != 4u + 8u * co + padded(co) + padded(co * taps)) {
+    if (op->attr_len < 4u || kh % 2u == 0 || kw % 2u == 0 || co == 0 || a[3] != 0 || n_weights > op->attr_len ||
+        op->attr_len != 4u + 8u * co + padded(co) + padded((uint32_t)n_weights)) {
         return 0;
     }
     for (t = co; t < padded(co); t++) {
@@ -647,7 +648,7 @@ static void run_conv2d(const op_t *op, const op_t *in, const uint8_t *x, uint8_t
     const int32_t ph = (kh - 1) / 2, pw = (kw - 1) / 2;
     const uint8_t *multiplier = a + 4, *bias = multiplier + 4 * co, *shift = bias + 4 * co;
     const int8_t *weights = (const int8_t *)(shift + padded((uint32_t)co));
-    int32_t yy, xx, c, i, j, k;
+    int32_t yy, xx, c, i, j, k; /* positions; element indices are uint32, as a value's elements */
 
     for (yy = 0; yy < h; yy++) {
         for (xx = 0; xx < w; xx++) {
@@ -661,11 +662,12 @@ static void run_conv2d(const op_t *op, const op_t *in, const uint8_t *x, uint8_t
                     }
                     for (j = 0; j < kw; j++) {
                         const int32_t col = xx + j - pw;
-                        const int8_t *tap = kernel + (i * kw + j) * ci;
-                        const uint32_t at = (uint32_t)((row * w + col) * ci);
+                        const int8_t *tap = kernel + (size_t)(i * kw + j) * (size_t)ci;
+                        uint32_t at;
                         if (col < 0 || col >= w) {
                             continue;
                         }
+                        at = ((uint32_t)row * (uint32_t)w + (uint32_t)col) * (uint32_t)ci;
                         if (in->storage == U8) {
                             for (k = 0; k < ci; k++) {
                                 acc += (int32_t)x[at + (uint32_t)k] * tap[k];
@@ -678,7 +680,8 @@ static void run_conv2d(const op_t *op, const op_t *in, const uint8_t *x, uint8_t
                     }
                 }
                 value = n3_mbqm(acc, (int32_t)n3_rd32(multiplier + 4 * c), (int8_t)shift[c]);
-                y[(yy * w + xx) * co + c] = (uint8_t)(value < 0 ? 0 : (value > 255 ? 255 : value));
+                y[((uint32_t)yy * (uint32_t)w + (uint32_t)xx) * (uint32_t)co + (uint32_t)c] =
+                    (uint8_t)(value < 0 ? 0 : (value > 255 ? 255 : value));
             }
         }
     }

@@ -236,7 +236,8 @@ static void test_a_damaged_act_section_is_refused(void)
     memcpy(copy, bundle, bundle_len);
     while (at + 8 <= bundle_len) { /* find the ACT and LEARNING payloads */
         const uint16_t tag = (uint16_t)(copy[at] | copy[at + 1] << 8);
-        const uint32_t len = (uint32_t)(copy[at + 4] | copy[at + 5] << 8 | copy[at + 6] << 16 | (uint32_t)copy[at + 7] << 24);
+        const uint32_t len = (uint32_t)copy[at + 4] | (uint32_t)copy[at + 5] << 8 | (uint32_t)copy[at + 6] << 16 |
+                             (uint32_t)copy[at + 7] << 24;
         if (tag == N3_TAG_ACT) {
             act = copy + at + 8;
         } else if (tag == N3_TAG_LEARNING) {

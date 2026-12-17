@@ -2,6 +2,7 @@
 committed units bit for bit (conv_v1 and leaky_bank_v1 hold graph blobs since decision 51); then what a graph
 derives, and what opening its blob refuses."""
 import json
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -170,6 +171,18 @@ def test_a_conv_whose_accumulator_could_overflow_is_refused():
     ConvGraph(ConvParams((6, 6, 1), (inside,)), (1.0,)).make()
 
 
+def test_the_runtime_refuses_a_conv_whose_weight_count_wraps_32_bits():
+    """20 channels of 61 x 65 x 54,161 weights are 2^32 + 4: a runtime counting them in 32 bits expects four bytes."""
+    kh, kw, co, ci, conv2d = 61, 65, 20, 54161, 7
+    assert co * kh * kw * ci == 2 ** 32 + 4
+    attrs = struct.pack("<4B", kh, kw, co, 0) + bytes(4 * co + 4 * co + co + 4)
+    header = struct.pack("<HHHHHBB", 1, 1, 1, 1, ci, 1, 0)
+    record = struct.pack("<BBBBHHHHIIIii", conv2d, 1, 0, 0, 1, 1, co, 0, len(attrs), 0, 0, 0, 255)
+    inputs, ports = struct.pack("<HH", 0, 0), struct.pack("<HH", 1, 0)
+    with pytest.raises(ValueError):
+        _runtime_front("graph", 2, header + record + inputs + attrs + ports)
+
+
 def test_values_of_another_shape_or_unit_or_graph_do_not_mix():
     x, other = ops.Graph((2, 2, 1)).input, ops.Graph((2, 2, 1)).input
     with pytest.raises(ValueError, match="shape"):
@@ -336,11 +349,10 @@ def test_a_graph_of_OpsV1_names_set_1_and_OpsV2_names_set_2():
     plain = ops.Graph((1, 1, 1))
     plain.ports(a=ops.positive(plain.input))
     assert read_graph(plain.blob()).__class__.__name__ == "Program"
-    import struct as _s
-    assert _s.unpack_from("<H", plain.blob())[0] == 1
+    assert struct.unpack_from("<H", plain.blob())[0] == 1
     mixed = ops.Graph((2, 2, 1))
     mixed.ports(a=ops.delay(mixed.input))
-    assert _s.unpack_from("<H", mixed.blob())[0] == 2
+    assert struct.unpack_from("<H", mixed.blob())[0] == 2
     _runtime_front("graph", 2, mixed.blob())
 
 

@@ -5,7 +5,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const WARNINGS: [&str; 9] = [
+const WARNINGS: [&str; 10] = [
     "-std=c99",
     "-Wall",
     "-Wextra",
@@ -13,6 +13,7 @@ const WARNINGS: [&str; 9] = [
     "-Wshadow",
     "-Wstrict-prototypes",
     "-Wcast-qual",
+    "-Wconversion",
     "-Werror",
     "-fno-strict-aliasing",
 ];

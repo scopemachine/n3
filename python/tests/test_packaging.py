@@ -35,7 +35,7 @@ def test_importing_the_runtime_without_its_library_says_how_to_provide_one(tmp_p
 def test_license_is_spdx_with_its_files_and_scipy_is_the_fit_extra():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert pyproject["project"]["license"] == "Apache-2.0"
-    assert pyproject["project"]["license-files"] == ["LICENSE"]
+    assert pyproject["project"]["license-files"] == ["LICENSE", "NOTICE"]
     requires = pyproject["build-system"]["requires"]
     assert any(re.fullmatch(r"setuptools>=(7[7-9]|[89]\d)", required) for required in requires)
     names = {required.split(";")[0].split(">")[0].split("=")[0].strip()

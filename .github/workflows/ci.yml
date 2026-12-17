@@ -71,6 +71,11 @@ jobs:
           CC: gcc-14
         run: tools/check_installed.sh
 
+      - name: The source tarball, unpacked and tested
+        env:
+          CC: gcc-14
+        run: tools/check_tarball.sh
+
       - name: Upload the check logs
         if: failure()
         uses: actions/upload-artifact@v7

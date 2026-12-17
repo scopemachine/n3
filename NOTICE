@@ -7,4 +7,5 @@ Third-party data, not covered by the Apache License:
 
 - fixtures/ and spec/vectors/ contain data derived from MNIST (Y. LeCun, C. Cortes, C. J. C. Burges;
   CC BY-SA 3.0) and from the Free Spoken Digit Dataset (Z. Jackson and contributors; CC BY-SA 4.0). These files
-  are shared under CC BY-SA as well. Sources and processing: fixtures/README.md.
+  are shared under CC BY-SA as well. Sources and processing: fixtures/README.md. Licence texts:
+  https://creativecommons.org/licenses/by-sa/3.0/ and https://creativecommons.org/licenses/by-sa/4.0/

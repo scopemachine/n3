@@ -22,6 +22,7 @@ TESTS := $(patsubst tests/%.c,%,$(wildcard tests/test_*.c))
 
 .PHONY: test lib lib-sanitised analyze fuzz size clean
 test: $(foreach t,$(TESTS),$(BUILD)/$(t) $(BUILD)/$(t)_san)
+	@test -n "$(TESTS)" || { echo "test: there are no tests/test_*.c to run" >&2; exit 1; }
 	@for t in $(TESTS); do $(BUILD)/$$t $(VECTORS) && $(BUILD)/$${t}_san $(VECTORS) || exit 1; done
 
 $(BUILD)/%: tests/%.c $(SOURCES) $(HEADERS)

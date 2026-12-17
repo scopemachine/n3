@@ -22,6 +22,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The files must already state what the tag names (Cargo's notation); tools/check.sh holds them to each other.
+      - name: Check the tag names the files' version
+        run: |
+          version="$(python3 -c 'import tomllib
+          print(tomllib.load(open("rust/Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          if [[ "${GITHUB_REF_NAME}" != "v${version}" ]]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not name version ${version} of rust/Cargo.toml"
+            exit 1
+          fi
+
       # gcc 14 for the host C checks, clang/libclang for bindgen (rust/n3-sys/build.rs), as in ci.yml. The quick
       # check skips the long fuzz and the micro:bit build, so no ARM toolchain or flip-link here.
       - name: Install the C toolchain
@@ -66,6 +76,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" --draft --title "${GITHUB_REF_NAME}" \
+          pre_release=()
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then pre_release=(--prerelease); fi
+          gh release create "${GITHUB_REF_NAME}" --draft "${pre_release[@]}" --title "${GITHUB_REF_NAME}" \
             --notes "Draft created by .github/workflows/release.yml. Review before publishing." \
             dist/n3_engine-*.tar.gz dist/n3-c-runtime-*.tar.gz dist/SHA256SUMS

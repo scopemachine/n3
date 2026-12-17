@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "n3-engine"
-version = "1.0.0"
+version = "1.0.0b1"
 description = "n3: an engine for local adaptive systems (the builder, the bundle parts and the n3 command)"
 readme = "README.md"
 license = "Apache-2.0"

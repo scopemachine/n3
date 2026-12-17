@@ -83,9 +83,9 @@ No heap. [docs/runtimes.md](docs/runtimes.md) has the measurements and how they 
 
 ## Status
 
-Pre-alpha until 1.0: formats change in place. Health and the calls for outputs that act are experimental, as marked in
-[`n3.h`](runtime/n3/include/n3.h). The strongest results are in simulation and on small boards. Nothing travels over the
-air yet ([SECURITY.md](SECURITY.md)).
+Pre-alpha until 1.0, its betas included: formats change in place. Health and the calls for outputs that act are
+experimental, as marked in [`n3.h`](runtime/n3/include/n3.h). The strongest results are in simulation and on small
+boards. Nothing travels over the air yet ([SECURITY.md](SECURITY.md)).
 
 ## The repository
 

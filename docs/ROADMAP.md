@@ -15,6 +15,8 @@ Pre-alpha (decision 19) ends at 1.0, by decision rather than by drift.
 
 - **Numbers** are iterative, as Linux's are, not semver: 1.0, then 1.1 for the next release whatever it holds. The
   major number changes only for a break of the stable boundary, rarely and announced.
+- **Betas** of a release are tagged `v1.0.0-beta.1`, then `-beta.2`, and drafted on GitHub as pre-releases. They are
+  for trying a release before it is cut and promise nothing: the stable boundary starts at 1.0 itself.
 - **The stable boundary**: the bundle, the protocol, the project file and the snapshot, each versioned by a whole
   number of its own; and the calls a firmware makes (`n3_device_*` and the port it fills), as stable as a kernel's system
   calls. A runtime reads every format version since 1.0, so a new release runs an old bundle without a rebuild and

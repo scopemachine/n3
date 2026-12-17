@@ -12,13 +12,13 @@ from n3._native import _find_lib_dir
 from n3.cli import main
 
 ROOT = Path(__file__).resolve().parents[2]
+_PEP440_STAGES = {"alpha": "a", "beta": "b", "rc": "rc"}
 
 
 def test_the_package_is_n3_engine_with_the_n3_command():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
     project = pyproject["project"]
     assert project["name"] == "n3-engine"
-    assert project["version"] == "1.0.0"
     assert project["scripts"] == {"n3": "n3.cli:main"}
     assert {"numpy", "cffi"} <= {required.split(";")[0].split(">")[0].split("=")[0].strip()
                                  for required in project["dependencies"]}
@@ -44,15 +44,21 @@ def test_license_is_spdx_with_its_files_and_scipy_is_the_fit_extra():
     assert "scipy" in pyproject["project"]["optional-dependencies"]["fit"][0]
 
 
-def test_the_four_places_stating_the_version_agree():
+def test_every_place_stating_the_version_agrees():
+    """One release in each tool's notation: the tag's is Cargo's, Python's is PEP 440's, CMake takes numbers only."""
+    manifests = {path: tomllib.loads(path.read_text()) for path in sorted((ROOT / "rust").glob("**/Cargo.toml"))}
+    released = manifests[ROOT / "rust" / "Cargo.toml"]["workspace"]["package"]["version"]
+    numbers, _, pre_release = released.partition("-")
+    stage, _, count = pre_release.partition(".")
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    workspace = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text())
-    microbit = tomllib.loads((ROOT / "rust" / "apps" / "microbit" / "Cargo.toml").read_text())
     cmake = (ROOT / "runtime" / "n3" / "CMakeLists.txt").read_text()
-    versions = {pyproject["project"]["version"], workspace["workspace"]["package"]["version"],
-                microbit["package"]["version"],
-                re.search(r"project\(n3 VERSION (\S+)", cmake).group(1)}
-    assert versions == {"1.0.0"}
+    required = {dependency["version"] for manifest in manifests.values()
+                for dependency in manifest.get("dependencies", {}).values()
+                if isinstance(dependency, dict) and "path" in dependency}
+    assert pyproject["project"]["version"] == numbers + (_PEP440_STAGES[stage] + count if pre_release else "")
+    assert re.search(r"project\(n3 VERSION (\S+)", cmake).group(1) == numbers
+    assert manifests[ROOT / "rust" / "apps" / "microbit" / "Cargo.toml"]["package"]["version"] == released
+    assert required == {released}
 
 
 def test_the_library_folder_is_named_env_first_then_the_checkout_then_the_package(tmp_path):

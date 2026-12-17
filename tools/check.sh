@@ -54,6 +54,7 @@ in_image c_tests make -C runtime test
 grep -q '^test-limits:' "${ROOT}/runtime/Makefile" && in_image c_limits make -C runtime test-limits
 in_image c_analyze make -C runtime analyze
 in_image python python -m pytest -q -p no:cacheprovider python/tests
+in_image python_san tools/test_sanitised.sh
 in_image vectors python -m n3 check
 on_host rust_test rust cargo test
 on_host rust_clippy rust cargo clippy --all-targets -- -D warnings

@@ -19,7 +19,7 @@ HEADERS := $(wildcard n3/include/*.h n3/src/*.h ports/n3_port/*.h tests/*.h) $(f
 INCLUDES := -In3/include -In3/src -Iports/n3_port $(addprefix -I,$(PLUGINS))
 TESTS := $(patsubst tests/%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: test lib analyze fuzz size clean
+.PHONY: test lib lib-sanitised analyze fuzz size clean
 test: $(foreach t,$(TESTS),$(BUILD)/$(t) $(BUILD)/$(t)_san)
 	@for t in $(TESTS); do $(BUILD)/$$t $(VECTORS) && $(BUILD)/$${t}_san $(VECTORS) || exit 1; done
 
@@ -48,6 +48,10 @@ $(LIB)/n3_api.h: $(HEADERS)
 $(LIB)/n3_defines.h: $(HEADERS)
 	@mkdir -p $(LIB)
 	$(API) | $(CC) -dM -E $(INCLUDES) -x c - | grep '^#define N3_' > $@
+
+# The shared library under the sanitisers, for the Python tests (tools/test_sanitised.sh).
+lib-sanitised:
+	$(MAKE) lib LIB=$(BUILD)/lib-sanitised CFLAGS="$(SANITIZE)"
 
 # GCC's static analyser over the runtime: any finding fails the target.
 analyze:

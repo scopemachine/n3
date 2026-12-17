@@ -158,7 +158,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a plug-in set that differs through the binding |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
-| Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer | Out-of-bounds access, signed integer overflow, misaligned or NULL access |
+| Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
 | Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
 | Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged reader bundles of each kind (an acting one ticked, given targets and sides, taught and refitted), for two devices (`device_v1`'s, and `device_act_v1`'s with an output that acts), each given presses, targets, sides, taught and references between ticks: 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged snapshots of each scope (half resealed, so a good digest hides the damage, a third of the local ones damaged in the days alone) taken back or refused with nothing changed; 300 sets of natural statistics within their bounds but of no rows taken back through a snapshot and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
 | Fuzzing, long | `make -C runtime fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
@@ -177,6 +177,7 @@ builds the shared library it loads (`make -C runtime lib`, into
 podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only step that downloads
 tools/check.sh                                                 # every check below and the Rust ones, a line each
 tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
+tools/run.sh sanitised tools/test_sanitised.sh                 # the same tests, the C library under the sanitisers
 tools/run.sh c_tests make -C runtime test                      # also: make -C runtime analyze, make -C runtime fuzz
 tools/run.sh check python -m n3 check                          # the vectors on the C runtime, through the binding
 tools/run.sh derive python -m n3 derive tools/demo/n3.toml    # what n³ derives from a project's file
@@ -241,7 +242,7 @@ rust/        the Rust binding over the C runtime: n3 (the public face, as n3.run
              bindings generated from n3.h), n3-check (vector cases through n3, no allocation, host and boards),
              apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
-tools/       run.sh (podman, no network), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
+tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/; labels.toml and readers.py, the
              same board taught by labelled presses),
              serial_log.py, soak_report.py, viewer/

@@ -142,8 +142,8 @@ project's sizes is its block and its tick, and else only a format or an arithmet
 formats' (13 parts a device and a heartbeat per 250-byte frame, a node's units within one radio frame, ids to 254,
 names of 31 bytes, 16 inputs, outputs and feedback sources, 255 nights of commissioning, a shape's sides and channels
 to 65,535) and the readers' arithmetic (4,096 features for a reader of corrections, 128 for a natural reader, 256 for
-one that acts). A part beyond them
-is refused when the device opens (`N3_ERR_UNSUPPORTED`).
+one that acts). A device beyond them does not open: `N3_ERR_BUNDLE`, or `N3_ERR_UNSUPPORTED` for a node of more units
+than it takes.
 
 ## Node types
 

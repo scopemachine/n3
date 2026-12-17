@@ -473,8 +473,8 @@ the same step with the reader's confirm step (`bundle.md`, 15) in place of `step
 changes nothing. It moves every logit of the confirmed moment `confirm / 256` of the way to its target, so the
 decision stays and its margin to the other classes grows, up to the target's.
 
-**Bounds.** It reads at most 4,096 features. With |x| ≤ 511 and |W| ≤ W_MAX, and a snapshot's B any int32 (16i),
-every logit and every e then stays below 2^43 in magnitude, S below 2^30, step × x × e below 2^60 and the bias's
+**Bounds.** It reads at most 4,096 features (decision 78). With |x| ≤ 511 and |W| ≤ W_MAX, and a snapshot's B any int32
+(16i), every logit and every e then stays below 2^43 in magnitude, S below 2^30, step × x × e below 2^60 and the bias's
 step × X_BIAS² × e below 2^63, so every sum and product is int64. A bundle with more is refused.
 
 **A reset** (decisions 45 and 52) forgets with a weight, not wholly: with `m`, a whole number of presses per day

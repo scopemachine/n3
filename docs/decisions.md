@@ -832,3 +832,17 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     spread (2.01 a lap against 0.55, 11 rescues), the cost this ridge was expected to bring back; no day of turning in
     circles in any arm. Considered and not taken: keeping the larger ridge and recording the new road's bar as failed;
     a ridge between the two (none tried). Refines 73. `arithmetic.md` 16l; `defaults.md`.
+78. **A reader that learns from corrections reads at most 4,096 features** (17 Dec 2026; the maintainer's decision,
+    from an audit of the limits 71 removed). A bundle that gives such a reader more is refused when it opens
+    (`N3_ERR_BUNDLE`), and so is a device bundle that holds it. 71 took n³'s caps out and left the arithmetic bounds
+    that keep a rule exact; for this reader none was checked: 16e vouched for int64 up to 512 features, while the
+    runtime opened any readout whose int32 logits fit (section 7), up to 32,832 features. A correction's largest
+    product is the bias's, step × X_BIAS² × e, with step at most 2^8, X_BIAS² = 2^12 and, once the weights reach W_MAX
+    = 2^22 and with |x| ≤ 511, |e| below F × 2^31 over F features: int64 holds it up to F = 4,096, the last power of
+    two before it ends, and at 8,192 features with the weights at their bound a correction overflowed under the
+    sanitisers. Why: a signed overflow is undefined behaviour in C, so what a device had learnt would depend on its
+    compiler. Considered and not taken: 512, the figure 16e stated, which refuses readers the arithmetic holds. What it
+    costs: a corrections reader of more than 4,096 features, which ran while its weights stayed small, no longer opens;
+    raising the limit means taking the bias's step another way, when a project needs it. No accepted bundle gives
+    another output, so no vector changes. Rests on no experiment: it is arithmetic. Refines 71. `arithmetic.md` 16e;
+    `bundle.md` 15; `deployment.md`.

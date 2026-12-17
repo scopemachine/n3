@@ -1000,6 +1000,7 @@ class Slice:
         _check(lib.n3_receiver_open(self._receiver, self._receiver_bundle.data, self._receiver_bundle.length),
                "n3_receiver_open")
         _check(lib.n3_calibration_open(self._calibration, self._node.data, self._node.length), "n3_calibration_open")
+        self._round_memory = _words(lib.n3_round_bytes(self._receiver))
         self._codes = ffi.new("uint8_t[]", max(1, self._ports.units))
         self._out = ffi.new("uint8_t[]", C.N3_RADIO_FRAME_BYTES)
 
@@ -1024,7 +1025,7 @@ class Slice:
         r = self._receiver
         round_, features = ffi.new("n3_round_t *"), ffi.new("int32_t[]", r.n_features)
         logits = ffi.new("int32_t[]", r.n_classes)
-        _check(lib.n3_receiver_begin(r, round_, features, *_span(_words(lib.n3_round_bytes(r)))), "n3_receiver_begin")
+        _check(lib.n3_receiver_begin(r, round_, features, *_span(self._round_memory)), "n3_receiver_begin")
         for message in heard:
             _check(lib.n3_receiver_hear(r, round_, features, message, len(message)), "n3_receiver_hear")
         decision = _check(lib.n3_receiver_decide(r, round_, features, logits), "n3_receiver_decide")

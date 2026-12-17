@@ -3,6 +3,7 @@ compiler makes of that header, and n3.runtime is then checked against the golden
 import json
 import shutil
 import subprocess
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -38,6 +39,29 @@ def test_the_constants_are_the_headers():
 def test_every_committed_set_holds_on_the_runtime(name):
     """Every set, n³'s and the plug-ins' own, through the harness the reference goes through."""
     assert check_vectors(COMMITTED / name, runtime=runtime.RUNTIME) == []
+
+
+def test_a_slices_round_memory_lives_while_the_round_hears(monkeypatch):
+    """n3_round_t keeps pointers into the memory n3_receiver_begin is given: freed early, hear writes into free heap."""
+    given = []
+    allocate = runtime._words
+
+    def tracked(n):
+        memory = allocate(n)
+        given.append(weakref.ref(memory))
+        return memory
+
+    monkeypatch.setattr(runtime, "_words", tracked)
+    folder = COMMITTED / "slice_v1"
+    path = runtime.Slice((folder / "node.n3b").read_bytes(), (folder / "receiver.n3b").read_bytes())
+    alive = []
+
+    def heard():
+        alive.append(given[-1]() is not None)
+        yield from ()
+
+    path.decide(heard())
+    assert alive == [True]
 
 
 def test_a_plugin_the_c_runtime_does_not_offer_is_refused_as_unsupported():

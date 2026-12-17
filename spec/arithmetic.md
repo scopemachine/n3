@@ -599,7 +599,8 @@ at night or within the day, and reinstates them when they score again; its reade
 standard deviation; a code beyond it is refused with nothing changed). A node's **mates** are the device's other nodes of the same input (a sensor); its **relations**
 are the two nodes of other inputs with the lowest sender ids on the device (fewer when there are fewer). Its
 **others** are its mates and relations, their codes concatenated in sender-id order: K units, as many as they send
-(the device's block holds their sums, decision 71).
+(the device's block holds their sums, decision 71). A node health scores sends at most 255 units (a node of more is
+refused) and a device hosts at most 13, so K ≤ 12 × 255 = 3060.
 
 **The day and its halves.** The day runs from one night to the next; it is D ticks long, a deployment's day (86,400 s)
 over its tick unless set otherwise. A tick is in the **fit** half while its place in the day (16j) is below D / 2,
@@ -608,7 +609,8 @@ code and are not counted; skipped ticks are not observed, and the day still ends
 
 **Running sums**, per node and half (int64; n at most 2^24 a half): the count n; for its own code y (U units) the sums
 Σ y and Σ ‖y‖²; for the previous tick's own code p: Σ p, Σ p p^T and Σ p y^T; for the others' codes o: Σ o, Σ o o^T
-and Σ o y^T. Every product is below 2^18, every sum below 2^42; a half at 2^24 ticks counts no more.
+and Σ o y^T. Every product is below 2^18, every sum below 2^42 (Σ ‖y‖², over U units, below 2^50); a half at 2^24
+ticks counts no more.
 
 **R² of y from x** (x = p, or x = o) from the two halves' sums, in 2^-8 of z² (means of products) and 2^-8 of z
 (means), each `rdiv(sum × 2^8, n)`; a half with fewer than N_MIN = 250 ticks gives no score that night:
@@ -617,9 +619,10 @@ and Σ o y^T. Every product is below 2^18, every sum below 2^42; a half at 2^24 
 fit:    mx, my        the fit half's means of x and y
         A[k][l] = E_f[x_k x_l] − rdiv(mx_k × mx_l, 2^8) + R × [k = l]          R = 10486 (0.01 × 64^2 × 2^8)
         G[k][u] = E_f[x_k y_u] − rdiv(mx_k × my_u, 2^8)
-        A = L D L^T (16f's factorisation, without a bias: refused at a pivot below R / 2 or at |L| ≥ 2^28: r2 = 0)
+        A = L D L^T (16f's factorisation, without a bias: refused at a pivot below R / 2 or at |L| ≥ 2^28)
         per u: z[i] = G[i][u] × 2^6 − Σ k < i rdiv(L[i][k] × z[k], 2^20);  w[i] = rdiv(z[i] × 2^10, D[i]);
                W[i][u] = w[i] − Σ k > i rdiv(L[k][i] × W[k][u], 2^20)                     (W in Q16)
+        the solve is refused at |z| ≥ 2^34, at |W| ≥ 2^22 or at a u whose Σ i |W[i][u]| ≥ 2^28
 score:  ex, ey        the score half's means of x and y
         H[k][l] = E_s[x_k x_l] − rdiv(mx_k × ex_l, 2^8) − rdiv(mx_l × ex_k, 2^8) + rdiv(mx_k × mx_l, 2^8)
         J[k][u] = E_s[x_k y_u] − rdiv(mx_k × ey_u, 2^8) − rdiv(my_u × ex_k, 2^8) + rdiv(mx_k × my_u, 2^8)
@@ -627,12 +630,19 @@ score:  ex, ey        the score half's means of x and y
         V[k][u] = Σ l rdiv(H[k][l] × W[l][u], 2^16)
         residual = Y − 2 Σ k,u rdiv(W[k][u] × J[k][u], 2^16) + Σ k,u rdiv(W[k][u] × V[k][u], 2^16)
         total = E_s[‖y‖²] − Σ u rdiv(ey_u^2, 2^8)                                              (about its own means)
-r2 = 0 if total ≤ 0 (a node that says nothing is worth nothing), else clamp(2^16 − rdiv(residual × 2^16, total), 0, 2^16)
+r2 = 0 if total ≤ 0 (a node that says nothing is worth nothing), if the fit is refused or if residual ≥ total;
+     2^16 if residual ≤ 0; else 2^16 − rdiv(residual × 2^16, total)
 ```
 
-The forward solve runs at 2^6 and the pivots take the other 2^10, so that |L × z| stays below 2^62; the regression's
-own bound (w^T A w ≤ the variance of y) keeps every W below 2^24 and every term of the residual below 2^62 for up to
-64 units of x.
+**Bounds**, for every U ≤ 255 and K ≤ 3060, in int64. |A| and |G| are below 2^27, |H| and |J| below 2^28 and total
+below 2^34. A pivot is A's diagonal less a sum of squares, so at most that diagonal, and a row whose pivot passed has
+the sum within it; with |L| < 2^28, Cauchy-Schwarz keeps what the factorisation divides by a pivot below 2^41. The
+forward solve runs at 2^6 and the pivots take the other 2^10, so with |z| < 2^34 and |W| < 2^22 every product of the
+solve is below 2^62. With Σ i |W[i][u]| < 2^28, |V| < 2^40, every W × V is below 2^62 and |residual| below 2^61. The
+ratio scales only a residual below total, to less than 2^50. The solve's limits are checked, not assumed: in exact
+arithmetic the ridge keeps |z| ≤ 2^32, |W| ≤ 511 / (2 × √(R / 2^8)) < 40 (the limit, 2^22 in Q16, is 64) and
+Σ i |W[i][u]| ≤ √K × 40 (2213 at K = 3060; the limit is 4096), but the means are rounded. Nothing bounds the
+residual by total: the score half may hold what the fit half never did.
 
 **The worth** (Q16): `worth = rdiv(r2(p → y) × (2^16 − r2(o → y)), 2^16)`; a node with no others has r2(o → y) = 0:
 it follows on from itself (inward), and says what the others cannot (between).

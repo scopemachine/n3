@@ -777,7 +777,9 @@ typedef struct {
 
 typedef struct {
     uint8_t sender, input, units, n_others, others[N3_MAX_HOSTED]; /* others: node indices, in id order */
-    uint8_t others_units, muted, good_nights, has_last, has_baseline, n_commissioned;
+    uint8_t muted;
+    uint16_t others_units;
+    uint8_t good_nights, has_last, has_baseline, n_commissioned;
     int32_t last_worth, baseline;
     int32_t *commissioned; /* one worth a night of commissioning, in the health's memory */
     int16_t *prev;

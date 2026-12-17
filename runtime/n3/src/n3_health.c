@@ -11,6 +11,9 @@
 #define N_LIMIT (1u << 24)
 #define RIDGE 10486 /* R: 0.01 x 64^2 x 2^8 */
 #define L_LIMIT (1LL << 28)
+#define SOLVE_LIMIT (1LL << 34) /* |z| */
+#define W_LIMIT (1LL << 22)     /* |W|, Q16 */
+#define W_SUM_LIMIT (1LL << 28) /* one unit's sum of |W|, which bounds the score's products */
 #define Z_LIMIT 511
 #define RELATIONS 2
 #define WORK_MARK 0x6E33E711u
@@ -446,6 +449,11 @@ int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3
     return N3_OK;
 }
 
+static int reaches(int64_t value, int64_t limit)
+{
+    return value >= limit || value <= -limit;
+}
+
 /* A = L D L^T over d unknowns; 0 when a pivot falls below R / 2 or a factor reaches its limit. */
 static int factor(uint16_t d, n3_health_work_t *work)
 {
@@ -466,7 +474,7 @@ static int factor(uint16_t d, n3_health_work_t *work)
                 e -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->v[k], ONE_Q);
             }
             e = n3_rdiv(e * ONE_Q, work->pivot[j]);
-            if (e >= L_LIMIT || e <= -L_LIMIT) {
+            if (reaches(e, L_LIMIT)) {
                 return 0;
             }
             work->l[n3_pair(j, i, d)] = (int32_t)e;
@@ -475,7 +483,7 @@ static int factor(uint16_t d, n3_health_work_t *work)
     return 1;
 }
 
-/* The fit half's ridge: W (Q16, d x units) into work->w; 0 when the factorisation is refused. */
+/* The fit half's ridge: W (Q16, d x units) into work->w; 0 when the factorisation or the solve is refused. */
 static int fit(const sums_t *f, uint16_t d, uint16_t units, n3_health_work_t *work)
 {
     uint16_t i, k, l, u;
@@ -492,10 +500,14 @@ static int fit(const sums_t *f, uint16_t d, uint16_t units, n3_health_work_t *wo
         return 0;
     }
     for (u = 0; u < units; u++) {
+        int64_t w_sum = 0;
         for (i = 0; i < d; i++) {
             int64_t z = (mean(f->sxy[(size_t)i * units + u], f->n) - product(work->mx[i], work->my[u])) * 64;
             for (k = 0; k < i; k++) {
                 z -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->w[(size_t)k * units + u], ONE_Q);
+            }
+            if (reaches(z, SOLVE_LIMIT)) {
+                return 0;
             }
             work->w[(size_t)i * units + u] = z;
         }
@@ -507,6 +519,16 @@ static int fit(const sums_t *f, uint16_t d, uint16_t units, n3_health_work_t *wo
                 work->w[(size_t)i * units + u] -=
                     n3_rdiv((int64_t)work->l[n3_pair(i, k, d)] * work->w[(size_t)k * units + u], ONE_Q);
             }
+            {
+                const int64_t w = work->w[(size_t)i * units + u];
+                if (reaches(w, W_LIMIT)) {
+                    return 0;
+                }
+                w_sum += w < 0 ? -w : w;
+            }
+        }
+        if (w_sum >= W_SUM_LIMIT) {
+            return 0;
         }
     }
     return 1;
@@ -516,7 +538,7 @@ static int fit(const sums_t *f, uint16_t d, uint16_t units, n3_health_work_t *wo
 static int32_t r2(const sums_t *f, const sums_t *s, uint16_t d, uint16_t units, n3_health_work_t *work)
 {
     const int64_t eyy = mean(s->syy, s->n);
-    int64_t total = eyy, y_about_fit = eyy, residual, ratio;
+    int64_t total = eyy, y_about_fit = eyy, residual;
     uint16_t k, l, u;
     for (u = 0; u < units; u++) {
         work->ey[u] = mean(s->sy[u], s->n);
@@ -550,8 +572,11 @@ static int32_t r2(const sums_t *f, const sums_t *s, uint16_t d, uint16_t units, 
             residual += -2 * n3_rdiv(w * j, ONE) + n3_rdiv(w * v[u], ONE);
         }
     }
-    ratio = ONE - n3_rdiv(residual * ONE, total);
-    return (int32_t)(ratio < 0 ? 0 : ratio > ONE ? ONE : ratio);
+    /* 2^16 - rdiv(residual x 2^16, total), clamped: only a residual between 0 and total is scaled */
+    if (residual >= total) {
+        return 0;
+    }
+    return (int32_t)(residual <= 0 ? ONE : ONE - n3_rdiv(residual * ONE, total));
 }
 
 static void score_halves(const n3_health_node_t *node, const n3_health_half_t *f, const n3_health_half_t *s,

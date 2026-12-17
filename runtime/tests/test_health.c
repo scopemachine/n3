@@ -272,6 +272,173 @@ static void test_health_sums_stay_exact_and_stop_at_their_limit(void)
     CHECK(health.nodes[0].prev[0] == 1); /* the code is still remembered for the next tick */
 }
 
+/* Health on the heap, for more units than the buffers above hold; aligned by hand, since not every malloc does. */
+typedef struct {
+    n3_health_t health;
+    n3_health_work_t work;
+    void *memory, *work_memory;
+} large_health_t;
+
+static void *aligned8(void *at)
+{
+    return (void *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
+}
+
+static int start_large_health(large_health_t *h, uint8_t n_nodes, const uint8_t *inputs, const uint8_t *units)
+{
+    static const uint8_t senders[] = {1, 2, 3};
+    const size_t bytes = n3_health_bytes(n_nodes, inputs, units, 1, N3_HEALTH_MUTE_NIGHT);
+    size_t work_bytes;
+    memset(&day_at, 0, sizeof day_at);
+    h->work_memory = NULL;
+    h->memory = malloc(bytes + 7u);
+    if (h->memory == NULL || n3_health_start(&h->health, aligned8(h->memory), bytes, n_nodes, senders, inputs, units,
+                                             600, 1, N3_HEALTH_MUTE_NIGHT) != N3_OK) {
+        return 0;
+    }
+    work_bytes = n3_health_work_bytes(&h->health);
+    h->work_memory = malloc(work_bytes + 7u);
+    return h->work_memory != NULL &&
+           n3_health_work_start(&h->work, &h->health, aligned8(h->work_memory), work_bytes) == N3_OK;
+}
+
+static void free_large_health(large_health_t *h)
+{
+    free(h->memory);
+    free(h->work_memory);
+}
+
+/* Its others are as many units as they send (16g): nodes 2 and 3, of other inputs, copy node 1 over 256 units. */
+static void test_health_counts_every_unit_of_its_others(void)
+{
+    const uint8_t inputs[] = {0, 1, 2}, units[] = {8, 128, 128};
+    static int16_t own[8], copies[128];
+    const int16_t *row[] = {own, copies, copies};
+    large_health_t h;
+    n3_health_report_t report;
+    const int started = start_large_health(&h, 3, inputs, units);
+    uint32_t seed = 1u, t;
+    int u;
+    CHECK(started);
+    for (t = 0; started && t < 600; t++) {
+        for (u = 0; u < 8; u++) {
+            seed = seed * 1103515245u + 12345u;
+            own[u] = (seed >> 16) & 1 ? 511 : -511;
+        }
+        for (u = 0; u < 128; u++) {
+            copies[u] = own[u % 8];
+        }
+        CHECK(observe_tick(&h.health, row) == N3_OK);
+    }
+    if (started) {
+        CHECK(h.health.nodes[0].others_units == 256);
+        CHECK(run_night(&h.health, &h.work, &report) == N3_OK);
+        CHECK(report.nodes[0].between > 60000);
+    }
+    free_large_health(&h);
+}
+
+/* The fit half holds x one step either side of 0 and the score half holds it at the clamp: the prediction misses by
+ * hundreds of full scales, so between is 0, with nothing leaving int64 (the sanitised build catches it). */
+static void test_health_scores_zero_when_the_score_half_leaves_its_fit(void)
+{
+    const uint8_t inputs[] = {0, 1}, units[] = {64, 64};
+    static int16_t y[64], x[64];
+    const int16_t *row[] = {y, x};
+    large_health_t h;
+    n3_health_report_t report;
+    const int started = start_large_health(&h, 2, inputs, units);
+    int t, u;
+    CHECK(started);
+    for (t = 0; started && t < 600; t++) {
+        const int side = (t / 2) % 2 ? 1 : -1;
+        for (u = 0; u < 64; u++) {
+            x[u] = (int16_t)(t < 300 ? side : 511);
+            y[u] = (int16_t)(t < 300 ? side * 511 : t % 2);
+        }
+        CHECK(observe_tick(&h.health, row) == N3_OK);
+    }
+    if (started) {
+        CHECK(run_night(&h.health, &h.work, &report) == N3_OK);
+        CHECK(report.nodes[0].between == 0);
+    }
+    free_large_health(&h);
+}
+
+/* Planted sums, of no rows: node 1 (one unit) is scored from node 2's units, and over 256 rows a sum is its own mean
+ * in 2^-8. */
+#define PLANTED_ROWS 256
+#define PLANTED_R 10486 /* 16g's R: with a still x, W = cross / R */
+
+static int start_planted(large_health_t *h, uint8_t units)
+{
+    const uint8_t inputs[] = {0, 1}, sizes[] = {1, units};
+    if (!start_large_health(h, 2, inputs, sizes)) {
+        return 0;
+    }
+    h->health.nodes[0].half[0].n = h->health.nodes[0].half[1].n = PLANTED_ROWS;
+    h->health.nodes[0].half[1].syy = PLANTED_ROWS * (int64_t)(511 * 511);
+    return 1;
+}
+
+static int32_t night_between(large_health_t *h)
+{
+    n3_health_report_t report;
+    CHECK(run_night(&h->health, &h->work, &report) == N3_OK);
+    return report.nodes[0].between;
+}
+
+/* x still, and every unit of it meeting y by `fit` in the fit half and by `scored` in the score half. */
+static int32_t still_between(uint8_t units, int64_t fit, int64_t scored)
+{
+    large_health_t h;
+    int32_t between = N3_HEALTH_NONE;
+    uint16_t k;
+    if (start_planted(&h, units)) {
+        for (k = 0; k < units; k++) {
+            h.health.nodes[0].half[0].soy[k] = fit;
+            h.health.nodes[0].half[1].soy[k] = scored;
+        }
+        between = night_between(&h);
+    }
+    free_large_health(&h);
+    return between;
+}
+
+/* A fit half whose factor has L = -50 under the diagonal, so the forward solve grows 50-fold a step. */
+static int32_t chained_between(void)
+{
+    const int64_t pivot = 1 << 14, l = 50;
+    const uint16_t units = 8;
+    large_health_t h;
+    int32_t between = N3_HEALTH_NONE;
+    uint16_t k, at = 0;
+    if (start_planted(&h, (uint8_t)units)) {
+        n3_health_half_t *fit = &h.health.nodes[0].half[0];
+        for (k = 0; k < units; k++) {
+            fit->soo[at] = pivot * (k ? 1 + l * l : 1) - PLANTED_R;
+            if (k + 1u < units) {
+                fit->soo[at + 1u] = -l * pivot;
+            }
+            at = (uint16_t)(at + units - k);
+        }
+        fit->soy[0] = PLANTED_ROWS * (int64_t)(511 * 511);
+        between = night_between(&h);
+    }
+    free_large_health(&h);
+    return between;
+}
+
+/* Sums no rows give are refused the solve, not followed out of int64 (16g's limits on z, W and a unit's |W|). */
+static void test_health_refuses_a_solve_beyond_its_limits(void)
+{
+    CHECK(still_between(8, 25 * PLANTED_R, 25000) > 0);
+    CHECK(still_between(8, 100 * PLANTED_R, 25000) == 0); /* |W| of 100, beyond 64 */
+    CHECK(still_between(128, 25 * PLANTED_R, 2600) > 0);
+    CHECK(still_between(128, 40 * PLANTED_R, 2600) == 0); /* a unit's |W| summing to 5120, beyond 4096 */
+    CHECK(chained_between() == 0);                        /* |z| beyond 2^34 */
+}
+
 /* A mute of none still names an input with two damaged nodes, and mutes none of them (arithmetic.md, 16g). */
 static void test_a_mute_of_none_names_a_dead_sensor_and_mutes_nothing(void)
 {
@@ -390,6 +557,9 @@ int main(int argc, char **argv)
     test_health_reads_the_place_in_the_day_and_skips_the_gap();
     test_health_holds_its_bounds_on_extreme_codes();
     test_health_sums_stay_exact_and_stop_at_their_limit();
+    test_health_counts_every_unit_of_its_others();
+    test_health_scores_zero_when_the_score_half_leaves_its_fit();
+    test_health_refuses_a_solve_beyond_its_limits();
     test_a_mute_of_none_names_a_dead_sensor_and_mutes_nothing();
     return report("test_health");
 }

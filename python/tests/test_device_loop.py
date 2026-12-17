@@ -7,10 +7,12 @@ import numpy as np
 import pytest
 
 from n3.bundle import DeviceBundle, DevicePart, Sampler, read_bundle, read_device_bundle, write_bundle, write_device_bundle
+from n3.node import assemble_node, build_node
+from n3.plugins.leaky_bank import LeakyBank, LeakyBankParams
 from n3.runtime import Device, DeviceLoop
 from n3.project import build_project
 from n3.runtime import NO_DECISION
-from tests.helpers import on_runtime
+from tests.helpers import light, on_runtime
 from tests.test_project import RECORDINGS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -96,6 +98,19 @@ def test_a_node_without_its_sampler_cannot_be_part_of_a_device():
     bare = replace(bundle.parts[0], bundle=write_bundle(**{**node.__dict__, "sampler": None}))
     with pytest.raises(ValueError, match="SAMPLER"):
         read_device_bundle(write_device_bundle(replace(bundle, parts=(bare, *bundle.parts[1:]))))
+
+
+def test_health_is_refused_a_node_of_more_than_255_units():
+    """arithmetic.md 16g: its bounds rest on 255 units a node, one below what a node's message holds."""
+    bundle = read_device_bundle(demo().device_bundle())
+    front, segments = LeakyBank.of(LeakyBankParams((1,) * 128, (1,))).make()
+    experience = light(800)
+    wide = assemble_node(build_node(front, segments, experience), experience, bundle.parts[0].sender_id, 1)
+    sampler = read_bundle(bundle.parts[0].bundle).sampler
+    part = replace(bundle.parts[0], bundle=write_bundle(**{**wide.__dict__, "sampler": sampler}))
+    assert sum(p.count for p in wide.ports) == 256
+    with pytest.raises(ValueError, match="UNSUPPORTED"):
+        DeviceLoop(write_device_bundle(replace(bundle, parts=(part, *bundle.parts[1:]))))
 
 
 def test_a_device_bundles_input_table_reads_back_readings_and_frames():

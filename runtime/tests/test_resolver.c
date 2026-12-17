@@ -84,6 +84,7 @@ static void test_the_reader_reproduces_a_golden_stream(const char *root, const c
     long muted, device;
     n3_reader_report_t report;
     n3_rhythm_t rhythm;
+    uint8_t rhythm_memory[N3_RHYTHM_BYTES(1)];
 
     load_manifest(root, set, manifest, sizeof manifest);
     muted = manifest_number(manifest, "mute");
@@ -105,7 +106,8 @@ static void test_the_reader_reproduces_a_golden_stream(const char *root, const c
         start_natural(&reader);
     }
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, reader.heartbeat_ticks, reader.period_tenths,
-                          &reader.sender_id, &sender_type, 1, 0) == N3_OK);
+                          &reader.sender_id, &sender_type, 1, 0, rhythm_memory,
+                          sizeof rhythm_memory) == N3_OK);
     CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, 0, out, 20, &written, &report) == N3_ERR_BUFFER);
     CHECK(state.counters.ticks == 0); /* a refused tick leaves the reader as it was */
     for (t = 0; t < ticks; t++) {
@@ -124,7 +126,7 @@ static void test_the_reader_reproduces_a_golden_stream(const char *root, const c
         }
         if (n3_rhythm_end_tick(&rhythm) == 1) {
             CHECK(written == 0);
-            CHECK(n3_rhythm_heartbeat(&rhythm, report.card, out, sizeof out, &written) == N3_OK);
+            CHECK(n3_rhythm_heartbeat(&rhythm, report.card, 0, out, sizeof out, &written) == N3_OK);
         }
         pack_report(&report, packed);
         CHECK(memcmp(packed, expected_report + t * REPORT, REPORT) == 0);

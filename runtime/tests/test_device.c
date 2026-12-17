@@ -317,10 +317,38 @@ static void give_feedback(const set_t *s, size_t t)
     }
 }
 
+/* The report's bytes per source and per output as the vectors keep them: a bit per source or output. */
+static uint16_t sources(const uint8_t *taken, uint8_t bit)
+{
+    uint16_t bits = 0;
+    uint8_t f;
+    for (f = 0; f < tick.n_feedback; f++) {
+        bits = (uint16_t)(bits | ((taken[f] & bit) != 0 ? 1u << f : 0u));
+    }
+    return bits;
+}
+
+static uint16_t outputs(uint8_t bit)
+{
+    uint16_t bits = 0;
+    uint8_t o;
+    for (o = 0; o < tick.n_outputs; o++) {
+        bits = (uint16_t)(bits | ((tick_acting.outputs[o] & bit) != 0 ? 1u << o : 0u));
+    }
+    return bits;
+}
+
+#define PRESSES sources(tick.feedback, N3_TOOK_PRESS)
+#define LEARNT sources(tick.feedback, N3_TOOK_LEARNT)
+#define RESETS sources(tick.feedback, N3_TOOK_RESET)
+#define FORGETS sources(tick.feedback, N3_TOOK_FORGET)
+
 static void check_tick(const set_t *s, size_t t)
 {
-    const uint16_t taken[TAKEN] = {tick.presses, tick.learnt, tick.resets, tick.forgets,
-                                   tick_acting.targets, tick_acting.sides,  tick_acting.taught, tick_acting.referenced};
+    const uint16_t taken[TAKEN] = {PRESSES, LEARNT, RESETS, FORGETS,
+                                   sources(tick_acting.feedback, N3_TOOK_TARGET),
+                                   sources(tick_acting.feedback, N3_TOOK_SIDE),
+                                   outputs(N3_OUTPUT_TAUGHT), outputs(N3_OUTPUT_REFERENCED)};
     uint8_t packed[NODE_REPORT];
     size_t k;
     CHECK(memcmp(tick.decisions, want_decisions + t * s->n_outputs, s->n_outputs) == 0);
@@ -340,8 +368,9 @@ static void check_tick(const set_t *s, size_t t)
     }
     if (s->nodes) {
         const uint8_t *beat = want_heartbeat + t * SLOT;
-        CHECK(tick.heartbeat_len == beat[0]);
-        CHECK(tick.heartbeat_len == 0 || memcmp(tick.heartbeat, beat + 1, tick.heartbeat_len) == 0);
+        const size_t beat_len = tick.n_beats != 0 ? tick.frame_len[tick.n_frames - 1] : 0;
+        CHECK(tick.n_beats <= 1 && beat_len == beat[0]);
+        CHECK(beat_len == 0 || memcmp(tick.frames[tick.n_frames - 1], beat + 1, beat_len) == 0);
     }
 }
 
@@ -481,7 +510,7 @@ static void test_a_device_answers_what_a_binding_asks(void)
     CHECK(n3_device_tick_us(device) == device->tick_us && device->tick_us > 0 && n3_device_tick_us(NULL) == 0);
     wire();
     CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
-    CHECK(n3_device_acting(device, &tick_acting) == N3_OK && tick_acting.acts == 0);
+    CHECK(n3_device_acting(device, &tick_acting) == N3_OK && tick_acting.outputs[0] == 0);
 }
 
 /* arithmetic.md, 16h (decisions 45 and 52): a reset pends with its day weight and is taken at the next tick, before
@@ -501,13 +530,13 @@ static void test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed(
     CHECK(handle == 0);
     CHECK(n3_device_reset(device, handle, 3) == N3_OK);
     now_tick = 0;
-    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.resets == 1 && tick.presses == 0 && tick.learnt == 0);
-    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.resets == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && RESETS == 1 && PRESSES == 0 && LEARNT == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && RESETS == 0);
     CHECK(n3_device_press(device, handle) == N3_OK);
-    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.presses == 1 && tick.learnt == 1); /* it folded a mistake */
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && PRESSES == 1 && LEARNT == 1); /* it folded a mistake */
     CHECK(n3_device_press(device, handle) == N3_OK);
     CHECK(n3_device_reset(device, handle, 3) == N3_OK);
-    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.resets == 1 && tick.presses == 1);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && RESETS == 1 && PRESSES == 1);
 }
 
 static int same_muted(const n3_device_t *a, const n3_device_t *b, uint8_t k)
@@ -547,7 +576,7 @@ static int same_statistics(const n3_device_t *a, const n3_device_t *b, uint8_t n
 {
     const n3_natural_t *x = &a->natural[natural], *y = &b->natural[natural];
     uint8_t k;
-    for (k = 0; k < a->n_readers && a->reader_kept[k] != natural; k++) {
+    for (k = 0; k < a->n_readers && a->reader_hosts[k].kept != natural; k++) {
     }
     return k < a->n_readers && x->counted == y->counted && x->d == y->d &&
            memcmp(x->sum, y->sum, n3_natural_bytes(&a->readers[k])) == 0;
@@ -577,11 +606,11 @@ static void test_a_device_opens_empty_and_a_forget_goes_back_to_the_bundles_read
     CHECK(open_fresh() == N3_OK && open_on(other, bundle) == N3_OK);
     fresh = other->device;
     for (k = 0; k < READERS; k++) {
-        CHECK(device->reader_kept[k] == 255 ||
-              (device->natural[device->reader_kept[k]].count[0] == 0 &&
-               device->natural[device->reader_kept[k]].count[1] == 0 && device->natural[device->reader_kept[k]].mark != 0));
+        CHECK(device->reader_hosts[k].kept == 255 ||
+              (device->natural[device->reader_hosts[k].kept].count[0] == 0 &&
+               device->natural[device->reader_hosts[k].kept].count[1] == 0 && device->natural[device->reader_hosts[k].kept].mark != 0));
     }
-    k = device->output_reader[device->feedback_output[0]];
+    k = device->outputs[device->feedback[0].output].reader;
     CHECK(n3_device_forget(&blank, 0) == N3_ERR_STATE);
     CHECK(n3_device_forget(device, -1) == N3_ERR_ARGUMENT);
     CHECK(n3_device_forget(device, FEEDBACK) == N3_ERR_ARGUMENT);
@@ -591,13 +620,13 @@ static void test_a_device_opens_empty_and_a_forget_goes_back_to_the_bundles_read
     CHECK(!same_readout(device, fresh, k)); /* the presses taught it something */
     CHECK(n3_device_forget(device, handle) == N3_OK);
     CHECK(n3_device_reset(device, handle, 3) == N3_OK);
-    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.forgets == 1 && tick.resets == 1 && tick.presses == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && FORGETS == 1 && RESETS == 1 && PRESSES == 0);
     CHECK(same_readout(device, fresh, k));
-    if (device->reader_kept[k] != 255) {
-        CHECK(device->natural[device->reader_kept[k]].count[0] == 0 &&
-              device->natural[device->reader_kept[k]].count[1] == 0);
+    if (device->reader_hosts[k].kept != 255) {
+        CHECK(device->natural[device->reader_hosts[k].kept].count[0] == 0 &&
+              device->natural[device->reader_hosts[k].kept].count[1] == 0);
     }
-    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.forgets == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && FORGETS == 0);
 }
 
 /* --- a snapshot (arithmetic.md, 16i and 16k; decisions 67 and 69) ------------------------------------------------- */
@@ -1252,15 +1281,15 @@ static void test_a_short_report_is_refused_and_the_experimental_parts_are_read_a
     CHECK(device->rhythm.ticks == 0); /* no tick was taken, and the press still pends */
     memset(wide, 0xFF, sizeof wide);
     CHECK(n3_device_tick(device, (n3_device_report_t *)wide, sizeof wide) == N3_OK);
-    CHECK(((n3_device_report_t *)wide)->presses == 1 && device->rhythm.ticks == 1);
+    CHECK(((n3_device_report_t *)wide)->feedback[0] == N3_TOOK_PRESS && device->rhythm.ticks == 1);
     CHECK(wide[sizeof tick] == 0 && wide[sizeof wide - 1] == 0); /* zeros beyond the known fields */
-    CHECK(n3_device_acting(device, &acting) == N3_OK && acting.acts == 0 && acting.targets == 0);
+    CHECK(n3_device_acting(device, &acting) == N3_OK && acting.outputs[0] == 0 && acting.feedback[0] == 0);
     CHECK(n3_device_health(device, &health) == N3_OK && health.n_nodes == 0);
     CHECK(n3_device_window(device, &window) == 0 && window.n_inputs == 0);
     CHECK(n3_device_acting(device, NULL) == N3_ERR_ARGUMENT);
     CHECK(n3_device_health(NULL, &health) == N3_ERR_ARGUMENT);
     CHECK(n3_device_window(device, NULL) == N3_ERR_ARGUMENT);
-    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.presses == 0);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && PRESSES == 0);
 }
 
 int main(int argc, char **argv)

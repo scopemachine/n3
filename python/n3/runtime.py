@@ -404,9 +404,10 @@ class Rhythm:
             raise ValueError(f"a device hosts 1 to {C.N3_MAX_HOSTED} senders and beats every 1 to 255 ticks")
         self.hosted = sorted(hosted)
         self._rhythm = ffi.new("n3_rhythm_t *")
+        self._memory = ffi.new("uint8_t[]", 4 * len(self.hosted))   # N3_RHYTHM_BYTES: the rhythm's while it lives
         _check(lib.n3_rhythm_start(self._rhythm, device_id, heartbeat_ticks, period_tenths,
                                    ffi.new("uint8_t[]", self.hosted), ffi.new("uint8_t[]", [hosted[s] for s in self.hosted]),
-                                   len(self.hosted), day_ticks), "n3_rhythm_start")
+                                   len(self.hosted), day_ticks, self._memory, len(self._memory)), "n3_rhythm_start")
         self._out = ffi.new("uint8_t[]", C.N3_RADIO_FRAME_BYTES)
 
     device_id = property(lambda self: self._rhythm.device_id)
@@ -431,13 +432,16 @@ class Rhythm:
         return _check(lib.n3_rhythm_missed(self._rhythm, n), "n3_rhythm_missed") == 1
 
     def heartbeat(self, cards):
-        """cards: sender id -> its card (N3_CARD_BYTES), one for every hosted sender."""
+        """The heartbeat's frames, of N3_HEARTBEAT_ENTRIES senders each, from cards: sender id -> its card
+        (N3_CARD_BYTES), one for every hosted sender."""
         if set(cards) != set(self.hosted) or any(len(cards[s]) != C.N3_CARD_BYTES for s in self.hosted):
             raise ValueError(f"a heartbeat takes a card of {C.N3_CARD_BYTES} bytes for each of {self.hosted}")
-        written = ffi.new("size_t *")
-        _check(lib.n3_rhythm_heartbeat(self._rhythm, b"".join(cards[s] for s in self.hosted), self._out,
-                                       len(self._out), written), "n3_rhythm_heartbeat")
-        return _bytes(self._out, written[0])
+        packed, written, frames = b"".join(cards[s] for s in self.hosted), ffi.new("size_t *"), []
+        for frame in range(lib.n3_rhythm_frames(self._rhythm)):
+            _check(lib.n3_rhythm_heartbeat(self._rhythm, packed, frame, self._out, len(self._out), written),
+                   "n3_rhythm_heartbeat")
+            frames.append(_bytes(self._out, written[0]))
+        return tuple(frames)
 
 
 @dataclass(frozen=True)
@@ -446,7 +450,7 @@ class DeviceTick:
     frames: tuple           # the transmissions, in order: nodes' messages, decisions, the heartbeat
     nodes: dict             # sender id -> the node's report
     readers: dict           # sender id -> the reader's report
-    heartbeat: bytes        # b"" when none was due
+    heartbeats: tuple       # the heartbeat's frames; () when none was due
     night: object = None    # a Night when one ran before the tick's parts
 
 
@@ -467,7 +471,7 @@ class LoopTick:
     frames: tuple
     nodes: dict
     readers: dict
-    heartbeat: bytes
+    heartbeats: tuple
     window: object = None   # @experimental: the window that closed on this tick's observe, or None (arithmetic.md, 16g)
     targets: tuple = ()     # the target sources whose target was kept as a row (arithmetic.md, 16l)
     sides: tuple = ()       # the side sources whose side moved the readout
@@ -533,13 +537,12 @@ class Device:
         sent_now += [(s, r.out) for s, r in readers.items() if r.out]
         for s, _ in sent_now:
             self.rhythm.transmitted(s)
-        heartbeat = b""
+        heartbeats = ()
         if self.rhythm.end_tick():
-            heartbeat = self.rhythm.heartbeat({**{s: r.card for s, r in nodes.items()},
-                                               **{s: r.card for s, r in readers.items()}})
-        self._local, self._ports = sent_now + ([(self.device_id, heartbeat)] if heartbeat else []), None
-        return DeviceTick(tuple(d for _, d in sent_now) + ((heartbeat,) if heartbeat else ()), nodes, readers,
-                          heartbeat, self._night)
+            heartbeats = self.rhythm.heartbeat({**{s: r.card for s, r in nodes.items()},
+                                                **{s: r.card for s, r in readers.items()}})
+        self._local, self._ports = sent_now + [(self.device_id, frame) for frame in heartbeats], None
+        return DeviceTick(tuple(d for _, d in sent_now) + heartbeats, nodes, readers, heartbeats, self._night)
 
     def step(self, inputs, heard=()):
         self.sense(inputs)
@@ -902,19 +905,21 @@ class DeviceLoop:
         acting = {name: ActingReport(acting_c.acting[k].value, acting_c.acting[k].phase, bool(acting_c.acting[k].gate_open),
                                      bool(acting_c.acting[k].usable))
                   for k, name in enumerate(outputs) if name in acts}
-        return LoopTick(presses=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.presses >> k & 1),
-                        learnt=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.learnt >> k & 1),
-                        resets=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.resets >> k & 1),
-                        forgets=tuple(name for k, (name, *_) in enumerate(self.bundle.feedback) if r.forgets >> k & 1),
-                        night=night, decisions=tuple(r.decisions[k] for k in range(len(self.bundle.outputs))),
-                        frames=tuple(_bytes(r.frames[k], r.frame_len[k]) for k in range(r.n_frames)),
-                        nodes=nodes, readers=readers,
-                        heartbeat=_bytes(r.heartbeat, r.heartbeat_len) if r.heartbeat_len else b"",
+        def marked(names, taken, bit):
+            return tuple(name for k, name in enumerate(names) if taken[k] & bit)
+
+        frames = tuple(_bytes(r.frames[k], r.frame_len[k]) for k in range(r.n_frames))
+        return LoopTick(presses=marked(feedback, r.feedback, C.N3_TOOK_PRESS),
+                        learnt=marked(feedback, r.feedback, C.N3_TOOK_LEARNT),
+                        resets=marked(feedback, r.feedback, C.N3_TOOK_RESET),
+                        forgets=marked(feedback, r.feedback, C.N3_TOOK_FORGET),
+                        night=night, decisions=tuple(r.decisions[k] for k in range(len(outputs))),
+                        frames=frames, nodes=nodes, readers=readers, heartbeats=frames[len(frames) - r.n_beats:],
                         window=window,
-                        targets=tuple(n for k, n in enumerate(feedback) if acting_c.targets >> k & 1),
-                        sides=tuple(n for k, n in enumerate(feedback) if acting_c.sides >> k & 1),
-                        taught=tuple(n for k, n in enumerate(outputs) if acting_c.taught >> k & 1),
-                        referenced=tuple(n for k, n in enumerate(outputs) if acting_c.referenced >> k & 1),
+                        targets=marked(feedback, acting_c.feedback, C.N3_TOOK_TARGET),
+                        sides=marked(feedback, acting_c.feedback, C.N3_TOOK_SIDE),
+                        taught=marked(outputs, acting_c.outputs, C.N3_OUTPUT_TAUGHT),
+                        referenced=marked(outputs, acting_c.outputs, C.N3_OUTPUT_REFERENCED),
                         acting=acting)
 
 

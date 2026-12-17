@@ -132,7 +132,7 @@ static void test_health_refuses_misuse(void)
     CHECK(start_health(&health, 3, senders, inputs, empty, 600, 1) == N3_ERR_ARGUMENT);
     CHECK(start_health(&health, 3, senders, inputs, units, 1, 1) == N3_ERR_ARGUMENT);
     CHECK(start_health(&health, 3, senders, inputs, many, 600, 1) == N3_OK); /* units beyond the old cap fit */
-    CHECK(start_health(&health, N3_MAX_HOSTED + 1, senders, inputs, units, 600, 1) == N3_ERR_UNSUPPORTED);
+    CHECK(start_health(&health, N3_HEALTH_MAX_NODES + 1, senders, inputs, units, 600, 1) == N3_ERR_UNSUPPORTED);
     CHECK(start_health(&health, 3, senders, inputs, units, 600, N3_MAX_NIGHTS + 1) == N3_ERR_UNSUPPORTED);
 
     memset(&blank, 0, sizeof blank);
@@ -167,7 +167,7 @@ static void test_health_lives_in_the_memory_it_is_given(void)
 
     CHECK(bytes > 3 * sizeof(n3_health_node_t) && bytes % 8 == 0);
     CHECK(day_bytes > bytes);
-    CHECK(n3_health_bytes(0, inputs, units, 2, 0) == 0 && n3_health_bytes(N3_MAX_HOSTED + 1, inputs, units, 2, 0) == 0 &&
+    CHECK(n3_health_bytes(0, inputs, units, 2, 0) == 0 && n3_health_bytes(N3_HEALTH_MAX_NODES + 1, inputs, units, 2, 0) == 0 &&
           n3_health_bytes(3, inputs, units, 256, 0) == 0);
     CHECK(n3_health_bytes(3, inputs, units, 255, N3_HEALTH_MUTE_NIGHT) > bytes);
     CHECK(n3_health_bytes(3, inputs, units, 2, N3_HEALTH_MUTE_DAY + 1) == 0);

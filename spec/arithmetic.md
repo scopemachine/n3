@@ -367,8 +367,8 @@ are not applied by readers yet (section 17).
 
 ## 16c. The device and its Rhythm Machine
 
-A **device** is the hardware that runs n³: one radio, one clock, its actuators. It hosts nodes and readers (0 to
-13 together, each with its own sender id) and has a sender id of its own. Its **Rhythm Machine** is its sense of
+A **device** is the hardware that runs n³: one radio, one clock, its actuators. It hosts nodes and readers (as many
+as its memory and its tick hold, each with its own sender id from 1 to 254) and has a sender id of its own. Its **Rhythm Machine** is its sense of
 time, with three sides:
 
 - **the pacemaker**, its own rhythm: one tick for everything the device hosts, and the heartbeat;
@@ -388,8 +388,9 @@ messages, the readers' decision messages, then the heartbeat if one is due.
 transmitted (a ports message, a calibration fragment or a decision), +1 after any other tick. A heartbeat is due when
 any count reaches the device's `heartbeat ticks`, the smallest over its nodes' POLICY and its readers' RESOLVER
 sections. It carries a card for every hosted sender in ascending sender id, each with the device's heartbeat period
-(the one that goes with the smallest `heartbeat ticks`) in byte 12, and sets every silent count to 0. The device's
-sequence number counts its heartbeats. With one node, this is the rule of a node that sends its own heartbeats: a
+(the one that goes with the smallest `heartbeat ticks`) in byte 12, and sets every silent count to 0. Past 13 senders it
+goes in several frames (`protocol.md`, 5), all sent in that tick. The device's sequence number counts its heartbeats,
+not their frames. With one node, this is the rule of a node that sends its own heartbeats: a
 heartbeat after `heartbeat ticks` silent ticks.
 
 Why one heartbeat per device: the nodes and readers of a device live and die together (one power supply, one
@@ -603,7 +604,7 @@ standard deviation; a code beyond it is refused with nothing changed). A node's 
 are the two nodes of other inputs with the lowest sender ids on the device (fewer when there are fewer). Its
 **others** are its mates and relations, their codes concatenated in sender-id order: K units, as many as they send
 (the device's block holds their sums, decision 71). A node health scores sends at most 255 units (a node of more is
-refused) and a device hosts at most 13, so K ≤ 12 × 255 = 3060.
+refused) and health runs on a device of at most 13 nodes, so K ≤ 12 × 255 = 3060.
 
 **The day and its halves.** The day runs from one night to the next; it is D ticks long, a deployment's day (86,400 s)
 over its tick unless set otherwise. A tick is in the **fit** half while its place in the day (16j) is below D / 2,
@@ -732,20 +733,21 @@ rest of the tick to run.
 
 **The tick report** (`n3_device_tick`, sized) holds only stable fields: per feedback source the presses taken, which
 of them changed a readout, and the resets and forgets taken; whether a night ran; each output's decision; each input's
-reading; the part counts, senders, per-part reports and tick statuses; and what the device sent (by slot, in order, and
-the heartbeat). A caller gives the report's size as compiled, as `openat2` takes its struct's size: a size below the
+reading; the counts, senders, per-part reports and tick statuses; and what the device sent (by slot, and in order, the
+heartbeat's frames last). Its arrays lie in the device's block, each at the bundle's own count, and hold until the next
+tick; per feedback source, what it gave is a byte of bits. A caller gives the report's size as compiled, as `openat2` takes its struct's size: a size below the
 report's at 1.0 is refused (`N3_ERR_ARGUMENT`, nothing changed, no tick taken); a size from that up to this runtime's
 gets the fields it covers, since a later release adds fields only at the end; a larger one gets every field this
-runtime knows and zeros beyond. The per-part reports in it are frozen: arrays of them cannot grow without moving
-what follows, so a new fact about a part goes in a field of the report's own, at its end. The plug-in list
+runtime knows and zeros beyond. The per-part reports are frozen: the caller walks arrays of them, so a new fact
+about a part goes in an array of the report's own, at its end. The plug-in list
 (`n3_plugins_t`) is sized likewise, its first field the size as compiled (`front.md`, 3): a size below the list's at
 1.0 is refused with nothing changed, and a longer list with a field this runtime does not know set is refused
 (`N3_ERR_UNSUPPORTED`).
 
 **Experimental reads of the last tick**, valid until the next tick, through calls of their own: the last night's
 health report (16g), zero when no night ran at that tick or the device has no health; whether a window closed at
-that tick and, if so, its report (16g), zero when none did; and the acting bits (targets, sides, taught, referenced,
-which outputs act) with each acting output's report (16l), zero for outputs that decide. The device keeps the last
+that tick and, if so, its report (16g), zero when none did; and the acting bits, a byte per feedback source (target,
+side) and per output (acts, taught, referenced), with each acting output's report (16l), zero for outputs that decide. The device keeps the last
 tick's experimental parts in its block until the next tick.
 
 ## 16i. What a device keeps and copies: a snapshot

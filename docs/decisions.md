@@ -846,3 +846,16 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     raising the limit means taking the bias's step another way, when a project needs it. No accepted bundle gives
     another output, so no vector changes. Rests on no experiment: it is arithmetic. Refines 71. `arithmetic.md` 16e;
     `bundle.md` 15; `deployment.md`.
+79. **A device's parts and names are bounded by its memory and its tick, not by a radio frame** (17 Dec 2026; the
+    maintainer's decision, for beta.2). A device hosts up to 253 parts (sender ids 1 to 254, its own among them) and
+    has up to 255 inputs, outputs and feedback sources. A heartbeat of more than 13 senders goes in several frames of
+    one sequence number and trace id, and the tick report points into the device's block instead of holding tables of
+    13 and 16. Why: 13 was what one 250-byte frame lists, and the loop's fixed tables carried it into every device,
+    radio or not; a robot with more sensors than a small board had no way in. What it costs: the report changes shape
+    before 1.0 (its arrays hold until the next tick, and what a feedback source gave is a byte of bits);
+    `n3_rhythm_start` takes memory for the hosted senders and `n3_rhythm_heartbeat` a frame's number; a device of more
+    than 13 senders beats in more than one frame. Health keeps 13 nodes, what its sums are bounded for: a device of
+    more nodes opens only without it. On the vector sets' devices (64-bit host) the block is 0.5 to 5.5 % smaller than
+    before, the report the caller holds is 120 bytes against 1,368, and no vector changes. A device of 30 parts and 22
+    outputs decides as each output would on a device of its own (`test_device_limits.py`). Rests on no experiment: it
+    is the formats' arithmetic. Refines 71 and 75. `bundle.md` 17; `protocol.md` 5; `arithmetic.md` 16c, 16h.

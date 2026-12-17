@@ -64,7 +64,8 @@ and skips sections of port id 0 or 255 and kinds it does not know, using the cou
 
 One heartbeat per **device**, for everything it hosts: its Rhythm Machine sends one when any hosted sender has been
 silent for `heartbeat ticks` ticks (`arithmetic.md`, section 16c), with a card for every node and reader on the
-device, in ascending sender id.
+device, in ascending sender id. A frame lists 13 senders: a device with more sends the heartbeat in as many frames as
+they need, 13 in each but the last, one after the other, all with one sequence number and one trace id.
 
 | Size | Field |
 | --- | --- |
@@ -75,7 +76,8 @@ device, in ascending sender id.
 A heartbeat is **9 + 18 n bytes**: 27 for a device with one node, 243 for 13 senders (the most a 250-byte radio frame
 carries). A receiver rejects one whose length is not 9 + 18 n, with n = 0 or n > 13, or that lists a sender twice.
 For liveness it is an arrival for the device and for every sender it lists, each with the heartbeat period of its
-card (byte 12 in both cards).
+card (byte 12 in both cards); the frames of one heartbeat, which share their trace id, are one arrival for the device.
+A listener takes each frame on its own, so a lost one costs its senders their proof of life for that beat alone.
 
 **Node card** (sender type 1):
 

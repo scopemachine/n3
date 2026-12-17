@@ -31,7 +31,7 @@ def test_every_struct_has_the_compilers_size_and_field_offsets(tmp_path):
 
 
 def test_the_constants_are_the_headers():
-    assert (runtime.N3_OK, runtime.N3_ERR_BUNDLE, runtime.N3_MAX_HOSTED, runtime.N3_CARD_BYTES) == (0, -1, 13, 16)
+    assert (runtime.N3_OK, runtime.N3_ERR_BUNDLE, runtime.N3_MAX_HOSTED, runtime.N3_CARD_BYTES) == (0, -1, 253, 16)
     assert runtime.N3_NATURAL_FEATURES == 128 and runtime.N3_ACT_FEATURES == 256
 
 

@@ -17,7 +17,7 @@
 #define Z_LIMIT 511
 #define RELATIONS 2
 #define WORK_MARK 0x6E33E711u
-#if (N3_MAX_HOSTED - 1) * UINT8_MAX > 3060
+#if (N3_HEALTH_MAX_NODES - 1) * UINT8_MAX > 3060
 #error "16g bounds health's sums for K <= 3060: work them out again"
 #endif
 
@@ -66,8 +66,8 @@ static int64_t entry(const int64_t *upper, uint16_t k, uint16_t l, uint16_t d)
 
 /* Each node's others (mates, then the lowest ids of other inputs, in id order) as indices, their count and units. */
 typedef struct {
-    uint8_t others[N3_MAX_HOSTED][N3_MAX_HOSTED], n_others[N3_MAX_HOSTED];
-    uint16_t others_units[N3_MAX_HOSTED];
+    uint8_t others[N3_HEALTH_MAX_NODES][N3_HEALTH_MAX_NODES], n_others[N3_HEALTH_MAX_NODES];
+    uint16_t others_units[N3_HEALTH_MAX_NODES];
 } relations_t;
 
 static int plan_others(uint8_t n_nodes, const uint8_t *inputs, const uint8_t *units, relations_t *plan)
@@ -98,7 +98,7 @@ int n3_health_check(uint8_t n_nodes, const uint8_t *senders, const uint8_t *inpu
         mute > N3_HEALTH_MUTE_DAY) {
         return N3_ERR_ARGUMENT;
     }
-    if (n_nodes > N3_MAX_HOSTED || commissioning_nights > N3_MAX_NIGHTS) {
+    if (n_nodes > N3_HEALTH_MAX_NODES || commissioning_nights > N3_MAX_NIGHTS) {
         return N3_ERR_UNSUPPORTED;
     }
     for (k = 0; k < n_nodes; k++) {
@@ -118,7 +118,7 @@ size_t n3_health_bytes(uint8_t n_nodes, const uint8_t *inputs, const uint8_t *un
     size_t bytes;
     uint16_t max_others = 0;
     uint8_t k;
-    if (inputs == NULL || units == NULL || n_nodes == 0 || n_nodes > N3_MAX_HOSTED ||
+    if (inputs == NULL || units == NULL || n_nodes == 0 || n_nodes > N3_HEALTH_MAX_NODES ||
         commissioning_nights > N3_MAX_NIGHTS || mute > N3_HEALTH_MUTE_DAY) {
         return 0;
     }
@@ -339,7 +339,7 @@ static int usable(const n3_health_t *health)
     if (health == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    return health->mark == HEALTH_MARK && health->n_nodes > 0 && health->n_nodes <= N3_MAX_HOSTED ? N3_OK
+    return health->mark == HEALTH_MARK && health->n_nodes > 0 && health->n_nodes <= N3_HEALTH_MAX_NODES ? N3_OK
                                                                                                 : N3_ERR_STATE;
 }
 
@@ -803,8 +803,8 @@ static int mute_input(n3_health_t *health, uint8_t input)
 int n3_health_window(n3_health_t *health, n3_health_work_t *work, n3_health_window_t *report)
 {
     const int status = usable(health);
-    int32_t worth[N3_MAX_HOSTED];
-    uint8_t inputs[N3_MAX_HOSTED], k, i;
+    int32_t worth[N3_HEALTH_MAX_NODES];
+    uint8_t inputs[N3_HEALTH_MAX_NODES], k, i;
     if (status != N3_OK || report == NULL) {
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }

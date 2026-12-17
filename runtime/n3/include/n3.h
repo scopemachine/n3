@@ -363,7 +363,9 @@ int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t in
 
 #define N3_CARD_BYTES 16
 #define N3_CARD_PERIOD 12 /* the byte of the heartbeat period, in a node card and in a reader card */
-#define N3_MAX_HOSTED 13  /* senders on one device: what one heartbeat in a 250-byte frame carries */
+#define N3_MAX_HOSTED 253       /* senders on one device: sender ids 1 to 254, the device's own among them */
+#define N3_HEARTBEAT_ENTRIES 13 /* senders a heartbeat frame of 250 bytes lists; more go in further frames */
+#define N3_HEARTBEAT_FRAMES(senders) (((senders) + N3_HEARTBEAT_ENTRIES - 1u) / N3_HEARTBEAT_ENTRIES)
 #define N3_ENTRY_BYTES (2 + N3_CARD_BYTES)
 #define N3_HEARTBEAT_BYTES(n) (N3_HEADER_BYTES + 1 + N3_ENTRY_BYTES * (n)) /* protocol.md, section 5 */
 
@@ -389,30 +391,38 @@ uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted); /* retur
  * heartbeat for all of them. The application runs a device's tick as: n3_rhythm_tick; every node's n3_node_step in
  * ascending sender id; every reader's n3_reader_step (with what the nodes sent this tick); n3_rhythm_transmitted
  * for each sender that sent something (or published between ticks); n3_rhythm_end_tick, and when it says so
- * n3_rhythm_heartbeat with every hosted sender's card. */
+ * n3_rhythm_heartbeat with every hosted sender's card, once for each of its n3_rhythm_frames. */
 typedef struct {
     uint32_t ticks, missed; /* the device's ticks, skipped ones included; the ticks it skipped */
     uint32_t day_ticks, day, nights; /* the day's length (0: no day), the place in it, the nights run */
     uint16_t sequence, trace;
     uint8_t skipped;
     uint8_t device_id, heartbeat_ticks, period_tenths, count;
-    uint8_t ids[N3_MAX_HOSTED], types[N3_MAX_HOSTED], silent[N3_MAX_HOSTED], spoke[N3_MAX_HOSTED];
+    uint8_t *ids, *types, *silent, *spoke; /* each `count` bytes of the memory n3_rhythm_start was given */
 } n3_rhythm_t;
 
+#define N3_RHYTHM_BYTES(count) (4u * (size_t)(count))
+
 /* ids: the hosted senders in ascending order, none equal to the device's; types: their sender types. heartbeat_ticks and
- * period_tenths: the device's, from the quickest sender it hosts; day_ticks: the day's length, 0 for none.
- * N3_ERR_ARGUMENT when any of that does not hold. */
+ * period_tenths: the device's, from the quickest sender it hosts; day_ticks: the day's length, 0 for none. `memory`:
+ * N3_RHYTHM_BYTES(count), the rhythm's while it lives. N3_ERR_ARGUMENT when any of that does not hold, N3_ERR_BUFFER
+ * for short memory. */
 int n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t device_id, uint8_t heartbeat_ticks, uint8_t period_tenths,
-                    const uint8_t *ids, const uint8_t *types, size_t count, uint32_t day_ticks);
+                    const uint8_t *ids, const uint8_t *types, size_t count, uint32_t day_ticks, uint8_t *memory,
+                    size_t bytes);
 int n3_rhythm_tick(n3_rhythm_t *rhythm, n3_now_t *now); /* starts a device tick: its now (16j) */
 int n3_rhythm_transmitted(n3_rhythm_t *rhythm, uint8_t sender_id); /* N3_ERR_MISSING if the device does not host it */
 int n3_rhythm_end_tick(n3_rhythm_t *rhythm); /* 1 when a heartbeat is due, else 0 */
 /* n ticks were skipped (arithmetic.md, 16d and 16j): t, the place in the day, every silent count and the count of
  * missed ticks advance by n; no sender ticks. 1 when a heartbeat is due (send it at the next tick), else 0. */
 int n3_rhythm_missed(n3_rhythm_t *rhythm, uint32_t n);
-/* The heartbeat: `cards` holds the hosted senders' cards one after the other (N3_CARD_BYTES each, in the order of
- * n3_rhythm_start). */
-int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t *out, size_t out_len, size_t *written);
+/* The frames one heartbeat takes: N3_HEARTBEAT_ENTRIES senders each; 0 for no rhythm. */
+uint8_t n3_rhythm_frames(const n3_rhythm_t *rhythm);
+/* One frame of the heartbeat: `cards` holds the hosted senders' cards one after the other (N3_CARD_BYTES each, in the
+ * order of n3_rhythm_start), `frame` is 0 to n3_rhythm_frames - 1. Written in order: the frames of one heartbeat share
+ * its sequence number and trace id, and the last one ends it. */
+int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t frame, uint8_t *out, size_t out_len,
+                        size_t *written);
 /* Checks a heartbeat as a receiver must; its entries (sender id, sender type, card) follow at 9 + 18 k. */
 int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, uint8_t *count);
 
@@ -752,6 +762,7 @@ int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acti
 /* --- health on the device: the nightly score, the report and the mute (arithmetic.md, 16g) ---------------------- */
 
 #define N3_MAX_NIGHTS 255       /* nights of commissioning: bundle.md, 17 */
+#define N3_HEALTH_MAX_NODES 13  /* nodes health scores: its sums are bounded for 12 others (arithmetic.md, 16g) */
 #define N3_HEALTH_NONE (-1)       /* a report's value that is not known: no score, no baseline */
 #define N3_HEALTH_FLAGGED 1       /* a report line's flags */
 #define N3_HEALTH_DAMAGED 2
@@ -776,7 +787,7 @@ typedef struct {
 } n3_health_half_t;
 
 typedef struct {
-    uint8_t sender, input, units, n_others, others[N3_MAX_HOSTED]; /* others: node indices, in id order */
+    uint8_t sender, input, units, n_others, others[N3_HEALTH_MAX_NODES]; /* others: node indices, in id order */
     uint8_t muted;
     uint16_t others_units;
     uint8_t good_nights, has_last, has_baseline, n_commissioned;
@@ -794,7 +805,7 @@ typedef struct {
     uint32_t mark, day_ticks, nights, commissioning;
     uint8_t n_nodes, has_prev, mute;
     uint16_t window_count; /* counted ticks in the current window (arithmetic.md, 16g) */
-    uint8_t named_before[N3_MAX_HOSTED]; /* whether the window before named each input, in ascending number */
+    uint8_t named_before[N3_HEALTH_MAX_NODES]; /* whether the window before named each input, in ascending number */
     n3_health_half_t *window; /* each node's two window halves, NULL unless the mute is day */
     n3_health_node_t *nodes;
     int16_t *x; /* one tick's others, gathered for the sums */
@@ -819,7 +830,7 @@ typedef struct {
 
 typedef struct {
     uint8_t n_nodes;
-    n3_health_line_t nodes[N3_MAX_HOSTED]; /* in sender-id order */
+    n3_health_line_t nodes[N3_HEALTH_MAX_NODES]; /* in sender-id order */
 } n3_health_report_t;
 
 typedef struct {
@@ -829,10 +840,10 @@ typedef struct {
 
 typedef struct {
     uint8_t n_inputs;
-    n3_health_window_line_t inputs[N3_MAX_HOSTED]; /* in ascending input number (arithmetic.md, 16g) */
+    n3_health_window_line_t inputs[N3_HEALTH_MAX_NODES]; /* in ascending input number (arithmetic.md, 16g) */
 } n3_health_window_t;
 
-/* The bytes health needs for n nodes (1 to N3_MAX_HOSTED) with each node's units and the input it reads, nights of
+/* The bytes health needs for n nodes (1 to N3_HEALTH_MAX_NODES) with each node's units and the input it reads, nights of
  * commissioning (up to N3_MAX_NIGHTS) and a mute (0 none, 1 at night, 2 within the day); 0 beyond them. Each
  * node's halves are sized by its units and its others' units: health's memory grows with the bundle, not
  * with the largest any device could host. */
@@ -879,11 +890,9 @@ uint8_t n3_sample(const n3_sampler_t *sampler, int32_t reading);
 
 /* --- the device loop (bundle.md, 17; arithmetic.md, 16h) --------------------------------------------------------- */
 
-/* What a bundle fixes, not a project's limits: 16 inputs, outputs and feedback sources each (bundle.md, 17), and what
- * one tick sends at most, a frame for each of 13 parts and a heartbeat. */
-#define N3_DEVICE_MAX_NAMES 16
+/* What the format counts, not a project's limits: 255 inputs, outputs and feedback sources each (bundle.md, 17). */
+#define N3_DEVICE_MAX_NAMES 255
 #define N3_DEVICE_NAME_BYTES 32
-#define N3_DEVICE_SLOTS (N3_MAX_HOSTED + 1)
 
 typedef int32_t (*n3_read_t)(void *context);              /* an input's reading; @stable */
 typedef void (*n3_fill_t)(void *context, uint8_t *frame, size_t bytes); /* a frame input's bytes (arithmetic.md, 16h); @experimental */
@@ -905,33 +914,37 @@ typedef struct n3_device n3_device_t;
 /* A static block for a device of `bytes` (n3_device_needs, or devices.bytes in the project's file): aligned to 8. */
 #define N3_DEVICE_BLOCK(name, bytes) uint64_t name[((bytes) + 7u) / 8u]
 
-/* What one tick of the loop did: stable fields only (16h, decision 75). The experimental parts of the tick are
- * read after it, through n3_device_health, n3_device_window and n3_device_acting. */
+/* What a feedback source took before a tick (the report's `feedback`, a byte a source). */
+#define N3_TOOK_PRESS 1
+#define N3_TOOK_LEARNT 2 /* a press that changed the readout (a mistake) */
+#define N3_TOOK_RESET 4
+#define N3_TOOK_FORGET 8
+
+/* What one tick of the loop did: stable fields only (16h, decision 75). Its arrays lie in the device's block, at the
+ * bundle's sizes, and hold until the next tick. The experimental parts of the tick are read after it, through
+ * n3_device_health, n3_device_window and n3_device_acting. */
 typedef struct {
-    uint16_t presses;  /* a bit per feedback source taken before the tick */
-    uint16_t learnt;   /* a bit per feedback source whose press changed the readout (a mistake) */
-    uint16_t resets;   /* a bit per feedback source whose reset was taken before the tick */
-    uint16_t forgets;  /* a bit per feedback source whose forget was taken before the tick */
-    uint8_t night;     /* 1 when a night ran before the tick */
-    uint8_t n_nodes, n_readers, n_frames;
-    uint8_t decisions[N3_DEVICE_MAX_NAMES]; /* per output, its reader's decision this tick (N3_NO_DECISION: none) */
-    n3_report_t nodes[N3_MAX_HOSTED];             /* in ascending sender id; frozen, as its struct says */
-    n3_reader_report_t readers[N3_MAX_HOSTED];    /* in ascending sender id; likewise */
-    uint8_t node_sender[N3_MAX_HOSTED], reader_sender[N3_MAX_HOSTED]; /* their sender ids */
-    int node_status[N3_MAX_HOSTED], reader_status[N3_MAX_HOSTED];     /* a refused tick's error, else 0 */
-    /* what the device sent, by slot (the nodes, then the readers, then the heartbeat): NULL and 0 where it sent nothing */
-    const uint8_t *sent[N3_DEVICE_SLOTS];
-    size_t sent_len[N3_DEVICE_SLOTS];
-    const uint8_t *frames[N3_DEVICE_SLOTS]; /* what the device sent, in order: nodes, readers, the heartbeat */
-    size_t frame_len[N3_DEVICE_SLOTS];
-    const uint8_t *heartbeat; /* NULL when none was due */
-    size_t heartbeat_len;
-    int32_t readings[N3_DEVICE_MAX_NAMES]; /* per input, the reading this tick, 0 for no wired input */
+    uint8_t night; /* 1 when a night ran before the tick */
+    uint8_t n_nodes, n_readers, n_inputs, n_outputs, n_feedback;
+    uint8_t n_beats; /* the heartbeat's frames, the last n_beats of `frames`; 0 when none was due */
+    uint16_t n_frames;
+    const uint8_t *feedback;                    /* per feedback source: N3_TOOK_* */
+    const uint8_t *decisions;                   /* per output, its reader's decision (N3_NO_DECISION: none) */
+    const int32_t *readings;                    /* per input, the reading this tick, 0 for a frame input */
+    const n3_report_t *nodes;                   /* in ascending sender id */
+    const n3_reader_report_t *readers;          /* in ascending sender id */
+    const uint8_t *node_sender, *reader_sender; /* their sender ids */
+    const int *node_status, *reader_status;     /* a refused tick's error, else 0 */
+    /* what the device sent, by slot (nodes, readers, then the heartbeat's frames): NULL and 0 where nothing was */
+    const uint8_t *const *sent;
+    const size_t *sent_len;
+    const uint8_t *const *frames; /* what the device sent, in order: nodes, readers, the heartbeat */
+    const size_t *frame_len;
 } n3_device_report_t;
 
 /* The block a device bundle (bundle.md, 17) needs, in bytes, with the plug-ins its nodes may name: every check
  * n3_device_open makes, and nothing written. N3_ERR_BUNDLE for a bundle that cannot run, N3_ERR_UNSUPPORTED beyond what
- * n3 supports for one part or the formats (13 parts, 255 nights), N3_ERR_ARGUMENT for a NULL argument. */
+ * n3 supports for one part or the formats (255 nights, health on over 13 nodes), N3_ERR_ARGUMENT for a NULL argument. */
 int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugins, size_t *bytes); /* @stable */
 /* Opens a device bundle in `block`, `block_bytes` long and aligned to 8 (N3_DEVICE_BLOCK): lays the device out in it,
  * each region at the bundle's own size, every reader as its bundle gives it and its statistics empty, and gives the
@@ -1001,9 +1014,15 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
  * experimental field sits in the stable report: the last night's health report (zero when no night ran at that tick,
  * or the device has no health); whether a window closed at that tick and, then, its report (1 if one did, else 0);
  * and the acting bits with each acting output's report (zero for the outputs that decide). */
+#define N3_TOOK_TARGET 1 /* a feedback source's target was kept as a row */
+#define N3_TOOK_SIDE 2   /* its side moved the readout */
+#define N3_OUTPUT_ACTS 1
+#define N3_OUTPUT_TAUGHT 2 /* its teaching ended before the tick */
+#define N3_OUTPUT_REFERENCED 4
 typedef struct {
-    uint16_t targets, sides, taught, referenced, acts;
-    n3_acting_report_t acting[N3_DEVICE_MAX_NAMES];
+    const uint8_t *feedback;          /* per feedback source: N3_TOOK_TARGET, N3_TOOK_SIDE */
+    const uint8_t *outputs;           /* per output: N3_OUTPUT_* */
+    const n3_acting_report_t *acting; /* per output, zero for the outputs that decide */
 } n3_device_acting_report_t;
 
 int n3_device_health(const n3_device_t *device, n3_health_report_t *health);                   /* @experimental */

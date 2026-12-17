@@ -372,7 +372,7 @@ static void test_damaged_reader_bundles_are_refused_or_run_safely(const uint8_t 
 /* A message shaped like a heartbeat (kind 2, a count, about the right length), so that fuzzing reaches its entries. */
 static size_t heartbeat_shaped(uint8_t *message)
 {
-    const uint8_t n = (uint8_t)(next() % (N3_MAX_HOSTED + 2));
+    const uint8_t n = (uint8_t)(next() % (N3_HEARTBEAT_ENTRIES + 2));
     size_t len = N3_HEARTBEAT_BYTES((size_t)n), j;
     if (next() % 4 == 0) {
         len += next() % 3;
@@ -435,7 +435,7 @@ static void test_any_message_is_heard_safely(void)
         CHECK(status == N3_OK || is_error(status));
         status = n3_heartbeat_check(message, len, &header, &entries);
         CHECK(status == N3_OK || status == N3_ERR_MESSAGE);
-        CHECK(status != N3_OK || (entries >= 1 && entries <= N3_MAX_HOSTED && len == N3_HEARTBEAT_BYTES((size_t)entries)));
+        CHECK(status != N3_OK || (entries >= 1 && entries <= N3_HEARTBEAT_ENTRIES && len == N3_HEARTBEAT_BYTES((size_t)entries)));
         status = step(inputs[k % TICKS], messages, lengths, 1);
         CHECK(status == N3_OK);
         CHECK(reader_step(messages, lengths, 1) == N3_OK);
@@ -654,10 +654,10 @@ static void test_statistics_within_their_bounds_refit_safely(void)
             n3_natural_t *s;
             uint8_t c;
             uint16_t i, l;
-            if (source->reader_kept[r] == N3_DEVICE_NO_SLOT) {
+            if (source->reader_hosts[r].kept == N3_DEVICE_NO_SLOT) {
                 continue;
             }
-            s = &source->natural[source->reader_kept[r]];
+            s = &source->natural[source->reader_hosts[r].kept];
             s->counted = (uint8_t)(next() & 1u);
             for (c = 0; c < s->n_classes; c++) {
                 const uint32_t n = next() % 4u == 0 ? next() % 0x80000000u : next() % 4u;

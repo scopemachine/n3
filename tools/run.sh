@@ -44,8 +44,10 @@ evidence=()
 [[ -n "${EVIDENCE}" && -d "${EVIDENCE}" ]] && evidence=(-v "$(cd "${EVIDENCE}" && pwd):/work/evidence:ro")
 
 start=$(date +%s)
+# --init: the command is not the container's process 1, which cannot end itself by a signal: a stopped run would
+# leave the container spinning.
 set +e
-"${pin[@]}" podman run --rm --network=none --userns=keep-id \
+"${pin[@]}" podman run --rm --init --network=none --userns=keep-id \
     --cpus="${THREADS}" --memory="${N3_MEM:-5g}" \
     -e OMP_NUM_THREADS="${THREADS}" -e OPENBLAS_NUM_THREADS="${THREADS}" \
     -e PYTHONPATH=/work/n3/python -e PYTHONDONTWRITEBYTECODE=1 \

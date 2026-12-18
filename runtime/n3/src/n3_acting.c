@@ -79,7 +79,7 @@ size_t n3_acting_bytes(const n3_reader_t *reader)
         return 0;
     }
     return (size_t)reader->receiver.n_groups + (size_t)features * 4u * 7u + (size_t)features * 8u * 3u +
-           (size_t)features * 2u + 64u;
+           (size_t)features * 2u + (size_t)(features + 1u) * 2u + 64u;
 }
 
 int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory, size_t bytes,
@@ -87,6 +87,7 @@ int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory
 {
     const uint16_t features = reader != NULL ? reader->receiver.n_features : 0;
     uint8_t *at, g;
+    uint16_t j;
     const size_t need = n3_acting_bytes(reader);
     if (reader == NULL || acting == NULL || memory == NULL || !n3_aligned8(memory)) {
         return N3_ERR_ARGUMENT;
@@ -128,6 +129,11 @@ int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory
     acting->trace = (int32_t *)(void *)at;
     at += (size_t)features * sizeof(int32_t);
     acting->deviation = (int16_t *)(void *)at;
+    at += (size_t)features * sizeof(int16_t);
+    acting->gain = (uint16_t *)(void *)at;
+    for (j = 0; j <= features; j++) {
+        acting->gain[j] = STEP_FULL;
+    }
     for (g = 0; g < reader->receiver.n_groups; g++) {
         acting->group_input[g] = group_input != NULL ? group_input[g] : g;
     }
@@ -510,6 +516,13 @@ static int64_t row_entry(const n3_reader_state_t *state, uint16_t i)
     return i == 0 ? X_BIAS : state->input[i - 1u];
 }
 
+/* The step an input takes, in 1/256: the reader's step at the input's gain; input 0 is the bias, then the features
+ * (16l, "The step's gains"). */
+static int64_t step_of(const n3_reader_t *reader, const n3_acting_t *acting, uint16_t input)
+{
+    return n3_rdiv((int64_t)reader->step * acting->gain[input], STEP_FULL);
+}
+
 int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, n3_rows_t *rows,
                      int32_t target)
 {
@@ -553,13 +566,56 @@ int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_act
         for (i = 0; i < features; i++) {
             const int32_t before_w = state->weights[i];
             state->weights[i] = (int32_t)clamp64(
-                before_w + n3_rdiv((int64_t)reader->step * acting->deviation[i] * error, den), -W_MAX, W_MAX);
+                before_w + n3_rdiv(step_of(reader, acting, (uint16_t)(i + 1u)) * acting->deviation[i] * error, den),
+                -W_MAX, W_MAX);
             give_back += (int64_t)(state->weights[i] - before_w) * teaching_mean(acting, i);
         }
         acting->bias = clamp64(acting->bias - give_back +
-                                   n3_rdiv((int64_t)reader->step * X_BIAS * X_BIAS * error, den),
+                                   n3_rdiv(step_of(reader, acting, 0) * X_BIAS * X_BIAS * error, den),
                                -B_MAX, B_MAX);
     }
+    return 1;
+}
+
+int n3_acting_gains(const n3_reader_t *reader, n3_acting_t *acting, const uint16_t *gains, uint16_t n)
+{
+    uint16_t j;
+    if (reader == NULL || acting == NULL || gains == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!acts(reader)) {
+        return N3_ERR_MISSING;
+    }
+    if (acting->mark != ACTING_MARK) {
+        return N3_ERR_STATE;
+    }
+    if (n != reader->receiver.n_features + 1u) {
+        return N3_ERR_ARGUMENT;
+    }
+    for (j = 0; j < n; j++) {
+        if (gains[j] > STEP_FULL) {
+            return N3_ERR_ARGUMENT;
+        }
+    }
+    memcpy(acting->gain, gains, (size_t)n * sizeof(uint16_t));
+    return N3_OK;
+}
+
+int n3_acting_input(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_acting_t *acting,
+                    int64_t *readout_out, int16_t *deviation, uint16_t n)
+{
+    const int status = checked(reader, state, acting);
+    if (status != N3_OK) {
+        return status;
+    }
+    if (readout_out == NULL || deviation == NULL || n != reader->receiver.n_features) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!acting->usable) {
+        return 0;
+    }
+    *readout_out = readout(reader, state, acting);
+    memcpy(deviation, acting->deviation, (size_t)n * sizeof(int16_t));
     return 1;
 }
 

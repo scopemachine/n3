@@ -325,6 +325,22 @@ class Reader:
         return _check(lib.n3_acting_target(self._reader, self._state, self._acting or ffi.NULL,
                                            self._rows or ffi.NULL, int(value)), "n3_acting_target")
 
+    def gains(self, values):
+        """(@experimental) The gain of each feature, 0 to 256, in the step a target takes (arithmetic.md, 16l, "The step's gains"): 256
+        each from the start, and the firmware's alone."""
+        gains = _gains(values)
+        _check(lib.n3_acting_gains(self._reader, self._acting or ffi.NULL, ffi.from_buffer("uint16_t[]", gains),
+                                   len(gains)), "n3_acting_gains")
+
+    def last_input(self):
+        """(@experimental) (readout, deviation) of the last tick, what its target will be measured against: the readout in 1/256 of the
+        output's unit before the range and the slew, the deviation per feature (int16); None when it was not usable."""
+        n = self._reader.receiver.n_features
+        readout, deviation = ffi.new("int64_t *"), np.zeros(n, np.int16)
+        used = _check(lib.n3_acting_input(self._reader, self._state, self._acting or ffi.NULL, readout,
+                                          ffi.from_buffer("int16_t[]", deviation), n), "n3_acting_input")
+        return (int(readout[0]), deviation) if used else None
+
     def side(self, side):
         """+1: the output erred high; -1: low."""
         return _check(lib.n3_acting_side(self._reader, self._state, self._acting or ffi.NULL, int(side)),
@@ -774,6 +790,13 @@ class DeviceLoop:
         """An input's kind and shape by its index: (0, (1, 1, 1)) for a reading, (1, shape) for a frame."""
         return self.bundle.inputs_kinds[index], self.bundle.inputs_shapes[index]
 
+    def _features(self, output):
+        """The features of the reader of `output`."""
+        for part in self.bundle.parts:
+            if part.kind == "reader" and self.bundle.outputs[part.index] == output:
+                return read_bundle(part.bundle).receiver.weights.shape[0]
+        raise N3Error(C.N3_ERR_MISSING, f"output {output!r}")
+
     def _wired(self, status, what, name):
         if status == C.N3_ERR_MISSING:
             raise KeyError(f"the device has no {what} {name!r}")
@@ -834,6 +857,22 @@ class DeviceLoop:
     def target(self, feedback, value):
         """A target source's target (@experimental; arithmetic.md, 16h and 16l): "the value should be this now", at the next tick."""
         _check(lib.n3_device_target(self._device, feedback, int(value)), "n3_device_target")
+
+    def gains(self, output, values):
+        """(@experimental) An acting output's gains, 0 to 256 a feature, in the step its targets take (16l, "The step's gains"): at once,
+        and the firmware's alone (no snapshot keeps them)."""
+        gains = _gains(values)
+        _check(lib.n3_device_gains(self._device, output.encode(), ffi.from_buffer("uint16_t[]", gains), len(gains)),
+               "n3_device_gains")
+
+    def acting_input(self, output):
+        """(@experimental) (readout, deviation) of an acting output's last tick (see Reader.last_input), by its features; None when the
+        tick was not usable. The deviation is as long as the reader's features, which the call needs to be given."""
+        n = self._features(output)
+        readout, deviation = ffi.new("int64_t *"), np.zeros(n, np.int16)
+        used = _check(lib.n3_device_acting_input(self._device, output.encode(), readout,
+                                                 ffi.from_buffer("int16_t[]", deviation), n), "n3_device_acting_input")
+        return (int(readout[0]), deviation) if used else None
 
     def side(self, feedback, side):
         """A side source's side (@experimental): +1 its output erred high, -1 low, at the next tick."""
@@ -933,6 +972,14 @@ class DeviceLoop:
                         taught=marked(outputs, acting_c.outputs, C.N3_OUTPUT_TAUGHT),
                         referenced=marked(outputs, acting_c.outputs, C.N3_OUTPUT_REFERENCED),
                         acting=acting)
+
+
+def _gains(values):
+    """A row of gains as the C calls take it: whole numbers, 0 to 256 a feature (the runtime refuses above 256)."""
+    gains = np.asarray(values)
+    if gains.ndim != 1 or (gains.size and (gains.min() < 0 or gains.max() > 0xFFFF)):
+        raise ValueError(f"gains are a row of whole numbers from 0 to 256, not {gains!r:.60}")
+    return np.ascontiguousarray(gains, np.uint16)
 
 
 # --- a plug-in's front, and the vertical slice --------------------------------------------------------------------

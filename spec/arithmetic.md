@@ -328,8 +328,8 @@ in `n3.h`: it never changes its meaning, and a new need gets a new call. **Exper
 hardware depends on yet, marked `@experimental` in `n3.h`: it may change in any release and becomes stable once a
 project depends on it. Experimental here: health (16g), with its project keys, its part of the local snapshot
 (16i) and of the days it keeps (16k), and the calls that read its last night and window after a tick (16h); a
-reader that acts (16l), with its target, side, taught and reference calls and the call that reads its last tick
-(16h); frame inputs, with the call that gives an input's kind and shape (16h); and natural readers (16f). No experimental field sits inside a struct a stable call
+reader that acts (16l), with its target, side, taught and reference calls, the call that reads its last tick
+(16h) and the calls that set its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind and shape (16h); and natural readers (16f). No experimental field sits inside a struct a stable call
 fills: the tick report (16h) holds stable fields only, and the experimental parts of a tick are read through
 experimental calls of their own after it. Everything else in sections 16b to 16l is stable.
 
@@ -921,7 +921,9 @@ and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] 
 (int64); the **gate**: per feature a running mean m[j] (int32) and square v[j] (int64), the ticks since they started,
 and whether it is open; the **reference**, per feature a mean M[j] and deviation S[j] (int32), and whether it is set;
 the unit's **own reference**, a mean M′[j] and deviation S′[j] (int32), and whether it is set; a reference's sums, per feature Σ f and Σ f² (int64), and their ticks; the **trace** τ[j] (int32); the last tick's
-input x, its deviation δ (int16) and whether it was usable; the last target given; the value last acted, a.
+input x, its deviation δ (int16) and whether it was usable; the last target given; the value last acted, a; the
+**gains** of the step, γ[0] the bias's and γ[j + 1] feature j's (uint16, 0 to 256), 256 each at the start, which the
+firmware sets and no snapshot keeps.
 
 **A usable tick** is one with a qualifying kept message (16b's step 3; with none, 16b's decision is 255): a tick on
 which every group it hears is muted or expired is not. On a tick that is not, nothing below updates, and the reader
@@ -990,14 +992,32 @@ one output):
 n += 1;  s[i] += u[i];  G[i][l] += u[i] × u[l];  c[i] += u[i] × t
 S = Σ over j of δ[j]² + X_BIAS²                                            (the last tick's δ; int64, < 2^29)
 e = t × V − (B + Σ over j of W[j] × x[j])                                 (the last tick's x, |e| < 2^42)
-W[j] = sat(W[j] + rdiv(step × δ[j] × e, 256 × S))                          (sat: to ±W_MAX)
-B    = sat(B − Σ over j of ΔW[j] × μ[j] + rdiv(step × X_BIAS² × e, 256 × S))   (sat: to ±B_MAX)
+s[i] = rdiv(step × γ[i], 256)                                              (the step input i takes, in 1/256; input 0 the bias)
+W[j] = sat(W[j] + rdiv(s[j + 1] × δ[j] × e, 256 × S))                      (sat: to ±W_MAX)
+B    = sat(B − Σ over j of ΔW[j] × μ[j] + rdiv(s[0] × X_BIAS² × e, 256 × S))   (sat: to ±B_MAX)
 ```
+
+With the gains all 256, as they start, every s[i] is the step and the rule is the one this section had before gains,
+bit for bit.
 
 ΔW[j] is what the line above changed W[j] by, after saturation. The step is 16e's on the moment's deviation, the bias an
 input of X_BIAS beside it: what the step adds to the weights it takes from the bias at the teaching means, so the value
 changes by about Σ ΔW[j] × δ[j] plus the bias's own share, X_BIAS² / S of the step, and a moment at the means changes by
 that share alone. With a step of 256 the moment reads t at once, as before. Every product is below 2^62.
+
+**The step's gains** *(experimental)*. How much of the step each input takes is the firmware's to say (decision 82):
+n³ states no rule for it, and the rules that choose it (a step that follows the squared error, one per feature learnt
+from the errors) are tried outside n³ before any becomes a rule here. A gain of 256 takes the step whole, 128 half, and
+0 leaves that input out; the sum S stays what it was, so a gain never raises a step, and with every gain the same the
+whole correction is that share of the one the step would make (a gain of 128 on all of them is a step of half the
+size). It is the firmware's to keep the sum of what it lets through below 1, as the whole step does. A gain is set by
+`n3_acting_gains` (the bias's, then each feature's: one more than the reader's features), which refuses with nothing
+changed another count and a gain above 256; the gains stay until set again and are not part of any snapshot (a loaded
+device takes whole steps until its firmware sets them). To choose them the firmware reads, after a tick,
+`n3_acting_input`: the readout y = B + Σ W[j] × x[j] before the range and the slew (what the next target is measured
+against) and each feature's deviation δ[j], when the tick was usable. A device has the same two calls by the output's
+name (`n3_device_gains`, `n3_device_acting_input`); a gain set between two ticks is the one the target pending for the
+next tick is taken with (16h).
 
 **A side** says which way the output erred: +1 too high, −1 too low (a line sensor's side, a bumper's, decision 39).
 While acting, with the trace up to the last tick, it moves the output on its recent inputs the other way by the ACT

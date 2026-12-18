@@ -883,3 +883,22 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     yet: a vector set and a check on two boards. Tested: two devices on a perfect link decide bit for bit as the
     reference (`test_multi_device.py`), hearing and its refusals in C, Rust and the fuzz. Rests on no experiment.
     `arithmetic.md` 16h; `bundle.md` 17; `deployment.md`.
+82. **How much of the step each input takes is the firmware's, through gains** (18 Dec 2026, for beta.3,
+    experimental; held on the branch `acting-step-gains` until the maintainer takes it). A reader that acts keeps a gain
+    per input, the bias's and each feature's, from 0 to 256 and 256 at the start; a target's step takes that share of
+    itself on each. The firmware sets them (`n3_acting_gains`, `n3_device_gains`) and reads, after a tick, the readout
+    and each feature's deviation (`n3_acting_input`, `n3_device_acting_input`). Why: the step of 16l is one number a
+    project states, and whether a step that follows the errors in use (a squared-error rule, a step per feature learnt
+    by gradient descent, its normalised form) walks better and survives a change is a question of rival rules to be
+    tried side by side on n³'s own step, with a night, before any becomes n³'s. The firmware can imitate a scalar step
+    by handing the reader a shrunken target, but it sees only the clipped value the reader acted, not its readout,
+    and a night that refits from the kept rows would read the shrunken targets; it cannot imitate a step per feature
+    at all. Considered and not taken: the three rules inside n³ now (code and per-feature state in integers, vectors
+    and a port each, for rules two of which will lose); a device call that only sets a scalar step (no per-feature
+    rules). What it costs: two bytes per feature of every output that acts, and a call or two a tick for a firmware
+    that adapts; the gains are in no snapshot, so a loaded device takes whole steps until its firmware sets them. A
+    gain never raises the step, so no gains can make it unstable. Whole gains are the rule as it was, bit for bit (the
+    vectors do not change; `test_acting_gains.py`), the rest is mirrored in integers and the refusals are tested in
+    C. Not yet: a vector set with gains; the Rust face; the rule that wins, which is then written into 16l and these
+    calls stay for the next to try. Rests on no experiment yet: the job it serves is R2e of serial-experiments' series
+    10 (a step that finds itself). `arithmetic.md` 16l.

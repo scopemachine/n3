@@ -1250,6 +1250,38 @@ static int do_reference(n3_device_t *device, const char *output)
     return N3_OK;
 }
 
+/* arithmetic.md, 16l, "The step's gains": the gains of the reader of output `output`, at once. */
+static int do_gains(n3_device_t *device, const char *output, const uint16_t *gains, size_t n)
+{
+    const int k = acting_output(device, output);
+    uint8_t reader;
+    if (k < 0) {
+        return k;
+    }
+    reader = device->outputs[k].reader;
+    if (n > UINT16_MAX) {
+        return N3_ERR_ARGUMENT;
+    }
+    return n3_acting_gains(&device->readers[reader], &device->acting[device->reader_hosts[reader].acting], gains,
+                           (uint16_t)n);
+}
+
+static int do_acting_input(const n3_device_t *device, const char *output, int64_t *readout, int16_t *deviation,
+                           size_t n)
+{
+    const int k = acting_output(device, output);
+    uint8_t reader;
+    if (k < 0) {
+        return k;
+    }
+    reader = device->outputs[k].reader;
+    if (n > UINT16_MAX) {
+        return N3_ERR_ARGUMENT;
+    }
+    return n3_acting_input(&device->readers[reader], &device->reader_states[reader],
+                           &device->acting[device->reader_hosts[reader].acting], readout, deviation, (uint16_t)n);
+}
+
 /* arithmetic.md, 16h: a press corrects reader k, naming class `named` - 1, or saying "wrong" for 0. */
 static int press(n3_device_t *d, uint8_t k, uint8_t named)
 {
@@ -2211,6 +2243,17 @@ int n3_device_taught(n3_device_t *device, const char *output)
 int n3_device_reference(n3_device_t *device, const char *output)
 {
     return guarded(device, do_reference(device, output));
+}
+
+int n3_device_gains(n3_device_t *device, const char *output, const uint16_t *gains, size_t n)
+{
+    return guarded(device, do_gains(device, output, gains, n));
+}
+
+int n3_device_acting_input(const n3_device_t *device, const char *output, int64_t *readout, int16_t *deviation,
+                           size_t n)
+{
+    return guarded(device, do_acting_input(device, output, readout, deviation, n));
 }
 
 int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, size_t len, size_t *written)

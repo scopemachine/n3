@@ -281,7 +281,7 @@ checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
 name = "n3"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "defmt",
  "n3-sys",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "n3-check"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "defmt",
  "n3",
@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "n3-microbit"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "n3-sys"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "bindgen",
  "cc",

@@ -44,21 +44,25 @@ def test_license_is_spdx_with_its_files_and_scipy_is_the_fit_extra():
     assert "scipy" in pyproject["project"]["optional-dependencies"]["fit"][0]
 
 
-def test_every_place_stating_the_version_agrees():
+def assert_places_agree(root):
     """One release in each tool's notation: the tag's is Cargo's, Python's is PEP 440's, CMake takes numbers only."""
-    manifests = {path: tomllib.loads(path.read_text()) for path in sorted((ROOT / "rust").glob("**/Cargo.toml"))}
-    released = manifests[ROOT / "rust" / "Cargo.toml"]["workspace"]["package"]["version"]
+    manifests = {path: tomllib.loads(path.read_text()) for path in sorted((root / "rust").glob("**/Cargo.toml"))}
+    released = manifests[root / "rust" / "Cargo.toml"]["workspace"]["package"]["version"]
     numbers, _, pre_release = released.partition("-")
     stage, _, count = pre_release.partition(".")
-    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    cmake = (ROOT / "runtime" / "n3" / "CMakeLists.txt").read_text()
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text())
+    cmake = (root / "runtime" / "n3" / "CMakeLists.txt").read_text()
     required = {dependency["version"] for manifest in manifests.values()
                 for dependency in manifest.get("dependencies", {}).values()
                 if isinstance(dependency, dict) and "path" in dependency}
     assert pyproject["project"]["version"] == numbers + (_PEP440_STAGES[stage] + count if pre_release else "")
     assert re.search(r"project\(n3 VERSION (\S+)", cmake).group(1) == numbers
-    assert manifests[ROOT / "rust" / "apps" / "microbit" / "Cargo.toml"]["package"]["version"] == released
+    assert manifests[root / "rust" / "apps" / "microbit" / "Cargo.toml"]["package"]["version"] == released
     assert required == {released}
+
+
+def test_every_place_stating_the_version_agrees():
+    assert_places_agree(ROOT)
 
 
 def test_the_library_folder_is_named_env_first_then_the_checkout_then_the_package(tmp_path):

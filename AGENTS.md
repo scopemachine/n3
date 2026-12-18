@@ -249,7 +249,8 @@ fixtures/    trained cores and data the tools use (2.7 MB; sources and licences 
 tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/; labels.toml and readers.py, the
              same board taught by labelled presses),
-             serial_log.py, soak_report.py, viewer/; check_installed.sh (the installed package) and release_tarball.sh
+             serial_log.py, soak_report.py, viewer/; set_version.py (a release number in every place that states it,
+             each in its tool's notation); check_installed.sh (the installed package) and release_tarball.sh
              with check_tarball.sh (the release's source tarball)
 out/         logs and generated files (not versioned)
 ```

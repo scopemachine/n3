@@ -12,9 +12,6 @@
 #define START_SCALE 16384 /* 2^14: the fitted readout, scaled up (a multiplication: negative values too) */
 #define STEP_FULL 256
 #define SHIFT_MAX 16
-#define CORRECTION_FEATURES 4096 /* arithmetic.md, 16e: the most a reader of corrections reads */
-#define NATURAL_FEATURES 128 /* arithmetic.md, 16f: the most a natural reader reads */
-#define ACT_FEATURES 256     /* 16l: the most a reader that acts reads */
 #define VALUE_MAX 32767      /* bundle.md, 18: an acting output's values */
 
 /* ACT (bundle.md, 18): only beside LEARNING's kind acts, one class and an empty readout (16l). */
@@ -31,7 +28,7 @@ static int open_act(n3_reader_t *reader, const uint8_t *bundle, size_t len)
         return status == N3_ERR_MISSING ? (acts ? N3_ERR_BUNDLE : N3_OK) : status;
     }
     f = n3_take(&c, 20, 4);
-    if (!acts || f == NULL || c.at != c.len || r->n_classes != 1 || r->n_features > ACT_FEATURES) {
+    if (!acts || f == NULL || c.at != c.len || r->n_classes != 1 || r->n_features > N3_ACT_FEATURES) {
         return N3_ERR_BUNDLE;
     }
     a->low = (int32_t)n3_rd32(f);
@@ -66,9 +63,9 @@ static int open_learning(n3_reader_t *reader, const uint8_t *bundle, size_t len)
     }
     if (f[1] == N3_LEARN_CORRECTIONS
             ? n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) > STEP_FULL ||
-                  reader->receiver.n_features > CORRECTION_FEATURES
+                  reader->receiver.n_features > N3_CORRECTION_FEATURES
         : f[1] == N3_LEARN_NATURAL
-            ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > NATURAL_FEATURES
+            ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > N3_NATURAL_FEATURES
             : f[0] == 0 || n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) != 0) {
         return N3_ERR_BUNDLE;
     }

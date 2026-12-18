@@ -542,8 +542,9 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 #define N3_LEARN_CORRECTIONS 0 /* LEARNING's kind (bundle.md, 15): a step on each mistake (arithmetic.md, 16e) */
 #define N3_LEARN_NATURAL 1     /* a refit from kept statistics (16f) */
 #define N3_LEARN_ACTS 2        /* an output that acts (16l) */
-#define N3_NATURAL_FEATURES 128 /* arithmetic.md, 16f: the most features a natural reader reads */
-#define N3_ACT_FEATURES 256     /* 16l: the most features a reader that acts reads */
+#define N3_CORRECTION_FEATURES 4096 /* arithmetic.md, 16e: the most features a reader of corrections reads */
+#define N3_NATURAL_FEATURES 128     /* 16f: the most a natural reader reads */
+#define N3_ACT_FEATURES 256         /* 16l: the most features a reader that acts reads */
 
 /* What a reader that acts gives (ACT, bundle.md 18): a value within [low, high], the safe value, the most it moves a
  * tick (0: no limit) and how far a side moves it (0: no side source), in the output's unit. */

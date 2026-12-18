@@ -201,7 +201,7 @@ static void test_health_bounds_what_a_node_reads_not_the_nodes(void)
         units[k] = 255;
     }
     bytes = n3_health_bytes(N3_MAX_HOSTED, inputs, units, 1, N3_HEALTH_MUTE_DAY);
-    CHECK((uint64_t)bytes > UINT32_MAX || bytes == SIZE_MAX);
+    CHECK(bytes >= UINT32_MAX); /* SIZE_MAX where size_t is 32 bits */
     CHECK(n3_health_start(&health, health_memory, sizeof health_memory, N3_MAX_HOSTED, senders, inputs, units, 600, 1,
                           N3_HEALTH_MUTE_DAY) == N3_ERR_BUFFER);
     for (k = 0; k < 14; k++) {

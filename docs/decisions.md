@@ -846,3 +846,40 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     raising the limit means taking the bias's step another way, when a project needs it. No accepted bundle gives
     another output, so no vector changes. Rests on no experiment: it is arithmetic. Refines 71. `arithmetic.md` 16e;
     `bundle.md` 15; `deployment.md`.
+79. **A device's parts and names are bounded by its memory and its tick, not by a radio frame** (17 Dec 2026; the
+    maintainer's decision, for beta.2). A device hosts up to 253 parts (sender ids 1 to 254, its own among them) and
+    has up to 255 inputs, outputs and feedback sources. A heartbeat of more than 13 senders goes in several frames of
+    one sequence number and trace id, and the tick report points into the device's block instead of holding tables of
+    13 and 16. Why: 13 was what one 250-byte frame lists, and the loop's fixed tables carried it into every device,
+    radio or not; a robot with more sensors than a small board had no way in. What it costs: the report changes shape
+    before 1.0 (its arrays hold until the next tick, and what a feedback source gave is a byte of bits);
+    `n3_rhythm_start` takes memory for the hosted senders and `n3_rhythm_heartbeat` a frame's number; a device of more
+    than 13 senders beats in more than one frame. Health kept a limit of 13 nodes here; 80 lifts it. On the vector sets' devices (64-bit host) the block is 0.5 to 5.5 % smaller than
+    before, the report the caller holds is 120 bytes against 1,368, and no vector changes. A device of 30 parts and 22
+    outputs decides as each output would on a device of its own (`test_device_limits.py`). Rests on no experiment: it
+    is the formats' arithmetic. Refines 71 and 75. `bundle.md` 17; `protocol.md` 5; `arithmetic.md` 16c, 16h.
+80. **Health runs on every node of a device; what is bounded is what one node reads** (17 Dec 2026; the maintainer's
+    decision, for beta.2). A node health scores reads at most 3,060 units from its mates and relations, and sends at
+    most 255; a device is no longer refused for its number of nodes. Why: 13 was never the arithmetic's: 16g's sums are
+    bounded per node, by what it reads, and the count of 13 was what keeps 255-unit nodes under that bound, carried
+    into fixed tables. Every device of 13 nodes or fewer is within it, so none that opened is refused and no vector
+    changes. What it costs: health's report and window point into the device's block instead of holding tables of 13
+    (health is experimental); health's memory grows with the square of what a node reads, so many nodes on one sensor
+    are dear; past 3,060 units the device is still refused, and lifting that means working 16g's bounds again, or
+    taking mates differently, which changes scores. A node among 30 scores bit for bit as beside only its mates and
+    relations (`test_health.py`). Rests on no experiment: it is arithmetic. Refines 71 and 79. `arithmetic.md` 16g;
+    `bundle.md` 17; `deployment.md`.
+81. **A device takes what another device sent** (17 Dec 2026, for beta.2, experimental; the maintainer's request: an
+    experimental door for relations between devices, to try which way is best). `n3_device_hear` keeps a radio message
+    whose sender a part's table names and the device does not host, and the next tick's parts hear it. A project's
+    reader type may name the nodes of its other devices (`build.other_nodes`); the standard reader still hears its own.
+    Why so small: what differs between ways of relating devices (who sends what to whom, how often, what is lost, how
+    clocks agree) stays outside n³, in a firmware or a plug-in of the owner's, so a way is tried without changing n³;
+    a reader's table already says what it hears, so no format changes, and a device that hears no one opens and behaves
+    as before. Considered and not taken: a body graph or a send schedule in n³ (nothing measured says which yet); the
+    far node's input in the bundle (only the acting gate would read it). What it costs: two radio frames of the block
+    per far sender; a reader that acts takes each far group as an input of its own; a far sender expires by the
+    listener's ticks; devices that hear each other are one project's, flashed together, and nothing checks it yet. Not
+    yet: a vector set and a check on two boards. Tested: two devices on a perfect link decide bit for bit as the
+    reference (`test_multi_device.py`), hearing and its refusals in C, Rust and the fuzz. Rests on no experiment.
+    `arithmetic.md` 16h; `bundle.md` 17; `deployment.md`.

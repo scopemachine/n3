@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from n3.runtime import Health
+from n3.runtime import N3_ERR_UNSUPPORTED, Health, N3Error
 
 Q16 = 1 << 16
 
@@ -176,3 +176,54 @@ def test_codes_beyond_their_clamp_or_for_too_few_nodes_are_refused_with_nothing_
         with pytest.raises(ValueError):
             health.observe(bad)
     assert health._observed == 1 and health._health.has_prev == 1
+
+
+# --- any number of nodes: the bound is on what one node reads ------------------------------------------------------
+
+THIRTY = [(s, f"input-{s % 10}", 4) for s in range(10, 40)]             # ten inputs of three nodes each
+
+
+def two_nights(nodes, feed, day_ticks=600):
+    health = Health(nodes, day_ticks=day_ticks, commissioning_nights=2)
+    reports = []
+    for day in range(2):
+        for t in range(day * day_ticks, (day + 1) * day_ticks):
+            health.observe({s: feed[s][t] for s, _, _ in nodes})
+        reports.append(health.night())
+    return reports
+
+
+def test_on_a_device_of_thirty_nodes_each_scores_as_beside_only_its_mates_and_relations():
+    rng = np.random.default_rng(5)
+    world = {name: codes(1200, 4, rng) for _, name, _ in THIRTY}
+    feed = {s: np.clip((world[name] + codes(1200, units, rng)) // 2, -511, 511) for s, name, units in THIRTY}
+    health = Health(THIRTY, day_ticks=600, commissioning_nights=2)
+    assert health.others(10) == [11, 12, 20, 30] and health.others(25) == [10, 11, 15, 35]
+    whole = two_nights(THIRTY, feed)
+    for sender in (10, 25, 39):
+        neighbours = [n for n in THIRTY if n[0] == sender or n[0] in health.others(sender)]
+        for among_all, among_its_own in zip(whole, two_nights(neighbours, feed)):
+            assert among_all.node(sender) == among_its_own.node(sender)
+            assert among_all.node(sender).worth is not None
+
+
+def test_a_stuck_sensor_among_ten_is_muted_within_the_day():
+    rng = np.random.default_rng(6)
+    health = Health(THIRTY, day_ticks=600, commissioning_nights=1, mute=2)
+    own = {s: codes(600, units, rng) for s, _, units in THIRTY}
+    closed = []
+    for t in range(600):
+        health.observe({s: np.full(units, 99) if name == "input-3" else own[s][t] for s, name, units in THIRTY})
+        window = health.window()
+        if window:
+            closed.append(window)
+    assert [line.input for line in closed[0].inputs] == [f"input-{k}" for k in range(10)]
+    assert closed[0].named_inputs() == ["input-3"] and closed[0].muted_inputs() == []
+    assert closed[1].muted_inputs() == ["input-3"] and health.muted == {13, 23, 33}
+
+
+def test_a_node_reading_more_than_3060_units_from_its_others_is_refused():
+    mates = [(s, "one", 255) for s in range(10, 24)]                    # fourteen nodes: each would read 13 x 255
+    with pytest.raises(N3Error) as refused:
+        Health(mates, day_ticks=600, commissioning_nights=1)
+    assert refused.value.code == N3_ERR_UNSUPPORTED

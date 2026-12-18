@@ -41,7 +41,7 @@ fn every_struct_has_the_c_compilers_size_and_alignment() {
 
 #[test]
 fn the_constants_are_the_headers() {
-    assert_eq!((N3_OK, N3_ERR_BUNDLE, N3_MAX_HOSTED, N3_CARD_BYTES), (0, -1, 13, 16));
+    assert_eq!((N3_OK, N3_ERR_BUNDLE, N3_MAX_HOSTED, N3_CARD_BYTES), (0, -1, 253, 16));
     assert_eq!((N3_NATURAL_FEATURES, N3_ACT_FEATURES), (128, 256));
 }
 

@@ -48,6 +48,8 @@ static void pack_report(const n3_report_t *r, uint8_t *packed)
 
 /* The device's part of a tick with one sender: counts what it sent and, when one is due, writes the heartbeat in `out`
  * with its card. */
+static uint8_t rhythm_memory[N3_RHYTHM_BYTES(N3_MAX_HOSTED)];
+
 static void device_tick_ends(n3_rhythm_t *rhythm, uint8_t sender, const uint8_t card[N3_CARD_BYTES], uint8_t *out,
                              size_t out_len, size_t *written)
 {
@@ -56,7 +58,7 @@ static void device_tick_ends(n3_rhythm_t *rhythm, uint8_t sender, const uint8_t 
     }
     if (n3_rhythm_end_tick(rhythm) == 1) {
         CHECK(*written == 0); /* one sender never transmits and beats in the same tick */
-        CHECK(n3_rhythm_heartbeat(rhythm, card, out, out_len, written) == N3_OK);
+        CHECK(n3_rhythm_heartbeat(rhythm, card, 0, out, out_len, written) == N3_OK);
     }
 }
 
@@ -103,7 +105,7 @@ static void test_the_node_reproduces_a_golden_stream(const char *root, const cha
     CHECK(load_bundle(root, set, "report.bin", expected_report, sizeof expected_report) == ticks * REPORT);
     CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, node.heartbeat_ticks, node.period_tenths, &node.sender_id,
-                          &node.node_type, 1, 0) == N3_OK);
+                          &node.node_type, 1, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
     CHECK(node.scratch_bytes == 0 || n3_node_step(&node, &state, NEXT(&state), given, messages, lengths, 0, scratch,
                                                   node.scratch_bytes - 1, out, sizeof out, &written,
                                                   &report) == N3_ERR_BUFFER);
@@ -246,14 +248,14 @@ static void test_a_senders_counters(void)
 static void test_the_devices_rhythm_machine(void)
 {
     static const uint8_t ids[3] = {1, 3, 21}, types[3] = {N3_SENDER_NODE, N3_SENDER_NODE, N3_SENDER_READER};
-    uint8_t cards[3][N3_CARD_BYTES], out[N3_HEARTBEAT_BYTES(N3_MAX_HOSTED)], count = 0;
+    uint8_t cards[3][N3_CARD_BYTES], out[N3_HEARTBEAT_BYTES(3)], count = 0;
     n3_rhythm_t rhythm;
     n3_header_t header;
     size_t written = 0;
     int k, due = 0, beats[2] = {-1, -1}, n_beats = 0;
 
     memset(cards, 7, sizeof cards);
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 1, 0) == N3_OK);
+    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 1, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
     for (k = 0; k < 7; k++) { /* one sender: due after 3 silent ticks; a transmission resets the count */
         (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
         if (k == 3) {
@@ -261,11 +263,11 @@ static void test_the_devices_rhythm_machine(void)
         }
         due = (due << 1) | n3_rhythm_end_tick(&rhythm);
         if (due & 1) {
-            CHECK(n3_rhythm_heartbeat(&rhythm, cards[0], out, sizeof out, &written) == N3_OK);
+            CHECK(n3_rhythm_heartbeat(&rhythm, cards[0], 0, out, sizeof out, &written) == N3_OK);
         }
     }
     CHECK(due == 0x11 && written == 27);
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 15, ids, types, 3, 0) == N3_OK);
+    CHECK(n3_rhythm_start(&rhythm, 50, 3, 15, ids, types, 3, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
     for (k = 0; k < 8; k++) { /* sender 1 speaks every tick, 3 twice, 21 never: one heartbeat serves them all */
         const uint16_t trace = (n3_rhythm_tick(&rhythm, &(n3_now_t){0}), rhythm.trace);
         CHECK(n3_rhythm_transmitted(&rhythm, 1) == N3_OK);
@@ -275,7 +277,7 @@ static void test_the_devices_rhythm_machine(void)
         if (n3_rhythm_end_tick(&rhythm) == 1) {
             CHECK(n_beats < 2);
             beats[n_beats++] = trace;
-            CHECK(n3_rhythm_heartbeat(&rhythm, cards[0], out, sizeof out, &written) == N3_OK);
+            CHECK(n3_rhythm_heartbeat(&rhythm, cards[0], 0, out, sizeof out, &written) == N3_OK);
         }
     }
     CHECK(n_beats == 2 && beats[0] == 2 && beats[1] == 5 && written == N3_HEARTBEAT_BYTES(3));
@@ -284,20 +286,61 @@ static void test_the_devices_rhythm_machine(void)
     CHECK(out[9] == 1 && out[27] == 3 && out[45] == 21 && out[46] == N3_SENDER_READER);
     CHECK(out[11 + N3_CARD_PERIOD] == 15 && out[11] == 7); /* every card gets the device's period, nothing else changes */
     CHECK(n3_rhythm_transmitted(&rhythm, 9) == N3_ERR_MISSING);
-    CHECK(n3_rhythm_heartbeat(&rhythm, cards[0], out, 40, &written) == N3_ERR_BUFFER);
+    CHECK(n3_rhythm_heartbeat(&rhythm, cards[0], 0, out, 40, &written) == N3_ERR_BUFFER);
 }
 
 static void test_the_rhythm_machine_refuses_what_it_cannot_carry(void)
 {
-    static const uint8_t ids[14] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}, types[14] = {1};
+    static const uint8_t ids[3] = {1, 2, 3}, types[3] = {1};
     static const uint8_t unordered[2] = {3, 1};
+    static uint8_t many[N3_MAX_HOSTED + 1];
     n3_rhythm_t rhythm;
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 14, 0) == N3_ERR_ARGUMENT); /* no frame holds 14 */
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 0, 0) == N3_ERR_ARGUMENT);
-    CHECK(n3_rhythm_start(&rhythm, 50, 0, 20, ids, types, 1, 0) == N3_ERR_ARGUMENT);
-    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, unordered, types, 2, 0) == N3_ERR_ARGUMENT); /* ascending, no repeats */
-    CHECK(n3_rhythm_start(&rhythm, 2, 3, 20, ids, types, 3, 0) == N3_ERR_ARGUMENT);         /* the device's id is taken */
-    CHECK(n3_rhythm_start(NULL, 50, 3, 20, ids, types, 1, 0) == N3_ERR_ARGUMENT);
+#define START(device, ticks, hosted, count) \
+    n3_rhythm_start(&rhythm, device, ticks, 20, hosted, types, count, 0, rhythm_memory, sizeof rhythm_memory)
+    CHECK(START(50, 3, many, N3_MAX_HOSTED + 1) == N3_ERR_ARGUMENT); /* no sender id left */
+    CHECK(START(50, 3, ids, 0) == N3_ERR_ARGUMENT);
+    CHECK(START(50, 0, ids, 1) == N3_ERR_ARGUMENT);
+    CHECK(START(50, 3, unordered, 2) == N3_ERR_ARGUMENT); /* ascending, no repeats */
+    CHECK(START(2, 3, ids, 3) == N3_ERR_ARGUMENT);        /* the device's id is taken */
+#undef START
+    CHECK(n3_rhythm_start(NULL, 50, 3, 20, ids, types, 1, 0, rhythm_memory, sizeof rhythm_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 3, 0, NULL, sizeof rhythm_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_rhythm_start(&rhythm, 50, 3, 20, ids, types, 3, 0, rhythm_memory, N3_RHYTHM_BYTES(3) - 1) ==
+          N3_ERR_BUFFER);
+}
+
+/* A heartbeat of more senders than a frame lists goes in as many frames as they need: one sequence number, one trace
+ * id, every sender once, in order. */
+static void test_a_heartbeat_of_thirty_senders_takes_three_frames(void)
+{
+    static const uint8_t listed[3] = {13, 13, 4};
+    uint8_t ids[30], types[30], cards[30 * N3_CARD_BYTES], out[N3_HEARTBEAT_BYTES(N3_HEARTBEAT_ENTRIES)], count = 0;
+    n3_rhythm_t rhythm;
+    n3_header_t header;
+    size_t written = 0;
+    uint16_t beat;
+    uint8_t frame, k, sender = 0;
+    for (k = 0; k < 30; k++) {
+        ids[k] = (uint8_t)(k + 1);
+        types[k] = N3_SENDER_NODE;
+    }
+    memset(cards, 7, sizeof cards);
+    CHECK(n3_rhythm_start(&rhythm, 50, 1, 20, ids, types, 30, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
+    CHECK(n3_rhythm_frames(&rhythm) == 3 && n3_rhythm_frames(NULL) == 0);
+    for (beat = 0; beat < 2; beat++) {
+        (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
+        CHECK(n3_rhythm_end_tick(&rhythm) == 1);
+        for (frame = 0, sender = 0; frame < 3; frame++) {
+            CHECK(n3_rhythm_heartbeat(&rhythm, cards, frame, out, sizeof out, &written) == N3_OK);
+            CHECK(n3_heartbeat_check(out, written, &header, &count) == N3_OK && count == listed[frame]);
+            CHECK(header.sequence == beat && header.trace_id == beat);
+            for (k = 0; k < count; k++) {
+                CHECK(out[N3_HEADER_BYTES + 1 + k * N3_ENTRY_BYTES] == ++sender);
+            }
+        }
+        CHECK(sender == 30);
+    }
+    CHECK(n3_rhythm_heartbeat(&rhythm, cards, 3, out, sizeof out, &written) == N3_ERR_ARGUMENT);
 }
 
 static void test_a_malformed_heartbeat_is_rejected(void)
@@ -367,7 +410,7 @@ static void test_missed_ticks_count_as_silence_and_advance_the_devices_time(void
 {
     static const uint8_t ids[1] = {1}, types[1] = {N3_SENDER_NODE};
     n3_rhythm_t rhythm;
-    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 0) == N3_OK);
+    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
     (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
     CHECK(n3_rhythm_transmitted(&rhythm, 1) == N3_OK);
     CHECK(n3_rhythm_end_tick(&rhythm) == 0);
@@ -384,7 +427,7 @@ static void test_the_rhythm_hands_every_tick_its_now(void)
     n3_rhythm_t rhythm;
     n3_now_t now;
     uint32_t k;
-    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 4) == N3_OK);
+    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 4, rhythm_memory, sizeof rhythm_memory) == N3_OK);
     for (k = 0; k < 4; k++) {
         CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == k && now.day == k && !now.night && !now.skipped);
     }
@@ -394,7 +437,8 @@ static void test_the_rhythm_hands_every_tick_its_now(void)
     CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == 11 && !now.skipped && !now.night && now.day == 3);
     CHECK(rhythm.nights == 2 && n3_rhythm_tick(NULL, &now) == N3_ERR_ARGUMENT && n3_rhythm_tick(&rhythm, NULL) == N3_ERR_ARGUMENT);
 
-    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 0) == N3_OK); /* no day: no night */
+    CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 0, rhythm_memory, sizeof rhythm_memory) ==
+          N3_OK); /* no day: no night */
     CHECK(n3_rhythm_missed(&rhythm, 100) >= 0 && n3_rhythm_tick(&rhythm, &now) == N3_OK && !now.night && now.tick == 100);
 }
 
@@ -529,6 +573,7 @@ int main(int argc, char **argv)
     test_a_senders_counters();
     test_the_devices_rhythm_machine();
     test_the_rhythm_machine_refuses_what_it_cannot_carry();
+    test_a_heartbeat_of_thirty_senders_takes_three_frames();
     test_a_malformed_heartbeat_is_rejected();
     test_a_bundle_without_a_nodes_parts_is_not_a_node(argv[1]);
     test_missed_ticks_count_as_silence_and_advance_the_devices_time();

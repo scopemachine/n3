@@ -494,7 +494,7 @@ def reader_set():
             reader.wrong()
         tick = device.step({NODE_ID: x})
         messages.append(tick.nodes[NODE_ID].out)
-        beats.append(tick.heartbeat)
+        beats.append(b"".join(tick.heartbeats))
         decided.append(reader.decision)
     heard = np.stack([slots(messages), slots(beats[:-1])], 1)
     bundles, given = {"resolver.n3b": reader_bundle(parts)}, {"ops": ops, "heard": heard}
@@ -554,7 +554,7 @@ def natural_set():
             reader.wrong()
         tick = device.step({NODE_ID: first[t], SECOND_NODE: second[t]})
         messages.append([tick.nodes[NODE_ID].out, tick.nodes[SECOND_NODE].out])
-        beats.append(tick.heartbeat)
+        beats.append(b"".join(tick.heartbeats))
         decided.append(reader.decision)
     heard = np.stack([slots([m[0] for m in messages]), slots([m[1] for m in messages]), slots(beats[:-1])], 1)
     bundles, given = {"resolver.n3b": reader_bundle(parts)}, {"ops": ops, "heard": heard}
@@ -633,7 +633,7 @@ def act_set():
          OP_UNMUTE: lambda v: reader.unmute(SECOND_NODE)}.get(int(ops[t]), lambda v: None)(int(values[t]))
         tick = device.step({NODE_ID: seen[0][t], SECOND_NODE: seen[1][t]})
         messages.append([tick.nodes[NODE_ID].out, tick.nodes[SECOND_NODE].out])
-        beats.append(tick.heartbeat)
+        beats.append(b"".join(tick.heartbeats))
         acted.append(tick.readers[ACT_ID].acting.value)
     heard = np.stack([slots([m[0] for m in messages]), slots([m[1] for m in messages]), slots(beats[:-1])], 1)
     bundles, given = {"resolver.n3b": reader_bundle(parts)}, {"ops": ops, "values": values, "heard": heard}

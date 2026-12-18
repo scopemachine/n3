@@ -1,4 +1,6 @@
 """spec/deployment.md, "Derived settings": a node's bundle and its readers' built from a project's deployment file."""
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -134,6 +136,22 @@ def test_each_node_it_hears_is_a_group_of_its_own_and_its_task_is_its_outputs_pl
 def test_a_reader_is_refused_what_it_cannot_learn_by(change, error, message):
     with pytest.raises(error, match=message):
         reader_parts(parse(READERS.replace(*change)), "led", [built_node()], sender_id=21, step=128)
+
+
+def test_a_reader_of_more_features_than_a_reader_reads_is_refused_with_both_counts():
+    node = built_node()
+    units = len(table_of(node.calibration)[0])
+    many = [replace(node, policy=replace(node.policy, sender_id=k)) for k in range(4, 5 + 4096 // units)]
+    with pytest.raises(ValueError, match=f"{len(many) * units} features.*at most 4096"):
+        reader_parts(parse(READERS), "led", many, sender_id=3, step=128)
+
+
+def test_a_natural_reader_of_too_many_features_is_told_of_the_reader_of_corrections():
+    node = built_node()
+    units = len(table_of(node.calibration)[0])
+    many = [replace(node, policy=replace(node.policy, sender_id=k)) for k in range(4, 5 + 128 // units)]
+    with pytest.raises(ValueError, match=f"{len(many) * units} features.*at most 128.*keep no bytes"):
+        reader_parts(parse(READERS), "led", many, sender_id=3, step=128, learning=Learning.natural(8))
 
 
 def test_a_natural_reader_is_refused_on_a_device_that_keeps_no_bytes():

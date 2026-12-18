@@ -348,7 +348,7 @@ def _check_acting(parts):
 # --- a device bundle (bundle.md, 17) ---------------------------------------------------------------------------------
 
 DEVICE_TAG, PART_TAG = 16, 32
-NAME_BYTES, MAX_PARTS, MAX_NAMES = 32, 13, 16
+NAME_BYTES, MAX_PARTS, MAX_NAMES = 32, 253, 255
 DEVICE = 16
 _DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBBBBII"), struct.Struct("<BBBx"), struct.Struct("<BBBx")
 _INPUT = struct.Struct("<BBHHH")                       # an input's kind, reserved, its height, width, channels (bundle.md, 17)
@@ -436,7 +436,8 @@ def read_device_bundle(data):
     device_id, n_parts, n_inputs, n_outputs, n_feedback, nights, mute, reserved, tick_us, day = r.take(_DEVICE)
     if not 1 <= n_parts <= MAX_PARTS or not 1 <= n_inputs <= MAX_NAMES or n_outputs > MAX_NAMES \
             or n_feedback > MAX_NAMES:
-        raise ValueError("device bundle: 1 to 13 parts, 1 to 16 inputs, at most 16 outputs and feedback sources")
+        raise ValueError(f"device bundle: 1 to {MAX_PARTS} parts, 1 to {MAX_NAMES} inputs, "
+                         f"at most {MAX_NAMES} outputs and feedback sources")
     if reserved or mute > 2 or (mute and nights == 0):
         raise ValueError(f"device bundle: a mute of 0 to 2 (a mute needs health) and a reserved byte of 0, "
                          f"not {mute}, {reserved}")

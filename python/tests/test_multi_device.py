@@ -1,0 +1,231 @@
+"""Messages between devices (spec/arithmetic.md, 16h, experimental): a reader may hear a node of another device of
+the project, and the device takes what that node sent through n3_device_hear. How it travelled stays outside n3."""
+import sys
+import textwrap
+
+import numpy as np
+import pytest
+
+from n3.bundle import read_device_bundle
+from n3.project import build_project
+from n3.runtime import Device, DeviceLoop, NO_DECISION
+from tests.helpers import on_runtime
+from tests.test_project import LEVEL, recording
+
+DAY = 600
+TICKS = 900
+
+HOUSE = """
+project = "house"
+format = 0
+[board]
+tick_ms = 100
+[needs]
+reaction_s = 30
+[[inputs]]
+name = "window"
+kind = "photoresistor"
+range = [0, 4095]
+stuck_after_s = 300
+[[inputs]]
+name = "door"
+kind = "photoresistor"
+range = [0, 4095]
+stuck_after_s = 300
+[[outputs]]
+name = "led"
+classes = ["off", "on"]
+rebase_s = 0
+step = 1
+reader = "readers:Across"
+[[feedback]]
+output = "led"
+from = "button"
+[[devices]]
+name = "lamp"
+inputs = ["window"]
+outputs = ["led"]
+kept_bytes = 0
+[[devices]]
+name = "porch"
+inputs = ["door"]
+kept_bytes = 0
+[[nodes]]
+name = "window-light"
+type = "lights:Level"
+input = "window"
+args = { time_constants_s = [0.2, 1.6] }
+[[nodes]]
+name = "door-light"
+type = "lights:Level"
+input = "door"
+args = { time_constants_s = [0.2, 1.6] }
+"""
+
+ACROSS = """
+    from n3.v1 import ReaderV1
+
+    class Across(ReaderV1):
+        def hears(self, build):
+            return build.nodes + build.other_nodes
+"""
+
+ALONE = """
+    from n3.v1 import ReaderV1
+
+    class Across(ReaderV1):
+        pass
+"""
+
+READINGS = {"window": recording(1, TICKS), "door": recording(2, TICKS)}
+
+
+def house(tmp_path, readers=ACROSS, toml=HOUSE):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "lights.py").write_text(textwrap.dedent(LEVEL))
+    (tmp_path / "readers.py").write_text(textwrap.dedent(readers))
+    (tmp_path / "n3.toml").write_text(toml)
+    for module in ("lights", "readers"):
+        sys.modules.pop(module, None)
+    return build_project(tmp_path / "n3.toml", recordings=READINGS, day_ticks=DAY)
+
+
+class Porch:
+    """The device that only sends: its loop, fed from the recording."""
+
+    def __init__(self, build):
+        self.loop, self.t = DeviceLoop(build.device_bundle()), 0
+        self.loop.input("door", lambda: int(READINGS["door"][self.t]))
+
+    def frames(self, t):
+        self.t = t
+        return self.loop.tick().frames
+
+
+def lamp_loop(build):
+    loop, clock = DeviceLoop(build.device_bundle()), [0]
+    loop.input("window", lambda: int(READINGS["window"][clock[0]]))
+    loop.output("led", lambda value: None)
+    return loop, clock
+
+
+def reference(build):
+    return Device(build.device_id, [on_runtime(p.parts) for p in build.nodes],
+                  [on_runtime(p.parts) for p in build.readers], build.health, DAY)
+
+
+def window_frames(build, t):
+    return {p.sender_id: np.full((1, 1), p.parts.sampler.sample(READINGS["window"][t]), np.uint8) for p in build.nodes}
+
+
+def test_a_reader_may_name_a_node_of_another_device(tmp_path):
+    lamp, porch = house(tmp_path)
+    (reader,) = lamp.readers
+    heard = {s.sender_id for s in reader.parts.receiver.senders}
+    assert heard == {p.sender_id for p in (*lamp.nodes, *porch.nodes)}
+    assert porch.nodes[0].sender_id not in {p.sender_id for p in lamp.nodes} and not porch.readers
+
+
+def test_the_standard_reader_still_hears_its_own_device_only(tmp_path):
+    lamp, _ = house(tmp_path, ALONE)
+    assert [s.sender_id for s in lamp.readers[0].parts.receiver.senders] == [p.sender_id for p in lamp.nodes]
+
+
+def test_two_devices_on_a_perfect_link_are_the_reference(tmp_path):
+    """What the porch sends one tick, the lamp hears that tick: the reference's finish(heard)."""
+    lamp, porch = house(tmp_path)
+    loop, clock = lamp_loop(lamp)
+    button, by_hand, far = loop.feedback("button"), reference(lamp), Porch(porch)
+    door = porch.nodes[0].sender_id
+    heard_door = 0
+    for t in range(TICKS):
+        clock[0] = t
+        if t % 61 == 60:
+            loop.press(button)
+            by_hand.readers[lamp.readers[0].sender_id].wrong()
+        sent = far.frames(t)
+        heard_door += any(message[0] == door for message in sent)
+        for message in sent:
+            loop.hear(message)
+        expected, got = by_hand.step(window_frames(lamp, t), sent), loop.tick()
+        assert got.frames == expected.frames, t
+        assert got.decisions == tuple(r.decision for r in expected.readers.values()), t
+        assert got.readers == expected.readers, t
+    assert heard_door > 10 and NO_DECISION not in got.decisions
+    assert loop.tick().readers[lamp.readers[0].sender_id].used == 2
+
+
+def test_a_device_that_hears_nothing_expires_the_far_node(tmp_path):
+    lamp, porch = house(tmp_path)
+    loop, clock = lamp_loop(lamp)
+    far, reader = Porch(porch), lamp.readers[0].sender_id
+    for message in far.frames(0):
+        loop.hear(message)
+    assert loop.tick().readers[reader].used == 2
+    silence = 2 * lamp.readers[0].parts.policy.heartbeat_ticks
+    used = [loop.tick().readers[reader].used for _ in range(silence + 1)]
+    assert used[:silence] == [2] * silence and used[silence] == 1
+
+
+def test_a_far_device_that_ticks_half_as_often_is_still_heard(tmp_path):
+    """Its own clock: what it sends reaches the lamp every other tick, and it stays heard."""
+    lamp, porch = house(tmp_path)
+    loop, clock = lamp_loop(lamp)
+    far, reader = Porch(porch), lamp.readers[0].sender_id
+    used = []
+    for t in range(600):
+        clock[0] = t
+        if t % 2 == 0:
+            for message in far.frames(t // 2):
+                loop.hear(message)
+        used.append(loop.tick().readers[reader].used)
+    assert set(used) == {2}
+
+
+def test_only_the_newest_message_of_a_sender_waits_for_the_tick(tmp_path):
+    lamp, porch = house(tmp_path)
+    far = Porch(porch)
+    door = porch.nodes[0].sender_id
+    sent = [m for t in range(TICKS) for m in far.frames(t) if m[0] == door]
+    other = next(m for m in sent if m[8:] != sent[-1][8:])
+
+    def taught_by(*messages):
+        """What the reader learnt from one press after hearing them: its snapshot keeps it."""
+        loop, _ = lamp_loop(lamp)
+        button = loop.feedback("button")
+        for message in messages:
+            loop.hear(message)
+        loop.tick()
+        loop.press(button)
+        loop.tick()
+        return loop.snapshot("copy")
+
+    assert taught_by(other, sent[-1]) == taught_by(sent[-1]) != taught_by(other)
+
+
+def test_a_message_nobody_on_the_device_hears_is_ignored(tmp_path):
+    lamp, porch = house(tmp_path)
+    loop, _ = lamp_loop(lamp)
+    far = Porch(porch)
+    door_message = next(m for m in far.frames(0) if m[0] == porch.nodes[0].sender_id)
+    assert loop.hear(door_message) is True
+    own = loop.tick().frames[0]
+    assert loop.hear(own) is False                                            # the lamp's own node
+    assert loop.hear(bytes((250,)) + door_message[1:]) is False               # a sender no part hears
+    with pytest.raises(ValueError, match="MESSAGE"):
+        loop.hear(door_message[:5])
+    with pytest.raises(ValueError, match="MESSAGE"):
+        loop.hear(door_message + bytes(300))
+
+
+def test_a_device_of_a_project_of_its_own_hears_no_one(tmp_path):
+    lamp, porch = house(tmp_path, ALONE)
+    loop, _ = lamp_loop(lamp)
+    assert all(loop.hear(message) is False for message in Porch(porch).frames(0))
+
+
+def test_the_far_node_is_in_the_readers_table_of_the_bundle_only(tmp_path):
+    """No new section: what a device hears is what its parts' sender tables name and it does not host."""
+    lamp, porch = house(tmp_path)
+    bundle = read_device_bundle(lamp.device_bundle())
+    assert porch.nodes[0].sender_id not in {p.sender_id for p in bundle.parts}

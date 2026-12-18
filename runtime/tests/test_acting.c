@@ -94,6 +94,7 @@ static void test_the_reader_reproduces_act_v1(const char *root)
     n3_reader_report_t report;
     n3_acting_report_t tick;
     n3_rhythm_t rhythm;
+    uint8_t rhythm_memory[N3_RHYTHM_BYTES(1)];
 
     load_manifest(root, SET, manifest, sizeof manifest);
     muted = manifest_number(manifest, "mute");
@@ -118,7 +119,7 @@ static void test_the_reader_reproduces_act_v1(const char *root)
     CHECK(n3_natural_work_start(&work, (uint16_t)(features + 1), reader.receiver.n_classes, work_memory,
                                 sizeof work_memory) == N3_OK);
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, reader.heartbeat_ticks, reader.period_tenths, &reader.sender_id,
-                          &sender_type, 1, 0) == N3_OK);
+                          &sender_type, 1, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
     for (t = 0; t < ticks; t++) {
         apply_op(ops[t], values[t], muted);
         for (n = 0, s = 0; s < slots; s++) {
@@ -137,7 +138,7 @@ static void test_the_reader_reproduces_act_v1(const char *root)
         }
         if (n3_rhythm_end_tick(&rhythm) == 1) {
             CHECK(written == 0);
-            CHECK(n3_rhythm_heartbeat(&rhythm, report.card, out, sizeof out, &written) == N3_OK);
+            CHECK(n3_rhythm_heartbeat(&rhythm, report.card, 0, out, sizeof out, &written) == N3_OK);
         }
         pack_report(&report, packed);
         CHECK(memcmp(packed, expected_report + t * REPORT, REPORT) == 0);

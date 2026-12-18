@@ -1,6 +1,7 @@
 use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::ptr::{addr_of, addr_of_mut, NonNull};
+use core::slice::{from_raw_parts, from_raw_parts_mut};
 
 use n3_sys::*;
 
@@ -18,10 +19,7 @@ pub struct DeviceRoom {
     report: n3_device_report_t,
     readings: [i32; NAMES],
     acted: [i32; NAMES],
-    /* A frame input's fill as the C runtime calls it: its trampoline and the closure it names. The closure must
-     * outlive the device, as a C caller's context must (n3.h). */
-    frame_fn: [Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize)>; NAMES],
-    frame_ctx: [*mut c_void; NAMES],
+    window: [WindowLine; NAMES],
 }
 
 impl DeviceRoom {
@@ -70,23 +68,18 @@ pub struct Acting {
     pub usable: bool,
 }
 
-/// What one tick did (arithmetic.md, 16h).
+/// What one tick did (arithmetic.md, 16h), read where the runtime wrote it: it borrows the device until the next one.
 #[derive(Clone, Copy, Debug)]
-pub struct Tick {
-    decisions: [u8; NAMES],
-    acted: [i32; NAMES],
-    acting: [Acting; NAMES],
-    acts: u16,
-    presses: u16,
-    learnt: u16,
-    targets: u16,
-    sides: u16,
-    taught: u16,
-    referenced: u16,
+pub struct Tick<'t> {
+    decisions: &'t [u8],
+    acted: &'t [i32],
+    feedback: &'t [u8],
+    acting: &'t [n3_acting_report_t],
+    acting_feedback: &'t [u8],
+    acting_outputs: &'t [u8],
     night: bool,
     window_closed: bool,
-    window_n_inputs: u8,
-    window: [WindowLine; NAMES],
+    window: &'t [WindowLine],
 }
 
 /// What one input's window did (arithmetic.md, 16g).
@@ -96,7 +89,7 @@ pub struct WindowLine {
     pub muted: bool,
 }
 
-impl Tick {
+impl Tick<'_> {
     /// The output's reader's decision this tick, None when it made none.
     pub fn decision(&self, output: Output) -> Option<u8> {
         decided(self.decisions[output.0])
@@ -115,37 +108,40 @@ impl Tick {
 
     /// A press of the source was taken before the tick.
     pub fn pressed(&self, source: Feedback) -> bool {
-        self.presses >> source.0 & 1 != 0
+        marked(self.feedback, source.0, N3_TOOK_PRESS)
     }
 
     /// The press changed its output's readout: the decision was a mistake.
     pub fn learnt(&self, source: Feedback) -> bool {
-        self.learnt >> source.0 & 1 != 0
+        marked(self.feedback, source.0, N3_TOOK_LEARNT)
     }
 
     /// The source's target was taken before the tick (kept as a row when that tick was usable). `@experimental` (16l).
     pub fn target_taken(&self, source: Feedback) -> bool {
-        self.targets >> source.0 & 1 != 0
+        marked(self.acting_feedback, source.0, N3_TOOK_TARGET)
     }
 
     /// The source's side was taken before the tick. `@experimental` (16l).
     pub fn side_taken(&self, source: Feedback) -> bool {
-        self.sides >> source.0 & 1 != 0
+        marked(self.acting_feedback, source.0, N3_TOOK_SIDE)
     }
 
     /// The output's teaching ended before the tick. `@experimental` (16l).
     pub fn taught(&self, output: Output) -> bool {
-        self.taught >> output.0 & 1 != 0
+        marked(self.acting_outputs, output.0, N3_OUTPUT_TAUGHT)
     }
 
     /// The output's reference began before the tick. `@experimental` (16l).
     pub fn referenced(&self, output: Output) -> bool {
-        self.referenced >> output.0 & 1 != 0
+        marked(self.acting_outputs, output.0, N3_OUTPUT_REFERENCED)
     }
 
     /// What the output did at the tick, None for an output that decides. `@experimental` (16l).
     pub fn acting(&self, output: Output) -> Option<Acting> {
-        (self.acts >> output.0 & 1 != 0).then_some(self.acting[output.0])
+        marked(self.acting_outputs, output.0, N3_OUTPUT_ACTS).then(|| {
+            let a = &self.acting[output.0];
+            Acting { value: a.value, phase: a.phase, gate_open: a.gate_open != 0, usable: a.usable != 0 }
+        })
     }
 
     /// A night ran before the tick.
@@ -160,8 +156,13 @@ impl Tick {
 
     /// The closed window's per-input lines, if it closed this tick. `@experimental` (16g).
     pub fn window(&self) -> Option<&[WindowLine]> {
-        self.window_closed.then_some(&self.window[..self.window_n_inputs as usize])
+        self.window_closed.then_some(self.window)
     }
+}
+
+/// The bit of one source's or output's byte.
+fn marked(bytes: &[u8], at: usize, bit: i32) -> bool {
+    bytes[at] & bit as u8 != 0
 }
 
 fn decided(decision: u8) -> Option<u8> {
@@ -178,7 +179,7 @@ pub struct Device<'a, 'r> {
 
 impl<'a, 'r> Device<'a, 'r> {
     /// The bytes of block a device bundle needs, as the C runtime lays it out. `Error::Bundle` for a bundle that
-    /// cannot run, `Error::Unsupported` beyond the format's 13 parts and 255 nights.
+    /// cannot run, `Error::Unsupported` beyond the format's 255 nights, or health's sizes (bundle.md, 17).
     pub fn needs(bundle: Bundle<'_>, plugins: Plugins) -> Result<usize> {
         let bytes = bundle.bytes();
         let mut needs = 0usize;
@@ -237,15 +238,9 @@ impl<'a, 'r> Device<'a, 'r> {
         let device = self.device();
         // SAFETY: an opened device; the name is NUL-terminated.
         let k = Error::check(unsafe { n3_device_input_index(device, name.as_ptr().cast()) })? as usize;
-        let trampoline = fill_trampoline::<F>;
-        // SAFETY: k is an input of the device, its trampoline and context fields of the room.
-        unsafe {
-            (*self.room.as_ptr()).frame_fn[k] = Some(trampoline);
-            (*self.room.as_ptr()).frame_ctx[k] = fill as *mut F as *mut c_void;
-        }
-        Error::check(unsafe {
-            n3_device_frame(device, name.as_ptr().cast(), Some(trampoline), fill as *mut F as *mut c_void)
-        })?;
+        let context = fill as *mut F as *mut c_void;
+        // SAFETY: an opened device; the closure the context names must outlive it, as a C caller's context (n3.h).
+        Error::check(unsafe { n3_device_frame(device, name.as_ptr().cast(), Some(fill_trampoline::<F>), context) })?;
         Ok(Input(k))
     }
 
@@ -295,6 +290,16 @@ impl<'a, 'r> Device<'a, 'r> {
     pub fn press(&mut self, source: Feedback) -> Result<()> {
         // SAFETY: an opened device.
         Error::check(unsafe { n3_device_press(self.device(), source.0 as i32) }).map(drop)
+    }
+
+    /// A radio message another device of the project sent (`@experimental`, 16h): the parts that hear its sender hear
+    /// it at the next tick. False when nobody here hears it.
+    pub fn hear(&mut self, message: &[u8]) -> Result<bool> {
+        // SAFETY: an opened device; the runtime copies what it keeps of the message before it returns.
+        match Error::check(unsafe { n3_device_hear(self.device(), message.as_ptr(), message.len()) }) {
+            Err(Error::Ignored) => Ok(false),
+            other => other.map(|_| true),
+        }
     }
 
     /// A forget: the source's output's reader goes back to its bundle's readout at the next tick (16h).
@@ -360,9 +365,11 @@ impl<'a, 'r> Device<'a, 'r> {
     }
 
     /// One tick. `Error::State` while an input is not wired.
-    pub fn tick(&mut self) -> Result<Tick> {
+    pub fn tick(&mut self) -> Result<Tick<'_>> {
         let room = self.room.as_ptr();
-        // SAFETY: the room's fields, apart; the C runtime acts through the contexts the room's own fields gave.
+        // SAFETY: the room's fields, apart; the C runtime acts through the contexts the room's own fields gave. The
+        // report's arrays lie in the block, each at the count the report gives, until the next tick, which the
+        // result's borrow of the device keeps from starting.
         unsafe {
             (*room).acted = [NOT_ACTED; NAMES];
             Error::check(n3_device_tick(
@@ -371,40 +378,31 @@ impl<'a, 'r> Device<'a, 'r> {
                 core::mem::size_of::<n3_device_report_t>(),
             ))?;
             let report = &*addr_of!((*room).report);
+            let (outputs, sources) = (report.n_outputs as usize, report.n_feedback as usize);
             // The experimental parts of the tick (16g, 16l), read after it until the next one (16h, decision 75).
-            let mut acting_c: n3_device_acting_report_t = core::mem::zeroed();
-            Error::check(n3_device_acting(self.device.as_ptr(), &mut acting_c))?;
+            let mut acting: n3_device_acting_report_t = core::mem::zeroed();
+            Error::check(n3_device_acting(self.device.as_ptr(), &mut acting))?;
             let mut window_c: n3_health_window_t = core::mem::zeroed();
             let closed = Error::check(n3_device_window(self.device.as_ptr(), &mut window_c))? == 1;
-            let mut window = [WindowLine::default(); NAMES];
-            if closed {
-                let n = (window_c.n_inputs as usize).min(NAMES);
-                for (i, line) in window_c.inputs.iter().enumerate().take(n) {
-                    window[i] = WindowLine {
-                        named: line.flags & (N3_HEALTH_WINDOW_NAMED as u8) != 0,
-                        muted: line.flags & (N3_HEALTH_WINDOW_MUTED as u8) != 0,
-                    };
-                }
+            // A window that closed has its lines in the block, `n_inputs` of them; otherwise the pointer is NULL.
+            let heard: &[n3_health_window_line_t] =
+                if closed { from_raw_parts(window_c.inputs, window_c.n_inputs as usize) } else { &[] };
+            let window = &mut (&mut (*room).window)[..heard.len()];
+            for (line, heard) in window.iter_mut().zip(heard) {
+                *line = WindowLine {
+                    named: heard.flags & (N3_HEALTH_WINDOW_NAMED as u8) != 0,
+                    muted: heard.flags & (N3_HEALTH_WINDOW_MUTED as u8) != 0,
+                };
             }
             Ok(Tick {
-                decisions: report.decisions,
-                acted: (*room).acted,
-                acting: acting_c.acting.map(|a| Acting {
-                    value: a.value,
-                    phase: a.phase,
-                    gate_open: a.gate_open != 0,
-                    usable: a.usable != 0,
-                }),
-                acts: acting_c.acts,
-                presses: report.presses,
-                learnt: report.learnt,
-                targets: acting_c.targets,
-                sides: acting_c.sides,
-                taught: acting_c.taught,
-                referenced: acting_c.referenced,
+                decisions: from_raw_parts(report.decisions, outputs),
+                acted: &(&(*room).acted)[..outputs],
+                feedback: from_raw_parts(report.feedback, sources),
+                acting: from_raw_parts(acting.acting, outputs),
+                acting_feedback: from_raw_parts(acting.feedback, sources),
+                acting_outputs: from_raw_parts(acting.outputs, outputs),
                 night: report.night != 0,
                 window_closed: closed,
-                window_n_inputs: if closed { window_c.n_inputs } else { 0 },
                 window,
             })
         }
@@ -436,7 +434,7 @@ unsafe extern "C" fn fill_trampoline<F: FnMut(&mut [u8])>(context: *mut c_void, 
     // SAFETY: wired by Device::frame to the closure its context names, over the device's frame region.
     unsafe {
         let fill = &mut *context.cast::<F>();
-        fill(core::slice::from_raw_parts_mut(frame, bytes));
+        fill(from_raw_parts_mut(frame, bytes));
     }
 }
 

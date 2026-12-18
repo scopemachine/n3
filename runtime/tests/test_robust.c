@@ -372,7 +372,7 @@ static void test_damaged_reader_bundles_are_refused_or_run_safely(const uint8_t 
 /* A message shaped like a heartbeat (kind 2, a count, about the right length), so that fuzzing reaches its entries. */
 static size_t heartbeat_shaped(uint8_t *message)
 {
-    const uint8_t n = (uint8_t)(next() % (N3_MAX_HOSTED + 2));
+    const uint8_t n = (uint8_t)(next() % (N3_HEARTBEAT_ENTRIES + 2));
     size_t len = N3_HEARTBEAT_BYTES((size_t)n), j;
     if (next() % 4 == 0) {
         len += next() % 3;
@@ -435,7 +435,7 @@ static void test_any_message_is_heard_safely(void)
         CHECK(status == N3_OK || is_error(status));
         status = n3_heartbeat_check(message, len, &header, &entries);
         CHECK(status == N3_OK || status == N3_ERR_MESSAGE);
-        CHECK(status != N3_OK || (entries >= 1 && entries <= N3_MAX_HOSTED && len == N3_HEARTBEAT_BYTES((size_t)entries)));
+        CHECK(status != N3_OK || (entries >= 1 && entries <= N3_HEARTBEAT_ENTRIES && len == N3_HEARTBEAT_BYTES((size_t)entries)));
         status = step(inputs[k % TICKS], messages, lengths, 1);
         CHECK(status == N3_OK);
         CHECK(reader_step(messages, lengths, 1) == N3_OK);
@@ -446,6 +446,27 @@ static int32_t read_constant(void *context)
 {
     (void)context;
     return (int32_t)(next() % 5000) - 400; /* readings beyond the range too: the sampler clamps them */
+}
+
+/* Any radio message a firmware could hand over: random bytes, or a frame the device sent itself, damaged in one byte
+ * (its sender's id among them, so one can name a sender of another device). */
+static void give_any_message(void)
+{
+    uint8_t message[N3_RADIO_FRAME_BYTES + 8];
+    size_t len = next() % sizeof message, k;
+    for (k = 0; k < len; k++) {
+        message[k] = (uint8_t)next();
+    }
+    if (len > 5 && next() % 2) {
+        message[5] = next() % 2 ? N3_KIND_PORTS : N3_KIND_HEARTBEAT;
+    }
+    if (device_report.n_frames != 0 && next() % 2) {
+        k = next() % device_report.n_frames;
+        len = device_report.frame_len[k];
+        memcpy(message, device_report.frames[k], len);
+        message[next() % len] = (uint8_t)next();
+    }
+    (void)n3_device_hear(device, message, len);
 }
 
 /* Any feedback a firmware could give between two ticks: presses, targets and sides on any source, taught and reference
@@ -462,6 +483,7 @@ static void give_any_feedback(const fuzzed_device_t *d)
     if (next() % 8 == 0) {
         (void)n3_device_reference(device, d->outputs[next() & 1]);
     }
+    give_any_message();
 }
 
 #define FILL 0x5A
@@ -488,6 +510,7 @@ static int open_damaged(const uint8_t *data, size_t len)
     size_t need = 0, span;
     const int wanted = n3_device_needs(data, len, &n3_standard_plugins, &need);
     int status;
+    memset(&device_report, 0, sizeof device_report); /* its frames are another device's */
     CHECK(wanted == N3_OK || is_error(wanted));
     if (wanted != N3_OK) {
         memset(block, FILL, MARGIN);
@@ -558,6 +581,7 @@ static void test_damaged_device_bundles_are_refused_or_run_safely(const fuzzed_d
 static void open_taught(const fuzzed_device_t *d)
 {
     int t;
+    memset(&device_report, 0, sizeof device_report);
     CHECK(n3_device_open(block, sizeof block, d->bundle, d->len, &n3_standard_plugins, &device) == N3_OK);
     CHECK(n3_device_input(device, d->inputs[0], read_constant, NULL) == N3_OK);
     CHECK(n3_device_input(device, d->inputs[1], read_constant, NULL) == N3_OK);
@@ -654,10 +678,10 @@ static void test_statistics_within_their_bounds_refit_safely(void)
             n3_natural_t *s;
             uint8_t c;
             uint16_t i, l;
-            if (source->reader_kept[r] == N3_DEVICE_NO_SLOT) {
+            if (source->reader_hosts[r].kept == N3_DEVICE_NO_SLOT) {
                 continue;
             }
-            s = &source->natural[source->reader_kept[r]];
+            s = &source->natural[source->reader_hosts[r].kept];
             s->counted = (uint8_t)(next() & 1u);
             for (c = 0; c < s->n_classes; c++) {
                 const uint32_t n = next() % 4u == 0 ? next() % 0x80000000u : next() % 4u;

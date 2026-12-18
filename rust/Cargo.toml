@@ -5,7 +5,7 @@ resolver = "2"
 exclude = ["apps"] # firmware: built for its board alone, from its own folder
 
 [workspace.package]
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 repository = "https://github.com/scopemachine/n3"
 edition = "2021"
 license = "Apache-2.0"

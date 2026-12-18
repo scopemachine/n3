@@ -332,7 +332,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
         out["decisions"].append(tick.decisions)
         out["nodes"].append([np.frombuffer(r.pack(), np.uint8) for r in tick.nodes.values()])
         out["readers"].append([np.frombuffer(r.pack(), np.uint8) for r in tick.readers.values()])
-        out["heartbeat"].append(tick.heartbeat)
+        out["heartbeat"].append(b"".join(tick.heartbeats))     # a vector set's devices beat in one frame
         out["taken"].append(_taken(tick, feedback, outputs))
         out["acting"].append([np.frombuffer(_ACTING.pack(a.value, a.phase, a.gate_open, a.usable), np.uint8)
                               if (a := tick.acting.get(name)) else np.zeros(_ACTING.size, np.uint8)

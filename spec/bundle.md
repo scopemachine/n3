@@ -260,10 +260,10 @@ feedback by them.
 | Size | Field |
 | --- | --- |
 | 1 | device id |
-| 1 | parts P, 1 to 13 |
-| 1 | inputs I, 1 to 16 |
-| 1 | outputs O, 0 to 16 |
-| 1 | feedback sources F, 0 to 16 |
+| 1 | parts P, 1 to 253 |
+| 1 | inputs I, 1 to 255 |
+| 1 | outputs O, 0 to 255 |
+| 1 | feedback sources F, 0 to 255 |
 | 1 | commissioning nights, 0 to 255: 0 = no health |
 | 1 | mute: 0 none (health reports only), 1 at night, 2 within the day too (`arithmetic.md` 16g; decision 70) |
 | 1 | reserved = 0 |
@@ -283,7 +283,11 @@ reader acts, a target or a side on one whose reader decides, a side on one whose
 or a side that names a class; a PART section missing, or one that is not a valid bundle of its kind; a node without a
 SAMPLER section of a reading's input; an input's kind above 1, a reading of another shape than 1 × 1 × 1, a frame
 with a side or its channels 0; a node of a frame with a SAMPLER section, or whose front's input shape is not its
-frame's (decision 71).
+frame's (decision 71). Health on a node of more than 255 units, or on one whose mates and relations send more than
+3,060 units together, is refused too (`N3_ERR_UNSUPPORTED`; `arithmetic.md` 16g).
+
+A reader's table, or a node's peer table, may name a sender that no part of the device has: a node of another device,
+heard by message *(experimental; `arithmetic.md` 16h)*. Nothing else in the bundle says which.
 
 ## 18. ACT (tag 17) *(experimental)*
 

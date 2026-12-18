@@ -9,7 +9,6 @@
 #define N3_DEVICE_MARK 0x76643364u /* "d3dv" */
 #define N3_DEVICE_NO_SLOT 255      /* a reader that is not natural, or does not act */
 
-#define N3_GUARDS_MAX 40u /* regions: the device, its parts' arrays, each reader's statistics, work, health, buffers */
 #ifdef N3_DEVICE_GUARDS
 #define N3_GUARD_BYTES 64u
 #define N3_GUARD_BYTE 0xA5u
@@ -17,65 +16,106 @@
 #define N3_GUARD_BYTES 0u
 #endif
 
+/* What the device keeps beside each part, input, output and feedback source, at the bundle's own counts. */
+typedef struct {
+    uint8_t *state_mem; /* its state's arrays */
+    size_t state_bytes;
+    uint8_t input, part; /* the input it reads; its row among the parts */
+} n3_device_node_t;
+
+typedef struct {
+    uint8_t *state_mem, *acting_mem;
+    uint8_t *muted_before; /* its muted bits before a night or a window */
+    uint8_t *statistics;   /* a natural reader's, or the rows of one that acts */
+    size_t state_bytes, acting_bytes, statistics_bytes;
+    uint8_t part, kept, acting; /* its row; its place among the natural readers and those that act, or NO_SLOT */
+} n3_device_reader_t;
+
+typedef struct {
+    n3_read_t read; /* wired for a reading */
+    n3_fill_t fill; /* wired for a frame */
+    void *context;
+    uint8_t *frame;  /* a frame's bytes in the block, NULL for a reading */
+    uint32_t bytes;  /* a frame's bytes, 0 for a reading */
+    uint16_t shape[3];
+    uint8_t kind; /* 0 a reading, 1 a frame (bundle.md, 17) */
+} n3_device_input_t;
+
+typedef struct {
+    n3_act_t act;
+    void *context;
+    uint8_t reader, shown;                /* the reader that decides it; the decision it last acted on */
+    volatile uint8_t taught, referenced; /* a pending taught, a pending reference */
+} n3_device_output_t;
+
+typedef struct {
+    volatile uint32_t reset_day; /* a pending reset's day weight, 0 for none */
+    volatile int32_t target;     /* a target source's last target, while has_target */
+    volatile uint8_t pressed, forget, has_target;
+    volatile int8_t side; /* a side source's last side, 0 for none */
+    uint8_t output;
+    uint8_t named; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
+    uint8_t kind;  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
+} n3_device_feedback_t;
+
+/* A tick's working memory: what the parts hear and send, and the arrays of the two reports. By slot: the nodes, the
+ * readers, then the heartbeat's frames. */
+typedef struct {
+    const uint8_t **heard, **sent, **frames;
+    size_t *heard_len, *frame_len;
+    const int16_t **codes;
+    uint8_t *cards; /* a card per part, in the order of the parts */
+    n3_report_t *nodes;
+    n3_reader_report_t *readers;
+    uint8_t *node_sender, *reader_sender, *decisions, *feedback;
+    int *node_status, *reader_status;
+    int32_t *readings;
+    uint8_t *acting_feedback, *acting_outputs;
+    n3_acting_report_t *acting;
+} n3_device_buffers_t;
+
 struct n3_device {
     uint32_t mark;
-    uint8_t device_id, n_nodes, n_readers, n_inputs, n_outputs, n_feedback, commissioning, mute, now;
-    uint8_t slots; /* what a tick sends: its nodes, its readers and the heartbeat */
+    uint8_t device_id, n_parts, n_nodes, n_readers, n_inputs, n_outputs, n_feedback, commissioning, mute, now;
+    uint16_t slots; /* what a tick sends: its nodes, its readers and the heartbeat's frames */
     uint32_t tick_us, day_ticks;
-    uint8_t input_kind[N3_DEVICE_MAX_NAMES]; /* 0 a reading, 1 a frame (bundle.md, 17) */
-    uint16_t input_shape[N3_DEVICE_MAX_NAMES][3];
-    uint32_t input_bytes[N3_DEVICE_MAX_NAMES]; /* a frame's bytes, 0 for a reading */
     const uint8_t *names; /* the DEVICE section's inputs, outputs and feedback entries, in the bundle */
     n3_node_t *nodes;
     n3_node_state_t *node_states;
-    uint8_t *node_state_mem[N3_MAX_HOSTED]; /* each node's state's arrays, in the block */
     n3_sampler_t *samplers;
-    uint8_t node_input[N3_MAX_HOSTED], node_part[N3_MAX_HOSTED];
+    n3_device_node_t *node_hosts;
     n3_reader_t *readers;
     n3_reader_state_t *reader_states;
-    uint8_t *reader_state_mem[N3_MAX_HOSTED]; /* each reader's state's arrays, in the block */
-    uint8_t reader_part[N3_MAX_HOSTED];
-    uint8_t reader_kept[N3_MAX_HOSTED], reader_acting[N3_MAX_HOSTED]; /* N3_DEVICE_NO_SLOT: no */
-    n3_acting_t *acting;
-    uint8_t *acting_mem[N3_MAX_HOSTED]; /* each reader that acts's arrays, in the block */
-    uint8_t *muted_before[N3_MAX_HOSTED]; /* each reader's muted bits before a night or a window */
-    uint8_t output_reader[N3_DEVICE_MAX_NAMES], feedback_output[N3_DEVICE_MAX_NAMES], shown[N3_DEVICE_MAX_NAMES];
-    uint8_t feedback_class[N3_DEVICE_MAX_NAMES]; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
-    uint8_t feedback_kind[N3_DEVICE_MAX_NAMES];  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
-    n3_read_t read[N3_DEVICE_MAX_NAMES];
-    void *read_context[N3_DEVICE_MAX_NAMES];
-    n3_fill_t fill[N3_DEVICE_MAX_NAMES];
-    void *fill_context[N3_DEVICE_MAX_NAMES];
-    uint8_t *frame_bytes[N3_DEVICE_MAX_NAMES]; /* each frame input's bytes in the device's block */
-    n3_act_t act[N3_DEVICE_MAX_NAMES];
-    void *act_context[N3_DEVICE_MAX_NAMES];
-    volatile uint8_t pressed[N3_DEVICE_MAX_NAMES];
-    volatile uint32_t reset_day[N3_DEVICE_MAX_NAMES]; /* a pending reset's day weight, 0 for none */
-    volatile uint8_t forget[N3_DEVICE_MAX_NAMES];     /* a pending forget */
-    volatile int32_t target[N3_DEVICE_MAX_NAMES];     /* a target source's last target, while has_target */
-    volatile uint8_t has_target[N3_DEVICE_MAX_NAMES];
-    volatile int8_t side[N3_DEVICE_MAX_NAMES];        /* a side source's last side, 0 for none */
-    volatile uint8_t taught[N3_DEVICE_MAX_NAMES];     /* per output: a pending taught */
-    volatile uint8_t referenced[N3_DEVICE_MAX_NAMES]; /* per output: a pending reference */
-    uint8_t fingerprint[N3_DEVICE_FINGERPRINT];       /* the bundle's, for what is saved (16i) */
-    n3_device_acting_report_t last_acting;             /* the last tick's acting parts (16h, experimental) */
-    n3_health_report_t last_health;                    /* the last tick's night report, if a night ran (16g) */
-    n3_health_window_t last_window;                    /* the window that closed at the last tick, if one did */
-    uint8_t window_closed;                             /* 1 when a window closed at the last tick */
+    n3_device_reader_t *reader_hosts;
+    n3_device_input_t *inputs;
+    n3_device_output_t *outputs;
+    n3_device_feedback_t *feedback;
+    n3_device_buffers_t buffers;
+    uint8_t fingerprint[N3_DEVICE_FINGERPRINT]; /* the bundle's, for what is saved (16i) */
+    n3_health_report_t last_health;              /* the last tick's night report, if a night ran (16g) */
+    n3_health_window_t last_window;              /* the window that closed at the last tick, if one did */
+    uint8_t window_closed;                       /* 1 when a window closed at the last tick */
+    uint8_t *rhythm_ids, *rhythm_types, *rhythm_mem;
     n3_rhythm_t rhythm;
     n3_health_t health;
     n3_health_work_t *health_work;
-    uint8_t *health_work_mem; /* the health night's scratch, in the block */
+    uint8_t *health_mem, *health_work_mem; /* health's memory and its night's scratch */
+    n3_acting_t *acting;
     n3_natural_t *natural; /* each natural reader's statistics (16f), in reader order */
     n3_rows_t *rows;       /* each reader that acts's rows (16l), in reader order */
     n3_natural_work_t work; /* a refit's scratch, at the largest d among the readers that refit */
+    uint8_t *work_mem;
     uint8_t *scratch;
-    size_t scratch_bytes;  /* the most a node's tick needs */
-    uint8_t *sent;         /* [2][slots][N3_RADIO_FRAME_BYTES]: this tick's and the tick before's, by `now` */
-    size_t *sent_len;      /* [2][slots] */
+    size_t scratch_bytes; /* the most a node's tick needs */
+    uint8_t *sent;        /* [2][slots][N3_RADIO_FRAME_BYTES]: this tick's and the tick before's, by `now` */
+    size_t *sent_len;     /* [2][slots] */
+    uint8_t n_remote;     /* the senders of other devices that a part here hears */
+    uint8_t *remote_ids;  /* theirs, ascending */
+    uint8_t *inbox;       /* [2 n_remote][N3_RADIO_FRAME_BYTES]: the newest ports message of each, then heartbeats */
+    uint8_t *inbox_len;   /* [2 n_remote]: 0 when nothing waits; emptied by the tick */
 #ifdef N3_DEVICE_GUARDS
-    size_t guard_at[N3_GUARDS_MAX]; /* where each guard lies, from the block's start */
-    uint8_t n_guards;
+    size_t *guard_at; /* where each guard lies, from the block's start */
+    size_t n_guards;
 #endif
 };
 

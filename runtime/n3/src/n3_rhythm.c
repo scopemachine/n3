@@ -22,10 +22,12 @@ uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted)
 }
 
 int n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t device_id, uint8_t heartbeat_ticks, uint8_t period_tenths,
-                    const uint8_t *ids, const uint8_t *types, size_t count, uint32_t day_ticks)
+                    const uint8_t *ids, const uint8_t *types, size_t count, uint32_t day_ticks, uint8_t *memory,
+                    size_t bytes)
 {
     size_t k;
-    if (rhythm == NULL || ids == NULL || types == NULL || count == 0 || count > N3_MAX_HOSTED || heartbeat_ticks == 0) {
+    if (rhythm == NULL || ids == NULL || types == NULL || memory == NULL || count == 0 || count > N3_MAX_HOSTED ||
+        heartbeat_ticks == 0) {
         return N3_ERR_ARGUMENT;
     }
     for (k = 0; k < count; k++) {
@@ -33,7 +35,15 @@ int n3_rhythm_start(n3_rhythm_t *rhythm, uint8_t device_id, uint8_t heartbeat_ti
             return N3_ERR_ARGUMENT;
         }
     }
+    if (bytes < N3_RHYTHM_BYTES(count)) {
+        return N3_ERR_BUFFER;
+    }
     memset(rhythm, 0, sizeof *rhythm);
+    memset(memory, 0, N3_RHYTHM_BYTES(count));
+    rhythm->ids = memory;
+    rhythm->types = memory + count;
+    rhythm->silent = memory + 2u * count;
+    rhythm->spoke = memory + 3u * count;
     rhythm->device_id = device_id;
     rhythm->heartbeat_ticks = heartbeat_ticks;
     rhythm->period_tenths = period_tenths;
@@ -122,14 +132,22 @@ int n3_rhythm_missed(n3_rhythm_t *rhythm, uint32_t n)
     return due;
 }
 
-int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t *out, size_t out_len, size_t *written)
+uint8_t n3_rhythm_frames(const n3_rhythm_t *rhythm)
 {
-    uint8_t k;
+    return rhythm == NULL ? 0u : (uint8_t)N3_HEARTBEAT_FRAMES((uint32_t)rhythm->count);
+}
+
+int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t frame, uint8_t *out, size_t out_len,
+                        size_t *written)
+{
+    size_t first, n, k;
     uint8_t *entry;
-    if (rhythm == NULL || cards == NULL || out == NULL || written == NULL || rhythm->count > N3_MAX_HOSTED) {
+    if (rhythm == NULL || cards == NULL || out == NULL || written == NULL || frame >= n3_rhythm_frames(rhythm)) {
         return N3_ERR_ARGUMENT;
     }
-    if (out_len < N3_HEARTBEAT_BYTES((size_t)rhythm->count)) {
+    first = (size_t)frame * N3_HEARTBEAT_ENTRIES;
+    n = rhythm->count - first < N3_HEARTBEAT_ENTRIES ? rhythm->count - first : N3_HEARTBEAT_ENTRIES;
+    if (out_len < N3_HEARTBEAT_BYTES(n)) {
         return N3_ERR_BUFFER;
     }
     out[0] = rhythm->device_id;
@@ -140,17 +158,19 @@ int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t *out,
     out[5] = N3_KIND_HEARTBEAT;
     out[6] = (uint8_t)(rhythm->trace & 0xFF);
     out[7] = (uint8_t)(rhythm->trace >> 8);
-    out[N3_HEADER_BYTES] = rhythm->count;
-    for (k = 0; k < rhythm->count; k++) {
-        entry = out + N3_HEADER_BYTES + 1 + (size_t)k * N3_ENTRY_BYTES;
-        entry[0] = rhythm->ids[k];
-        entry[1] = rhythm->types[k];
-        memcpy(entry + 2, cards + (size_t)k * N3_CARD_BYTES, N3_CARD_BYTES);
+    out[N3_HEADER_BYTES] = (uint8_t)n;
+    for (k = 0; k < n; k++) {
+        entry = out + N3_HEADER_BYTES + 1 + k * N3_ENTRY_BYTES;
+        entry[0] = rhythm->ids[first + k];
+        entry[1] = rhythm->types[first + k];
+        memcpy(entry + 2, cards + (first + k) * N3_CARD_BYTES, N3_CARD_BYTES);
         entry[2 + N3_CARD_PERIOD] = rhythm->period_tenths; /* every card carries the device's period */
-        rhythm->silent[k] = 0;
+        rhythm->silent[first + k] = 0;
     }
-    rhythm->sequence++;
-    *written = N3_HEARTBEAT_BYTES((size_t)rhythm->count);
+    if (first + n == rhythm->count) {
+        rhythm->sequence++;
+    }
+    *written = N3_HEARTBEAT_BYTES(n);
     return N3_OK;
 }
 
@@ -161,7 +181,7 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
         return N3_ERR_MESSAGE;
     }
     n = message[N3_HEADER_BYTES];
-    if (n == 0 || n > N3_MAX_HOSTED || len != N3_HEARTBEAT_BYTES(n)) {
+    if (n == 0 || n > N3_HEARTBEAT_ENTRIES || len != N3_HEARTBEAT_BYTES(n)) {
         return N3_ERR_MESSAGE;
     }
     for (a = 0; a < n; a++) {

@@ -89,7 +89,8 @@ def test_one_heartbeat_serves_every_hosted_sender_when_any_of_them_falls_silent(
         if rm.end_tick():
             beats.append((trace, rm.heartbeat({**cards(1, 3), 21: READER_CARD.pack()})))
     assert [trace for trace, _ in beats] == [2, 5]                      # 21 silent from the start, then all reset
-    header, entries = parse_heartbeat(beats[1][1])
+    (frame,) = beats[1][1]
+    header, entries = parse_heartbeat(frame)
     assert (header.sender_id, header.node_type, header.sequence, header.kind, header.trace_id) == (DEVICE, SENDER_DEVICE, 1, KIND_HEARTBEAT, 5)
     assert [(e.sender_id, e.sender_type) for e in entries] == [(1, SENDER_NODE), (3, SENDER_NODE), (21, SENDER_READER)]
 
@@ -98,13 +99,13 @@ def test_the_heartbeat_gives_every_card_the_devices_period():
     rm = RhythmMachine(DEVICE, 1, 15, hosted={1: SENDER_NODE})
     rm.tick()
     assert rm.end_tick()
-    entry = parse_heartbeat(rm.heartbeat(cards(1)))[1][0]
+    entry = parse_heartbeat(rm.heartbeat(cards(1))[0])[1][0]
     assert NodeCard.unpack(entry.card).heartbeat_period == 15 and entry.card[:12] == CARD.pack()[:12]
 
 
 def test_the_rhythm_machine_refuses_what_it_does_not_host_or_cannot_carry():
     with pytest.raises(ValueError):
-        RhythmMachine(DEVICE, 3, 20, hosted={k: SENDER_NODE for k in range(1, 15)})     # 14 senders: no frame holds them
+        RhythmMachine(DEVICE, 3, 20, hosted={k: SENDER_NODE for k in range(1, 255)})    # 254 senders: no ids left
     with pytest.raises(ValueError):
         RhythmMachine(DEVICE, 3, 20, hosted={})
     with pytest.raises(ValueError):

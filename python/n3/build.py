@@ -21,11 +21,11 @@ from n3.health import HealthSettings
 from n3.message import SENDER_NODE
 from n3.node import assemble_node
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, ResolverPolicy
-from n3.reader import NATURAL, STEP_FULL, Act, Learning
+from n3.reader import ACTS, CORRECTIONS, NATURAL, STEP_FULL, Act, Learning
 from n3.receiver import Receiver, SenderTable
 from n3.parts import ReaderParts
 from n3.parts import node_to_bundle as to_bundle
-from n3.runtime import SENT_PORTS
+from n3.runtime import C, SENT_PORTS
 
 
 def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id, *, alarm=None,
@@ -57,13 +57,16 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
     if not any(fb.output == output_name for fb in deployment.feedback):
         raise NotStated(f"feedback for {output_name}", "its reader's learning")
     senders = tuple(SenderTable(n.policy.sender_id, group, *table_of(n.calibration)) for group, n in enumerate(nodes))
+    features = sum(len(t.gain) for t in senders)
     if output.acts:
+        _check_features(output_name, features, ACTS)
         return _acting_parts(deployment, output, senders, sender_id)
-    features, classes = sum(len(t.gain) for t in senders), len(output.classes)
+    classes = len(output.classes)
     if learning is None:
         shift = derive.rebase_shift(deployment, output_name)
         natural = derive.reader_learning(deployment, output_name) == "natural"
         learning = Learning.natural(shift) if natural else Learning(shift, step)
+    _check_features(output_name, features, learning.kind)
     if learning.kind == NATURAL:
         device = deployment.device_of(output_name)
         if device is None or not device.kept_bytes:
@@ -96,6 +99,16 @@ def health_settings(deployment, nodes, *, day_ticks=None):
     day = derive.day_ticks(deployment) if day_ticks is None else day_ticks
     return HealthSettings({sender: name for sender, name in nodes}, day, derive.commissioning_nights(deployment),
                           _MUTE.get(deployment.health.mute, 0))
+
+
+def _check_features(output_name, features, kind):
+    """The runtime refuses such a bundle with no word of why (bundle.md, 15): said here, with both counts."""
+    most = {CORRECTIONS: C.N3_CORRECTION_FEATURES, NATURAL: C.N3_NATURAL_FEATURES, ACTS: C.N3_ACT_FEATURES}[kind]
+    if features > most:
+        raise ValueError(f"{output_name}'s reader would read {features} features from the nodes it hears; a reader of "
+                         f"its kind reads at most {most} (arithmetic.md, 16e, 16f and 16l): hear fewer nodes"
+                         + (f", or keep no bytes, for a reader of corrections (at most {C.N3_CORRECTION_FEATURES})"
+                            if kind == NATURAL else ""))
 
 
 def _acting_parts(deployment, output, senders, sender_id):

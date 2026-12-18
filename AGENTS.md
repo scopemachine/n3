@@ -146,7 +146,7 @@ bundles it did not build.
 | The device loop (`n3_device_tick`, `DeviceLoop`) | Every input wired before a tick (`N3_ERR_STATE`); a feedback handle within range, and of the call's kind (a press, a target or a side); `taught` and a reference only for an output that acts; a feedback source of the wrong kind for its output in the DEVICE section (`N3_ERR_BUNDLE`); a refused part's tick sends nothing and the rest of the tick runs; an acting reader's block within 16l's bounds, or the whole load is refused |
 | A reader that acts (`n3_acting_*`, `n3_rows_check`, `Reader`) | An ACT section only beside LEARNING's kind acts, with a gate's window, one class, an empty readout and at most 256 features; a range within ±32,767, a safe value within it, a slew and a side step within it (`N3_ERR_BUNDLE`); a target within the range, a side of ±1, taught only while teaching and with rows, a reference only while acting; kept rows of its shape and within what folds give (`arithmetic.md`, 16l), or they start empty; a refit that leaves its bounds is refused and the readout kept |
 | The reader (`n3_reader_open`, `n3_reader_step`, `Reader`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; its senders and their kept messages in memory its caller gives, sized by `n3_reader_state_bytes`; arguments and the state's start mark, as for a node; at most 4 known readers, kept in a fixed array; a reader of corrections reads at most 4,096 features, a natural one 128 (`N3_ERR_BUNDLE`) |
-| The device's Rhythm Machine (`n3_rhythm_start`, `RhythmMachine`, `Device`) | 1 to 13 hosted senders in ascending order, none with the device's id, and heartbeat ticks ≥ 1. A sender it does not host is refused. A heartbeat gets one card per hosted sender |
+| The device's Rhythm Machine (`n3_rhythm_start`, `RhythmMachine`, `Device`) | 1 to 253 hosted senders in ascending order, none with the device's id, and heartbeat ticks ≥ 1, in memory its caller gives (`N3_RHYTHM_BYTES`). A sender it does not host is refused. A heartbeat gets one card per hosted sender and goes in frames of at most 13 |
 | Errors (`n3.h`) | `N3_ERR_BUNDLE`, `UNSUPPORTED`, `MISSING`, `BUFFER`, `MESSAGE`, `IGNORED`, `ARGUMENT` (a NULL pointer or a count without its array), `STATE` (a state never started, or overwritten), `FRONT` (a front's step failed or broke its ranges). A function that returns nothing does nothing when given NULL |
 
 ### How they are checked
@@ -249,7 +249,8 @@ fixtures/    trained cores and data the tools use (2.7 MB; sources and licences 
 tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/; labels.toml and readers.py, the
              same board taught by labelled presses),
-             serial_log.py, soak_report.py, viewer/; check_installed.sh (the installed package) and release_tarball.sh
+             serial_log.py, soak_report.py, viewer/; set_version.py (a release number in every place that states it,
+             each in its tool's notation); check_installed.sh (the installed package) and release_tarball.sh
              with check_tarball.sh (the release's source tarball)
 out/         logs and generated files (not versioned)
 ```

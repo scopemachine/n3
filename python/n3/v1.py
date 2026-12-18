@@ -123,9 +123,10 @@ class Corrections:
 class ReaderBuild:
     """What a reader type sees while the reader of one output is built; an output that acts has no classes."""
 
-    def __init__(self, tick_s, name, classes, units, standard_learning):
+    def __init__(self, tick_s, name, classes, units, standard_learning, other_units=None):
         self.tick_s, self.name, self.classes = tick_s, name, tuple(classes or ())
-        self.nodes, self.units = tuple(units), dict(units)
+        self.nodes, self.other_nodes = tuple(units), tuple(other_units or ())  # its device's; the project's others
+        self.units = {**units, **(other_units or {})}
         self._standard_learning = standard_learning
 
     def standard_learning(self):
@@ -137,7 +138,8 @@ class ReaderV1:
     """A reader type. Every member is optional: ReaderV1 itself is n³'s standard reader."""
 
     def hears(self, build):
-        """The names of the nodes it reads, among its device's, each once, at least one."""
+        """The names of the nodes it reads, each once, at least one: its device's (build.nodes), and, experimental,
+        those of the project's other devices (build.other_nodes), heard by message (arithmetic.md, 16h)."""
         return build.nodes
 
     def learning(self, build):

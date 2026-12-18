@@ -231,18 +231,23 @@ def _heard(names, nodes, where):
         raise ValueError(f"{where} hears {names}; a reader hears each node once")
     unknown = [n for n in names if n not in offered]
     if unknown:
-        raise ValueError(f"{where} hears {unknown}, not nodes of its device ({sorted(offered)})")
+        raise ValueError(f"{where} hears {unknown}, not nodes of the project's devices ({sorted(offered)})")
     return [offered[n] for n in names]
 
 
-def _reader(deployment, folder, output, nodes, sender_id):
+def _units(nodes):
+    return {p.name: int(p.parts.calibration.mean.size) for p in nodes}
+
+
+def _reader(deployment, folder, output, nodes, others, sender_id):
+    """`nodes`: those of the output's device; `others`: the other devices', heard only when the reader type names
+    them."""
     where = f"outputs.{output.name}.reader"
     reader = _instance(folder, output.reader, output.reader_args or {}, ReaderV1, where)
     tick = derive.tick_s(deployment)
-    context = ReaderBuild(tick, output.name, output.classes,
-                          {p.name: int(p.parts.calibration.mean.size) for p in nodes},
-                          lambda: _standard_learning(deployment, output))
-    heard = _heard(reader.hears(context), nodes, where)
+    context = ReaderBuild(tick, output.name, output.classes, _units(nodes),
+                          lambda: _standard_learning(deployment, output), _units(others))
+    heard = _heard(reader.hears(context), (*nodes, *others), where)
     if not any(fb.output == output.name for fb in deployment.feedback):
         raise NotStated(f"feedback for {output.name}", "its reader's learning")
     if output.acts:     # the standard reader that acts (decision 65): a reader type chooses only what it hears
@@ -258,10 +263,11 @@ def build_project(path, recordings=None, day_ticks=None):
     readings) stands in for inputs.recording, and `day_ticks` shortens the day, both for a simulation."""
     deployment, folder = load(path), Path(path).resolve().parent
     ids, devices = assign_ids(deployment), []
-    for device in deployment.devices:
-        nodes = tuple(_build_node(deployment, folder, n, ids[n.name], recordings)
-                      for n in deployment.nodes if n.input in device.inputs)
-        readers = tuple(Part(o.name, ids[o.name], _reader(deployment, folder, o, nodes, ids[o.name]))
+    built = [tuple(_build_node(deployment, folder, n, ids[n.name], recordings)
+                   for n in deployment.nodes if n.input in device.inputs) for device in deployment.devices]
+    for k, (device, nodes) in enumerate(zip(deployment.devices, built)):
+        others = tuple(p for j, theirs in enumerate(built) if j != k for p in theirs)
+        readers = tuple(Part(o.name, ids[o.name], _reader(deployment, folder, o, nodes, others, ids[o.name]))
                         for o in deployment.outputs if o.name in device.outputs)
         day, health = day_ticks or derive.day_ticks(deployment), None
         if deployment.health.commissioning_s is not None and nodes:

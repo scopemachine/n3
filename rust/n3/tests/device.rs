@@ -154,6 +154,18 @@ fn names_the_device_does_not_have_are_missing() {
 }
 
 #[test]
+fn a_device_ignores_what_it_hosts_and_refuses_a_broken_message() {
+    let bundle = Words::bundle();
+    let mut room = zeroed::<DeviceRoom>();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let own_node_codes = [2u8, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0x30];
+    assert_eq!(device.hear(&own_node_codes), Ok(false));
+    assert_eq!(device.hear(&own_node_codes[..5]), Err(Error::Message));
+    assert_eq!(device.hear(&[0u8; 251]), Err(Error::Message));
+}
+
+#[test]
 fn a_tick_waits_for_every_input_to_be_wired() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();

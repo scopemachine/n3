@@ -96,6 +96,8 @@ typedef struct {
     const uint8_t *rows, *names;
     uint8_t device_id, n_parts, n_inputs, n_outputs, n_feedback, commissioning, mute, n_nodes, n_readers;
     uint8_t n_natural, n_acting;
+    uint8_t n_remote;      /* the senders a part hears that the device does not host: other devices' */
+    uint8_t listened[32];  /* a bit per sender id that a part's tables name */
     uint32_t tick_us, day_ticks;
     uint16_t refit_d;      /* the largest d among the readers that refit */
     uint8_t refit_classes; /* the most classes among them */
@@ -270,6 +272,36 @@ static size_t kept_memory(const n3_reader_t *reader)
     return learns_as(reader, N3_LEARN_ACTS) ? n3_rows_bytes(reader) : 0u;
 }
 
+static void mark_listened(shape_t *s, const n3_receiver_t *receiver)
+{
+    uint8_t k;
+    for (k = 0; k < receiver->n_senders; k++) {
+        n3_sender_t sender;
+        if (n3_receiver_sender(receiver, k, &sender) == N3_OK) {
+            s->listened[sender.id >> 3] |= (uint8_t)(1u << (sender.id & 7u));
+        }
+    }
+}
+
+static int listens_to(const shape_t *s, uint8_t id)
+{
+    return (s->listened[id >> 3] >> (id & 7u)) & 1u;
+}
+
+/* The listened senders the device does not host. */
+static void count_remote(shape_t *s)
+{
+    uint8_t k;
+    uint16_t id;
+    for (k = 0; k < s->n_parts; k++) {
+        const uint8_t hosted = s->rows[(size_t)k * ROW_BYTES + 1u];
+        s->listened[hosted >> 3] &= (uint8_t)~(1u << (hosted & 7u));
+    }
+    for (id = 0; id <= UINT8_MAX; id++) {
+        s->n_remote = (uint8_t)(s->n_remote + listens_to(s, (uint8_t)id));
+    }
+}
+
 static int survey_node(shape_t *s, const part_t *part, const n3_plugins_t *plugins)
 {
     n3_node_t node;
@@ -289,6 +321,9 @@ static int survey_node(shape_t *s, const part_t *part, const n3_plugins_t *plugi
     if (node.scratch_bytes > s->scratch_bytes) {
         s->scratch_bytes = node.scratch_bytes;
     }
+    if (node.has_peers) {
+        mark_listened(s, &node.peers);
+    }
     s->n_nodes++;
     return N3_OK;
 }
@@ -300,6 +335,7 @@ static int survey_reader(shape_t *s, const part_t *part)
     if (status != N3_OK) {
         return status;
     }
+    mark_listened(s, &reader.receiver);
     s->n_natural = (uint8_t)(s->n_natural + learns_as(&reader, N3_LEARN_NATURAL));
     s->n_acting = (uint8_t)(s->n_acting + learns_as(&reader, N3_LEARN_ACTS));
     if (kept_memory(&reader) != 0) {
@@ -416,6 +452,7 @@ static int survey(shape_t *s, const uint8_t *bundle, size_t len, const n3_plugin
         status = survey_parts(s, bundle, len, plugins);
     }
     if (status == N3_OK) {
+        count_remote(s);
         status = check_wiring(s, bundle, len);
     }
     if (status == N3_OK && s->commissioning > 0) {
@@ -469,7 +506,7 @@ static void take_struct(n3_device_t *d, cursor_t *c, const shape_t *s)
     {
         const size_t first = c->at - N3_GUARD_BYTES;
         size_t *guards;
-        c->guards_max = 48u + 4u * (size_t)s->n_parts + s->n_inputs;
+        c->guards_max = 56u + 4u * (size_t)s->n_parts + s->n_inputs;
         guards = take(c, c->guards_max, sizeof *guards);
         if (guards != NULL) {
             guards[0] = first;
@@ -600,10 +637,14 @@ static void take_buffers(n3_device_t *d, cursor_t *c, const shape_t *s)
 {
     n3_device_buffers_t *b = &d->buffers;
     const size_t slots = slots_of(s);
+    const size_t waiting = 2u * (size_t)s->n_remote; /* a ports message and a heartbeat frame a remote sender */
     d->sent_len = take(c, 2u * slots, sizeof *d->sent_len);
     d->sent = take(c, 2u * slots, N3_RADIO_FRAME_BYTES);
-    b->heard = take(c, slots, sizeof *b->heard);
-    b->heard_len = take(c, slots, sizeof *b->heard_len);
+    d->remote_ids = take(c, s->n_remote, 1);
+    d->inbox_len = take(c, waiting, 1);
+    d->inbox = take(c, waiting, N3_RADIO_FRAME_BYTES);
+    b->heard = take(c, slots + waiting, sizeof *b->heard);
+    b->heard_len = take(c, slots + waiting, sizeof *b->heard_len);
     b->sent = take(c, slots, sizeof *b->sent);
     b->frames = take(c, slots, sizeof *b->frames);
     b->frame_len = take(c, slots, sizeof *b->frame_len);
@@ -713,6 +754,16 @@ static void start_acting(n3_device_t *d)
         acting = &d->acting[host->acting];
         (void)n3_acting_start(&d->readers[k], acting, host->acting_mem, host->acting_bytes, NULL);
         label_inputs(d, &d->readers[k].receiver, acting->group_input);
+    }
+}
+
+static void place_remote(n3_device_t *d, const shape_t *s)
+{
+    uint16_t id;
+    for (id = 0; id <= UINT8_MAX; id++) {
+        if (listens_to(s, (uint8_t)id)) {
+            d->remote_ids[d->n_remote++] = (uint8_t)id;
+        }
     }
 }
 
@@ -900,6 +951,7 @@ static int build(n3_device_t *d, const shape_t *s, const uint8_t *bundle, size_t
     uint8_t digest[N3_DIGEST_BYTES];
     int status;
     place(d, s);
+    place_remote(d, s);
     status = open_parts(d, s, bundle, len, plugins);
     if (status == N3_OK) {
         status = start_rhythm(d);
@@ -1397,7 +1449,20 @@ static size_t gather(n3_device_t *d, uint8_t side, uint16_t first, uint16_t end,
     return n;
 }
 
-/* Every node, on its input and on what the device sent the tick before. */
+/* What other devices sent since the last tick, appended to the heard. */
+static size_t gather_remote(n3_device_t *d, size_t n)
+{
+    uint16_t k;
+    for (k = 0; k < 2u * d->n_remote; k++) {
+        if (d->inbox_len[k] != 0) {
+            d->buffers.heard[n] = d->inbox + (size_t)k * N3_RADIO_FRAME_BYTES;
+            d->buffers.heard_len[n++] = d->inbox_len[k];
+        }
+    }
+    return n;
+}
+
+/* Every node, on its input, on what other devices sent and on what the device sent the tick before. */
 static void step_nodes(n3_device_t *d, const n3_now_t *at)
 {
     const uint8_t now = d->now, before = (uint8_t)(now ^ 1u);
@@ -1411,7 +1476,7 @@ static void step_nodes(n3_device_t *d, const n3_now_t *at)
             sampled = n3_sample(&d->samplers[k], b->readings[i]);
             input = &sampled;
         }
-        n = gather(d, before, 0, d->slots, k, 0);
+        n = gather(d, before, 0, d->slots, k, gather_remote(d, 0));
         b->node_status[k] = n3_node_step(&d->nodes[k], &d->node_states[k], at, input, b->heard, b->heard_len, n,
                                          d->scratch, d->scratch_bytes, sent_at(d, now, k), N3_RADIO_FRAME_BYTES,
                                          sent_len_at(d, now, k), &b->nodes[k]);
@@ -1424,7 +1489,8 @@ static void step_nodes(n3_device_t *d, const n3_now_t *at)
     }
 }
 
-/* Every reader, on what the nodes sent this tick and what the readers and the heartbeat sent the tick before. */
+/* Every reader, on what other devices sent, what the nodes sent this tick and what the readers and the heartbeat sent
+ * the tick before. */
 static void step_readers(n3_device_t *d, const n3_now_t *at)
 {
     const uint8_t now = d->now, before = (uint8_t)(now ^ 1u);
@@ -1432,7 +1498,7 @@ static void step_readers(n3_device_t *d, const n3_now_t *at)
     uint8_t k;
     for (k = 0; k < d->n_readers; k++) {
         const uint16_t slot = (uint16_t)(d->n_nodes + k);
-        size_t n = gather(d, now, 0, d->n_nodes, d->slots, 0);
+        size_t n = gather(d, now, 0, d->n_nodes, d->slots, gather_remote(d, 0));
         n = gather(d, before, d->n_nodes, d->slots, slot, n);
         b->reader_status[k] = n3_reader_step(&d->readers[k], &d->reader_states[k], at, b->heard, b->heard_len, n,
                                              sent_at(d, now, slot), N3_RADIO_FRAME_BYTES, sent_len_at(d, now, slot),
@@ -1602,6 +1668,7 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
     step_readers(device, &at);
     send_frames(device, report);
     act_on_outputs(device);
+    memset(device->inbox_len, 0, 2u * (size_t)device->n_remote);
     device->now ^= 1u;
     return N3_OK;
 }
@@ -2154,6 +2221,61 @@ int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, s
 int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len)
 {
     return guarded(device, do_load(device, in, len));
+}
+
+/* The place of `id` among the senders of other devices that a part here hears, or -1. */
+static int remote_index(const n3_device_t *d, uint8_t id)
+{
+    uint8_t k;
+    for (k = 0; k < d->n_remote; k++) {
+        if (d->remote_ids[k] == id) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+/* Where a checked message waits for the tick: a node's codes in its sender's slot, a heartbeat frame in that of the
+ * first sender it lists that a part here hears (a sender is listed in one frame). -1: nobody here hears it. */
+static int inbox_slot(const n3_device_t *d, const uint8_t *message, uint8_t entries)
+{
+    uint8_t k;
+    if (message[5] == N3_KIND_PORTS) {
+        return remote_index(d, message[0]);
+    }
+    for (k = 0; k < entries; k++) {
+        const int at = remote_index(d, message[N3_HEADER_BYTES + 1u + (size_t)k * N3_ENTRY_BYTES]);
+        if (at >= 0) {
+            return d->n_remote + at;
+        }
+    }
+    return -1;
+}
+
+static int do_hear(n3_device_t *device, const uint8_t *message, size_t len)
+{
+    n3_header_t header;
+    uint8_t entries = 0;
+    int status = usable(device), slot;
+    if (status != N3_OK || message == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    if (len > N3_RADIO_FRAME_BYTES || n3_message_check(message, len, &header) != N3_OK ||
+        (header.kind == N3_KIND_HEARTBEAT && n3_heartbeat_check(message, len, NULL, &entries) != N3_OK)) {
+        return N3_ERR_MESSAGE;
+    }
+    slot = inbox_slot(device, message, entries);
+    if (slot < 0) {
+        return N3_ERR_IGNORED;
+    }
+    memcpy(device->inbox + (size_t)slot * N3_RADIO_FRAME_BYTES, message, len);
+    device->inbox_len[slot] = (uint8_t)len;
+    return N3_OK;
+}
+
+int n3_device_hear(n3_device_t *device, const uint8_t *message, size_t len)
+{
+    return guarded(device, do_hear(device, message, len));
 }
 
 int n3_device_tick(n3_device_t *device, n3_device_report_t *report, size_t report_size)

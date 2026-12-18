@@ -809,6 +809,16 @@ class DeviceLoop:
     def feedback(self, name):
         return self._wired(lib.n3_device_feedback(self._device, name.encode()), "feedback source", name)
 
+    def hear(self, message):
+        """A radio message another device of the project sent (arithmetic.md, 16h, experimental): the parts that hear
+        its sender hear it at the next tick. False when nobody here hears it."""
+        data = bytes(message)
+        status = lib.n3_device_hear(self._device, data, len(data))
+        if status == C.N3_ERR_IGNORED:
+            return False
+        _check(status, "n3_device_hear")
+        return True
+
     def press(self, feedback):
         """A press of a source (arithmetic.md, 16h): it names its class, or says "wrong", at the next tick."""
         _check(lib.n3_device_press(self._device, feedback), "n3_device_press")

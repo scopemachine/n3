@@ -179,7 +179,7 @@ pub struct Device<'a, 'r> {
 
 impl<'a, 'r> Device<'a, 'r> {
     /// The bytes of block a device bundle needs, as the C runtime lays it out. `Error::Bundle` for a bundle that
-    /// cannot run, `Error::Unsupported` beyond the format's 255 nights, or with health over 13 nodes.
+    /// cannot run, `Error::Unsupported` beyond the format's 255 nights, or health's sizes (bundle.md, 17).
     pub fn needs(bundle: Bundle<'_>, plugins: Plugins) -> Result<usize> {
         let bytes = bundle.bytes();
         let mut needs = 0usize;
@@ -290,6 +290,16 @@ impl<'a, 'r> Device<'a, 'r> {
     pub fn press(&mut self, source: Feedback) -> Result<()> {
         // SAFETY: an opened device.
         Error::check(unsafe { n3_device_press(self.device(), source.0 as i32) }).map(drop)
+    }
+
+    /// A radio message another device of the project sent (`@experimental`, 16h): the parts that hear its sender hear
+    /// it at the next tick. False when nobody here hears it.
+    pub fn hear(&mut self, message: &[u8]) -> Result<bool> {
+        // SAFETY: an opened device; the runtime copies what it keeps of the message before it returns.
+        match Error::check(unsafe { n3_device_hear(self.device(), message.as_ptr(), message.len()) }) {
+            Err(Error::Ignored) => Ok(false),
+            other => other.map(|_| true),
+        }
     }
 
     /// A forget: the source's output's reader goes back to its bundle's readout at the next tick (16h).

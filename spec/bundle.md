@@ -286,6 +286,9 @@ with a side or its channels 0; a node of a frame with a SAMPLER section, or whos
 frame's (decision 71). Health on a node of more than 255 units, or on one whose mates and relations send more than
 3,060 units together, is refused too (`N3_ERR_UNSUPPORTED`; `arithmetic.md` 16g).
 
+A reader's table, or a node's peer table, may name a sender that no part of the device has: a node of another device,
+heard by message *(experimental; `arithmetic.md` 16h)*. Nothing else in the bundle says which.
+
 ## 18. ACT (tag 17) *(experimental)*
 
 In the bundle of a reader that acts (LEARNING kind 2): the value it gives (`arithmetic.md`, 16l; decision 65).

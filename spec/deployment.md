@@ -110,7 +110,7 @@ alone, and a project may keep it in a table of its own.
 | A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears and the step a correction takes | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
 | A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
 | Ids | the devices, `[[nodes]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its nodes in the order of `[[nodes]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
-| The nodes a reader hears | its device's nodes, its reader type | the nodes its type's `hears` names, one group each in that order; by default every node on its device, in ascending sender id (`project.build_project`) |
+| The nodes a reader hears | its device's nodes, its reader type | the nodes its type's `hears` names, one group each in that order; by default every node on its device, in ascending sender id (`project.build_project`). A type may also name nodes of the project's other devices *(experimental)*, heard by message (`arithmetic.md`, 16h) |
 | A node's input bytes | the node type's `sample`, `inputs.range`, `inputs.shape` | for readings, the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`); for a frame, its bytes as they are, with no table |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); the readers decide (`build.node_parts`) |
 | Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.plugins.leaky_bank.derived_taus`), when the node type states none; other fronts open (`defaults.md`, Deriving settings) |
@@ -174,12 +174,12 @@ itself is n³'s standard reader.
 
 | Member | What it gives | By default |
 | --- | --- | --- |
-| `hears(build)` | the names of the nodes it reads, among its device's, each once, at least one | `build.nodes`: every node on its device, in ascending sender id |
+| `hears(build)` | the names of the nodes it reads, each once, at least one: its device's, and *(experimental)* those of the project's other devices | `build.nodes`: every node on its device, in ascending sender id |
 | `learning(build)` | `Natural(rebase_s)` or `Corrections(step, rebase_s)`: refused when the output has no feedback, a natural reader whose statistics do not fit its device's `kept_bytes`, a step outside 0 < step ≤ 1 | `build.standard_learning()`: natural with kept bytes, corrections with `outputs.step` without (decision 36), rebased by `outputs.rebase_s` |
 | `readout(build)` | `(weights, bias)`: int8 features × classes and int32 per class, its readout before any feedback | empty |
 
-`build` (`n3.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `nodes` by name, each
-node's `units`, and `standard_learning()`. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
+`build` (`n3.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `nodes` by name, the
+`other_nodes` of the project's other devices, each node's `units`, and `standard_learning()`. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
 For an output that acts, a reader type chooses only the nodes it hears (`hears`): its reader is n³'s reader that acts
 (`arithmetic.md`, 16l; decision 65), built from the output's keys.
 

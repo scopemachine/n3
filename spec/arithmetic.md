@@ -752,6 +752,23 @@ that tick and, if so, its report (16g), zero when none did; and the acting bits,
 side) and per output (acts, taught, referenced), with each acting output's report (16l), zero for outputs that decide. The device keeps the last
 tick's experimental parts in its block until the next tick.
 
+**Messages from other devices** *(experimental; decision 81)*. A reader's table, or a node's peer table, may name a
+sender the device does not host: a node of another device of the project, where ids are unique. `n3_device_hear` takes
+one radio message that such a device sent, and keeps it when a part here hears its sender: a node's codes under that
+sender, a heartbeat frame under the first such sender it lists. A message kept under a sender replaces the one before,
+so the last to arrive waits. The next tick's parts hear the kept messages beside what the device itself sent, by the
+same rules (16, 16e), and the tick empties them. A message nobody here hears is ignored (`N3_ERR_IGNORED`: a hosted or
+unnamed sender, another kind), a malformed one refused. Nothing more is n³'s: what is sent, to whom and when, what is
+lost or late, and how two devices' ticks relate are the firmware's. When each tick's frames of one device arrive before
+the other's tick, the other decides as the reference's `Device.finish(heard)`. So a far sender expires as any: kept for
+2 × the reader's heartbeat ticks, counted in the reader's own, without being heard. Health scores the device's own
+nodes and mutes no far sender. A reader that acts takes each group heard from another device as an input of its own
+(16l).
+
+A listener reads a sender's codes with the table its own bundle holds, and nothing in a message says which build the
+sender is of: devices that hear each other are built from one project file and flashed together. Ids are a project's, so
+two sets of one project within radio reach are told apart by the firmware's transport, not by n³.
+
 ## 16i. What a device keeps and copies: a snapshot
 
 A device gives what it learnt as one format, the **snapshot**, for its firmware to keep and give back (decisions 67

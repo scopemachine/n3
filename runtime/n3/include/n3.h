@@ -950,7 +950,8 @@ typedef struct {
 
 /* The block a device bundle (bundle.md, 17) needs, in bytes, with the plug-ins its nodes may name: every check
  * n3_device_open makes, and nothing written. N3_ERR_BUNDLE for a bundle that cannot run, N3_ERR_UNSUPPORTED beyond what
- * n3 supports for one part or the formats (255 nights, health on over 13 nodes), N3_ERR_ARGUMENT for a NULL argument. */
+ * n3 supports for one part or the formats (255 nights, health's sizes: bundle.md, 17), N3_ERR_ARGUMENT for a NULL
+ * argument. */
 int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugins, size_t *bytes); /* @stable */
 /* Opens a device bundle in `block`, `block_bytes` long and aligned to 8 (N3_DEVICE_BLOCK): lays the device out in it,
  * each region at the bundle's own size, every reader as its bundle gives it and its statistics empty, and gives the
@@ -1011,6 +1012,11 @@ int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, s
  * gives, and then nothing changes. A local one also sets the days and health's record and the mutes. On another unit
  * the firmware then asks a reference of each output that acts (n3_device_reference). */
 int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len); /* @stable */
+/* A radio message that another device of the project sent (arithmetic.md, 16h): the parts whose tables name its sender
+ * hear it at the next tick. The last to arrive of each sender waits for that tick. N3_ERR_IGNORED for a message nobody
+ * here hears, N3_ERR_MESSAGE for a malformed one. How it travelled, when and to whom, is the firmware's. Call it from
+ * the thread that ticks. */
+int n3_device_hear(n3_device_t *device, const uint8_t *message, size_t len); /* @experimental */
 /* One tick (arithmetic.md, 16h): `report_size` is the size of `report` as the caller was compiled, as openat2 takes
  * its struct's size: below the report's size at 1.0, N3_ERR_ARGUMENT with nothing changed and no tick taken; up to
  * this runtime's, the fields it covers (a release adds fields only at the end); above it, every known field is written

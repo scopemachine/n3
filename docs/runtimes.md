@@ -87,6 +87,8 @@ The runtime never waits and never reads a clock. A port does both, around the ru
   time into the ticks to skip (skipped, not queued, `arithmetic.md` 16d), which the firmware passes to the device
   (`n3_device_missed`). It also holds the ownership check for debug builds.
 - **`n3_freertos`** supplies FreeRTOS's clock and its waiting, and puts the ticking task under the watchdog.
+- **Between devices** *(experimental)* n³ has no transport: a firmware sends the frames a tick reports, and hands the
+  device what arrived with `n3_device_hear`, from the ticking thread (here, in the callback after each tick).
 - **On the micro:bit** there is no port yet. The firmware paces itself with a periodic hardware timer, and an overrun
   tick is logged but not yet passed to the device as missed. The next step is `n3_pace_*` through `n3-sys`, which
   leaves a port of about 20 lines (the timer as a clock, and the wait).
@@ -112,7 +114,7 @@ and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
   - `Error`, `Bundle` (aligned bytes; `include_bundle!` puts one in the firmware's image), `Plugins` and `Plugin`.
   - `Front` with `Room` and `Run`, to run a front on inputs.
   - `Device` with `DeviceRoom` and `Kept`: the device loop. Inputs are set before each tick, outputs and feedback
-    sources are handles, and a tick returns a `Tick`.
+    sources are handles, and a tick returns a `Tick`. `hear` takes another device's message (experimental).
 - What a part was opened from must outlive it, and the borrow checker holds it to that: a compile-fail doctest shows
   it.
 - The memory a part runs in is a type the caller owns (`Room`, `DeviceRoom`), a static on a board, so nothing large

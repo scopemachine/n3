@@ -448,6 +448,27 @@ static int32_t read_constant(void *context)
     return (int32_t)(next() % 5000) - 400; /* readings beyond the range too: the sampler clamps them */
 }
 
+/* Any radio message a firmware could hand over: random bytes, or a frame the device sent itself, damaged in one byte
+ * (its sender's id among them, so one can name a sender of another device). */
+static void give_any_message(void)
+{
+    uint8_t message[N3_RADIO_FRAME_BYTES + 8];
+    size_t len = next() % sizeof message, k;
+    for (k = 0; k < len; k++) {
+        message[k] = (uint8_t)next();
+    }
+    if (len > 5 && next() % 2) {
+        message[5] = next() % 2 ? N3_KIND_PORTS : N3_KIND_HEARTBEAT;
+    }
+    if (device_report.n_frames != 0 && next() % 2) {
+        k = next() % device_report.n_frames;
+        len = device_report.frame_len[k];
+        memcpy(message, device_report.frames[k], len);
+        message[next() % len] = (uint8_t)next();
+    }
+    (void)n3_device_hear(device, message, len);
+}
+
 /* Any feedback a firmware could give between two ticks: presses, targets and sides on any source, taught and reference
  * days on any output, each refused or taken (arithmetic.md, 16h and 16l). */
 static void give_any_feedback(const fuzzed_device_t *d)
@@ -462,6 +483,7 @@ static void give_any_feedback(const fuzzed_device_t *d)
     if (next() % 8 == 0) {
         (void)n3_device_reference(device, d->outputs[next() & 1]);
     }
+    give_any_message();
 }
 
 #define FILL 0x5A
@@ -488,6 +510,7 @@ static int open_damaged(const uint8_t *data, size_t len)
     size_t need = 0, span;
     const int wanted = n3_device_needs(data, len, &n3_standard_plugins, &need);
     int status;
+    memset(&device_report, 0, sizeof device_report); /* its frames are another device's */
     CHECK(wanted == N3_OK || is_error(wanted));
     if (wanted != N3_OK) {
         memset(block, FILL, MARGIN);
@@ -558,6 +581,7 @@ static void test_damaged_device_bundles_are_refused_or_run_safely(const fuzzed_d
 static void open_taught(const fuzzed_device_t *d)
 {
     int t;
+    memset(&device_report, 0, sizeof device_report);
     CHECK(n3_device_open(block, sizeof block, d->bundle, d->len, &n3_standard_plugins, &device) == N3_OK);
     CHECK(n3_device_input(device, d->inputs[0], read_constant, NULL) == N3_OK);
     CHECK(n3_device_input(device, d->inputs[1], read_constant, NULL) == N3_OK);

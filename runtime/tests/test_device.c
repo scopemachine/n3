@@ -1134,6 +1134,111 @@ static void test_a_device_lives_in_the_block_its_bundle_needs(void)
     CHECK(bytes[0] == FILL && bytes[sizeof block->block - 1] == FILL);
 }
 
+/* `bundle` without the parts of the lamp's nodes (the third and fourth), into `out`: its readers still name them, as a
+ * reader names a node of another device. The new length. */
+static size_t without_the_lamps_nodes(uint8_t *out)
+{
+    const uint16_t sections = n3_rd16(bundle + 6);
+    size_t at = 8, end = 8;
+    uint16_t s, kept = 0, part = 0;
+    memcpy(out, bundle, 8);
+    for (s = 0; s < sections; s++) {
+        const uint16_t tag = n3_rd16(bundle + at);
+        const size_t whole = 8u + ((n3_rd32(bundle + at + 4) + 3u) & ~3u);
+        const int is_part = tag >= N3_TAG_PART;
+        const uint16_t k = (uint16_t)(tag - N3_TAG_PART);
+        if (!is_part || (k != 2 && k != 3)) {
+            memcpy(out + end, bundle + at, whole);
+            if (is_part) {
+                out[end] = (uint8_t)(N3_TAG_PART + part++);
+            }
+            if (tag == N3_TAG_DEVICE) {
+                uint8_t *payload = out + end + 8;
+                const size_t parts = payload[1], rows = 16u + 2u * 4u; /* the head, then the two rows before them */
+                payload[1] = (uint8_t)(parts - 2u);
+                memmove(payload + rows, payload + rows + 2u * 4u, whole - 8u - rows - 2u * 4u);
+                put32(out + end + 4, n3_rd32(bundle + at + 4) - 8u);
+                end -= 8u;
+            }
+            end += whole;
+            kept++;
+        }
+        at += whole;
+    }
+    out[6] = (uint8_t)kept;
+    return end;
+}
+
+typedef struct {
+    uint8_t bytes[N3_RADIO_FRAME_BYTES + 1];
+    size_t len;
+} message_t;
+
+/* The first message `sender` sends in the whole device's first ticks; the device's id gives its heartbeat. */
+static message_t first_sent(uint8_t sender)
+{
+    message_t m;
+    uint16_t k;
+    memset(&m, 0, sizeof m);
+    live_on(&unit, 0);
+    for (now_tick = 0; now_tick < 200 && m.len == 0; now_tick++) {
+        CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
+        for (k = 0; k < tick.n_frames && m.len == 0; k++) {
+            if (tick.frames[k][0] == sender) {
+                m.len = tick.frame_len[k];
+                memcpy(m.bytes, tick.frames[k], m.len);
+            }
+        }
+    }
+    CHECK(m.len != 0);
+    return m;
+}
+
+static int hear(const message_t *m)
+{
+    return n3_device_hear(spare.device, m->bytes, m->len);
+}
+
+/* The senders the first reader of the device in `spare` used, one tick on. */
+static int used_after_a_tick(void)
+{
+    CHECK(n3_device_tick(spare.device, &tick, sizeof tick) == N3_OK);
+    now_tick++;
+    return tick.readers[0].used;
+}
+
+/* arithmetic.md, 16h: radio messages another device sent, heard at the next tick and kept as any sender's. */
+static void test_a_device_hears_what_another_device_sent(void)
+{
+    static uint32_t words[sizeof bundle_words / 4];
+    static n3_device_t blank;
+    uint8_t *data = (uint8_t *)words;
+    const size_t len = without_the_lamps_nodes(data);
+    const message_t own = first_sent(2), quick = first_sent(4), slow = first_sent(5), beat = first_sent(1);
+    size_t silent;
+
+    CHECK(n3_device_open(spare.block, sizeof spare.block, data, len, &n3_standard_plugins, &spare.device) == N3_OK);
+    wire_inputs(spare.device);
+    CHECK(spare.device->n_remote == 2 && spare.device->n_nodes == 2);
+
+    CHECK(n3_device_hear(NULL, quick.bytes, quick.len) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_hear(spare.device, NULL, quick.len) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_hear(&blank, quick.bytes, quick.len) == N3_ERR_STATE);
+    CHECK(n3_device_hear(spare.device, quick.bytes, 5) == N3_ERR_MESSAGE);
+    CHECK(n3_device_hear(spare.device, quick.bytes, N3_RADIO_FRAME_BYTES + 1u) == N3_ERR_MESSAGE);
+    CHECK(hear(&own) == N3_ERR_IGNORED); /* a node it hosts */
+
+    now_tick = 0;
+    CHECK(used_after_a_tick() == 2);
+    CHECK(hear(&quick) == N3_OK && hear(&slow) == N3_OK);
+    CHECK(used_after_a_tick() == 4);
+    for (silent = 0; silent < 200 && used_after_a_tick() == 4; silent++) {
+    }
+    CHECK(silent < 200 && tick.readers[0].used == 2); /* the other device fell silent */
+    CHECK(hear(&beat) == N3_OK);                      /* its heartbeat: both are alive, their codes kept */
+    CHECK(used_after_a_tick() == 4);
+}
+
 /* A device is laid out from its own bundle: the sets' devices need what their parts are, not a common size. */
 static size_t need_v1;
 
@@ -1316,6 +1421,7 @@ int main(int argc, char **argv)
     test_a_mute_is_refused_above_two_and_without_health();
     test_a_device_lives_in_the_block_its_bundle_needs();
     test_a_short_report_is_refused_and_the_experimental_parts_are_read_after_the_tick();
+    test_a_device_hears_what_another_device_sent();
 #ifdef N3_DEVICE_GUARDS
     test_a_damaged_guard_stops_the_next_call();
 #endif

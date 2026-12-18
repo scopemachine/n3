@@ -869,3 +869,17 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     taking mates differently, which changes scores. A node among 30 scores bit for bit as beside only its mates and
     relations (`test_health.py`). Rests on no experiment: it is arithmetic. Refines 71 and 79. `arithmetic.md` 16g;
     `bundle.md` 17; `deployment.md`.
+81. **A device takes what another device sent** (17 Dec 2026, for beta.2, experimental; the maintainer's request: an
+    experimental door for relations between devices, to try which way is best). `n3_device_hear` keeps a radio message
+    whose sender a part's table names and the device does not host, and the next tick's parts hear it. A project's
+    reader type may name the nodes of its other devices (`build.other_nodes`); the standard reader still hears its own.
+    Why so small: what differs between ways of relating devices (who sends what to whom, how often, what is lost, how
+    clocks agree) stays outside n³, in a firmware or a plug-in of the owner's, so a way is tried without changing n³;
+    a reader's table already says what it hears, so no format changes, and a device that hears no one opens and behaves
+    as before. Considered and not taken: a body graph or a send schedule in n³ (nothing measured says which yet); the
+    far node's input in the bundle (only the acting gate would read it). What it costs: two radio frames of the block
+    per far sender; a reader that acts takes each far group as an input of its own; a far sender expires by the
+    listener's ticks; devices that hear each other are one project's, flashed together, and nothing checks it yet. Not
+    yet: a vector set and a check on two boards. Tested: two devices on a perfect link decide bit for bit as the
+    reference (`test_multi_device.py`), hearing and its refusals in C, Rust and the fuzz. Rests on no experiment.
+    `arithmetic.md` 16h; `bundle.md` 17; `deployment.md`.

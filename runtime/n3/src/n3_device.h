@@ -109,6 +109,10 @@ struct n3_device {
     size_t scratch_bytes; /* the most a node's tick needs */
     uint8_t *sent;        /* [2][slots][N3_RADIO_FRAME_BYTES]: this tick's and the tick before's, by `now` */
     size_t *sent_len;     /* [2][slots] */
+    uint8_t n_remote;     /* the senders of other devices that a part here hears */
+    uint8_t *remote_ids;  /* theirs, ascending */
+    uint8_t *inbox;       /* [2 n_remote][N3_RADIO_FRAME_BYTES]: the newest ports message of each, then heartbeats */
+    uint8_t *inbox_len;   /* [2 n_remote]: 0 when nothing waits; emptied by the tick */
 #ifdef N3_DEVICE_GUARDS
     size_t *guard_at; /* where each guard lies, from the block's start */
     size_t n_guards;

@@ -776,12 +776,12 @@ class SlowViews(ReaderV1):
 
 | Member | What it gives | By default |
 | --- | --- | --- |
-| `hears(build)` | the names of the nodes it reads, each a group of its own, among its device's | every node on its device |
+| `hears(build)` | the names of the nodes it reads, each a group of its own, among its device's (experimental: and other devices') | every node on its device |
 | `learning(build)` | how it learns: `Natural(rebase_s)` or `Corrections(step, rebase_s)` | from `kept_bytes`, `outputs.rebase_s` and `outputs.step` |
 | `readout(build)` | its readout before any feedback: weights (features × classes) and biases | empty |
 
-`build` offers `tick_s`, the output's name and classes, its device's nodes by name, each node's units, and n³'s own
-choice of learning (`standard_learning()`). In `n3.toml` an output names
+`build` offers `tick_s`, the output's name and classes, its device's nodes by name, the other devices'
+(`other_nodes`), each node's units, and n³'s own choice of learning (`standard_learning()`). In `n3.toml` an output names
 its type and arguments (`reader = "readers.light:SlowViews"`, `reader_args = {...}`). A reader type configures a reader
 whose rule the runtime has (`spec/arithmetic.md`, 16e and 16f). A new way of reading is tried first where only Python
 runs it (the demo); once an experiment shows it pays, its rule enters the spec in integers and the

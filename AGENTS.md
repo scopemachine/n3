@@ -256,6 +256,27 @@ tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Container
 out/         logs and generated files (not versioned)
 ```
 
+## Branches and releases
+
+Two long-lived branches, as Linux has its mainline and `linux-next`:
+
+| Branch | What it is | What lands there |
+| --- | --- | --- |
+| `main` | the release line: 1.0, and what ships after it | fixes, release work and the release's tags; every commit passes CI |
+| `next` | where the release after the one on `main` is put together | features and research that enter n³ for that release, each from a branch of its own |
+
+- A branch of work starts from `next` (or from `main` for a fix) and merges with `git merge --no-ff`, so that the commit
+  that brings in a decision stays one commit in the history. The branch is deleted once merged.
+- A fix lands on `main` first and is merged into `next`, so that `next` never lags. A feature never lands on `main`
+  until its release is cut.
+- A release is cut when `next` merges into `main` and `main` is tagged; the next `next` starts from that tag. Release
+  numbers follow `docs/ROADMAP.md`, "Releases and the stable boundary", and a release is named by what it holds, so
+  the branch is named `next`, not by a number.
+- CI runs on pushes to `main` and `next`, and on every pull request. Nothing of the experimental tier moves to the
+  stable boundary except by a release.
+- An experimental part (a call or a key marked `@experimental`) lands on `next` like any other; whether it becomes
+  stable is decided at the release that holds it.
+
 ## Commits and writing
 
 - Commit messages are conventional (`feat:`, `fix:`, `docs:`).

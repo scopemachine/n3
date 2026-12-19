@@ -718,6 +718,7 @@ typedef struct {
     uint32_t reference_ticks, look_left;
     int32_t *trace;
     int16_t *deviation; /* the last tick's input less its teaching mean (arithmetic.md, 16l) */
+    uint16_t *gain;     /* the firmware's gains of the step: the bias's, then each feature's; 256 each at the start (16l) */
 } n3_acting_t;
 
 /* What one acting tick did (16l, "In the report"). */
@@ -746,6 +747,16 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
  * last tick heard nothing usable; N3_ERR_ARGUMENT for a value outside the range. */
 int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, n3_rows_t *rows,
                      int32_t target);
+/* The share of the step a target takes on each input, 0 to 256 (16l, "The step's gains", experimental): the bias's,
+ * then each feature's, 256 each from the start. `n` is the reader's features and one. N3_ERR_ARGUMENT for NULL,
+ * another `n` or a gain above 256, and then nothing changes; N3_ERR_MISSING for a reader that does not act. The gains
+ * are the firmware's: no snapshot keeps them. */
+int n3_acting_gains(const n3_reader_t *reader, n3_acting_t *acting, const uint16_t *gains, uint16_t n);
+/* What the last tick's target will be measured against: the readout y (in 1/256 of the output's unit, before it is
+ * clipped to the range or the slew) and the deviation of each of the `n` features (the reader's). 1 when the last tick
+ * was usable, 0 when not (nothing written); N3_ERR_ARGUMENT for NULL or another `n`. */
+int n3_acting_input(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_acting_t *acting,
+                    int64_t *readout, int16_t *deviation, uint16_t n);
 /* A side (+1: it erred high, -1: low): 1 when it moved the readout, 0 while teaching; N3_ERR_MISSING without a side
  * step. */
 int n3_acting_side(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, int side);
@@ -991,6 +1002,13 @@ int n3_device_taught(n3_device_t *device, const char *output); /* @experimental 
 /* For an acting output of a device given a copy, at the next tick: the unit looks and takes its own reference, so it
  * reads its sensors on the scale the copy was taught on (16i and 16l). Ask it where the unit will work. */
 int n3_device_reference(n3_device_t *device, const char *output); /* @experimental */
+/* An output that acts's gains for the step its targets take (16l, "The step's gains"): n3_acting_gains on its reader, at
+ * once. `n` is the reader's features and one. N3_ERR_MISSING for an unknown output, N3_ERR_ARGUMENT for one that
+ * decides. */
+int n3_device_gains(n3_device_t *device, const char *output, const uint16_t *gains, size_t n); /* @experimental */
+/* n3_acting_input for an output that acts, after the tick: its readout and the deviation of each of its `n` features. */
+int n3_device_acting_input(const n3_device_t *device, const char *output, int64_t *readout, int16_t *deviation,
+                           size_t n); /* @experimental */
 /* A press of a source: a correction of its output's last decision, naming the class the bundle gives the source, or
  * "wrong" (arithmetic.md, 16h). One byte written, so any task may call it; taken at the next tick. */
 int n3_device_press(n3_device_t *device, int feedback); /* @stable */

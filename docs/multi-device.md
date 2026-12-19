@@ -80,7 +80,7 @@ hear the next one push errors back.
 
 - **A failing device.** A one-way chain does not survive one: when a device of it stops, or jams and keeps speaking,
   the ones after it lose the wave (none of the chains kept it when a follower failed, one in five when the first did)
-  and most stop keeping a beat. Hearing the two before does not help (the readers were taught with both always there).
+  and most stop keeping a beat. Hearing the two before does not help, taught with both always there or with one dropped now and then (R4d: 0 to 0.2 of the chains).
   Only a star, where every follower hears the first directly, survives a follower's failure, and not the first's.
   Everyone hearing everyone survives a device that stops from 12 devices (0.80 of the chains), not one that keeps
   speaking (0.2 to 0.4). A device that speaks wrongly is not muted by health, which scores a device's own nodes only

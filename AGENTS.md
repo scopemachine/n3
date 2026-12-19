@@ -22,6 +22,7 @@ Each kind of knowledge has one home.
 | What was decided and why, each record complete in itself | `docs/decisions.md` |
 | What is being done, what waits | `docs/ROADMAP.md` |
 | How to work on n³: these rules, robustness, running | `AGENTS.md` |
+| How to build a kind of project with n³ (a guide for project authors; what is experimental is marked, and what it rests on is stated in numbers) | `docs/multi-device.md` and the guides beside it |
 | Measurements, runs, failed and null results | serial-experiments, one series README per question (not public yet) |
 | History | git |
 

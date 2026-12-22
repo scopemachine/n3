@@ -903,7 +903,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     calls stay for the next to try. Rests on no experiment yet: the job it serves is R2e of serial-experiments' series
     10 (a step that finds itself). `arithmetic.md` 16l.
 83. **A device's own readers hear every change of its nodes, whatever the send policy** (22 Dec 2026, for beta.3,
-    experimental; held on the branch `hear-own-node` until the maintainer takes it). A node whose policy withheld its
+    experimental; the maintainer took it into `next` the same day). A node whose policy withheld its
     ports message, but whose standardised message moved since the last it sent, gives the readers of its own device the
     message a send would have given (`n3_node_withheld`); the radio, the tick's frames, the node's counters, card and
     alarms, and what other nodes hear stay the policy's. Why: R3 of serial-experiments' series 10 found that in a

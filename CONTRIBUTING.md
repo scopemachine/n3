@@ -23,6 +23,8 @@ built. Small fixes to typos, broken links and wrong commands in the docs can go 
 
 `AGENTS.md` holds the working rules in full. The short version:
 
+- A fix to what is released goes to a pull request against `main`; a new feature goes against `next`, where the next
+  release is put together (`AGENTS.md`, "Branches and releases").
 - A rule changes in `spec/` first, with the decision behind it in `docs/decisions.md`, and then in code.
 - Tests come before the change they protect.
 - `tools/check.sh` must pass: the C tests and analysis, Python, the golden vectors, and Rust. The C and Python checks

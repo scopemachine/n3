@@ -32,9 +32,10 @@ jobs:
             exit 1
           fi
 
-      # A stable release ships only once every format version it writes is frozen for later runtimes (decision 85).
+      # A stable release (1.0 and later, no pre-release part) ships only once every format version it writes is frozen
+      # for later runtimes (decision 85); a 0.N release is unstable and freezes nothing (decision 87).
       - name: Check every format version is frozen
-        if: ${{ !contains(github.ref_name, '-') }}
+        if: ${{ !contains(github.ref_name, '-') && !startsWith(github.ref_name, 'v0.') }}
         run: python3 tools/freeze_formats.py --check
 
       # gcc 14 for the host C checks, clang/libclang for bindgen (rust/n3-sys/build.rs), as in ci.yml. The quick
@@ -81,7 +82,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           pre_release=()
-          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then pre_release=(--prerelease); fi
+          if [[ "${GITHUB_REF_NAME}" == *-* || "${GITHUB_REF_NAME}" == v0.* ]]; then pre_release=(--prerelease); fi
           gh release create "${GITHUB_REF_NAME}" --draft "${pre_release[@]}" --title "${GITHUB_REF_NAME}" \
             --notes "Draft created by .github/workflows/release.yml. Review before publishing." \
             dist/n3_engine-*.tar.gz dist/n3-runtime-*.tar.gz dist/SHA256SUMS

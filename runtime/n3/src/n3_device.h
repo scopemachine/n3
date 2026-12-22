@@ -8,6 +8,9 @@
 
 #define N3_DEVICE_MARK 0x76643364u /* "d3dv" */
 #define N3_DEVICE_NO_SLOT 255      /* a reader that is not natural, or does not act */
+#define N3_DEVICE_FEEDBACK_BYTES (N3_DEVICE_NAME_BYTES + 4u) /* a feedback source's entry (bundle.md, 17) */
+#define N3_DEVICE_INPUT_READING 0                            /* an input's kind (bundle.md, 17) */
+#define N3_DEVICE_INPUT_FRAME 1
 
 #ifdef N3_DEVICE_GUARDS
 #define N3_GUARD_BYTES 64u
@@ -118,5 +121,20 @@ struct n3_device {
     size_t n_guards;
 #endif
 };
+
+/* Shared by the device's sources: opening (n3_device_open.c), the calls (n3_device.c), the tick and the snapshot. */
+int n3_dev_usable(const n3_device_t *device);
+int n3_dev_guarded(const n3_device_t *device, int status); /* a call's status, after a test build looks at the guards */
+int n3_dev_find_name(const uint8_t *names, uint8_t count, size_t stride, const char *name);
+const uint8_t *n3_dev_output_names(const uint8_t *names, uint8_t n_inputs);
+const uint8_t *n3_dev_feedback_entries(const uint8_t *names, uint8_t n_inputs, uint8_t n_outputs);
+void n3_dev_label_inputs(const n3_device_t *d, const n3_receiver_t *r, uint8_t *group_input);
+void n3_dev_take_up_mutes(n3_device_t *d);
+
+/* The nodes health scores: none before commissioning is stated. */
+static inline uint8_t n3_dev_health_nodes(const n3_device_t *d)
+{
+    return d->commissioning > 0 ? d->health.n_nodes : 0;
+}
 
 #endif /* N3_DEVICE_H */

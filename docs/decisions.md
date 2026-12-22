@@ -919,3 +919,44 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     yet: a vector set for several devices; the arm of R3 rerun on this build, to give the beat's share kept (0.91 to
     0.93 of the time in turn at theta 0; more is better). Rests on a test, and on R3's finding.
     Refines 81. `arithmetic.md` 11, 16h; `n3.h`.
+84. **A feedback call may come from any one task or interrupt** (22 Dec 2026, for beta.3; numbered after 82 and 83,
+    which wait on `next`; the maintainer's request, from an outside review). A press, reset, forget, target, side,
+    taught or reference may come from another task or an interrupt while the device ticks, one task or interrupt for
+    each kind of call and source or output. Each hands over through a count its caller writes, the value it carries,
+    and the count the tick took last; the tick takes the call when the count has moved (16d). Why: `n3.h` promised a
+    press from any task because it wrote one byte, but the tick read that byte and cleared it, so a press landing
+    between the two was lost; a target and its flag could be read half written; and C calls both a data race, whose
+    behaviour is undefined. light-habit had worked around it by pressing from its tick task. Now what a call carries
+    is ordered by release and acquire, and a value is taken with its own call's count: without the tick's second read
+    of the count, a target landing while the tick reads would be taken twice. Plain loads and stores, no
+    read-modify-write: the ESP32-S3 cannot compare-and-set in PSRAM, where a device's block may live. Considered and
+    not taken: a lock (a tick would wait on a task of lower priority, which 16d rules out); the count and the value in
+    one word (64-bit atomics need a lock on a 32-bit board). What it costs: 24 bytes of the block per output and per
+    feedback source (0.1 to 0.9 % on the vector sets' devices); a call with a value that lands while the tick reads it
+    waits one tick; a port to a compiler without GCC's and Clang's atomic builtins supplies four macros. No vector
+    changes and no call changes. Tested: `test_handoff.c` gives every kind of call from a second thread at random
+    moments of `device_act_v1`'s ticks, each taken once and never after the first tick that starts once the call
+    returns, and 200,000 calls as fast as they come taken whole and in order; under ThreadSanitizer, which reports the
+    old code's race; and on the ESP32-S3, the second thread on the board's other core. Rests on no experiment.
+    `arithmetic.md` 16d; `n3.h`.
+85. **Every format version since 1.0 stays readable, and one not read is unsupported** (22 Dec 2026, for beta.3; the
+    maintainer's request, from an outside review). A bundle, a snapshot and a message state their version where every
+    version keeps it: a bundle's bytes 4 and 5, a snapshot's byte 4 behind its digest, and a message's byte 4, which
+    was reserved and becomes the protocol's version, 0. A runtime reads every version from 1.0's up to its own and
+    refuses another as unsupported (`N3_ERR_UNSUPPORTED`), not as damaged, so that a firmware can tell it needs
+    another runtime; the graph blob already read its operation sets so. The promise is tested: at 1.0, and at each
+    release that changes a format's version, `tools/freeze_formats.py` copies the vector sets and the demo project
+    files into `spec/frozen/<release>/`, and `test_frozen_formats.py` runs every corpus on today's runtime, takes each
+    of its snapshots back and writes it again byte for byte while its version is today's, and reads its project files.
+    An output a later decision changes on purpose is named in the corpus's `changed.json` with that decision, and a
+    stable tag is refused while a version today's files carry is frozen nowhere. Why: the roadmap promised that a new
+    release runs an old bundle and takes back its snapshot, but nothing would have noticed a release that broke it; a
+    bundle or a snapshot of another version was refused as damaged, which a firmware cannot act on; and the protocol
+    had no version, so a receiver could not tell a newer message from a broken one. Considered and not taken: a corpus
+    at every release (only a release that changes a version adds one, 5.5 MB today); a version byte before the header
+    (every message would change, while the reserved byte was always 0, so no byte changes). What it costs: from 1.0 a
+    runtime that changes a format keeps the code that reads the old one; a message of a newer protocol is dropped by
+    an older receiver. No vector changes. Tested: newer versions refused as unsupported in C (a bundle, a snapshot
+    behind a good digest and a damaged one still damaged, a message, a heartbeat, a device's `hear`) and through the
+    fuzz; the freezing, its check and the corpus checks on today's files, frozen into a temporary tree. Rests on no
+    experiment. `bundle.md` 1; `protocol.md` 1; `arithmetic.md` 16i; `docs/ROADMAP.md`.

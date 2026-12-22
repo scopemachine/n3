@@ -54,6 +54,7 @@ extern "C" {
 #define N3_KIND_DECISION 5
 #define N3_PORT_LAST 254     /* port ids are the front's, 1 to 254 (front.md, 2); 255 marks an extension */
 #define N3_HEADER_BYTES 8
+#define N3_PROTOCOL_VERSION 0 /* the header's byte 4: every version since 1.0's is read (protocol.md, 1) */
 
 /* Bundle tags (spec/bundle.md). */
 #define N3_TAG_FRONT 1
@@ -201,7 +202,8 @@ size_t n3_message_size(const n3_ports_t *ports);
 int n3_message_build(const n3_ports_t *ports, const n3_header_t *header, const uint8_t *codes, uint8_t *out,
                      size_t out_len, size_t *written);
 
-/* Checks a message as a receiver must and reads its header. */
+/* Checks a message as a receiver must and reads its header: N3_ERR_MESSAGE for a damaged one, N3_ERR_UNSUPPORTED for
+ * one of a protocol version this runtime does not read. */
 int n3_message_check(const uint8_t *message, size_t len, n3_header_t *header);
 
 /* The codes of the port sections of a checked message, in the order sent. */
@@ -423,7 +425,8 @@ uint8_t n3_rhythm_frames(const n3_rhythm_t *rhythm);
  * its sequence number and trace id, and the last one ends it. */
 int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t frame, uint8_t *out, size_t out_len,
                         size_t *written);
-/* Checks a heartbeat as a receiver must; its entries (sender id, sender type, card) follow at 9 + 18 k. */
+/* Checks a heartbeat as a receiver must, as n3_message_check; its entries (sender id, sender type, card) follow at
+ * 9 + 18 k. */
 int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, uint8_t *count);
 
 /* --- a node and its tick (arithmetic.md, section 16) --------------------------------------------------------------- */
@@ -931,7 +934,10 @@ typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decis
 #define N3_DEVICE_DAYS_NODE(nights) (16 + 4 * (nights))
 
 /* A device and its loop's state, laid out by n3_device_open in the block its firmware gives it: opaque, so that no
- * layout of n3's reaches a firmware (deployment.md, "A device's block"). */
+ * layout of n3's reaches a firmware (deployment.md, "A device's block"). Its calls are the ticking task's, but for
+ * the feedback calls (_press, _reset, _forget, _target, _side) and an acting output's _taught and _reference: each
+ * kind of them, for one source or output, may come from any one task or interrupt while the device ticks in another,
+ * and is taken at the next tick or the one after, never lost or taken twice (arithmetic.md, 16d). */
 typedef struct n3_device n3_device_t;
 
 /* A static block for a device of `bytes` (n3_device_needs, or devices.bytes in the project's file): aligned to 8. */
@@ -998,7 +1004,8 @@ int n3_device_feedback(n3_device_t *device, const char *name); /* @stable */
 #define N3_FEEDBACK_TARGET 1
 #define N3_FEEDBACK_SIDE 2
 /* A target source's target: "the value should be this now" (arithmetic.md, 16h and 16l); the last one given before a
- * tick counts. N3_ERR_ARGUMENT for a source of another kind or a value outside its output's range. */
+ * tick counts. N3_ERR_ARGUMENT for a source of another kind or a value outside its output's range. From any one task
+ * or interrupt (16d), as each feedback call below. */
 int n3_device_target(n3_device_t *device, int feedback, int32_t value); /* @experimental */
 /* A side source's side: +1 its output erred high, -1 low; the last before a tick counts. */
 int n3_device_side(n3_device_t *device, int feedback, int side); /* @experimental */
@@ -1016,7 +1023,7 @@ int n3_device_gains(n3_device_t *device, const char *output, const uint16_t *gai
 int n3_device_acting_input(const n3_device_t *device, const char *output, int64_t *readout, int16_t *deviation,
                            size_t n); /* @experimental */
 /* A press of a source: a correction of its output's last decision, naming the class the bundle gives the source, or
- * "wrong" (arithmetic.md, 16h). One byte written, so any task may call it; taken at the next tick. */
+ * "wrong" (arithmetic.md, 16h). Taken at the next tick; presses of one source between two ticks count once. */
 int n3_device_press(n3_device_t *device, int feedback); /* @stable */
 /* A reset: its output's reader forgets to one `day` of presses (arithmetic.md, 16h). Taken at the next tick, before
  * that source's press. day must be a whole number of presses per day, at least 1. */
@@ -1031,15 +1038,16 @@ int n3_device_forget(n3_device_t *device, int feedback); /* @stable */
  * `out` may be NULL to probe the length, which `written` receives; N3_ERR_ARGUMENT
  * for another scope or a short `len`. */
 int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, size_t len, size_t *written); /* @stable */
-/* Takes a snapshot of either scope back, on a device opened from the same bundle, whole or not at all:
- * N3_ERR_BUNDLE for a damaged one, one of another bundle or version, or fields beyond what 16i (and, local, 16k)
- * gives, and then nothing changes. A local one also sets the days and health's record and the mutes. On another unit
- * the firmware then asks a reference of each output that acts (n3_device_reference). */
+/* Takes a snapshot of either scope back, on a device opened from the same bundle, whole or not at all: N3_ERR_BUNDLE
+ * for a damaged one, one of another bundle, or fields beyond what 16i (and, local, 16k) gives; N3_ERR_UNSUPPORTED for
+ * a whole one of a version this runtime does not read; and then nothing changes. A local one also sets the days and
+ * health's record and the mutes. On another unit the firmware then asks a reference of each output that acts
+ * (n3_device_reference). */
 int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len); /* @stable */
-/* A radio message that another device of the project sent (arithmetic.md, 16h): the parts whose tables name its sender
- * hear it at the next tick. The last to arrive of each sender waits for that tick. N3_ERR_IGNORED for a message nobody
- * here hears, N3_ERR_MESSAGE for a malformed one. How it travelled, when and to whom, is the firmware's. Call it from
- * the thread that ticks. */
+/* A radio message that another device of the project sent (arithmetic.md, 16h): the parts whose tables name its
+ * sender hear it at the next tick. The last to arrive of each sender waits for that tick. N3_ERR_IGNORED for a
+ * message nobody here hears, N3_ERR_MESSAGE for a malformed one, N3_ERR_UNSUPPORTED for one of a protocol version not
+ * read. How it travelled, when and to whom, is the firmware's. Call it from the thread that ticks. */
 int n3_device_hear(n3_device_t *device, const uint8_t *message, size_t len); /* @experimental */
 /* One tick (arithmetic.md, 16h): `report_size` is the size of `report` as the caller was compiled, as openat2 takes
  * its struct's size: below the report's size at 1.0, N3_ERR_ARGUMENT with nothing changed and no tick taken; up to

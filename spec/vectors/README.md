@@ -3,7 +3,9 @@
 Each folder is one vector set. An implementation conforms when, from the bundles and the given arrays alone, it
 reproduces every output file byte for byte. `manifest.json` names the set's kind, its settings, the shapes, a
 SHA-256 per file and the provenance. `python/n3/conformance.py` (`check_vectors`) is the reference check;
-`tools/make_vectors.py` regenerates all sets; `c/tests/` holds the C checks.
+`tools/make_vectors.py` regenerates all sets; `runtime/tests/` holds the C checks. At 1.0, and at each release that
+changes a format's version, `tools/freeze_formats.py` copies these sets into `spec/frozen/<release>/`, which every
+later runtime must still run (decision 85).
 
 All files are raw arrays, C order, little-endian, without headers.
 

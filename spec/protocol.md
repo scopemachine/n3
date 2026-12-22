@@ -17,9 +17,13 @@ All multi-byte fields are **little-endian**. There is no CRC (E2c); lost message
 | 0 | 1 | sender id | Unique within a network |
 | 1 | 1 | sender type | Registry below: a node, a device or a reader |
 | 2 | 2 | sequence number | Counts the sender's messages; wraps at 65,536 |
-| 4 | 1 | reserved | 0 |
+| 4 | 1 | protocol version | 0 (below) |
 | 5 | 1 | kind | Registry below |
 | 6 | 2 | trace id | One per event at the sender: its tick counter mod 65,536 (a node's, a reader's, or the device's for a heartbeat) |
+
+**Versions** (decision 85). The protocol version is 0 since 1.0, which was the reserved byte before it. A receiver
+reads every version from 1.0's up to its own, and refuses a message of another as unsupported (`N3_ERR_UNSUPPORTED`),
+as it refuses a damaged one (`N3_ERR_MESSAGE`). The header keeps its fields in every version.
 
 ## 2. Registries
 

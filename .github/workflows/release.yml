@@ -32,6 +32,11 @@ jobs:
             exit 1
           fi
 
+      # A stable release ships only once every format version it writes is frozen for later runtimes (decision 85).
+      - name: Check every format version is frozen
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: python3 tools/freeze_formats.py --check
+
       # gcc 14 for the host C checks, clang/libclang for bindgen (rust/n3-sys/build.rs), as in ci.yml. The quick
       # check skips the long fuzz and the micro:bit build, so no ARM toolchain or flip-link here.
       - name: Install the C toolchain

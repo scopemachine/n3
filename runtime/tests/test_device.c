@@ -819,15 +819,19 @@ static void test_behind_a_good_digest_every_field_is_still_checked(void)
         CHECK(n3_device_snapshot(device, scope, data, sizeof data, &len) == N3_OK);
         flag = N3_DEVICE_SNAPSHOT_HEAD + 4u * (features * classes + classes + 2u * features); /* rebasing started */
         statistics = flag + 4u;                                                              /* counted, classes, d */
-#define REFUSED(edit)                                                                                                  \
+#define REFUSED_AS(edit, status)                                                                                       \
     do {                                                                                                               \
         memcpy(bad, data, len);                                                                                        \
         edit;                                                                                                          \
         reseal(bad, len);                                                                                              \
-        CHECK(n3_device_load(fresh->device, bad, len) == N3_ERR_BUNDLE);                                               \
+        CHECK(n3_device_load(fresh->device, bad, len) == (status));                                                    \
     } while (0)
-        REFUSED(bad[4] = 1);                                       /* the version */
-        REFUSED(bad[4] = 3);
+#define REFUSED(edit) REFUSED_AS(edit, N3_ERR_BUNDLE)
+        REFUSED_AS(bad[4] = 1, N3_ERR_UNSUPPORTED); /* a version this runtime does not read (decision 85) */
+        REFUSED_AS(bad[4] = 3, N3_ERR_UNSUPPORTED);
+        memcpy(bad, data, len);
+        bad[4] = 3; /* the same, not resealed: damage comes first */
+        CHECK(n3_device_load(fresh->device, bad, len) == N3_ERR_BUNDLE);
         REFUSED(bad[5] = 2);                                       /* a scope that is neither */
         REFUSED(bad[5] = (uint8_t)(1 - scope));                    /* the other scope: its length is not */
         REFUSED(bad[6] = READERS + 1);                             /* the readers */
@@ -842,6 +846,7 @@ static void test_behind_a_good_digest_every_field_is_still_checked(void)
         REFUSED(bad[statistics + 1] = (uint8_t)(classes + 1u));    /* a natural reader's classes */
         REFUSED(bad[statistics + 2] ^= 1u);                        /* its d */
 #undef REFUSED
+#undef REFUSED_AS
         CHECK(unchanged(fresh));
     }
 }
@@ -1215,6 +1220,7 @@ static void test_a_device_hears_what_another_device_sent(void)
     uint8_t *data = (uint8_t *)words;
     const size_t len = without_the_lamps_nodes(data);
     const message_t own = first_sent(2), quick = first_sent(4), slow = first_sent(5), beat = first_sent(1);
+    message_t newer = quick;
     size_t silent;
 
     CHECK(n3_device_open(spare.block, sizeof spare.block, data, len, &n3_standard_plugins, &spare.device) == N3_OK);
@@ -1226,6 +1232,8 @@ static void test_a_device_hears_what_another_device_sent(void)
     CHECK(n3_device_hear(&blank, quick.bytes, quick.len) == N3_ERR_STATE);
     CHECK(n3_device_hear(spare.device, quick.bytes, 5) == N3_ERR_MESSAGE);
     CHECK(n3_device_hear(spare.device, quick.bytes, N3_RADIO_FRAME_BYTES + 1u) == N3_ERR_MESSAGE);
+    newer.bytes[4] = 1; /* a protocol version this runtime does not read (decision 85) */
+    CHECK(hear(&newer) == N3_ERR_UNSUPPORTED);
     CHECK(hear(&own) == N3_ERR_IGNORED); /* a node it hosts */
 
     now_tick = 0;

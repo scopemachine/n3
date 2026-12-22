@@ -6,6 +6,7 @@
 #define CONTAINER_BYTES 8
 #define SECTION_BYTES 8
 #define FORMAT_VERSION 1
+#define FORMAT_FIRST 1 /* 1.0's: a runtime reads every version since (bundle.md, 1) */
 
 static int target_can_read_in_place(const uint8_t *bundle)
 {
@@ -16,12 +17,15 @@ static int target_can_read_in_place(const uint8_t *bundle)
 int n3_bundle_section(const uint8_t *bundle, size_t len, uint16_t tag, const uint8_t **payload, size_t *payload_len)
 {
     size_t at = CONTAINER_BYTES;
-    uint16_t sections, i;
+    uint16_t sections, version, i;
     int found = 0;
 
-    if (bundle == NULL || len < CONTAINER_BYTES || memcmp(bundle, "N3B\0", 4) != 0 ||
-        n3_rd16(bundle + 4) != FORMAT_VERSION) {
+    if (bundle == NULL || len < CONTAINER_BYTES || memcmp(bundle, "N3B\0", 4) != 0) {
         return N3_ERR_BUNDLE;
+    }
+    version = n3_rd16(bundle + 4);
+    if (version < FORMAT_FIRST || version > FORMAT_VERSION) {
+        return N3_ERR_UNSUPPORTED;
     }
     if (!target_can_read_in_place(bundle)) {
         return N3_ERR_UNSUPPORTED;

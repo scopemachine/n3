@@ -32,6 +32,10 @@ Each kind of knowledge has one home.
   reader of n³ alone must find what was measured, never only a pointer to a run they cannot open.
 - No notebooks in n³: a measurement goes to a series, a rule to the spec, a choice to the decisions.
 - Documents describe the current state. Git keeps the history, so they carry no version notes.
+- **Plans read top down.** A document that plans (`docs/ROADMAP.md`, and any working plan beside it) puts open work
+  first and finished work last, under a heading of its own, so its top answers where things are and what is next. When
+  something is done it moves down with its result in a line, and an item that is part done keeps only its open part in
+  its lane. A log by design (`docs/decisions.md`) keeps its order.
 - `docs/architecture.md` is the one design document: there are no separate views of the spec, and its diagrams
   change in place when part of the direction becomes spec.
 
@@ -164,11 +168,13 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a plug-in set that differs through the binding |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
+| Feedback from other tasks | `make -C runtime test` runs `runtime/tests/test_handoff.c` a third time under ThreadSanitizer: a thread gives every kind of feedback call at random moments while `device_act_v1` ticks, and the handoff alone takes 200,000 calls given as fast as they come | A race on what a feedback call hands over; a call lost or taken twice, or a value taken with another call's count (16d) |
+| Frozen formats | `python/tests/test_frozen_formats.py`; before a stable release, `tools/freeze_formats.py --check` (`release.yml`) | A runtime that no longer runs a frozen release's vector sets, takes back their snapshots as written or reads its project files; a stable release whose format versions are not frozen (decision 85) |
 | Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
 | Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged reader bundles of each kind (an acting one ticked, given targets and sides, taught and refitted), for two devices (`device_v1`'s, and `device_act_v1`'s with an output that acts), each given presses, targets, sides, taught and references between ticks: 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged snapshots of each scope (half resealed, so a good digest hides the damage, a third of the local ones damaged in the days alone) taken back or refused with nothing changed; 300 sets of natural statistics within their bounds but of no rows taken back through a snapshot and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
 | Fuzzing, long | `make -C runtime fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
 | Static analysis | `make -C runtime analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, uninitialised values, on every path |
-| Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Wconversion -Werror` (the sanitised builds without `-Wsign-conversion`, which their instrumentation misfires) | Questionable code does not build, such as a value narrowed unsaid (an explicit cast is not looked at) |
+| Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Wconversion -Werror` (the address and undefined-behaviour builds without `-Wsign-conversion`, which their instrumentation misfires) | Questionable code does not build, such as a value narrowed unsaid (an explicit cast is not looked at) |
 
 ## Running
 
@@ -251,7 +257,8 @@ tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Container
              make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/; labels.toml and readers.py, the
              same board taught by labelled presses),
              serial_log.py, soak_report.py, viewer/; set_version.py (a release number in every place that states it,
-             each in its tool's notation); check_installed.sh (the installed package) and release_tarball.sh
+             each in its tool's notation); freeze_formats.py (a release's formats kept for every later runtime,
+             spec/frozen/); check_installed.sh (the installed package) and release_tarball.sh
              with check_tarball.sh (the release's source tarball)
 out/         logs and generated files (not versioned)
 ```

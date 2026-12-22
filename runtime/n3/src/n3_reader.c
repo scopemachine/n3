@@ -454,7 +454,7 @@ static void heard_alive(const n3_reader_t *reader, n3_reader_state_t *state, uin
 static void hear_other(const n3_reader_t *reader, n3_reader_state_t *state, const uint8_t *message, size_t len)
 {
     uint8_t count = 0, k;
-    if (len == N3_DECISION_BYTES && message[5] == N3_KIND_DECISION) {
+    if (len == N3_DECISION_BYTES && message[4] <= N3_PROTOCOL_VERSION && message[5] == N3_KIND_DECISION) {
         heard_alive(reader, state, message[0]);
         learn_reader(reader, state, message[0], message + N3_HEADER_BYTES);
     } else if (n3_heartbeat_check(message, len, NULL, &count) == N3_OK) {

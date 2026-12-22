@@ -194,6 +194,38 @@ static void mutate(uint8_t *bytes, size_t len)
     }
 }
 
+/* What a receiver's check may answer: taken, damaged, or of a protocol version it does not read (protocol.md, 1). */
+static int heard_or_refused(int status)
+{
+    return status == N3_OK || status == N3_ERR_MESSAGE || status == N3_ERR_UNSUPPORTED;
+}
+
+/* A bundle or a message of a version this runtime does not read is unsupported, not damaged (decision 85). */
+static void test_a_version_this_runtime_does_not_read_is_unsupported(void)
+{
+    uint8_t message[SLOT];
+    n3_header_t header;
+    size_t needed = 0, slot = 0;
+    memcpy(mutated, bundle, bundle_len);
+    mutated[4] = 2;
+    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_standard_plugins) == N3_ERR_UNSUPPORTED);
+    mutated[4] = 0;
+    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_standard_plugins) == N3_ERR_UNSUPPORTED);
+    mutated[4] = 1;
+    mutated[2] = 'C'; /* the magic: damaged */
+    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
+    memcpy(mutated, device_words, device_len);
+    mutated[4] = 2;
+    CHECK(n3_device_needs(mutated, device_len, &n3_standard_plugins, &needed) == N3_ERR_UNSUPPORTED);
+    while (slot + 1 < SLOTS && heard[0][slot][0] == 0) {
+        slot++;
+    }
+    memcpy(message, heard[0][slot] + 1, heard[0][slot][0]);
+    CHECK(n3_message_check(message, heard[0][slot][0], &header) == N3_OK);
+    message[4] = 1;
+    CHECK(n3_message_check(message, heard[0][slot][0], &header) == N3_ERR_UNSUPPORTED);
+}
+
 static void test_damaged_bundles_are_refused_or_run_safely(const uint8_t *original, size_t original_len)
 {
     int k, t, opened = 0, refused = 0;
@@ -428,13 +460,13 @@ static void test_any_message_is_heard_safely(void)
         }
         lengths[0] = len;
         status = n3_message_check(message, len, &header);
-        CHECK(status == N3_OK || status == N3_ERR_MESSAGE);
+        CHECK(heard_or_refused(status));
         status = n3_message_codes(message, len, codes, sizeof codes, &count);
         CHECK(status == N3_OK || is_error(status));
         status = n3_calibration_read(message, len, &header, &version, &first, &fragment_count, &mean, &spread);
         CHECK(status == N3_OK || is_error(status));
         status = n3_heartbeat_check(message, len, &header, &entries);
-        CHECK(status == N3_OK || status == N3_ERR_MESSAGE);
+        CHECK(heard_or_refused(status));
         CHECK(status != N3_OK || (entries >= 1 && entries <= N3_HEARTBEAT_ENTRIES && len == N3_HEARTBEAT_BYTES((size_t)entries)));
         status = step(inputs[k % TICKS], messages, lengths, 1);
         CHECK(status == N3_OK);
@@ -634,7 +666,7 @@ static void test_damaged_snapshots_are_refused_or_taken_safely(const fuzzed_devi
         }
         memcpy(before, block, need);
         status = n3_device_load(device, damaged, cut);
-        CHECK(status == N3_OK || status == N3_ERR_BUNDLE);
+        CHECK(status == N3_OK || status == N3_ERR_BUNDLE || status == N3_ERR_UNSUPPORTED); /* a resealed version */
         if (status != N3_OK) {
             CHECK(memcmp(before, block, need) == 0); /* a refusal changed nothing */
             refused[of]++;
@@ -733,6 +765,7 @@ int main(int argc, char **argv)
     test_null_arguments_are_refused_not_followed();
     test_a_state_that_was_never_started_is_refused();
     test_a_state_that_does_not_fit_is_not_started();
+    test_a_version_this_runtime_does_not_read_is_unsupported();
     test_damaged_bundles_are_refused_or_run_safely(bundle, bundle_len);
     test_damaged_bundles_are_refused_or_run_safely(state_bundle, state_bundle_len);
     test_forged_fronts_are_refused_or_run_safely(bundle, bundle_len);

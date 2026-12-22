@@ -31,6 +31,10 @@ Each kind of knowledge has one home.
   reader of n³ alone must find what was measured, never only a pointer to a run they cannot open.
 - No notebooks in n³: a measurement goes to a series, a rule to the spec, a choice to the decisions.
 - Documents describe the current state. Git keeps the history, so they carry no version notes.
+- **Plans read top down.** A document that plans (`docs/ROADMAP.md`, and any working plan beside it) puts open work
+  first and finished work last, under a heading of its own, so its top answers where things are and what is next. When
+  something is done it moves down with its result in a line, and an item that is part done keeps only its open part in
+  its lane. A log by design (`docs/decisions.md`) keeps its order.
 - `docs/architecture.md` is the one design document: there are no separate views of the spec, and its diagrams
   change in place when part of the direction becomes spec.
 

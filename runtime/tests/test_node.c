@@ -358,6 +358,9 @@ static void test_a_malformed_heartbeat_is_rejected(void)
     beat[8] = 0;
     CHECK(n3_heartbeat_check(beat, N3_HEARTBEAT_BYTES(0), &header, &count) == N3_ERR_MESSAGE);
     beat[8] = 2;
+    beat[4] = 1; /* a protocol version this runtime does not read (decision 85) */
+    CHECK(n3_heartbeat_check(beat, sizeof beat, &header, &count) == N3_ERR_UNSUPPORTED);
+    beat[4] = 0;
     beat[5] = N3_KIND_PORTS;
     CHECK(n3_heartbeat_check(beat, sizeof beat, &header, &count) == N3_ERR_MESSAGE);
     CHECK(n3_heartbeat_check(NULL, 10, &header, &count) == N3_ERR_MESSAGE);

@@ -180,6 +180,9 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
     if (message == NULL || len <= N3_HEADER_BYTES || message[5] != N3_KIND_HEARTBEAT) {
         return N3_ERR_MESSAGE;
     }
+    if (message[4] > N3_PROTOCOL_VERSION) {
+        return N3_ERR_UNSUPPORTED;
+    }
     n = message[N3_HEADER_BYTES];
     if (n == 0 || n > N3_HEARTBEAT_ENTRIES || len != N3_HEARTBEAT_BYTES(n)) {
         return N3_ERR_MESSAGE;

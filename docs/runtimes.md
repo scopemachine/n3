@@ -56,10 +56,13 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 | Fronts and plug-ins | `n3_front.c`, `n3_graph.c` | `front.md`, `ops.md` |
 | A node: sampler, front, codes, calibration, send policy, novelty, stuck input, alarm | `n3_node.c`, `n3_sampler.c`, `n3_quant.c`, `n3_calibration.c`, `n3_monitor.c`, `n3_alarm.c` | `arithmetic.md` 1 to 13, 16 |
 | Messages and bundles | `n3_message.c`, `n3_bundle.c`, `n3_sha256.c` | `protocol.md`, `bundle.md` |
-| Readers | `n3_receiver.c`, `n3_reader.c`, `n3_natural.c` | `arithmetic.md` 7, 7b, 16b, 16e, 16f |
+| Readers | `n3_receiver.c`, `n3_reader.c`, `n3_natural.c`, `n3_acting.c` | `arithmetic.md` 7, 7b, 16b, 16e, 16f, 16l |
 | Health and liveness | `n3_health.c`, `n3_liveness.c` | `arithmetic.md` 16g, 15 |
 | Time | `n3_rhythm.c` | `arithmetic.md` 16c, 16d, 16j |
-| The device loop | `n3_device.c` | `arithmetic.md` 16h to 16k, `bundle.md` 17 |
+| A device opened: its bundle checked whole, its block laid out, its parts started | `n3_device_open.c` | `bundle.md` 17, `deployment.md` "A device's block" |
+| The device loop: the tick, and what other devices sent | `n3_device_tick.c` | `arithmetic.md` 16h |
+| What a device keeps and copies: the snapshot and the days | `n3_device_snapshot.c` | `arithmetic.md` 16i, 16k |
+| The device's other calls: wiring, feedback, the reads after a tick | `n3_device.c` | `arithmetic.md` 16h |
 
 **The device loop** is what a firmware calls (`n3.h`, `n3_device_*`):
 1. It opens a device bundle in a block (`n3_device_needs`, `n3_device_open`), and gets an opaque `n3_device_t`.

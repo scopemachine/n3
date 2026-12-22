@@ -93,3 +93,4 @@ they are critical.
 | Coverage of the C runtime (`gcov`, part of GCC) | To see which error paths the tests never reach | When convenient |
 | A MISRA C subset, or similar | A recognised rule set for embedded C, if a customer needs it | When a deployment asks for it |
 | Fuzzing guided by coverage (libFuzzer or AFL) | Finds deeper paths than random mutation | Needs a toolchain approval |
+| The bounds proved by a model checker (CBMC, or Frama-C) over the device calls | The tests reach each bound at its edge with the worst data; a proof covers every input up to a stated size: no index leaves its buffer, no sum leaves its type | Needs a toolchain approval |

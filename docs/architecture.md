@@ -878,8 +878,9 @@ caller's:
 ```c
 N3_DEVICE_BLOCK(block, N3_DEVICE_BYTES);            /* the device's block: devices.bytes, from the project's file */
 n3_device_t *board;
-n3_device_open(block, sizeof block, board_n3b, board_n3b_len, &n3_standard_plugins, &board); /* laid out in it */
-n3_device_load(board, kept, kept_len);              /* the last local snapshot: readouts, statistics, its days */
+n3_refusal_t refusal = {N3_REFUSAL_SIZES};          /* where a refusal stopped, for the firmware's log (16h, 16i) */
+n3_device_open(block, sizeof block, board_n3b, board_n3b_len, &n3_standard_plugins, &board, &refusal);
+n3_device_load(board, kept, kept_len, &refusal);    /* the last local snapshot: readouts, statistics, its days */
 n3_device_input(board, "light-window", read_window, NULL);      /* int32_t read(void *context) */
 n3_device_output(board, "night-light", show_night_light, NULL); /* void act(void *context, int32_t value) */
 button_1 = n3_device_feedback(board, "button-1");   /* a handle, pressed from any one task or interrupt (16d) */

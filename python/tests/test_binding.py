@@ -96,14 +96,17 @@ def test_a_device_block_that_does_not_fit_is_refused_before_anything_is_written(
     bundle = ffi.new("uint32_t[]", (len(data) + 3) // 4)
     ffi.memmove(bundle, data, len(data))
     data_ptr, needs, device = ffi.cast("uint8_t *", bundle), ffi.new("size_t *"), ffi.new("n3_device_t **")
-    assert lib.n3_device_needs(data_ptr, len(data), _native.offered(), needs) == runtime.N3_OK
+    assert lib.n3_device_needs(data_ptr, len(data), _native.offered(), needs, ffi.NULL) == runtime.N3_OK
     block = ffi.new("uint64_t[]", needs[0] // 8 + 1)
     ffi.memmove(block, b"\xa5" * ffi.sizeof(block), ffi.sizeof(block))
-    assert lib.n3_device_open(block, needs[0] - 8, data_ptr, len(data), _native.offered(), device) == runtime.N3_ERR_BUFFER
+    assert (lib.n3_device_open(block, needs[0] - 8, data_ptr, len(data), _native.offered(), device, ffi.NULL)
+            == runtime.N3_ERR_BUFFER)
     misaligned = ffi.cast("uint8_t *", block) + 4
-    assert lib.n3_device_open(misaligned, needs[0], data_ptr, len(data), _native.offered(), device) == runtime.N3_ERR_ARGUMENT
+    assert (lib.n3_device_open(misaligned, needs[0], data_ptr, len(data), _native.offered(), device, ffi.NULL)
+            == runtime.N3_ERR_ARGUMENT)
     assert set(bytes(ffi.buffer(block))) == {0xA5} and device[0] == ffi.NULL
-    assert lib.n3_device_open(block, needs[0], data_ptr, len(data), _native.offered(), device) == runtime.N3_OK
+    assert (lib.n3_device_open(block, needs[0], data_ptr, len(data), _native.offered(), device, ffi.NULL)
+            == runtime.N3_OK)
 
 
 def test_a_wrong_frame_is_refused_before_anything_changes():

@@ -184,7 +184,9 @@ impl<'a, 'r> Device<'a, 'r> {
         let bytes = bundle.bytes();
         let mut needs = 0usize;
         // SAFETY: the bundle's bytes are read within their length; `needs` is written once.
-        Error::check(unsafe { n3_device_needs(bytes.as_ptr(), bytes.len(), plugins.raw(), &mut needs) })?;
+        Error::check(unsafe {
+            n3_device_needs(bytes.as_ptr(), bytes.len(), plugins.raw(), &mut needs, core::ptr::null_mut())
+        })?;
         Ok(needs)
     }
 
@@ -202,6 +204,7 @@ impl<'a, 'r> Device<'a, 'r> {
                 bytes.len(),
                 plugins.raw(),
                 &mut device,
+                core::ptr::null_mut(),
             )
         };
         Error::check(code)?;
@@ -361,7 +364,8 @@ impl<'a, 'r> Device<'a, 'r> {
     /// that acts.
     pub fn load(&mut self, snapshot: &[u8]) -> Result<()> {
         // SAFETY: an opened device; the runtime reads within the snapshot's length.
-        Error::check(unsafe { n3_device_load(self.device(), snapshot.as_ptr(), snapshot.len()) }).map(drop)
+        Error::check(unsafe { n3_device_load(self.device(), snapshot.as_ptr(), snapshot.len(), core::ptr::null_mut()) })
+            .map(drop)
     }
 
     /// One tick. `Error::State` while an input is not wired.

@@ -786,6 +786,19 @@ A listener reads a sender's codes with the table its own bundle holds, and nothi
 sender is of: devices that hear each other are built from one project file and flashed together. Ids are a project's, so
 two sets of one project within radio reach are told apart by the firmware's transport, not by n³.
 
+**Where a bundle is refused** (decision 86). `n3_device_needs` and `n3_device_open` say where they stopped when they
+refuse a bundle, in a refusal record the caller may give (or NULL), sized as the plug-in list is (its first field the
+size as compiled; a size below the record's at 1.0 is refused, `N3_ERR_ARGUMENT`, with nothing done): what was being
+checked, in the order checked: the call's own arguments (a NULL, the plug-in list, a block too short or not aligned to
+8), the bundle's head and its table of sections, the DEVICE section, a part (its row and its PART section), the reader
+each output and each feedback source names, health's settings for the device's nodes, and the memory the parts need,
+laid out; the part, by its row in the DEVICE section, while a part was checked; and the byte of the bundle where what
+was checked starts: 0 for the call and the head, the DEVICE section's payload for that section, the wiring, health and
+the memory, and for a part its PART section's payload, or its row's byte when that section is missing. A call that
+does not refuse writes "nothing" and no part. Both calls give the same record for the same bundle, since
+`n3_device_open` checks what `n3_device_needs` checks first. So a firmware that cannot open a bundle can report which
+part to look at, and the host's `n3 inspect` and `n3 check` say why in words; the field a check reads is not named.
+
 ## 16i. What a device keeps and copies: a snapshot
 
 A device gives what it learnt as one format, the **snapshot**, for its firmware to keep and give back (decisions 67
@@ -827,6 +840,14 @@ and deviation within 16l's bounds. Otherwise it refuses it and nothing changes. 
 m = 1 it changes nothing), so the margin of two rows holds for any number of resets.) Taken, the readouts and
 statistics replace the readers', and a local snapshot's days are taken as 16k says. A snapshot's digest says it
 arrived whole, not who wrote it: a maker's signature comes with the bundle's, in the hardening phase.
+
+**Where a snapshot is refused** (decision 86). `n3_device_load` says where it stopped in the record of 16h: the call's
+own arguments (a device not open, a NULL); it did not arrive whole (its seal: the magic, the length it states, the
+digest; give it again); its version is not read here; it is another bundle's (its fingerprint, checked first of the
+head's fields); the rest of its head does not fit this device (the scope, the length it makes, the readers, health's
+nodes); a reader's readout or statistics (the reader's part, by its row in the DEVICE section); or, local, the days or
+the own references; with the byte of the snapshot where that starts: 0 for the call and the seal, else the version's,
+the fingerprint's, the scope's, the reader's readout or the days.
 
 **When to save** is the firmware's: a local snapshot after a press, a forget or a reset, after each night (the tick's
 report says one ran, 16h), and every so often between, which bounds what a restart loses (16k): the presses and the

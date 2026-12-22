@@ -134,16 +134,39 @@ def offered():
 _ERRORS = {value: name for name, value in DEFINES.items() if name.startswith("N3_ERR_")}
 
 
+_WHERE = {DEFINES[name]: words for name, words in {    # what a call checked when it refused (arithmetic.md, 16h, 16i)
+    "N3_AT_CALL": "the call", "N3_AT_HEAD": "the bundle's head", "N3_AT_DEVICE": "its DEVICE section",
+    "N3_AT_PART": "part {part}", "N3_AT_WIRING": "the reader an output or a feedback source names",
+    "N3_AT_HEALTH": "health's settings", "N3_AT_MEMORY": "the memory laid out",
+    "N3_AT_SEAL": "its seal: it did not arrive whole", "N3_AT_VERSION": "its version",
+    "N3_AT_FINGERPRINT": "its fingerprint: another bundle's", "N3_AT_SHAPE": "its scope, length, readers or nodes",
+    "N3_AT_READER": "the reader of part {part}", "N3_AT_DAYS": "its days"}.items()}
+
+
 class N3Error(ValueError):
-    """A call the runtime refused, with nothing changed; .code is its N3_ERR_*."""
-    def __init__(self, code, call):
-        self.code = code
-        super().__init__(f"{call}: {_ERRORS.get(code, code)}")
+    """A call the runtime refused, with nothing changed; .code is its N3_ERR_*, .where what it checked, when the call
+    says (arithmetic.md, 16h and 16i)."""
+    def __init__(self, code, call, where=None):
+        self.code, self.where = code, where
+        super().__init__(f"{call}: {_ERRORS.get(code, code)}" + (f", at {where}" if where else ""))
 
 
 def _check(code, call):
     if code < 0:
         raise N3Error(code, call)
+    return code
+
+
+def _refusal():
+    """A refusal record, sized as this binding reads it (n3_refusal_t)."""
+    return ffi.new("n3_refusal_t *", {"refusal_bytes": ffi.sizeof("n3_refusal_t")})
+
+
+def _check_refused(code, call, refusal):
+    """As _check, the error saying what the call checked when it refused and the byte where that starts."""
+    if code < 0:
+        what = _WHERE.get(refusal.at, f"check {refusal.at}").format(part=refusal.part)
+        raise N3Error(code, call, f"{what} (byte {refusal.offset})")
     return code
 
 

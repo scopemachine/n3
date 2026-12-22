@@ -16,9 +16,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bit_ids, _bytes, _check, _span, _words, ffi,
-                        include_flags, layout_expression, layout_probes, layout_value, lib, offer,
-                        offered)
+from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bit_ids, _bytes, _check, _check_refused, _refusal,
+                        _span, _words, ffi, include_flags, layout_expression, layout_probes, layout_value, lib,
+                        offer, offered)
 from n3.bundle import read_bundle, read_device_bundle
 
 globals().update(DEFINES)
@@ -750,12 +750,13 @@ class DeviceLoop:
         self.bundle = read_device_bundle(bundle)
         self._bundle = _Bundle(bundle)
         plugins = plugins or offered()
-        needs = ffi.new("size_t *")
-        _check(lib.n3_device_needs(self._bundle.data, self._bundle.length, plugins, needs), "n3_device_needs")
+        needs, refusal = ffi.new("size_t *"), _refusal()
+        _check_refused(lib.n3_device_needs(self._bundle.data, self._bundle.length, plugins, needs, refusal),
+                       "n3_device_needs", refusal)
         self.needs = needs[0]
         self._block, self._device = _words(self.needs), ffi.new("n3_device_t **")
-        _check(lib.n3_device_open(self._block, ffi.sizeof(self._block), self._bundle.data, self._bundle.length, plugins,
-                                  self._device), "n3_device_open")
+        _check_refused(lib.n3_device_open(self._block, ffi.sizeof(self._block), self._bundle.data, self._bundle.length,
+                                          plugins, self._device, refusal), "n3_device_open", refusal)
         self._device = self._device[0]
         self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
         self._frames, self._frame_data = {}, {}
@@ -865,7 +866,8 @@ class DeviceLoop:
     def load(self, snapshot):
         """Takes a snapshot of either scope back whole, or refuses it and changes nothing (16i, 16k). On another unit,
         follow it with a reference for each output that acts."""
-        _check(lib.n3_device_load(self._device, snapshot, len(snapshot)), "n3_device_load")
+        refusal = _refusal()
+        _check_refused(lib.n3_device_load(self._device, snapshot, len(snapshot), refusal), "n3_device_load", refusal)
 
     def missed(self, n):
         _check(lib.n3_device_missed(self._device, n), "n3_device_missed")

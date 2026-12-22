@@ -882,7 +882,7 @@ n3_device_open(block, sizeof block, board_n3b, board_n3b_len, &n3_standard_plugi
 n3_device_load(board, kept, kept_len);              /* the last local snapshot: readouts, statistics, its days */
 n3_device_input(board, "light-window", read_window, NULL);      /* int32_t read(void *context) */
 n3_device_output(board, "night-light", show_night_light, NULL); /* void act(void *context, int32_t value) */
-button_1 = n3_device_feedback(board, "button-1");   /* a handle; n3_device_press(board, button_1) from any task */
+button_1 = n3_device_feedback(board, "button-1");   /* a handle, pressed from any one task or interrupt (16d) */
 n3_device_run(board, log_tick, NULL);               /* ticks, heartbeats and nights on n³'s FreeRTOS port */
 ```
 

@@ -1,5 +1,5 @@
-# n3 C runtime: build the tests twice (optimised, and with the address and undefined-behaviour sanitisers) and
-# run them against the golden vectors.
+# n3 C runtime: build the tests twice (optimised, and with the address and undefined-behaviour sanitisers), those
+# with a second thread a third time (with the thread sanitiser), and run them against the golden vectors.
 #
 #   make -C runtime test    (inside the n3-env container; BUILD must be writable)
 #   make -C runtime lib     the runtime and the plug-ins n³ ships as one shared library, for n3.c_runtime
@@ -13,6 +13,10 @@ CFLAGS ?= -O2
 # The sanitised build also places guard bytes between a device's regions and checks them on every call. Its
 # instrumentation makes GCC report shifts as sign conversions, so the other builds alone check those.
 SANITIZE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DN3_DEVICE_GUARDS -Wno-sign-conversion
+# The tests that call a device from a second thread (arithmetic.md, 16d) link the threads library, and run once more
+# under the thread sanitiser, which fails the run on any race it sees.
+THREADED := test_handoff
+TSAN := -O1 -g -fsanitize=thread -pthread
 
 PLUGINS := n3_plugins
 SOURCES := $(wildcard n3/src/*.c) $(wildcard ports/n3_port/*.c) $(foreach p,$(PLUGINS),$(wildcard $(p)/*.c))
@@ -21,17 +25,24 @@ INCLUDES := -In3/include -In3/src -Iports/n3_port $(addprefix -I,$(PLUGINS))
 TESTS := $(patsubst tests/%.c,%,$(wildcard tests/test_*.c))
 
 .PHONY: test lib lib-sanitised analyze fuzz size clean
-test: $(foreach t,$(TESTS),$(BUILD)/$(t) $(BUILD)/$(t)_san)
+test: $(foreach t,$(TESTS),$(BUILD)/$(t) $(BUILD)/$(t)_san) $(foreach t,$(THREADED),$(BUILD)/$(t)_tsan)
 	@test -n "$(TESTS)" || { echo "test: there are no tests/test_*.c to run" >&2; exit 1; }
 	@for t in $(TESTS); do $(BUILD)/$$t $(VECTORS) && $(BUILD)/$${t}_san $(VECTORS) || exit 1; done
+	@for t in $(THREADED); do $(BUILD)/$${t}_tsan $(VECTORS) || exit 1; done
+
+$(foreach t,$(THREADED),$(BUILD)/$(t) $(BUILD)/$(t)_san): THREADS := -pthread
 
 $(BUILD)/%: tests/%.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
-	$(CC) $(WARNINGS) $(CODEGEN) $(CFLAGS) $(INCLUDES) -o $@ $< $(SOURCES)
+	$(CC) $(WARNINGS) $(CODEGEN) $(CFLAGS) $(THREADS) $(INCLUDES) -o $@ $< $(SOURCES)
 
 $(BUILD)/%_san: tests/%.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
-	$(CC) $(WARNINGS) $(CODEGEN) $(SANITIZE) $(INCLUDES) -o $@ $< $(SOURCES)
+	$(CC) $(WARNINGS) $(CODEGEN) $(SANITIZE) $(THREADS) $(INCLUDES) -o $@ $< $(SOURCES)
+
+$(BUILD)/%_tsan: tests/%.c $(SOURCES) $(HEADERS)
+	@mkdir -p $(BUILD)
+	$(CC) $(WARNINGS) $(CODEGEN) $(TSAN) $(INCLUDES) -o $@ $< $(SOURCES)
 
 # The runtime and the plug-ins n³ ships as one shared library (no port: the caller keeps time), with what n3.c_runtime
 # reads to declare it: the public headers preprocessed without the C library's, and their constants.

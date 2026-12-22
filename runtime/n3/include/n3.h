@@ -914,7 +914,10 @@ typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decis
 #define N3_DEVICE_DAYS_NODE(nights) (16 + 4 * (nights))
 
 /* A device and its loop's state, laid out by n3_device_open in the block its firmware gives it: opaque, so that no
- * layout of n3's reaches a firmware (deployment.md, "A device's block"). */
+ * layout of n3's reaches a firmware (deployment.md, "A device's block"). Its calls are the ticking task's, but for
+ * the feedback calls (_press, _reset, _forget, _target, _side) and an acting output's _taught and _reference: each
+ * kind of them, for one source or output, may come from any one task or interrupt while the device ticks in another,
+ * and is taken at the next tick or the one after, never lost or taken twice (arithmetic.md, 16d). */
 typedef struct n3_device n3_device_t;
 
 /* A static block for a device of `bytes` (n3_device_needs, or devices.bytes in the project's file): aligned to 8. */
@@ -981,7 +984,8 @@ int n3_device_feedback(n3_device_t *device, const char *name); /* @stable */
 #define N3_FEEDBACK_TARGET 1
 #define N3_FEEDBACK_SIDE 2
 /* A target source's target: "the value should be this now" (arithmetic.md, 16h and 16l); the last one given before a
- * tick counts. N3_ERR_ARGUMENT for a source of another kind or a value outside its output's range. */
+ * tick counts. N3_ERR_ARGUMENT for a source of another kind or a value outside its output's range. From any one task
+ * or interrupt (16d), as each feedback call below. */
 int n3_device_target(n3_device_t *device, int feedback, int32_t value); /* @experimental */
 /* A side source's side: +1 its output erred high, -1 low; the last before a tick counts. */
 int n3_device_side(n3_device_t *device, int feedback, int side); /* @experimental */
@@ -992,7 +996,7 @@ int n3_device_taught(n3_device_t *device, const char *output); /* @experimental 
  * reads its sensors on the scale the copy was taught on (16i and 16l). Ask it where the unit will work. */
 int n3_device_reference(n3_device_t *device, const char *output); /* @experimental */
 /* A press of a source: a correction of its output's last decision, naming the class the bundle gives the source, or
- * "wrong" (arithmetic.md, 16h). One byte written, so any task may call it; taken at the next tick. */
+ * "wrong" (arithmetic.md, 16h). Taken at the next tick; presses of one source between two ticks count once. */
 int n3_device_press(n3_device_t *device, int feedback); /* @stable */
 /* A reset: its output's reader forgets to one `day` of presses (arithmetic.md, 16h). Taken at the next tick, before
  * that source's press. day must be a whole number of presses per day, at least 1. */

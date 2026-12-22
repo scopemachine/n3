@@ -883,3 +883,23 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     yet: a vector set and a check on two boards. Tested: two devices on a perfect link decide bit for bit as the
     reference (`test_multi_device.py`), hearing and its refusals in C, Rust and the fuzz. Rests on no experiment.
     `arithmetic.md` 16h; `bundle.md` 17; `deployment.md`.
+84. **A feedback call may come from any one task or interrupt** (22 Dec 2026, for beta.3; numbered after 82 and 83,
+    which wait on `next`; the maintainer's request, from an outside review). A press, reset, forget, target, side,
+    taught or reference may come from another task or an interrupt while the device ticks, one task or interrupt for
+    each kind of call and source or output. Each hands over through a count its caller writes, the value it carries,
+    and the count the tick took last; the tick takes the call when the count has moved (16d). Why: `n3.h` promised a
+    press from any task because it wrote one byte, but the tick read that byte and cleared it, so a press landing
+    between the two was lost; a target and its flag could be read half written; and C calls both a data race, whose
+    behaviour is undefined. light-habit had worked around it by pressing from its tick task. Now what a call carries
+    is ordered by release and acquire, and a value is taken with its own call's count: without the tick's second read
+    of the count, a target landing while the tick reads would be taken twice. Plain loads and stores, no
+    read-modify-write: the ESP32-S3 cannot compare-and-set in PSRAM, where a device's block may live. Considered and
+    not taken: a lock (a tick would wait on a task of lower priority, which 16d rules out); the count and the value in
+    one word (64-bit atomics need a lock on a 32-bit board). What it costs: 24 bytes of the block per output and per
+    feedback source (0.1 to 0.9 % on the vector sets' devices); a call with a value that lands while the tick reads it
+    waits one tick; a port to a compiler without GCC's and Clang's atomic builtins supplies four macros. No vector
+    changes and no call changes. Tested: `test_handoff.c` gives every kind of call from a second thread at random
+    moments of `device_act_v1`'s ticks, each taken once and never after the first tick that starts once the call
+    returns, and 200,000 calls as fast as they come taken whole and in order; under ThreadSanitizer, which reports the
+    old code's race; and on the ESP32-S3, the second thread on the board's other core. Rests on no experiment.
+    `arithmetic.md` 16d; `n3.h`.

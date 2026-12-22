@@ -141,7 +141,7 @@ static int do_press(n3_device_t *device, int feedback)
     if (status != N3_OK) {
         return status;
     }
-    device->feedback[feedback].pressed = 1;
+    n3_handoff_give_call(&device->feedback[feedback].call);
     return N3_OK;
 }
 
@@ -151,7 +151,7 @@ static int do_reset(n3_device_t *device, int feedback, uint32_t day)
     if (status != N3_OK || day == 0) {
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }
-    device->feedback[feedback].reset_day = day;
+    n3_handoff_give_value(&device->feedback[feedback].reset, (int32_t)day);
     return N3_OK;
 }
 
@@ -161,7 +161,7 @@ static int do_forget(n3_device_t *device, int feedback)
     if (status != N3_OK) {
         return status;
     }
-    device->feedback[feedback].forget = 1;
+    n3_handoff_give_call(&device->feedback[feedback].forget);
     return N3_OK;
 }
 
@@ -176,8 +176,7 @@ static int do_target(n3_device_t *device, int feedback, int32_t value)
     if (value < a->low || value > a->high) {
         return N3_ERR_ARGUMENT;
     }
-    device->feedback[feedback].target = value;
-    device->feedback[feedback].has_target = 1;
+    n3_handoff_give_value(&device->feedback[feedback].call, value);
     return N3_OK;
 }
 
@@ -187,7 +186,7 @@ static int do_side(n3_device_t *device, int feedback, int side)
     if (status != N3_OK || (side != 1 && side != -1)) {
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }
-    device->feedback[feedback].side = (int8_t)side;
+    n3_handoff_give_value(&device->feedback[feedback].call, side);
     return N3_OK;
 }
 
@@ -212,7 +211,7 @@ static int do_taught(n3_device_t *device, const char *output)
     if (k < 0) {
         return k;
     }
-    device->outputs[k].taught = 1;
+    n3_handoff_give_call(&device->outputs[k].taught);
     return N3_OK;
 }
 
@@ -222,7 +221,7 @@ static int do_reference(n3_device_t *device, const char *output)
     if (k < 0) {
         return k;
     }
-    device->outputs[k].referenced = 1;
+    n3_handoff_give_call(&device->outputs[k].referenced);
     return N3_OK;
 }
 

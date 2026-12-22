@@ -1,5 +1,6 @@
 # The test harness's zero-initialised buffers go to PSRAM. The scheme is defined here: IDF's own "extram_bss" scheme
 # lives in esp_wifi, which this minimal build does not include (a mapping to a missing scheme is silently ignored).
+# test_handoff's stay in internal RAM: its threads share a count by compare-and-set, which PSRAM does not take.
 [scheme:n3_tests_psram_bss]
 entries:
     bss -> extern_ram
@@ -9,4 +10,5 @@ entries:
 archive: libn3_tests.a
 entries:
     if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        test_handoff (default)
         * (n3_tests_psram_bss)

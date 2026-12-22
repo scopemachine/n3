@@ -5,6 +5,7 @@
 #define N3_DEVICE_H
 
 #include "n3.h"
+#include "n3_handoff.h"
 
 #define N3_DEVICE_MARK 0x76643364u /* "d3dv" */
 #define N3_DEVICE_NO_SLOT 255      /* a reader that is not natural, or does not act */
@@ -47,15 +48,13 @@ typedef struct {
 typedef struct {
     n3_act_t act;
     void *context;
-    uint8_t reader, shown;                /* the reader that decides it; the decision it last acted on */
-    volatile uint8_t taught, referenced; /* a pending taught, a pending reference */
+    n3_handoff_t taught, referenced; /* an acting output's, from any one task each (16d) */
+    uint8_t reader, shown;           /* the reader that decides it; the decision it last acted on */
 } n3_device_output_t;
 
 typedef struct {
-    volatile uint32_t reset_day; /* a pending reset's day weight, 0 for none */
-    volatile int32_t target;     /* a target source's last target, while has_target */
-    volatile uint8_t pressed, forget, has_target;
-    volatile int8_t side; /* a side source's last side, 0 for none */
+    n3_handoff_t call;          /* the source's own: a press, a target or a side, from any one task each (16d) */
+    n3_handoff_t forget, reset; /* a press source's, a reset carrying its day */
     uint8_t output;
     uint8_t named; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
     uint8_t kind;  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */

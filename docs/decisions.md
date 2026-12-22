@@ -902,3 +902,20 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     C. Not yet: a vector set with gains; the Rust face; the rule that wins, which is then written into 16l and these
     calls stay for the next to try. Rests on no experiment yet: the job it serves is R2e of serial-experiments' series
     10 (a step that finds itself). `arithmetic.md` 16l.
+83. **A device's own readers hear every change of its nodes, whatever the send policy** (22 Dec 2026, for beta.3,
+    experimental; held on the branch `hear-own-node` until the maintainer takes it). A node whose policy withheld its
+    ports message, but whose standardised message moved since the last it sent, gives the readers of its own device the
+    message a send would have given (`n3_node_withheld`); the radio, the tick's frames, the node's counters, card and
+    alarms, and what other nodes hear stay the policy's. Why: R3 of serial-experiments' series 10 found that in a
+    project of several devices (theta 0.85 by default) a device's own reader hears its node only when the change passes
+    theta, so a fast change of the device's own output is lost, and theta 0 at build restores it by spending the radio.
+    The lamp of `test_multi_device.py` decides, at the default theta, as the same lamp alone, tick for tick, with the
+    radio sending what it sent. Considered and not taken: theta 0 for every node with a reader of its own device (it
+    spends the radio, and a node with no such reader pays for nothing); a reader that reads the node's units from
+    memory (a node larger than one radio frame would be read, a limit it keeps for now). What it costs: a message a
+    withheld tick builds in the node's own slot of the block, and one length per node there; a reader keeps a message
+    on more ticks. Outputs of a project with several devices change by intent, and nothing else does: a device of one
+    project (theta 0), or whose nodes have no reader of their own, is as before bit for bit (the vectors do not change). Not
+    yet: a vector set for several devices; the arm of R3 rerun on this build, to give the beat's share kept (0.91 to
+    0.93 of the time in turn at theta 0; more is better). Rests on a test, and on R3's finding.
+    Refines 81. `arithmetic.md` 11, 16h; `n3.h`.

@@ -578,7 +578,7 @@ static void heard_alive(const n3_node_t *node, n3_node_state_t *state, uint8_t s
 static void hear_other(const n3_node_t *node, n3_node_state_t *state, const uint8_t *message, size_t len)
 {
     uint8_t count = 0, k;
-    if (len == N3_DECISION_BYTES && message[5] == N3_KIND_DECISION) {
+    if (len == N3_DECISION_BYTES && message[4] <= N3_PROTOCOL_VERSION && message[5] == N3_KIND_DECISION) {
         heard_alive(node, state, message[0]);
     } else if (n3_heartbeat_check(message, len, NULL, &count) == N3_OK) {
         for (k = 0; k < count; k++) {

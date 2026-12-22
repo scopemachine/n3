@@ -9,6 +9,7 @@
 #define NOT_KEPT N3_DEVICE_NO_SLOT
 #define SNAPSHOT_MAGIC 0x6e73336eu /* "n3sn" */
 #define SNAPSHOT_VERSION 2u
+#define SNAPSHOT_FIRST 2u /* 1.0's: a device takes back every version since (16i) */
 #define HEAD N3_DEVICE_SNAPSHOT_HEAD
 
 #define W_LIMIT (1LL << 22) /* 16e's bound on a reader's weights */
@@ -374,17 +375,22 @@ static int do_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, s
     return N3_OK;
 }
 
-/* The head and the digest of a snapshot as this device takes it: its length and the length it states, the digest, the
- * magic, version, scope, the readers and health's nodes, the bundle's fingerprint. */
-static int snapshot_sealed(const n3_device_t *d, const uint8_t *in, size_t len)
+/* That a snapshot arrived whole, as every version says it: the magic, the length it states, the digest. */
+static int snapshot_whole(const uint8_t *in, size_t len)
 {
     uint8_t digest[N3_DIGEST_BYTES];
-    if (len < HEAD + N3_DIGEST_BYTES || n3_rd32(in) != SNAPSHOT_MAGIC || in[4] != SNAPSHOT_VERSION ||
-        in[5] > N3_SNAPSHOT_LOCAL || len != snapshot_bytes(d, in[5]) || n3_rd32(in + 12) != len - N3_DIGEST_BYTES) {
+    if (len < HEAD + N3_DIGEST_BYTES || n3_rd32(in) != SNAPSHOT_MAGIC || n3_rd32(in + 12) != len - N3_DIGEST_BYTES) {
         return 0;
     }
     n3_sha256(in, len - N3_DIGEST_BYTES, digest);
-    return memcmp(digest, in + len - N3_DIGEST_BYTES, N3_DIGEST_BYTES) == 0 && in[6] == d->n_readers &&
+    return memcmp(digest, in + len - N3_DIGEST_BYTES, N3_DIGEST_BYTES) == 0;
+}
+
+/* The rest of its head as this device takes it: the scope and the length it makes, the readers and health's nodes,
+ * the bundle's fingerprint. */
+static int snapshot_fits(const n3_device_t *d, const uint8_t *in, size_t len)
+{
+    return in[5] <= N3_SNAPSHOT_LOCAL && len == snapshot_bytes(d, in[5]) && in[6] == d->n_readers &&
            in[7] == n3_dev_health_nodes(d) && memcmp(in + 8, d->fingerprint, N3_DEVICE_FINGERPRINT) == 0;
 }
 
@@ -393,7 +399,13 @@ static int snapshot_valid(const n3_device_t *d, const uint8_t *in, size_t len)
 {
     const uint8_t *at = in + HEAD;
     uint8_t k;
-    if (!snapshot_sealed(d, in, len)) {
+    if (!snapshot_whole(in, len)) {
+        return N3_ERR_BUNDLE;
+    }
+    if (in[4] < SNAPSHOT_FIRST || in[4] > SNAPSHOT_VERSION) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    if (!snapshot_fits(d, in, len)) {
         return N3_ERR_BUNDLE;
     }
     for (k = 0; k < d->n_readers; k++) {

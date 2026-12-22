@@ -471,9 +471,12 @@ static int do_hear(n3_device_t *device, const uint8_t *message, size_t len)
     if (status != N3_OK || message == NULL) {
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }
-    if (len > N3_RADIO_FRAME_BYTES || n3_message_check(message, len, &header) != N3_OK ||
-        (header.kind == N3_KIND_HEARTBEAT && n3_heartbeat_check(message, len, NULL, &entries) != N3_OK)) {
-        return N3_ERR_MESSAGE;
+    status = len > N3_RADIO_FRAME_BYTES ? N3_ERR_MESSAGE : n3_message_check(message, len, &header);
+    if (status == N3_OK && header.kind == N3_KIND_HEARTBEAT) {
+        status = n3_heartbeat_check(message, len, NULL, &entries);
+    }
+    if (status != N3_OK) {
+        return status;
     }
     slot = inbox_slot(device, message, entries);
     if (slot < 0) {

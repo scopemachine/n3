@@ -16,6 +16,10 @@ here: PROJECTIONS (section 9), PEERS (10) and RESOLVER (14); everything else is 
 | 2 | format version = 1 |
 | 2 | number of sections |
 
+**Versions** (decision 85). A runtime reads every format version from 1.0's, 1, up to its own, and refuses a bundle
+of another as unsupported (`N3_ERR_UNSUPPORTED`), not as damaged, so that a firmware can tell it needs another
+runtime. The magic and the version keep their places in every version.
+
 Then each section:
 
 | Size | Field |

@@ -54,6 +54,7 @@ extern "C" {
 #define N3_KIND_DECISION 5
 #define N3_PORT_LAST 254     /* port ids are the front's, 1 to 254 (front.md, 2); 255 marks an extension */
 #define N3_HEADER_BYTES 8
+#define N3_PROTOCOL_VERSION 0 /* the header's byte 4: every version since 1.0's is read (protocol.md, 1) */
 
 /* Bundle tags (spec/bundle.md). */
 #define N3_TAG_FRONT 1
@@ -201,7 +202,8 @@ size_t n3_message_size(const n3_ports_t *ports);
 int n3_message_build(const n3_ports_t *ports, const n3_header_t *header, const uint8_t *codes, uint8_t *out,
                      size_t out_len, size_t *written);
 
-/* Checks a message as a receiver must and reads its header. */
+/* Checks a message as a receiver must and reads its header: N3_ERR_MESSAGE for a damaged one, N3_ERR_UNSUPPORTED for
+ * one of a protocol version this runtime does not read. */
 int n3_message_check(const uint8_t *message, size_t len, n3_header_t *header);
 
 /* The codes of the port sections of a checked message, in the order sent. */
@@ -423,7 +425,8 @@ uint8_t n3_rhythm_frames(const n3_rhythm_t *rhythm);
  * its sequence number and trace id, and the last one ends it. */
 int n3_rhythm_heartbeat(n3_rhythm_t *rhythm, const uint8_t *cards, uint8_t frame, uint8_t *out, size_t out_len,
                         size_t *written);
-/* Checks a heartbeat as a receiver must; its entries (sender id, sender type, card) follow at 9 + 18 k. */
+/* Checks a heartbeat as a receiver must, as n3_message_check; its entries (sender id, sender type, card) follow at
+ * 9 + 18 k. */
 int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, uint8_t *count);
 
 /* --- a node and its tick (arithmetic.md, section 16) --------------------------------------------------------------- */
@@ -1011,15 +1014,16 @@ int n3_device_forget(n3_device_t *device, int feedback); /* @stable */
  * `out` may be NULL to probe the length, which `written` receives; N3_ERR_ARGUMENT
  * for another scope or a short `len`. */
 int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, size_t len, size_t *written); /* @stable */
-/* Takes a snapshot of either scope back, on a device opened from the same bundle, whole or not at all:
- * N3_ERR_BUNDLE for a damaged one, one of another bundle or version, or fields beyond what 16i (and, local, 16k)
- * gives, and then nothing changes. A local one also sets the days and health's record and the mutes. On another unit
- * the firmware then asks a reference of each output that acts (n3_device_reference). */
+/* Takes a snapshot of either scope back, on a device opened from the same bundle, whole or not at all: N3_ERR_BUNDLE
+ * for a damaged one, one of another bundle, or fields beyond what 16i (and, local, 16k) gives; N3_ERR_UNSUPPORTED for
+ * a whole one of a version this runtime does not read; and then nothing changes. A local one also sets the days and
+ * health's record and the mutes. On another unit the firmware then asks a reference of each output that acts
+ * (n3_device_reference). */
 int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len); /* @stable */
-/* A radio message that another device of the project sent (arithmetic.md, 16h): the parts whose tables name its sender
- * hear it at the next tick. The last to arrive of each sender waits for that tick. N3_ERR_IGNORED for a message nobody
- * here hears, N3_ERR_MESSAGE for a malformed one. How it travelled, when and to whom, is the firmware's. Call it from
- * the thread that ticks. */
+/* A radio message that another device of the project sent (arithmetic.md, 16h): the parts whose tables name its
+ * sender hear it at the next tick. The last to arrive of each sender waits for that tick. N3_ERR_IGNORED for a
+ * message nobody here hears, N3_ERR_MESSAGE for a malformed one, N3_ERR_UNSUPPORTED for one of a protocol version not
+ * read. How it travelled, when and to whom, is the firmware's. Call it from the thread that ticks. */
 int n3_device_hear(n3_device_t *device, const uint8_t *message, size_t len); /* @experimental */
 /* One tick (arithmetic.md, 16h): `report_size` is the size of `report` as the caller was compiled, as openat2 takes
  * its struct's size: below the report's size at 1.0, N3_ERR_ARGUMENT with nothing changed and no tick taken; up to

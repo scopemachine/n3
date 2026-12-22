@@ -903,3 +903,24 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     returns, and 200,000 calls as fast as they come taken whole and in order; under ThreadSanitizer, which reports the
     old code's race; and on the ESP32-S3, the second thread on the board's other core. Rests on no experiment.
     `arithmetic.md` 16d; `n3.h`.
+85. **Every format version since 1.0 stays readable, and one not read is unsupported** (22 Dec 2026, for beta.3; the
+    maintainer's request, from an outside review). A bundle, a snapshot and a message state their version where every
+    version keeps it: a bundle's bytes 4 and 5, a snapshot's byte 4 behind its digest, and a message's byte 4, which
+    was reserved and becomes the protocol's version, 0. A runtime reads every version from 1.0's up to its own and
+    refuses another as unsupported (`N3_ERR_UNSUPPORTED`), not as damaged, so that a firmware can tell it needs
+    another runtime; the graph blob already read its operation sets so. The promise is tested: at 1.0, and at each
+    release that changes a format's version, `tools/freeze_formats.py` copies the vector sets and the demo project
+    files into `spec/frozen/<release>/`, and `test_frozen_formats.py` runs every corpus on today's runtime, takes each
+    of its snapshots back and writes it again byte for byte while its version is today's, and reads its project files.
+    An output a later decision changes on purpose is named in the corpus's `changed.json` with that decision, and a
+    stable tag is refused while a version today's files carry is frozen nowhere. Why: the roadmap promised that a new
+    release runs an old bundle and takes back its snapshot, but nothing would have noticed a release that broke it; a
+    bundle or a snapshot of another version was refused as damaged, which a firmware cannot act on; and the protocol
+    had no version, so a receiver could not tell a newer message from a broken one. Considered and not taken: a corpus
+    at every release (only a release that changes a version adds one, 5.5 MB today); a version byte before the header
+    (every message would change, while the reserved byte was always 0, so no byte changes). What it costs: from 1.0 a
+    runtime that changes a format keeps the code that reads the old one; a message of a newer protocol is dropped by
+    an older receiver. No vector changes. Tested: newer versions refused as unsupported in C (a bundle, a snapshot
+    behind a good digest and a damaged one still damaged, a message, a heartbeat, a device's `hear`) and through the
+    fuzz; the freezing, its check and the corpus checks on today's files, frozen into a temporary tree. Rests on no
+    experiment. `bundle.md` 1; `protocol.md` 1; `arithmetic.md` 16i; `docs/ROADMAP.md`.

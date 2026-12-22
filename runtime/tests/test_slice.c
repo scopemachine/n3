@@ -177,8 +177,8 @@ static void test_damaged_bundles_are_rejected(void)
     copy[0] = 'X';
     CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES) == N3_ERR_BUNDLE);
     copy[0] = 'N';
-    copy[4] = 2; /* a format this runtime does not know */
-    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES) == N3_ERR_BUNDLE);
+    copy[4] = 2; /* a format version this runtime does not read: unsupported, not damaged (decision 85) */
+    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES) == N3_ERR_UNSUPPORTED);
     copy[4] = 1;
     copy[16 + 92 + 8 + 3] = 13; /* the first layer claims 13 output channels: the blob no longer has its digest */
     CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES) == N3_ERR_BUNDLE);

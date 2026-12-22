@@ -20,7 +20,9 @@ Pre-alpha (decision 19) ends at 1.0, by decision rather than by drift.
 - **The stable boundary**: the bundle, the protocol, the project file and the snapshot, each versioned by a whole
   number of its own; and the calls a firmware makes (`n3_device_*` and the port it fills), as stable as a kernel's system
   calls. A runtime reads every format version since 1.0, so a new release runs an old bundle without a rebuild and
-  takes back its snapshot: a board keeps what it was taught across an upgrade. The rest of the C API (nodes, readers
+  takes back its snapshot: a board keeps what it was taught across an upgrade. A version it does not read is refused
+  as unsupported, not as damaged; 1.0, and each release that changes a version, freezes its formats in
+  `spec/frozen/`, which every later runtime is tested against (decision 85). The rest of the C API (nodes, readers
   and parts used on their own) promises nothing.
 - **Stable means additive**: a call never changes its meaning. A new need gets a new call (as Linux's `openat2` beside
   `openat`), and a call that may grow options takes a sized struct whose missing fields read as zero, the old

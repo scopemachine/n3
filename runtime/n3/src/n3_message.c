@@ -147,6 +147,9 @@ int n3_message_check(const uint8_t *message, size_t len, n3_header_t *header)
     if (message == NULL || len < N3_HEADER_BYTES || message[5] == 0) {
         return N3_ERR_MESSAGE;
     }
+    if (message[4] > N3_PROTOCOL_VERSION) {
+        return N3_ERR_UNSUPPORTED;
+    }
     header->sender_id = message[0];
     header->node_type = message[1];
     header->sequence = n3_rd16(message + 2);

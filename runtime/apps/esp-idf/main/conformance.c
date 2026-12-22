@@ -2,6 +2,7 @@
  * one result line per test, with the least free stack of this task so far, and a summary (lines start with
  * "n3-conformance:" so a host script can parse them). */
 #include <stdio.h>
+#include "esp_pthread.h"
 #include "esp_spiffs.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -12,6 +13,7 @@
 int test_acting_main(int argc, char **argv);
 int test_device_main(int argc, char **argv);
 int test_front_main(int argc, char **argv);
+int test_handoff_main(int argc, char **argv);
 int test_health_main(int argc, char **argv);
 int test_liveness_main(int argc, char **argv);
 int test_node_main(int argc, char **argv);
@@ -30,7 +32,7 @@ static conformance_test_t tests[] = {
     {"test_front", test_front_main},       {"test_liveness", test_liveness_main}, {"test_node", test_node_main},
     {"test_plugins", test_plugins_main},   {"test_resolver", test_resolver_main}, {"test_acting", test_acting_main},
     {"test_robust", test_robust_main},     {"test_slice", test_slice_main},       {"test_port", test_port_main},
-    {"test_health", test_health_main},     {"test_device", test_device_main},
+    {"test_health", test_health_main},     {"test_device", test_device_main},     {"test_handoff", test_handoff_main},
 };
 #define N_TESTS (sizeof tests / sizeof tests[0])
 
@@ -46,6 +48,15 @@ static bool mount_vectors(void)
         return false;
     }
     return true;
+}
+
+/* A test's second thread runs on the other core, beside this task: a pthread defaults to a higher priority and to
+ * either core, and one that waits for this task on its core would never let it run. */
+static void threads_on_the_other_core(void)
+{
+    esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+    cfg.pin_to_core = 1 - xPortGetCoreID();
+    ESP_ERROR_CHECK(esp_pthread_set_cfg(&cfg));
 }
 
 static int run_test(conformance_test_t *test)
@@ -65,6 +76,7 @@ void app_main(void)
     size_t passed = 0;
     vTaskDelay(pdMS_TO_TICKS(2000)); /* time for the host to open the port after a reset */
     printf("n3-conformance: start\n");
+    threads_on_the_other_core();
     if (mount_vectors()) {
         for (size_t i = 0; i < N_TESTS; i++) {
             passed += (size_t)run_test(&tests[i]);

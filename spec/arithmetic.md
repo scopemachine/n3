@@ -425,6 +425,23 @@ so a tick never waits for a task of lower priority. A Rust binding enforces the 
 the state mutably; a state may move between threads but not be shared); in C it is a contract, which a port layer
 may check (the owner task recorded, compared at each call, in debug builds).
 
+**Feedback from other tasks** (decision 84). One part of a device's state is handed over rather than owned: what its
+feedback calls give. A press, a reset or a forget of a source, a target or a side of a source, and a taught or a
+reference of an output may come from any task or interrupt while the device ticks in another, provided each kind of
+call for one source or output comes from one task or interrupt at a time (a button's presses from its interrupt and
+the same source's resets from a task are two). Each kind of call for a source or output hands over through three
+32-bit words: a count and the value the call carries, which its caller alone writes, and the count the tick last took,
+which the tick alone writes. A press, a forget, a taught and a reference carry no value: the caller adds one to the
+count with a release, and the tick reads it with an acquire and takes the call when it is not the count it last took.
+A reset (its day), a target and a side carry one: the caller makes the count odd, writes the value with a release and
+makes the count even with a release; the tick reads the count and the value, each with an acquire, then the count
+again, and takes the call only when both counts are equal, even and not the one it last took. So a call is taken by
+the next tick to read its count, or by the one after when a call with a value lands while that tick reads it; none is
+lost or taken twice, and a value is taken with the count its call gave. What 16h says of calls that pend still holds:
+presses of one source between two ticks count once, and the last reset day, target and side count. Every other call
+on a device (opening it, the wiring, the tick, `hear`, `missed`, a snapshot and its load, and the reads after a tick)
+is the ticking task's.
+
 ## 16e. A reader that learns from corrections
 
 A reader whose bundle has a LEARNING section (`bundle.md`, 15) **learns**: its readout learns from corrections on its

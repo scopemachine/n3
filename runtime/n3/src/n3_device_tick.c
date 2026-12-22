@@ -26,22 +26,16 @@ static void take_acting_feedback(n3_device_t *d, uint8_t f)
 {
     n3_device_feedback_t *source = &d->feedback[f];
     const uint8_t k = d->outputs[source->output].reader, a = d->reader_hosts[k].acting;
-    if (a == NOT_KEPT) {
+    int32_t value;
+    if (a == NOT_KEPT || !n3_handoff_take_value(&source->call, &value)) {
         return;
     }
-    if (source->has_target != 0) {
-        const int32_t value = source->target;
-        source->has_target = 0;
+    if (source->kind == N3_FEEDBACK_TARGET) {
         if (n3_acting_target(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a], value) == 1) {
             d->buffers.acting_feedback[f] |= N3_TOOK_TARGET;
         }
-    }
-    if (source->side != 0) {
-        const int side = source->side;
-        source->side = 0;
-        if (n3_acting_side(&d->readers[k], &d->reader_states[k], &d->acting[a], side) == 1) {
-            d->buffers.acting_feedback[f] |= N3_TOOK_SIDE;
-        }
+    } else if (n3_acting_side(&d->readers[k], &d->reader_states[k], &d->acting[a], (int)value) == 1) {
+        d->buffers.acting_feedback[f] |= N3_TOOK_SIDE;
     }
 }
 
@@ -55,18 +49,13 @@ static void take_acting_calls(n3_device_t *d)
         if (a == NOT_KEPT) {
             continue;
         }
-        if (output->taught != 0) {
-            output->taught = 0;
-            if (n3_acting_taught(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a],
-                                 &d->work) == N3_OK) {
-                d->buffers.acting_outputs[o] |= N3_OUTPUT_TAUGHT;
-            }
+        if (n3_handoff_take_call(&output->taught) &&
+            n3_acting_taught(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a], &d->work) == N3_OK) {
+            d->buffers.acting_outputs[o] |= N3_OUTPUT_TAUGHT;
         }
-        if (output->referenced != 0) {
-            output->referenced = 0;
-            if (n3_acting_reference(&d->readers[k], &d->acting[a]) == N3_OK) {
-                d->buffers.acting_outputs[o] |= N3_OUTPUT_REFERENCED;
-            }
+        if (n3_handoff_take_call(&output->referenced) &&
+            n3_acting_reference(&d->readers[k], &d->acting[a]) == N3_OK) {
+            d->buffers.acting_outputs[o] |= N3_OUTPUT_REFERENCED;
         }
     }
 }
@@ -123,25 +112,22 @@ static void reset(n3_device_t *d, uint8_t k, uint32_t day)
     }
 }
 
-/* What one feedback source was given since the last tick: a forget, then a reset, then a press. */
-static void take_source(n3_device_t *d, uint8_t f)
+/* What a press source was given since the last tick: a forget, then a reset, then a press. */
+static void take_press_source(n3_device_t *d, uint8_t f)
 {
     n3_device_feedback_t *source = &d->feedback[f];
     const uint8_t k = d->outputs[source->output].reader;
     uint8_t took = 0;
-    if (source->forget != 0) {
-        source->forget = 0;
+    int32_t day;
+    if (n3_handoff_take_call(&source->forget)) {
         forget(d, k);
         took |= N3_TOOK_FORGET;
     }
-    if (source->reset_day != 0) {
-        const uint32_t day = source->reset_day;
-        source->reset_day = 0;
-        reset(d, k, day);
+    if (n3_handoff_take_value(&source->reset, &day)) {
+        reset(d, k, (uint32_t)day);
         took |= N3_TOOK_RESET;
     }
-    if (source->pressed != 0) {
-        source->pressed = 0;
+    if (n3_handoff_take_call(&source->call)) {
         took |= press(d, k, source->named) == 1 ? N3_TOOK_PRESS | N3_TOOK_LEARNT : N3_TOOK_PRESS;
     }
     d->buffers.feedback[f] = took;
@@ -151,8 +137,11 @@ static void take_feedback(n3_device_t *d)
 {
     uint8_t f;
     for (f = 0; f < d->n_feedback; f++) {
-        take_source(d, f);
-        take_acting_feedback(d, f);
+        if (d->feedback[f].kind == N3_FEEDBACK_PRESS) {
+            take_press_source(d, f);
+        } else {
+            take_acting_feedback(d, f);
+        }
     }
     take_acting_calls(d);
 }

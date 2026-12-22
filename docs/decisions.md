@@ -982,3 +982,23 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     larger taken, one too short refused; in the fuzz, every damaged bundle refused alike by both calls with the same
     record, and every refused snapshot saying where, within what it was given; in Python, an error that names where.
     Rests on no experiment. `arithmetic.md` 16h and 16i; `n3.h`.
+87. **Releases before 1.0 are unstable and numbered 0.N, 1.0 waits on a stated test, and the branches follow the
+    release line** (22 Dec 2026; the maintainer's choice, from a discussion of the release after beta.2). Until 1.0
+    the releases are numbered 0.1, 0.2, 0.3 and on, as Linux's were before its 1.0, and promise nothing: a format
+    still changes in place (decision 19), a stable call may still change, and nothing is frozen (decision 85 starts at
+    1.0). The tags `v1.0.0-beta.1` and `-beta.2` stand for 0.1 and 0.2 and are withdrawn; what decisions 79 to 81 call
+    beta.2 is 0.2, and what 84 to 86 call beta.3 is 0.3 (82 and 83 wait on `next` for the release after it). 1.0 is
+    cut when n³ passes a stated test, not when a feature is done: a project outside these repositories, or two of ours
+    in daily use for a month, runs on a 0.N release without a change to the calls marked stable. The branches: `main`
+    (the release line) and `next` (where the next release is put together) while n³ is unstable; at 1.0 `main` becomes
+    `stable`; a replaced stable release keeps a branch of its own for its fixes, named by its number (`1.0.y`), as
+    Linux keeps its stable trees, and the documents call it `oldstable`, as Debian names its suites. Why: the only
+    projects on n³ are ours, and a call becomes stable once a project depends on it (decision 75); since decision 85
+    the first stable release freezes its formats for every later runtime, so it should come once use outside these
+    repositories has tried the calls. Considered and not taken: more betas of 1.0 (they say 1.0 is near; PEP 440 has
+    no word for unstable, so the word stays in the channel's name and the notes); `stable` and `oldstable` as branch
+    names that move (who follows `stable` jumps a version on the day of a release, where a branch per version never
+    changes meaning); renaming `main` now (a branch called `stable` that holds unstable releases says the opposite of
+    what it holds). What it changes: the version is 0.3.0 wherever it is stated, and the release workflow drafts a 0.N
+    tag as a pre-release and checks no frozen corpus for it. Rests on no experiment. `docs/ROADMAP.md`, "Releases and
+    the stable boundary"; `AGENTS.md`, "Branches and releases".

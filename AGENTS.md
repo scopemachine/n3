@@ -269,7 +269,7 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
 
 | Branch | What it is | What lands there |
 | --- | --- | --- |
-| `main` | the release line: 1.0, and what ships after it | fixes, release work and the release's tags; every commit passes CI |
+| `main` | the release line: the 0.N releases, then 1.0 and what follows | fixes, release work and the release's tags; every commit passes CI |
 | `next` | where the release after the one on `main` is put together | features and research that enter n³ for that release, each from a branch of its own |
 
 - A branch of work starts from `next` (or from `main` for a fix) and merges with `git merge --no-ff`, so that the commit
@@ -277,8 +277,10 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
 - A fix lands on `main` first and is merged into `next`, so that `next` never lags. A feature never lands on `main`
   until its release is cut.
 - A release is cut when `next` merges into `main` and `main` is tagged; the next `next` starts from that tag. Release
-  numbers follow `docs/ROADMAP.md`, "Releases and the stable boundary", and a release is named by what it holds, so
-  the branch is named `next`, not by a number.
+  numbers follow `docs/ROADMAP.md`, "Releases and the stable boundary": 0.N until 1.0 (decision 87). A release is
+  named by what it holds, so the branch is named `next`, not by a number.
+- At 1.0, `main` becomes `stable`. When a stable release is replaced, the one before keeps a branch of its own for its
+  fixes, named by its number (`1.0.y`, as Linux's stable trees are), and the documents call it `oldstable`.
 - CI runs on pushes to `main` and `next`, and on every pull request. Nothing of the experimental tier moves to the
   stable boundary except by a release.
 - An experimental part (a call or a key marked `@experimental`) lands on `next` like any other; whether it becomes

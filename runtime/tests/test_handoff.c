@@ -21,19 +21,38 @@
 #define SET_TICKS 2820 /* its readings, read round */
 #define INPUTS 2
 #define GIVES_EACH 60
-#define MAX_TICKS 65536u
+#define AHEAD 8u /* the ticks the ticking thread may run past the one the giving thread waits for */
+#define MAX_TICKS (KINDS * GIVES_EACH * (AHEAD + 2u) + AHEAD + 2u) /* each give waits AHEAD + 2 ticks at most */
 #define BUNDLE_WORDS 8192
 
 /* --- the handoff alone ------------------------------------------------------------------------------------------ */
 
 static n3_handoff_t handoff;
-static uint32_t calls_done; /* shared, through atomics alone */
+static uint32_t calls_done, first_taken; /* shared, through atomics alone */
+
+/* Halfway the giving thread waits for the first take, so that the threads overlap however they are scheduled (one
+ * CPU, a busy runner): what it gives after needs a take of its own. */
+static void wait_halfway(uint32_t i)
+{
+    while (i == CALLS / 2u && __atomic_load_n(&first_taken, __ATOMIC_ACQUIRE) == 0) {
+        sched_yield();
+    }
+}
+
+static uint32_t count_take(uint32_t takes, uint32_t got)
+{
+    if (got != 0 && takes == 0) {
+        __atomic_store_n(&first_taken, 1u, __ATOMIC_RELEASE);
+    }
+    return takes + got;
+}
 
 static void *give_values(void *unused)
 {
     uint32_t i;
     (void)unused;
     for (i = 1; i <= CALLS; i++) {
+        wait_halfway(i);
         n3_handoff_give_value(&handoff, (int32_t)i);
     }
     __atomic_store_n(&calls_done, 1u, __ATOMIC_RELEASE);
@@ -45,6 +64,7 @@ static void *give_calls_fast(void *unused)
     uint32_t i;
     (void)unused;
     for (i = 0; i < CALLS; i++) {
+        wait_halfway(i);
         n3_handoff_give_call(&handoff);
     }
     __atomic_store_n(&calls_done, 1u, __ATOMIC_RELEASE);
@@ -73,9 +93,10 @@ static void test_values_are_taken_whole_in_order_and_the_last_kept(void)
     uint32_t takes = 0;
     memset(&handoff, 0, sizeof handoff);
     __atomic_store_n(&calls_done, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&first_taken, 0u, __ATOMIC_RELAXED);
     CHECK(pthread_create(&other, NULL, give_values, NULL) == 0);
     while (__atomic_load_n(&calls_done, __ATOMIC_ACQUIRE) == 0 && last != INT32_MAX) {
-        takes += take_in_order(&last);
+        takes = count_take(takes, take_in_order(&last));
     }
     CHECK(pthread_join(other, NULL) == 0);
     takes += take_in_order(&last);
@@ -88,9 +109,10 @@ static void test_calls_are_counted_once_a_take_and_the_last_kept(void)
     uint32_t takes = 0;
     memset(&handoff, 0, sizeof handoff);
     __atomic_store_n(&calls_done, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&first_taken, 0u, __ATOMIC_RELAXED);
     CHECK(pthread_create(&other, NULL, give_calls_fast, NULL) == 0);
     while (__atomic_load_n(&calls_done, __ATOMIC_ACQUIRE) == 0) {
-        takes += (uint32_t)n3_handoff_take_call(&handoff);
+        takes = count_take(takes, (uint32_t)n3_handoff_take_call(&handoff));
     }
     CHECK(pthread_join(other, NULL) == 0);
     takes += (uint32_t)n3_handoff_take_call(&handoff);
@@ -131,7 +153,7 @@ static give_t gives[KINDS * GIVES_EACH];
 static n3_device_t *device;
 static int button, hand, line, steer;
 static size_t now_tick;
-static uint32_t ticks_done, giving_done; /* shared, through atomics alone */
+static uint32_t ticks_done, giving_done, wanted; /* shared, through atomics alone */
 
 static int32_t read_light(void *context)
 {
@@ -176,6 +198,7 @@ static void *give_calls(void *unused)
         g->first = ticks_now() + 1u;
         g->status = give(g->kind, i / KINDS);
         g->last = ticks_now() + 2u;
+        __atomic_store_n(&wanted, g->last, __ATOMIC_RELEASE);
         while (ticks_now() < g->last) {
             sched_yield();
         }
@@ -252,8 +275,15 @@ static void test_calls_from_another_thread_are_taken_once(const char *root)
     pthread_t other;
     uint32_t t = 0;
     open_act_device(root);
+    __atomic_store_n(&ticks_done, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&giving_done, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&wanted, 0u, __ATOMIC_RELAXED);
     CHECK(pthread_create(&other, NULL, give_calls, NULL) == 0);
     while (__atomic_load_n(&giving_done, __ATOMIC_ACQUIRE) == 0) {
+        if (t >= __atomic_load_n(&wanted, __ATOMIC_ACQUIRE) + AHEAD) {
+            sched_yield(); /* far enough past the tick the giving thread waits for: its turn, however scheduled */
+            continue;
+        }
         now_tick = t;
         CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
         CHECK(n3_device_acting(device, &acting) == N3_OK);

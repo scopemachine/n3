@@ -386,29 +386,36 @@ static int snapshot_whole(const uint8_t *in, size_t len)
     return memcmp(digest, in + len - N3_DIGEST_BYTES, N3_DIGEST_BYTES) == 0;
 }
 
-/* The rest of its head as this device takes it: the scope and the length it makes, the readers and health's nodes,
- * the bundle's fingerprint. */
+/* The rest of its head as this device takes it: the scope and the length it makes, the readers and health's nodes. */
 static int snapshot_fits(const n3_device_t *d, const uint8_t *in, size_t len)
 {
     return in[5] <= N3_SNAPSHOT_LOCAL && len == snapshot_bytes(d, in[5]) && in[6] == d->n_readers &&
-           in[7] == n3_dev_health_nodes(d) && memcmp(in + 8, d->fingerprint, N3_DEVICE_FINGERPRINT) == 0;
+           in[7] == n3_dev_health_nodes(d);
 }
 
-/* Every check of 16i, and of 16k for a local one, before anything is taken. */
-static int snapshot_valid(const n3_device_t *d, const uint8_t *in, size_t len)
+/* Every check of 16i, and of 16k for a local one, before anything is taken; `checking` says what each looks at. */
+static int snapshot_valid(const n3_device_t *d, const uint8_t *in, size_t len, n3_refusal_t *checking)
 {
     const uint8_t *at = in + HEAD;
     uint8_t k;
+    n3_dev_checking(checking, N3_AT_SEAL, N3_NO_PART, 0);
     if (!snapshot_whole(in, len)) {
         return N3_ERR_BUNDLE;
     }
+    n3_dev_checking(checking, N3_AT_VERSION, N3_NO_PART, 4);
     if (in[4] < SNAPSHOT_FIRST || in[4] > SNAPSHOT_VERSION) {
         return N3_ERR_UNSUPPORTED;
     }
+    n3_dev_checking(checking, N3_AT_FINGERPRINT, N3_NO_PART, 8);
+    if (memcmp(in + 8, d->fingerprint, N3_DEVICE_FINGERPRINT) != 0) {
+        return N3_ERR_BUNDLE;
+    }
+    n3_dev_checking(checking, N3_AT_SHAPE, N3_NO_PART, 5);
     if (!snapshot_fits(d, in, len)) {
         return N3_ERR_BUNDLE;
     }
     for (k = 0; k < d->n_readers; k++) {
+        n3_dev_checking(checking, N3_AT_READER, d->reader_hosts[k].part, (size_t)(at - in));
         if (!readout_valid(d, k, at)) {
             return N3_ERR_BUNDLE;
         }
@@ -418,26 +425,35 @@ static int snapshot_valid(const n3_device_t *d, const uint8_t *in, size_t len)
         }
         at += statistics_bytes(d, k);
     }
+    n3_dev_checking(checking, N3_AT_DAYS, N3_NO_PART, (size_t)(at - in));
     if (in[5] == N3_SNAPSHOT_LOCAL && (!days_valid(d, at) || !own_references_valid(d, at + days_bytes(d)))) {
         return N3_ERR_BUNDLE;
     }
     return N3_OK;
 }
 
-static int do_load(n3_device_t *device, const uint8_t *in, size_t len)
+/* Whether `in` can be taken back by `d`, with nothing taken: `checking` says what was checked when it stopped. */
+static int load_checked(const n3_device_t *d, const uint8_t *in, size_t len, n3_refusal_t *checking)
 {
-    int status = n3_dev_usable(device);
-    const uint8_t *at = in;
-    uint8_t k;
+    const int status = n3_dev_usable(d);
+    n3_dev_checking(checking, N3_AT_CALL, N3_NO_PART, 0);
     if (status != N3_OK) {
         return status;
     }
     if (in == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    status = snapshot_valid(device, in, len);
+    return snapshot_valid(d, in, len, checking);
+}
+
+static int do_load(n3_device_t *device, const uint8_t *in, size_t len, n3_refusal_t *refusal)
+{
+    n3_refusal_t checking;
+    const int status = load_checked(device, in, len, &checking);
+    const uint8_t *at = in;
+    uint8_t k;
     if (status != N3_OK) {
-        return status;
+        return n3_dev_refused(refusal, status, &checking);
     }
     at += HEAD;
     for (k = 0; k < device->n_readers; k++) {
@@ -447,7 +463,7 @@ static int do_load(n3_device_t *device, const uint8_t *in, size_t len)
         take_days(device, at);
         take_own_references(device, at + days_bytes(device));
     }
-    return N3_OK;
+    return n3_dev_refused(refusal, N3_OK, &checking);
 }
 
 int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, size_t len, size_t *written)
@@ -455,7 +471,10 @@ int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, s
     return n3_dev_guarded(device, do_snapshot(device, scope, out, len, written));
 }
 
-int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len)
+int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len, n3_refusal_t *refusal)
 {
-    return n3_dev_guarded(device, do_load(device, in, len));
+    if (!n3_dev_refusal_sized(refusal)) {
+        return N3_ERR_ARGUMENT;
+    }
+    return n3_dev_guarded(device, do_load(device, in, len, refusal));
 }

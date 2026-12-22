@@ -62,11 +62,23 @@ fn a_device_block_that_does_not_fit_is_refused_untouched() {
     let data = std::fs::read(vectors().join("device_v1/device.n3b")).unwrap();
     let bundle = aligned(&data);
     let mut needs = 0usize;
-    assert_eq!(unsafe { n3_device_needs(bundle.as_ptr().cast(), data.len(), &n3_standard_plugins, &mut needs) }, N3_OK);
+    let mut refusal =
+        n3_refusal_t { refusal_bytes: core::mem::size_of::<n3_refusal_t>() as u16, at: 0xAB, part: 0, offset: 7 };
+    let needs_status =
+        unsafe { n3_device_needs(bundle.as_ptr().cast(), data.len(), &n3_standard_plugins, &mut needs, &mut refusal) };
+    assert_eq!((needs_status, refusal.at, refusal.part), (N3_OK, N3_AT_NONE as u8, N3_NO_PART as u8));
     let mut block = vec![0xA5A5_A5A5_A5A5_A5A5u64; needs / 8 + 1];
     let mut device: *mut n3_device_t = std::ptr::null_mut();
     let open = |block: *mut u8, bytes: usize, device: &mut *mut n3_device_t| unsafe {
-        n3_device_open(block.cast(), bytes, bundle.as_ptr().cast(), data.len(), &n3_standard_plugins, device)
+        n3_device_open(
+            block.cast(),
+            bytes,
+            bundle.as_ptr().cast(),
+            data.len(),
+            &n3_standard_plugins,
+            device,
+            std::ptr::null_mut(),
+        )
     };
     let at = block.as_mut_ptr().cast::<u8>();
     assert_eq!(open(at, needs - 8, &mut device), N3_ERR_BUFFER);

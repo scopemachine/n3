@@ -126,6 +126,20 @@ struct n3_device {
 int n3_dev_usable(const n3_device_t *device);
 int n3_dev_guarded(const n3_device_t *device, int status); /* a call's status, after a test build looks at the guards */
 int n3_dev_find_name(const uint8_t *names, uint8_t count, size_t stride, const char *name);
+/* What a check of a bundle or a snapshot looks at, where a refusal stops (arithmetic.md, 16h and 16i). */
+static inline void n3_dev_checking(n3_refusal_t *at, uint8_t what, uint8_t part, size_t offset)
+{
+    at->at = what;
+    at->part = part;
+    at->offset = (uint32_t)offset;
+}
+/* A caller's refusal record: NULL, or sized at least as 1.0's. */
+static inline int n3_dev_refusal_sized(const n3_refusal_t *refusal)
+{
+    return refusal == NULL || refusal->refusal_bytes >= sizeof *refusal;
+}
+/* `status`, and where it stopped (`at`) in the caller's record when it gave one: zeros beyond, nothing for N3_OK. */
+int n3_dev_refused(n3_refusal_t *refusal, int status, const n3_refusal_t *at);
 const uint8_t *n3_dev_output_names(const uint8_t *names, uint8_t n_inputs);
 const uint8_t *n3_dev_feedback_entries(const uint8_t *names, uint8_t n_inputs, uint8_t n_outputs);
 void n3_dev_label_inputs(const n3_device_t *d, const n3_receiver_t *r, uint8_t *group_input);

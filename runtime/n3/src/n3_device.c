@@ -16,6 +16,20 @@ int n3_dev_usable(const n3_device_t *device)
     return device->mark == N3_DEVICE_MARK ? N3_OK : N3_ERR_STATE;
 }
 
+int n3_dev_refused(n3_refusal_t *refusal, int status, const n3_refusal_t *at)
+{
+    if (refusal != NULL) {
+        const uint16_t bytes = refusal->refusal_bytes;
+        memset(refusal, 0, bytes);
+        refusal->refusal_bytes = bytes;
+        n3_dev_checking(refusal, N3_AT_NONE, N3_NO_PART, 0);
+        if (status != N3_OK) {
+            n3_dev_checking(refusal, at->at, at->part, at->offset);
+        }
+    }
+    return status;
+}
+
 /* The index of the input, the output or the feedback source named `name` in the DEVICE section, or -1. */
 static int input_named(const n3_device_t *device, const char *name)
 {

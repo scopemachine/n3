@@ -242,7 +242,7 @@ def test_what_the_readers_learnt_comes_back_after_a_restart():
     restarted.load(saved)
     assert restarted.snapshot() == saved
     assert restarted.tick().decisions == loop.tick().decisions
-    with pytest.raises(ValueError, match="n3_device_load"):
+    with pytest.raises(ValueError, match="n3_device_load: N3_ERR_BUNDLE, at its seal"):   # where it stopped (16i)
         restarted.load(saved[:-1])
     with pytest.raises(ValueError, match="scope"):
         loop.snapshot("whole")

@@ -971,18 +971,47 @@ typedef struct {
     const size_t *frame_len;
 } n3_device_report_t;
 
+/* Where a call refused a bundle or a snapshot (arithmetic.md, 16h and 16i), for a firmware to report. A caller gives
+ * NULL, or a record whose `refusal_bytes`, first and always first, is its size as the caller was compiled
+ * (N3_REFUSAL_SIZES), as n3_plugins_t's: a size below the 1.0 size is refused (N3_ERR_ARGUMENT, nothing done). The
+ * call writes the rest, refused or not, and zeros beyond the fields this runtime knows. @stable */
+typedef struct {
+    uint16_t refusal_bytes;
+    uint8_t at;      /* what was checked when the call refused: N3_AT_*, N3_AT_NONE when it did not */
+    uint8_t part;    /* the part checked, by its row in the DEVICE section, or N3_NO_PART */
+    uint32_t offset; /* the byte of the bundle or the snapshot where what was checked starts */
+} n3_refusal_t;
+#define N3_REFUSAL_SIZES .refusal_bytes = sizeof(n3_refusal_t)
+#define N3_NO_PART 255
+#define N3_AT_NONE 0         /* nothing refused */
+#define N3_AT_CALL 1         /* the call: a NULL, a block short or not aligned, a device not open, the plug-ins */
+#define N3_AT_HEAD 2         /* a bundle's head and its table of sections */
+#define N3_AT_DEVICE 3       /* its DEVICE section */
+#define N3_AT_PART 4         /* a part: its row and its PART section */
+#define N3_AT_WIRING 5       /* the reader each output and each feedback source names */
+#define N3_AT_HEALTH 6       /* health's settings for the device's nodes */
+#define N3_AT_MEMORY 7       /* the memory the parts need, laid out */
+#define N3_AT_SEAL 8         /* a snapshot that did not arrive whole: its magic, its length, its digest */
+#define N3_AT_VERSION 9      /* a snapshot's version */
+#define N3_AT_FINGERPRINT 10 /* a snapshot of another bundle */
+#define N3_AT_SHAPE 11       /* the rest of a snapshot's head: its scope and length, its readers, health's nodes */
+#define N3_AT_READER 12      /* a reader's readout or statistics */
+#define N3_AT_DAYS 13        /* a local snapshot's days or own references */
+
 /* The block a device bundle (bundle.md, 17) needs, in bytes, with the plug-ins its nodes may name: every check
  * n3_device_open makes, and nothing written. N3_ERR_BUNDLE for a bundle that cannot run, N3_ERR_UNSUPPORTED beyond what
  * n3 supports for one part or the formats (255 nights, health's sizes: bundle.md, 17), N3_ERR_ARGUMENT for a NULL
- * argument. */
-int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugins, size_t *bytes); /* @stable */
+ * argument; and in `refusal`, when given, where it stopped (arithmetic.md, 16h). */
+int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugins, size_t *bytes,
+                    n3_refusal_t *refusal); /* @stable */
 /* Opens a device bundle in `block`, `block_bytes` long and aligned to 8 (N3_DEVICE_BLOCK): lays the device out in it,
  * each region at the bundle's own size, every reader as its bundle gives it and its statistics empty, and gives the
  * device in `*device`. The bundle must outlive the device. Refused with nothing written, and `*device` unchanged: as
  * n3_device_needs for the bundle, N3_ERR_BUFFER for a block shorter than it says, N3_ERR_ARGUMENT for a NULL argument
- * or a block not aligned to 8. A longer block leaves the rest unused. */
+ * or a block not aligned to 8; and in `refusal`, when given, where it stopped. A longer block leaves the rest
+ * unused. */
 int n3_device_open(void *block, size_t block_bytes, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
-                   n3_device_t **device); /* @stable */
+                   n3_device_t **device, n3_refusal_t *refusal); /* @stable */
 /* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have, N3_ERR_ARGUMENT
  * when a reading's callback is wired to a frame input, or a frame's to a reading input. */
 int n3_device_input(n3_device_t *device, const char *name, n3_read_t read, void *context); /* @stable */
@@ -1042,8 +1071,8 @@ int n3_device_snapshot(const n3_device_t *device, uint8_t scope, uint8_t *out, s
  * for a damaged one, one of another bundle, or fields beyond what 16i (and, local, 16k) gives; N3_ERR_UNSUPPORTED for
  * a whole one of a version this runtime does not read; and then nothing changes. A local one also sets the days and
  * health's record and the mutes. On another unit the firmware then asks a reference of each output that acts
- * (n3_device_reference). */
-int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len); /* @stable */
+ * (n3_device_reference). `refusal`, when given, says where a refusal stopped (16i). */
+int n3_device_load(n3_device_t *device, const uint8_t *in, size_t len, n3_refusal_t *refusal); /* @stable */
 /* A radio message that another device of the project sent (arithmetic.md, 16h): the parts whose tables name its
  * sender hear it at the next tick. The last to arrive of each sender waits for that tick. N3_ERR_IGNORED for a
  * message nobody here hears, N3_ERR_MESSAGE for a malformed one, N3_ERR_UNSUPPORTED for one of a protocol version not

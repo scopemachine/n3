@@ -960,3 +960,25 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     behind a good digest and a damaged one still damaged, a message, a heartbeat, a device's `hear`) and through the
     fuzz; the freezing, its check and the corpus checks on today's files, frozen into a temporary tree. Rests on no
     experiment. `bundle.md` 1; `protocol.md` 1; `arithmetic.md` 16i; `docs/ROADMAP.md`.
+86. **A call that refuses a bundle or a snapshot says where it stopped** (22 Dec 2026, for beta.3; the maintainer's
+    request, from an outside review, and the maintainer's choice to put it in the calls themselves before 1.0).
+    `n3_device_needs`, `n3_device_open` and `n3_device_load` take a last argument, a refusal record or NULL, sized by
+    its first field as the plug-in list is. Refused, they write what was being checked (the call's own arguments; a
+    bundle's head, its DEVICE section, a part, the wiring, health's settings, the memory laid out; a snapshot's seal,
+    version, fingerprint, the rest of its head, a reader, the days), the part by its row, and the byte where that
+    starts; not refused, nothing. Why: a refused bundle or snapshot came back as one status for dozens of checks, so a
+    firmware in the field could not tell a damaged copy from another bundle's, nor say which part to look at; the
+    host's tools say why in words, but a device has no host beside it. In the call, not in a second call that
+    explains: the record is what that call saw, with no second read of a snapshot that may be gone from its buffer,
+    and before 1.0 the stable calls can still change, where after it each would need a second version. Considered and
+    not taken: a call that explains after the refusal (built first, then dropped for the reasons above); an error code
+    for each kind (the codes a stable call returns would grow, and a code says less than a place); the byte of the
+    very field a check reads (every reader of a bundle would have to report it, and the section and the part narrow it
+    enough for `n3 inspect`). What it costs: one argument more on three stable calls, NULL for a caller that does not
+    care; light-habit's three calls take it when it next takes n³ (its copy is beta.2's); the Rust crate keeps its
+    signatures. No vector and no format changes. Tested: in C, each place in both calls on `device_v1` (the head, a
+    version, the DEVICE section, part 1, the wiring, a block too short) and on its snapshots (the seal, the version,
+    the fingerprint said before the scope, the scope, the first reader, the days), and a record sized as compiled or
+    larger taken, one too short refused; in the fuzz, every damaged bundle refused alike by both calls with the same
+    record, and every refused snapshot saying where, within what it was given; in Python, an error that names where.
+    Rests on no experiment. `arithmetic.md` 16h and 16i; `n3.h`.

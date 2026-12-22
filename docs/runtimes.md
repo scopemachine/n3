@@ -80,8 +80,12 @@ n³ (`front.md`, 3).
   anything is written.
 - A plug-in record starts with its own size and its declarations' size, and the runtime offers only records of its
   own sizes.
+- A refusal record (`n3_refusal_t`) starts with its own size, as the plug-in list does.
 
-**Errors** are `N3_ERR_*` codes. A function that returns nothing does nothing when given NULL.
+**Errors** are `N3_ERR_*` codes. A call that reads a bundle or a snapshot (`n3_device_needs`, `n3_device_open`,
+`n3_device_load`) also says where it stopped, in a refusal record the caller may give: what was checked, the part and
+the byte where that starts (`arithmetic.md`, 16h and 16i). A function that returns nothing does nothing when given
+NULL.
 
 ## Ports
 

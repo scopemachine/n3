@@ -728,6 +728,29 @@ static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trac
     return n3_message_build(&node->ports, &header, state->codes, out, out_len, written);
 }
 
+int n3_node_withheld(const n3_node_t *node, const n3_node_state_t *state, uint8_t *out, size_t out_len, size_t *written)
+{
+    n3_header_t header;
+    int status = usable(node, state);
+
+    if (status != N3_OK && node != NULL && state != NULL) {
+        return status;
+    }
+    if (status != N3_OK || out == NULL || written == NULL) {
+        return N3_ERR_ARGUMENT;
+    }
+    *written = 0;
+    if (!state->started || squared_change(node, state) == 0) {
+        return N3_OK;
+    }
+    header.sender_id = node->sender_id;
+    header.node_type = node->node_type;
+    header.trace_id = (uint16_t)((state->counters.ticks - 1u) & 0xFFFF);
+    header.kind = N3_KIND_PORTS;
+    header.sequence = state->counters.sequence;
+    return n3_message_build(&node->ports, &header, state->codes, out, out_len, written);
+}
+
 int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *now, const uint8_t *input, uint8_t *scratch,
                   size_t scratch_len, uint8_t *out, size_t out_len, size_t *written, n3_report_t *report)
 {

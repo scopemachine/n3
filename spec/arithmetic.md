@@ -158,7 +158,8 @@ D = Σ (z[j] − z_sent[j])²   (int32);     send if D > T
 on send:                                  z_sent = z
 ```
 
-A tick without a ports message is a silent tick; heartbeats are the device's (section 16c).
+A tick without a ports message is a silent tick; heartbeats are the device's (section 16c). The policy decides what the
+radio carries; the readers of the node's own device do not read the node through it (section 16h).
 
 ## 12. Novelty, peer deviation and cross-modal distance
 
@@ -329,7 +330,8 @@ hardware depends on yet, marked `@experimental` in `n3.h`: it may change in any 
 project depends on it. Experimental here: health (16g), with its project keys, its part of the local snapshot
 (16i) and of the days it keeps (16k), and the calls that read its last night and window after a tick (16h); a
 reader that acts (16l), with its target, side, taught and reference calls, the call that reads its last tick
-(16h) and the calls that set its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind and shape (16h); and natural readers (16f). No experimental field sits inside a struct a stable call
+(16h) and the calls that set its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind and shape (16h); the call that gives a node's withheld message
+(16h); and natural readers (16f). No experimental field sits inside a struct a stable call
 fills: the tick report (16h) holds stable fields only, and the experimental parts of a tick are read through
 experimental calls of their own after it. Everything else in sections 16b to 16l is stable.
 
@@ -339,7 +341,8 @@ A **reader** decides one output: it listens to senders, pools their latest messa
 one task settle among themselves which of them acts: the **resolver** role, set by the RESOLVER section. A reader is
 a component of its own, with its own sender id and bundle (RECEIVER with C > 0 classes, and RESOLVER: `bundle.md`,
 section 14), hosted by a device next to its nodes, or alone (a central receiver is a reader on a device with no
-nodes). It does not perceive: the device's own nodes reach it as any sender does, only sooner (section 16c).
+nodes). It does not perceive: the device's own nodes reach it as any sender does, only sooner and on every tick (sections 16c
+and 16h).
 
 **State:** the last ports message kept from every sender of its table (as a node keeps its peers', section 12: the
 first one per sender per tick that fits one radio frame and has that sender's units), the tick each sender was last
@@ -724,11 +727,22 @@ takes the frame's bytes as they are, the front's input of the same shape.
 3. **The parts,** as 16c: the Rhythm Machine's tick; every input read once (a frame filled once, the same bytes for
    each of its nodes); every node, in ascending sender id, on its
    sampled reading; health observes each node's code (16g); every reader on what the device sent the tick before
-   (other than itself) and what its nodes sent this tick; the transmissions; the heartbeat when one is due.
+   (other than itself) and what its nodes gave it this tick (below); the transmissions; the heartbeat when one is due.
 4. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
    differs from the one last acted on is acted on; each output that acts is acted on with its value, every tick.
    The action gets an `int32`: a class or a value.
 5. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick.
+
+**What a device's own readers hear of its nodes** *(experimental; decision 83)*. A node that sent a ports message this
+tick gives its readers that message. A node whose policy withheld it (section 11) gives them the message a send would
+have given when its standardised message `z` differs from the last it sent: the same bytes, with the sequence number
+the next send takes, which a withheld message does not consume and a reader does not read. A node whose `z` has not
+moved gives nothing: the message its readers keep already says it. So the readers of a device read every change of its
+nodes, and the policy keeps deciding what the radio carries: the frames of the tick, the node's counters, card and
+alarms, and what the device's other nodes hear are as they were. With θ = 0 only a tick without change is withheld, so
+a device of one project alone decides and keeps its state bit for bit as before. Why: in a project of several devices
+θ is 0.85 by default, and a reader that read its own node through the policy lost a change of the device's own output
+smaller than θ that the same device alone read at once.
 
 A refused node or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
 rest of the tick to run.

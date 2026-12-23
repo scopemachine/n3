@@ -1033,23 +1033,27 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     R3's cell 0.91 to 0.93 of the ticks in turn, seeds 1 to 5). Not yet: a vector set for several devices. Rests on R3c,
     its trace and its sweep. Refines 55 and 83. `deployment.md`, Derived settings; `defaults.md`.
 89. **A unit's gain is bounded so that its offset fits, and a steady unit reads about 0 at its usual code** (23 Dec
-    2026, for the release after 0.3, on `next`; the maintainer's choice to fix it there, after series 11's probe
-    `ceiling` found it). The sender table of 7b bounds a unit's gain by its usual code, gain = min(g, 65535,
-    floor(524295 / m)) for m > 0, so that its offset, −((gain × m + 8) >> 4), fits its int16 (at least −32768) and is
-    never cut. A unit whose usual code lies more than 32 of its spreads above zero, as a steady sensor's does, is read
-    as if its spread were 1/32 of its usual code: about 0 at its usual code, and saturated once its code moves by more
-    than about a quarter of it. Every other unit is read as its spread says, as before. Why: the table clamped the
-    offset to its int16 instead, so such a unit read high by what the clamp cut, over 16. Series 11's probe
-    (serial-experiments, 22 to 23 Dec) found 6 of the micro:bit's 10 nodes (the accelerometer's three axes, two of the
-    field's, the temperature) and the bodies' wrist temperature reading +511 on every tick of their recordings: the
-    accelerometer's x (published mean 238, spread 72) needs an offset of −172,327 and read +511 at every code from 4 up,
-    so a reader heard nothing of it but a fall below code 4. The clamp has been in 7b since 16 Nov 2026, so 0.3 has it
-    too. The vectors had it as well: in `device_act_v1` each of the left light's two nodes has one such unit (usual
-    codes 14.1 and 14.9, spreads 0.35 and 0.05), the quicker one reading +486 at code 14 where its spread says about
-    −23; in `device_frame_v1` all three units of both frame nodes (usual codes 8.7 to 14.4, spreads 0.17 to 0.24), which
-    kept those nodes nearly silent. No other set has one. Considered and not taken: an int32 offset (2 bytes more a unit
-    in every table and every bundle changed; and a steady unit read at its full gain saturates at any change of its
-    code, so a reader learns that it moved but not how far); the mean in the table in place of the offset (every bundle
+    2026, in 0.3.1 on `main` and on `next`; found by series 11's probe `ceiling`. The maintainer had it fixed on `next`
+    first, to see what it changes, and brought it to `main` once series 09's job `unmoved` showed what it costs). The
+    sender table of 7b bounds a unit's gain by its usual code, gain = min(g, 65535, floor(524295 / m)) for m > 0, so
+    that its offset, −((gain × m + 8) >> 4), fits its int16 (at least −32768) and is never cut. A unit whose usual code
+    lies more than 32 of its spreads above zero, as a steady sensor's does, is read as if its spread were 1/32 of its
+    usual code: about 0 at its usual code, and saturated once its code moves by more than about a quarter of it. Every
+    other unit is read as its spread says, as before. Why: the table clamped the offset to its int16 instead, so such a
+    unit read high by what the clamp cut, over 16. Series 11's probe (serial-experiments, 22 to 23 Dec) found 6 of the
+    micro:bit's 10 nodes (the accelerometer's three axes, two of the field's, the temperature) and the bodies' wrist
+    temperature reading +511 on every tick of their recordings: the accelerometer's x (published mean 238, spread 72)
+    needs an offset of −172,327 and read +511 at every code from 4 up, so a reader heard nothing of it but a fall below
+    code 4. The clamp had been in 7b since 16 Nov 2026, so 0.3.0 has it. On series 09's road robot it was most of what
+    that series called signals that do not move: 0.3.0's bundle has 20 of its 122 table units cut, and the robot runs
+    away on a new road (139 to 179 worse events a lap, calm days 26 to 52), where on `next` it makes 1 to 4 (calm days 3
+    to 7; two seeds; fewer is better; a project of one device sends at θ 0, so decisions 83 and 88 do not enter). The
+    vectors had it as well: in `device_act_v1` each of the left light's two nodes has one such unit (usual codes 14.1
+    and 14.9, spreads 0.35 and 0.05), the quicker one reading +486 at code 14 where its spread says about −23; in
+    `device_frame_v1` all three units of both frame nodes (usual codes 8.7 to 14.4, spreads 0.17 to 0.24), which kept
+    those nodes nearly silent. No other set has one. Considered and not taken: an int32 offset (2 bytes more a unit in
+    every table and every bundle changed; and a steady unit read at its full gain saturates at any change of its code,
+    so a reader learns that it moved but not how far); the mean in the table in place of the offset (every bundle
     changed, for the int32 offset's reading); a floor on the spread tied to the code's step (it changes units whose
     offset fits as well, and needs evidence of its own, which measuring steady sensors can bring). What it changes: only
     the units whose offset was cut. Such a unit's gain and offset change in every table that hears it, and with them
@@ -1057,13 +1061,13 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     board camera-peak's alarms (window 4 to 20, hold 2 to 50), the frame nodes now sending on 908 of their 1,202
     node-ticks, against 156. A project with such a unit builds a new bundle, so a snapshot kept against the old one is
     refused as another bundle's (decision 86). Two vector sets change, `device_act_v1` and `device_frame_v1`; every
-    other set regenerates byte for byte, but for the reader, natural and act sets, which stop at their own checks on
-    `next` since decision 83: they have no such unit, and the runtime replays them as before. `device_act_v1` also dims
-    its lights to 40 % instead of half: at half its gate no longer opens, the left input's shift at the dim's end
-    reaching 1,201 of the 1,232 it needs (more opens it), because the unit that was cut, which read +293 at its teaching
-    mean with about 5 codes of room below, now reads −55 with about 3.5, so the dim's fall saturates it sooner. The old
-    set opened the gate by 1 % on one look (ticks 791 to 798); a half dim of up to 200 ticks never opens it, 45 % opens
-    it on 9 of the 100 dim ticks, 40 % on 17 and 35 % on 33. The set's mean errors after teaching (less is better): 47
+    other set regenerates byte for byte on `main` (on `next` the reader, natural and act sets stop at their own checks
+    since decision 83; they have no such unit, and the runtime replays them as before). `device_act_v1` also dims its
+    lights to 40 % instead of half: at half its gate no longer opens, the left input's shift at the dim's end reaching
+    1,201 of the 1,232 it needs (more opens it), because the unit that was cut, which read +293 at its teaching mean
+    with about 5 codes of room below, now reads −55 with about 3.5, so the dim's fall saturates it sooner. The old set
+    opened the gate by 1 % on one look (ticks 791 to 798); a half dim of up to 200 ticks never opens it, 45 % opens it
+    on 9 of the 100 dim ticks, 40 % on 17 and 35 % on 33. The set's mean errors after teaching (less is better): 47
     while calm against 44, which the fix alone makes (the dim comes later; one seed of one scenario), 113 while dim (89
     at half, not comparable), 49 on the copy against 51, where a constant errs 80 and 83. Tested: `test_calibration.py`
     (the table is 7b's for every pair of published bytes, its offset reaching −32768 and never cut; a steady unit, mean

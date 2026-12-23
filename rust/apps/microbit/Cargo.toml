@@ -1,6 +1,6 @@
 [package]
 name = "n3-microbit"
-version = "0.3.0"
+version = "0.3.1"
 description = "n³'s conformance firmware for the BBC micro:bit v2: vector sets from flash, struct layouts and step times"
 edition = "2021"
 license = "Apache-2.0"
@@ -12,9 +12,9 @@ test = false
 bench = false
 
 [dependencies]
-n3 = { version = "0.3.0", path = "../../n3", features = ["defmt"] }
-n3-check = { version = "0.3.0", path = "../../n3-check", features = ["defmt"] }
-n3-sys = { version = "0.3.0", path = "../../n3-sys" } # the struct layouts alone
+n3 = { version = "0.3.1", path = "../../n3", features = ["defmt"] }
+n3-check = { version = "0.3.1", path = "../../n3-check", features = ["defmt"] }
+n3-sys = { version = "0.3.1", path = "../../n3-sys" } # the struct layouts alone
 cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7.5"
 cortex-m-semihosting = "0.5"

@@ -9,14 +9,14 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-15",
+  "date": "2026-12-23",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "device": "tools/demo/act.toml built on a day of 600 ticks: four leaky-bank graph nodes, steer acting on the quicker two (range -1000 to 1000), night-light on a natural reader, health after two nights; each light a lap of 64 ticks with fresh noise, steer's wish four times the left less the right; a target every tick until 200, taught then, targets where off by 200 and sides where off by 80; both lights at half over [700, 800]; saves before [601, 1001, 1201], a restart before 1050; the right light reads 0 over [1300, 2100]; a copy on another unit before 2100 from the last snapshot, its right sensor 0.85 x + 150, a reference at once; button-1 every 97 ticks"
+  "device": "tools/demo/act.toml built on a day of 600 ticks: four leaky-bank graph nodes, steer acting on the quicker two (range -1000 to 1000), night-light on a natural reader, health after two nights; each light a lap of 64 ticks with fresh noise, steer's wish four times the left less the right; a target every tick until 200, taught then, targets where off by 200 and sides where off by 80; both lights at 40% over [700, 800]; saves before [601, 1001, 1201], a restart before 1050; the right light reads 0 over [1300, 2100]; a copy on another unit before 2100 from the last snapshot, its right sensor 0.85 x + 150, a reference at once; button-1 every 97 ticks"
  },
  "bundles": {
-  "device.n3b": "3b607d187933fff8042fdbbd7c4910421f3e3182843578245ad340c30cc86cbf"
+  "device.n3b": "2a1f5f928f514c998e97a660cc49476db017ff1ace22a97d431b2ea15d76f477"
  },
  "files": {
   "readings": {
@@ -25,7 +25,7 @@
     2820,
     2
    ],
-   "sha256": "548ffaf87c4fc86baf9e62f0c5b54ac3ad7ddd06c5b8859307d4ed82f04c2766"
+   "sha256": "49ba6f0c61880d3ac94cee0c480f7e23e62d9c884fdf9089fad0688c5b599b92"
   },
   "presses": {
    "dtype": "u1",
@@ -33,7 +33,7 @@
     2820,
     3
    ],
-   "sha256": "8f8d7dd77341e6286cd1f6ae6a485a0c99e0345c18d41fef1ba723015c7b05da"
+   "sha256": "16edaa0a339ed5ac5e3c4c42a305a46346b4e53dcdf0566060687675e692a3fc"
   },
   "values": {
    "dtype": "<i4",
@@ -41,7 +41,7 @@
     2820,
     3
    ],
-   "sha256": "1a5979a340359db040457ddcb65765f8f27d7b6eadab40e2842586f5ae56d627"
+   "sha256": "84b10f9f7a0c34d43fe87f1b95565e89d1ab41ee369ebe9547fae53da537a091"
   },
   "calls": {
    "dtype": "u1",
@@ -71,7 +71,7 @@
     2820,
     2
    ],
-   "sha256": "24152fceb9ca4ceb6124bcbd40461e6eebb00250b8237d184464407d998d48c4"
+   "sha256": "986321b88cedd5723085b270b5eb3a3e18f576960d5b7af3d40d6d34878a4b14"
   },
   "acted": {
    "dtype": "<i4",
@@ -79,7 +79,7 @@
     2820,
     2
    ],
-   "sha256": "19db39edc769f6ab17ac1b6cfec1f6733e6a72a75b43381d557585f5edb7cc0e"
+   "sha256": "eadeb28fe6665266d1c57456e7914a385bcd9e656a21cd849fcf83b48005f493"
   },
   "taken": {
    "dtype": "<u2",
@@ -87,7 +87,7 @@
     2820,
     8
    ],
-   "sha256": "44280efbb851673ab3633e4384dffd9d4440c6271c7492c1a4ea0781b29a781f"
+   "sha256": "4e68b426d8caaadf2309f3ddd2ff788f8586800a771bfd10ca4631ff0f7f63ad"
   },
   "acting": {
    "dtype": "u1",
@@ -96,7 +96,7 @@
     2,
     8
    ],
-   "sha256": "e5515b7931383a60cfd3ccc77b59eb6eeacc574d7ba827c25c8d4b8847262323"
+   "sha256": "ea04bc552dd3100598f9592ec94f389be66ac9daa25ce3a087b402dd015d0659"
   },
   "nodes": {
    "dtype": "u1",
@@ -114,7 +114,7 @@
     2,
     20
    ],
-   "sha256": "e687907de6b3516617b22bdb818b7f0b6b361371d64461b1907f1de9299a75ae"
+   "sha256": "4a4e7ab8b0157488ff8d6044e671a236ea7358ad5eeac6760f92f92d19d18426"
   },
   "heartbeat": {
    "dtype": "u1",
@@ -131,7 +131,7 @@
     4,
     6
    ],
-   "sha256": "78ce0c2e723b7da66767922a7ab02201d7b98ce1e44519a8ef9ab966dc26335c"
+   "sha256": "6ca3c13a4dda08950c3e5304fcc080cab9760e0679fd511bcf104d476c701074"
   },
   "windows": {
    "dtype": "u1",
@@ -147,7 +147,7 @@
     3,
     12108
    ],
-   "sha256": "f321710f8f02bf4cd48e3e0ce96178f42d9b91e487903533fed41761980c2e23"
+   "sha256": "1c4781e233bb69942e90420a8e3bbead55eb6591a84166df05a87433247d2eb1"
   },
   "copy": {
    "dtype": "u1",
@@ -155,7 +155,7 @@
     3,
     11868
    ],
-   "sha256": "d5c85ba419bca74056a109566a70b9c6ae778382d780756f50877de628202a1a"
+   "sha256": "504c79befe94fa9733e698df7d3090557e814b5b9a2353bccc85d73e033bfe65"
   }
  }
 }

@@ -949,6 +949,7 @@ def device_day_set():
 
 ACT_DEVICE = DEMO.with_name("act.toml")
 ACT_DEVICE_TICKS, ACT_DEVICE_TEACH, ACT_DEVICE_DIM = 2820, 200, (700, 800)       # a person drives until 200
+ACT_DEVICE_DIMMED = 0.4                                                           # the lights' share while dim
 ACT_DEVICE_SAVES, ACT_DEVICE_RESTART = (601, 1001, 1201), 1050                    # the restart from the save at 1001
 ACT_DEVICE_DEAD, ACT_DEVICE_COPY = (1300, 2100), 2100                             # the right light reads 0; the copy
 ACT_DEVICE_GAIN = (0.85, 150)                                                     # the copy's right sensor: a x + b
@@ -1008,7 +1009,8 @@ def drive_device_act(bundles, given, steer, wish, hand, line, rng):
 
 def device_act_set():
     """An output that acts on the device loop (arithmetic.md, 16h, 16i and 16l): act_v1's track on the demo's board,
-    as tools/demo/act.toml states it, its corrections as act_v1's; a restart on its last local snapshot; a dead sensor
+    as tools/demo/act.toml states it, its corrections as act_v1's, its lights dimmed to ACT_DEVICE_DIMMED rather than
+    half (at half the gate stays shut on this board: decision 89); a restart on its last local snapshot; a dead sensor
     named and muted at the third night and taken up at once by the reader that acts; then a copy on another unit,
     from the copy saved after day 1, with its reference."""
     from n3.project import build_project
@@ -1021,7 +1023,7 @@ def device_act_set():
                              day_ticks=DEVICE_DAY)
     scenes = laps(n)
     every = np.arange(n)
-    dim = np.where((every >= ACT_DEVICE_DIM[0]) & (every < ACT_DEVICE_DIM[1]), 0.5, 1.0)
+    dim = np.where((every >= ACT_DEVICE_DIM[0]) & (every < ACT_DEVICE_DIM[1]), ACT_DEVICE_DIMMED, 1.0)
     lived = act_readings(scenes, dim, ACT_DEVICE_COPY)
     lived[ACT_DEVICE_DEAD[0]:ACT_DEVICE_DEAD[1], 1] = 0
     wish = np.clip(np.rint(4 * (scenes[0] - scenes[1])), ACT.low, ACT.high).astype(int)
@@ -1046,10 +1048,11 @@ def device_act_set():
                f"acting on the quicker two (range {ACT.low} to {ACT.high}), night-light on a natural reader, health after two nights; each light a "
                f"lap of {lap} ticks with fresh noise, steer's wish four times the left less the right; a target every "
                f"tick until {ACT_DEVICE_TEACH}, taught then, targets where off by 200 and sides where off by 80; both "
-               f"lights at half over {list(ACT_DEVICE_DIM)}; saves before {list(ACT_DEVICE_SAVES)}, a restart before "
-               f"{ACT_DEVICE_RESTART}; the right light reads 0 over {list(ACT_DEVICE_DEAD)}; a copy on another unit "
-               f"before {ACT_DEVICE_COPY} from the last snapshot, its right sensor {ACT_DEVICE_GAIN[0]} x + "
-               f"{ACT_DEVICE_GAIN[1]}, a reference at once; button-1 every {ACT_DEVICE_PRESSES} ticks"))
+               f"lights at {ACT_DEVICE_DIMMED:.0%} over {list(ACT_DEVICE_DIM)}; saves before {list(ACT_DEVICE_SAVES)}, "
+               f"a restart before {ACT_DEVICE_RESTART}; the right light reads 0 over {list(ACT_DEVICE_DEAD)}; "
+               f"a copy on another unit before {ACT_DEVICE_COPY} from the last snapshot, its right sensor "
+               f"{ACT_DEVICE_GAIN[0]} x + {ACT_DEVICE_GAIN[1]}, a reference at once; button-1 every "
+               f"{ACT_DEVICE_PRESSES} ticks"))
     out = run_device(bundles, given, LEFT_OUT)
     assert out["acted"][:, steer].tolist() == acted                        # the replay acts as the live device did
     value = out["acting"][:, steer, :4].copy().view("<i4")[:, 0]

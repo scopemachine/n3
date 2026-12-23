@@ -115,9 +115,13 @@ A receiver derives that sender's table from them. With `POW[b] = round(2^15 × 2
 q = 128 − e;   a = floor(q / 16);   b = q − 16 × a                         (a in −8…8, b in 0…15)
 g = POW[b] << (a − 5)                         if a ≥ 5
 g = (POW[b] + 2^(4 − a)) >> (5 − a)           otherwise
-gain   = min(g, 65535)                                                     (= 1024 / s, saturated)
-offset = clamp(−((gain × m + 8) >> 4), −32768, 32767)                     (= −gain × m / 16)
+gain   = min(g, 65535, floor(524295 / m))       (the last only for m > 0)  (= 1024 / s, saturated)
+offset = −((gain × m + 8) >> 4)                                            (= −gain × m / 16, at least −32768)
 ```
+
+The third bound keeps the offset within its int16 (decision 89). A unit whose usual code lies more than 32 of its
+spreads above zero, as a steady sensor's does, is read as if its spread were 1/32 of its usual code: about 0 at its
+usual code, and saturated once it moves by more than about a quarter of it. Every other unit is read as its spread says.
 
 A node standardises its own codes with the same table (section 9). Every sender table in a bundle is derived this
 way; bundles store the tables, not the calibrations, for the senders a receiver listens to.

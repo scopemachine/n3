@@ -6,6 +6,9 @@
 static const uint16_t pow16[16] = {32768, 34219, 35734, 37316, 38968, 40693, 42495, 44376,
                                    46341, 48393, 50535, 52773, 55109, 57549, 60097, 62757};
 
+/* The largest gain × mean whose offset, -((gain × mean + 8) >> 4), an int16 holds: 32768 × 16 + 7. */
+static const uint32_t offset_reach = 524295u;
+
 int n3_calibration_open(n3_calibration_t *calibration, const uint8_t *bundle, size_t len)
 {
     n3_cursor_t c;
@@ -32,9 +35,12 @@ void n3_calibration_table(const uint8_t *mean, const uint8_t *spread, uint16_t n
         const int32_t a = q >= 0 ? q / 16 : -((15 - q) / 16); /* floor(q / 16) */
         const uint32_t p = pow16[q - 16 * a];
         const uint32_t g = a >= 5 ? p << (a - 5) : (p + (1u << (4 - a))) >> (5 - a);
-        const int32_t o = -(int32_t)(((g < 65535u ? g : 65535u) * mean[j] + 8u) >> 4);
-        gain[j] = (uint16_t)(g < 65535u ? g : 65535u);
-        offset[j] = (int16_t)(o < -32768 ? -32768 : o);
+        uint32_t bounded = g < 65535u ? g : 65535u;
+        if (mean[j] != 0 && bounded > offset_reach / mean[j]) {
+            bounded = offset_reach / mean[j];
+        }
+        gain[j] = (uint16_t)bounded;
+        offset[j] = (int16_t)(-(int32_t)((bounded * mean[j] + 8u) >> 4));
     }
 }
 

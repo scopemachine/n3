@@ -10,13 +10,21 @@ from n3.receiver import SenderTable, sender_table, standardise
 HEADER = Header(5, SENDER_NODE, 0, KIND_CALIBRATION, 0)
 
 
-def spec_table(m, e):
-    """Section 7b written out for one unit."""
+def spec_gain(e):
     q = 128 - e
     a, b = q // 16, q % 16
-    g = POW[b] << (a - 5) if a >= 5 else (POW[b] + 2 ** (4 - a)) >> (5 - a)
-    gain = min(g, 65535)
-    return gain, max(-32768, min(32767, -((gain * m + 8) >> 4)))
+    return min(POW[b] << (a - 5) if a >= 5 else (POW[b] + 2 ** (4 - a)) >> (5 - a), 65535)
+
+
+def spec_table(m, e):
+    """Section 7b written out for one unit."""
+    gain = min(spec_gain(e), 524295 // m) if m else spec_gain(e)
+    return gain, -((gain * m + 8) >> 4)
+
+
+def every_byte_pair():
+    m, e = np.meshgrid(np.arange(256), np.arange(256))
+    return m.ravel(), e.ravel(), table_of(Published(m.ravel().astype(np.uint8), e.ravel().astype(np.uint8)))
 
 
 def test_the_pow_table_is_the_rule():
@@ -25,11 +33,28 @@ def test_the_pow_table_is_the_rule():
 
 
 def test_the_table_is_the_spec_for_every_byte_pair():
-    m, e = np.meshgrid(np.arange(256), np.arange(256))
-    gain, offset = table_of(Published(m.ravel().astype(np.uint8), e.ravel().astype(np.uint8)))
-    expected = [spec_table(int(a), int(b)) for a, b in zip(m.ravel(), e.ravel())]
+    m, e, (gain, offset) = every_byte_pair()
+    expected = [spec_table(int(a), int(b)) for a, b in zip(m, e)]
     assert gain.tolist() == [g for g, _ in expected] and offset.tolist() == [o for _, o in expected]
-    assert gain.dtype == np.uint16 and offset.dtype == np.int16
+    assert gain.dtype == np.uint16 and offset.dtype == np.int16 and offset.min() == -32768
+
+
+def test_a_steady_unit_reads_0_at_its_usual_code():
+    """A unit resting on code 3 at the least spread: its offset would be -196,605, which an int16 clamped to -32,768,
+    so it read +511 at every code above 0 (decision 89). Bounded, its gain keeps z's 0 at its usual code."""
+    table = SenderTable(1, 0, *table_of(Published(np.array([48], np.uint8), np.array([0], np.uint8))))
+    codes = np.array([[0], [2], [3], [4], [15]], np.uint8)
+    assert standardise(table, codes)[:, 0].tolist() == [-511, -511, 0, 511, 511]
+
+
+def test_a_unit_whose_offset_fitted_is_read_as_before():
+    """The bound changes only the units whose offset the int16 clamped; every other pair of bytes keeps its table."""
+    m, e, (gain, offset) = every_byte_pair()
+    old_gain = np.array([spec_gain(int(b)) for b in e])
+    fitted = (old_gain * m + 8) >> 4 <= 32768
+    assert np.array_equal(gain[fitted], old_gain[fitted])
+    assert np.array_equal(offset[fitted], -((old_gain[fitted] * m[fitted] + 8) >> 4))
+    assert 0 < (~fitted).sum() < len(m)
 
 
 def test_the_gain_is_1024_over_the_spread():

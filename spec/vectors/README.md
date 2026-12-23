@@ -395,16 +395,17 @@ fresh noise; steer's wish is four times the left light less the right.
 
 2,820 ticks. A person drives until tick 200 (a target every tick), `steer` is taught at 200, then acts: a target where
 it is more than 200 off (at a chance of 0.15 a tick), else a side where it is more than 80 off (0.3). Both lights at
-half over ticks 700-799, the wish still the undimmed scene's. Saves before ticks 601, 1001 and 1201 (a local and a copy
-snapshot); a **restart** before tick 1050 on the local snapshot saved before 1001 (the natural reader's statistics and
-steer's rows taken back), so its nights come 49 ticks later.
+40 % over ticks 700-799, the wish still the undimmed scene's (act_v1 dims them by half; on this board half leaves the
+gate shut, decision 89). Saves before ticks 601, 1001 and 1201 (a local and a copy snapshot); a **restart** before
+tick 1050 on the local snapshot saved before 1001 (the natural reader's statistics and steer's rows taken back), so its
+nights come 49 ticks later.
 The right light reads 0 from tick 1300; the third night, at tick 1849, names it and mutes its two nodes, and `steer`
 takes the mute up at once (it hears one node from then on). Before tick 2100 a **copy**: another unit, with nothing
 of its own, takes the copy snapshot saved before 1201, and `steer` is asked its reference there. The copy's right sensor
 reads 0.85 x + 150 of what the first unit's read; its days start again, so its first night (at 2700) commissions.
-214 targets and 222 sides; after teaching the mean error is 44 against a constant's 80, 89 while dim, 51 on the copy (a
-constant's 83). The gate opens on 8 of the dim ticks, at their end, and on no calm tick, and stays closed through the
-copy's look and after it.
+210 targets and 217 sides; after teaching the mean error is 47 against a constant's 80, 113 while dim, 49 on the copy
+(a constant's 83); less is better. The gate opens on the last 17 of the dim ticks and stays open until its next look,
+7 ticks after; it opens on no calm tick, and stays closed through the copy's look and after it.
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `saves.bin`, `restarts.bin`. Kind:
 `device`, as `device_v1` replays it. Left out (`settings.empty`): `nodes`, `heartbeat`.
@@ -424,7 +425,7 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `
 | `readers.bin` | uint8 | 2820 × 2 × 20 | As in `device_v1` |
 | `nights.bin` | int32 | 4 × 4 × 6 | Health's report each night, as in `health_v1` |
 | `windows.bin` | uint8 | 0 × 6 | Empty: the mute is at night, so no window closes |
-| `local.bin` | uint8 | 3 × 11976 | The local snapshot at each save (16i, "A snapshot"), steer's readout in its acting layout |
+| `local.bin` | uint8 | 3 × 12108 | The local snapshot at each save (16i, "A snapshot"), steer's readout in its acting layout |
 | `copy.bin` | uint8 | 3 × 11868 | The copy snapshot at each save |
 
 ## device_frame_v1

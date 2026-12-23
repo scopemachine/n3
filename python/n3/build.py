@@ -29,16 +29,17 @@ from n3.runtime import C, SENT_PORTS
 
 
 def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id, *, alarm=None,
-               node_type=SENDER_NODE):
+               node_type=SENDER_NODE, heard_elsewhere=False):
     """`node`: the front calibrated on `experience_u8` (n3.node.build_node, with its plug-in's segments); `to_input`: the
-    project's encoding of one reading of the input into the front's input bytes. With `alarm` None, the alarm's window
-    and hold come from needs.reaction_s and the rate the node sends at on its experience (NotStated when not stated)."""
+    project's encoding of one reading of the input into the front's input bytes; `heard_elsewhere`: a reader of another
+    device hears the node (its θ, derive.send_theta). With `alarm` None, the alarm's window and hold come from
+    needs.reaction_s and the rate the node sends at on its experience (NotStated when not stated)."""
     deployment.input(input_name)
     tick = derive.tick_s(deployment)
     stuck = derive.stuck_for_input(deployment, input_name, to_input)
     parts = assemble_node(node, experience_u8, sender_id, node_type, heartbeat_ticks=DEFAULT_HEARTBEAT_TICKS,
                           period_tenths=_period_tenths(tick), alarm=alarm or AlarmParams(),
-                          stuck=stuck, theta=derive.send_theta(deployment))
+                          stuck=stuck, theta=derive.send_theta(deployment, heard_elsewhere))
     if alarm is not None:
         return parts
     from n3.runtime import Node                       # the runtime, on the node's own bundle

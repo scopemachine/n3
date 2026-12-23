@@ -76,6 +76,12 @@ The reason is not the distance. A one-way row carries a wave to 12 devices and a
 a device renewing what it hears from the one before, as a relay does, is what carries it, while neighbours that also
 hear the next one push errors back.
 
+**The radio.** n³ builds a node that a reader of another device hears with θ = 0, so that it sends every change of its
+codes (decision 88): a pair hearing each other through the default θ (0.85) kept turns but lost the taught beat on all
+five seeds, and came back from no knock. A node no other device hears keeps the default θ, and its own device's readers
+still hear its every change (decision 83). The radio column above was measured with every node at θ = 0; a heard node
+sends 2.3 to 2.9 times what it would at the default θ.
+
 ## What is not known
 
 - **A failing device.** A one-way chain does not survive one: when a device of it stops, or jams and keeps speaking,
@@ -91,13 +97,10 @@ hear the next one push errors back.
   not replace the stride it was given.
 - **A phase sense** (how long since a device's own output last flipped) was tried as an extra node: it matched taught
   pushes for a pair and did worse than plain pushes from three devices on, at twice the radio. n³ has no such node.
-- **Send threshold.** These numbers were measured with every change of a node's codes sent (θ = 0). In a project of
-  several devices n³'s default θ lets only some changes through, and a device's own readers then hear a fast change of
-  its own output only as that policy lets it pass, so a beat is lost. The planned fix is to have a device hear its own
-  nodes at every tick while the radio keeps θ.
 - **Size of the evidence:** five seeds a case; an edge at 0.8 is a hint, not a limit.
 
 ## Where it comes from
 
 serial-experiments, series 10 (`glados-was-still-alive`), jobs R3, R3b, R4 and R4b: a pair, then a row of 2 to 12
-devices, on n³ 1.0.0-beta.2. Not public yet; the numbers above are the result.
+devices, on n³ 0.2; R3c, its trace and its sweep: the pair at each θ, on n³'s `next`. Not public yet; the numbers
+above are the result.

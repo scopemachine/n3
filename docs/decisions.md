@@ -1002,3 +1002,33 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     what it holds). What it changes: the version is 0.3.0 wherever it is stated, and the release workflow drafts a 0.N
     tag as a pre-release and checks no frozen corpus for it. Rests on no experiment. `docs/ROADMAP.md`, "Releases and
     the stable boundary"; `AGENTS.md`, "Branches and releases".
+88. **A node that a reader of another device hears sends every change of its codes** (23 Dec 2026, for the release after
+    0.3, on `next`; the maintainer's choice of θ 0 and its bytes, after series 10's sweep). In a project of several
+    devices a node that the reader of an output on another device hears (its reader type names it among
+    `build.other_nodes`) gets θ = 0, so its policy sends every change of its standardised message; every other node
+    keeps n³'s default θ, and a project of one device keeps θ = 0 (decision 55). The build asks each reader type what it
+    hears before it sets the nodes' θ, so a node's θ, and the alarm derived from the rate it sends at, follow from the
+    readers the project states, with nothing set by hand. Why: R3c of serial-experiments' series 10 reran R3's pair on
+    decision 83's build. At the default θ a device alone lived as at θ 0, 10 lives of 10 the same, but a pair whose
+    devices hear each other's node lost its beat: in R3's cell (no lag, no loss, one clock slow) its outputs still
+    differed on 0.64 to 0.87 of the ticks but flipped 27 to 35 times in 200 ticks where the taught beat flips 20, so the
+    share of ticks in turn was 0.00 on all five seeds, against 0.91 to 0.93 at θ 0 (more is better), and with equal
+    clocks it came back from a knock in 0 of 15 lives, against 8 of 15 at θ 0. A trace found that the default θ sends
+    each flip on time and once more 3 or 4 ticks later, and withholds the half's course between flips, 7 of the 9
+    messages a half that θ 0 sends. A sweep of θ over the pair's nodes (108 lives) found no θ that keeps both the beat
+    and the way back with fewer bytes: θ 0.05 lived as θ 0, 12 lives of 12, every change of the node passing it; θ 0.15
+    and 0.2 came back from every knock at 0.72 of θ 0's bytes but kept the beat on 0.89 to 0.91 of the ticks, under the
+    bar of 0.9 on two seeds of five; from 0.3 up the way back failed, and from 0.4 the beat too. Considered and not
+    taken: a smaller θ for such a node (the one that passed, 0.05, sends what θ 0 sends, and a value read off one pair
+    would be a constant fitted to it, with no rule it follows from); a policy that sends a flip at once and nothing
+    inside the half (flips already go at once, and it takes away the one message inside the half); θ 0 for every node of
+    a project of several devices (a node no other device hears would pay the radio for nothing, its own device's readers
+    hearing every change since decision 83). What it costs: a heard node sends 2.3 to 2.9 times the bytes it sends at
+    the default θ (a device of R3c's pair: 13.8 to 17.8 bytes a tick, against 5.5 to 8.5; fewer is better). Outputs
+    change by intent where a reader hears a node of another device, and nowhere else: a project of one device, or one
+    whose readers hear only their own device's nodes, is as before bit for bit (the vectors do not change). Tested:
+    `test_multi_device.py` (the porch's node, which the lamp hears, at θ 0; the lamp's own node at the default; both at
+    the default under the standard reader); R3c's 120 lives at the default θ rerun on this build, the 108 whose devices
+    hear each other living as R3c's at θ 0, the radio included, and the 12 alone as before, every record the same (in
+    R3's cell 0.91 to 0.93 of the ticks in turn, seeds 1 to 5). Not yet: a vector set for several devices. Rests on R3c,
+    its trace and its sweep. Refines 55 and 83. `deployment.md`, Derived settings; `defaults.md`.

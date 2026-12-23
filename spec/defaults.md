@@ -52,7 +52,7 @@ another domain or on other hardware, it should be known what it depends on. Four
 | Message format (int4, 138 bytes) | per front | the front's width (252 units, image front) | follows from the front; the frame limit (250 bytes) from the radio |
 | Activation scale, calibration clip, spread floor | self-scaling | the node's experience | at export, as now |
 | Published calibration | exact | – | – |
-| Send threshold θ | derived | sensor noise against the size of a real change; the radio budget | 0 on a deployment of one device, whose messages never leave it (decision 55); elsewhere from a send budget (messages per scene or per second), checked during calibration on site |
+| Send threshold θ | derived | sensor noise against the size of a real change; the radio budget; who hears the node | 0 on a deployment of one device, whose messages never leave it (decision 55), and for a node that a reader of another device hears, since a beat heard through θ was lost (decision 88); elsewhere from a send budget (messages per scene or per second), checked during calibration on site |
 | Tick length (100 ms) | derived | the board and the front: worst-case tick time; the application's reaction time | at least the measured worst-case tick on the target, with margin (ESP32-S3, portable kernels: 14 ms median; the worst tick is to be measured) |
 | Heartbeat after | derived | the tick length; how fast a dead sender must be noticed | heartbeat period ≈ tolerated detection delay ÷ 7.6 (Φ × ln 10); stated in seconds, converted to ticks per device |
 | Liveness Φ | self-scaling | the radio's gap distribution (E2b's links) | relative to each sender's own mean gap, never within the quiet limit (3 heartbeat periods, `arithmetic.md` 15); Φ itself re-measured on real links |

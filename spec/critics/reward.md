@@ -1,6 +1,6 @@
 # n3_reward: a reward critic for an output that acts
 
-Status: draft 1 (25 Dec 2026), the rule of the reward critic n³ ships, `n3_reward` (decision 90, a draft).
+Status: draft 1 (25 Dec 2026), the rule of the reward critic n³ ships, `n3_reward` (decision 90).
 **Maturity**: experimental.
 The rule changes in place while n³ is pre-alpha (decision 19), and its vectors are regenerated with it. It rests on
 one device call, `n3_device_side`, which is itself experimental (`arithmetic.md`, the Maturity paragraph before 16b).

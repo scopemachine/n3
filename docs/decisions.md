@@ -1074,18 +1074,18 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     byte 48 and spread byte 0, reads −511, −511, 0, 511 and 511 at codes 0, 2, 3, 4 and 15; a unit whose offset fitted
     reads as before); the vectors regenerated as above. Not yet: what the bound does to a reader of steady sensors, on
     the micro:bit and the bodies. Rests on the probe's count and 7b's arithmetic. `arithmetic.md` 7b.
-90. **Reward critics are plug-ins that hand their verdict through the side door; n³ derives no critic** (a draft for the
-    maintainer, 25 Dec 2026, not yet taken; the maintainer chose this form, form (1), on 24 Dec, after series 10's stage
-    1g). n³ keeps the side door as it is: a project states a side source on an output that acts (`feedback.kind =
-    "side"` with its `side_step`), and `n3_device_side` gives it ±1 before a tick (16h, 16l). A critic, which turns a
-    reward (a good or a bad, often late, never saying which act it is about) into sides, is a plug-in outside base n³.
-    It is written against `n3.h` alone, the firmware calls it once a tick, and it hands at most one side a tick through
-    that call. n³ ships one, `n3_reward`, and derives no critic itself: no feedback kind, project key, bundle section or
-    call of n³'s changes, nor any vector set it had. The critic gives one verdict for all the acts of a tick. What an
-    act changes in its own readings is either declared per act or learned, as the project states; an unstated one is
-    refused, never defaulted (decision 21). `n3_device_side` stays experimental. It becomes stable once a project on
-    hardware depends on it, by the maturity rule (decision 75), not by this decision. **Where it sits.** n³ ships it, so
-    it follows n³'s folders as the fronts n³ ships do, with no build, package or checks of its own: its rule in
+90. **Reward critics are plug-ins that hand their verdict through the side door; n³ derives no critic** (25 Dec 2026;
+    the maintainer's decision, after choosing this form, form (1), on 24 Dec on series 10's stage 1g). n³ keeps the side
+    door as it is: a project states a side source on an output that acts (`feedback.kind = "side"` with its
+    `side_step`), and `n3_device_side` gives it ±1 before a tick (16h, 16l). A critic, which turns a reward (a good or a
+    bad, often late, never saying which act it is about) into sides, is a plug-in outside base n³. It is written against
+    `n3.h` alone, the firmware calls it once a tick, and it hands at most one side a tick through that call. n³ ships
+    one, `n3_reward`, and derives no critic itself: no feedback kind, project key, bundle section or call of n³'s
+    changes, nor any vector set it had. The critic gives one verdict for all the acts of a tick. What an act changes in
+    its own readings is either declared per act or learned, as the project states; an unstated one is refused, never
+    defaulted (decision 21). `n3_device_side` stays experimental. It becomes stable once a project on hardware depends
+    on it, by the maturity rule (decision 75), not by this decision. **Where it sits.** n³ ships it, so it follows n³'s
+    folders as the fronts n³ ships do, with no build, package or checks of its own: its rule in
     `spec/critics/reward.md`, beside `spec/fronts/`; its C in `runtime/n3_reward` (`n3_reward.c`, `n3_reward.h` and a
     `CMakeLists.txt`), a component of its own, so that a firmware links it only when it wants the critic; its tests in
     `runtime/tests/test_reward.c`, built and run with every C test, and `python/tests/test_reward.py`; its vectors in

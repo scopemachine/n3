@@ -1,4 +1,4 @@
-"""The reward critic n³ ships (spec/critics/reward.md, draft decision 90): from a late, unlabelled reward, a verdict on
+"""The reward critic n³ ships (spec/critics/reward.md, decision 90): from a late, unlabelled reward, a verdict on
 the acts and a side for a reader that acts, which the project hands over through n3_device_side. The C critic, reached
 through n3._native as every call of n3's; its horizon derived from what a project states. @experimental, as the critic.
 

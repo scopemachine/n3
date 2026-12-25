@@ -207,8 +207,9 @@ The demo writes `out/demo/trace.js`. Open `tools/viewer/demo.html` in a browser 
 ESP-IDF v6.0.2 runs on the host, not in the image. The firmware in `runtime/apps/esp-idf` runs on any ESP chip;
 `N3_APP` chooses which one to build:
 
-- `conformance`: the C tests on the board, against the vectors in its `vectors` partition. Each result line starts
-  `n3-conformance:` and gives the least free stack.
+- `conformance`: the C tests on the board, against the vectors in its `vectors` partition: the sets those tests read,
+  listed as `N3_BOARD_SETS` in `main/CMakeLists.txt` (`test_conformance.py` checks the list against the tests and the
+  partition). Each result line starts `n3-conformance:` and gives the least free stack.
 - `bench`
 - `soak`: logged with `tools/serial_log.py` and summarised with `tools/soak_report.py`, both on the host.
 

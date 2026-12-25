@@ -16,8 +16,21 @@ endif()
 idf_component_register(SRCS ${sources}
                        PRIV_REQUIRES n3 n3_plugins n3_freertos n3_tests pthread spiffs esp_partition esp_timer esp_adc
                                      esp_driver_tsens)
-# The golden vectors, as they are in the repository, in their own flash partition (mounted at /v).
-spiffs_create_partition_image(vectors ${N3_VECTORS} FLASH_IN_PROJECT)
+# The golden sets the board's tests read (conformance.c), copied as they are into their own flash partition (mounted
+# at /v); the rest of spec/vectors does not fit the flash. test_conformance.py checks this list against the tests.
+set(N3_BOARD_SETS act_v1 conv_v1 device_act_v1 device_day_v1 device_frame_v1 device_label_v1 device_time_v1 device_v1
+                  graph_v2 health_day_v1 health_v1 leaky_bank_v1 liveness_v1 natural_v1 node_state_v1 node_v1 reader_v1
+                  resolver_v1 slice_v1)
+set(board_vectors ${CMAKE_CURRENT_BINARY_DIR}/vectors)
+file(REMOVE_RECURSE ${board_vectors})
+foreach(set IN LISTS N3_BOARD_SETS)
+    file(GLOB files CONFIGURE_DEPENDS ${N3_VECTORS}/${set}/*)
+    foreach(file IN LISTS files)
+        get_filename_component(name ${file} NAME)
+        configure_file(${file} ${board_vectors}/${set}/${name} COPYONLY)
+    endforeach()
+endforeach()
+spiffs_create_partition_image(vectors ${board_vectors} FLASH_IN_PROJECT)
 if(N3_APP STREQUAL "bench" OR N3_APP STREQUAL "soak")
     esptool_py_flash_to_partition(flash "bundle" ${N3_VECTORS}/node_v1/node.n3b)
 endif()

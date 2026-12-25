@@ -21,7 +21,8 @@ def test_every_struct_has_the_compilers_size_and_field_offsets(tmp_path):
     probes = _native.layout_probes()
     assert {"n3_node_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t"} <= {t for t, _ in probes}
     program = tmp_path / "layout.c"
-    program.write_text('#include <stddef.h>\n#include <stdio.h>\n#include "n3.h"\n#include "n3_plugins.h"\nint main(void) {\n'
+    program.write_text('#include <stddef.h>\n#include <stdio.h>\n#include "n3.h"\n#include "n3_plugins.h"\n'
+                       '#include "n3_reward.h"\nint main(void) {\n'
                        + "".join(f'    printf("%zu\\n", (size_t)({_native.layout_expression(t, f)}));\n' for t, f in probes)
                        + "    return 0;\n}\n")
     binary = tmp_path / "layout"

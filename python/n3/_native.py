@@ -1,7 +1,7 @@
 """Private: the C runtime loaded from Python, through cffi in ABI mode.
 
-`make -C runtime lib` builds the runtime and the plug-ins n3 ships as one shared library, with n3.h as the
-compiler reads it; this module declares that header to cffi and loads it. It is the one place that knows C is
+`make -C runtime lib` builds the runtime, the plug-ins and the reward critic n3 ships as one shared library, with
+n3.h as the compiler reads it; this module declares that header to cffi and loads it. It is the one place that knows C is
 underneath: n3.runtime builds the public classes on it, and another language's binding would replace this
 module, not n3.runtime's API.
 
@@ -189,10 +189,10 @@ def layout_value(type_name, field):
 def include_flags():
     """What a C compiler needs to read n3.h as the library was built: its folders, and no strict aliasing (n3 lays
     its state over memory it is given). From a checkout, the checkout's headers; installed, the copies the install
-    built into the package (`n3/_lib/include`: n3.h, n3_plugins.h and n3_port.h), so a project's own C plug-in
-    builds against an installed n3 with no checkout. With neither, the folder the library was loaded from."""
+    built into the package (`n3/_lib/include`: n3.h, n3_plugins.h, n3_reward.h and n3_port.h), so a project's own
+    C plug-in builds against an installed n3 with no checkout. With neither, the folder the library was loaded from."""
     if PACKAGE.parent.name == "python" and (ROOT / "runtime" / "Makefile").is_file():
-        folders = [ROOT / "runtime" / "n3" / "include", ROOT / "runtime" / "n3_plugins"]
+        folders = [ROOT / "runtime" / name for name in ("n3/include", "n3_plugins", "n3_reward")]
     elif (PACKAGE / "_lib" / "include").is_dir():
         folders = [PACKAGE / "_lib" / "include"]
     else:

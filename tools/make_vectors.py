@@ -35,6 +35,11 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
   device_frame_v1  tools/demo/frame.toml for 601 ticks: one frame input (8 x 8 x 3, a moving pattern with noise)
                read by two graph nodes, one reading input read by a leaky bank, a natural reader that decides
                (decision 71)
+  reward_v1    the reward critic's cases (spec/critics/reward.md), each from a fresh critic: declared (3 readings,
+               2 acts, S = 2; each act lowers the readings it declares, the first good and the second bad, felt 0
+               to 3 ticks late; two acts on a tick, counts of 2, every direction), learned (4 readings, 3 acts,
+               S = 3, the own effect learned), no-readings (marks alone), widest (30 readings, S = 12, the inputs
+               at their bounds) and edges (2 readings, 2 acts, S = 1, learned, the bounds past the warm-up)
 """
 import datetime
 import os
@@ -52,11 +57,12 @@ from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, NOT_ACTED, RESTART_COPY
                             NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_TARGET, OP_SIDE,
                             OP_TAUGHT, OP_REFERENCE, run_acting,
                             DAMAGED, FLAGGED, MUTED, NAMED, UNMUTED_TONIGHT, heard_messages, liveness_events, run_device, run_health,
-                            run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
+                            run_liveness, run_node, run_reader, run_slice, slots, write_reward_vectors, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
 from n3.graph import GRAPH
 from n3.plugins import leaky_bank
 from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, export_node
+from n3.plugins.reward import Settings as RewardSettings
 from n3 import ops
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
 from n3.policy import ResolverPolicy
@@ -1132,6 +1138,66 @@ def device_frame_set():
     assert int((out["acted"] != NOT_ACTED).sum()) > 0 and int((sent[:, :2] != 0).sum()) > 0
 
 
+# --- the reward critic's vectors (spec/critics/reward.md) ------------------------------------------------------------
+
+REWARD_MAX, READING_MAX = 255, 2 ** 21 - 1
+
+
+def reward_world(settings, ticks, seed):
+    """A creature's ticks: readings drifting, acts now and then that lower what they touch, the first act good and the
+    others bad, felt a few ticks late."""
+    rng = np.random.default_rng(seed)
+    r, k = settings.readings, settings.acts
+    level = rng.integers(500, 3000, r).astype(float)
+    pending, rows = {}, []
+    for t in range(ticks):
+        level = np.clip(level + rng.normal(0, 40, r), 0, 4095)
+        counts = (rng.random(k) < 0.08).astype(int) * rng.choice([1, 1, 1, 2], k)
+        readings = level.copy()
+        for act in np.flatnonzero(counts):
+            touched = settings.declared[act] if settings.declared else range(act % max(r, 1), r, max(k, 1))
+            for i in touched:
+                readings[i] *= 0.6
+            due = t + int(rng.integers(0, 4))
+            pending[due] = pending.get(due, 0) + (60 if act == 0 else -40) * int(counts[act])
+        reward = int(np.clip(pending.pop(t, 0), -REWARD_MAX, REWARD_MAX))
+        directions = rng.integers(-1, 2, k)
+        rows.append([reward, *np.round(readings).astype(int), *counts, *directions])
+    return np.array(rows, int)
+
+
+def reward_extremes(settings, ticks, seed):
+    """Every input at its bounds or jumping across them, in blocks of 50 ticks."""
+    rng = np.random.default_rng(seed)
+    r, k = settings.readings, settings.acts
+    rows = []
+    for t in range(ticks):
+        wild = (t // 50) % 2
+        readings = (rng.choice([-READING_MAX, READING_MAX], r) if wild
+                    else rng.integers(-READING_MAX, READING_MAX + 1, r))
+        counts = rng.choice([0, 255], k) if wild else (rng.random(k) < 0.2).astype(int)
+        reward = int(rng.choice([-REWARD_MAX, REWARD_MAX])) if wild else int(rng.integers(-REWARD_MAX, REWARD_MAX + 1))
+        rows.append([reward, *readings, *counts, *rng.integers(-1, 2, k)])
+    return np.array(rows, int)
+
+
+def reward_set():
+    declared = RewardSettings(3, 2, 2, "declared", ((0, 1), (2,)))
+    learned = RewardSettings(4, 3, 3, "learned")
+    alone = RewardSettings(0, 1, 1, "declared", ((),))
+    widest = RewardSettings(30, 1, 12, "declared", (tuple(range(30)),))
+    edges = RewardSettings(2, 2, 1, "learned")
+    cases = [("declared", declared, reward_world(declared, 1200, 1)),
+             ("learned", learned, reward_world(learned, 1500, 2)),
+             ("no-readings", alone, reward_world(alone, 400, 3)),
+             ("widest", widest, reward_extremes(widest, 200, 4)),
+             ("edges", edges, reward_extremes(edges, 600, 5))]
+    write_reward_vectors(OUT / "reward_v1", cases, provenance(
+        data="procedural (tools/make_vectors.py, reward_world and reward_extremes)",
+        arithmetic="spec/critics/reward.md"))
+    print(f"reward_v1: {', '.join(f'{name} ({len(given)} ticks)' for name, _, given in cases)}", flush=True)
+
+
 if __name__ == "__main__":
     images, sounds = data.images(), data.sound()
     slice_set(images)
@@ -1149,3 +1215,4 @@ if __name__ == "__main__":
     device_day_set()
     device_act_set()
     device_frame_set()
+    reward_set()

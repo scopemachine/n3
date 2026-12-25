@@ -1,0 +1,336 @@
+# n3_reward: a reward critic for an output that acts
+
+Status: draft 1 (25 Dec 2026), the rule of the reward critic n³ ships, `n3_reward` (decision 90, a draft).
+**Maturity**: experimental.
+The rule changes in place while n³ is pre-alpha (decision 19), and its vectors are regenerated with it. It rests on
+one device call, `n3_device_side`, which is itself experimental (`arithmetic.md`, the Maturity paragraph before 16b).
+
+**In plain words.** A device that acts can be told how things went: a good or a bad, often late, and never about
+what. n³'s reader that acts already learns from one lesson that needs no person, a side: "it erred high" or "it erred
+low" (`arithmetic.md`, 16l). This critic turns a late, unlabelled good or bad into that lesson.
+
+- It keeps a guess of how well things are about to go, learned from readings the firmware chooses and from a mark that
+  each of the device's own acts leaves. The mouth marks what it ate, never whether it was good.
+- On the first tick an act's mark is seen, the guess's jump says whether that act was good or bad. The jump is read
+  from what was felt and from the marks, less the guess's usual level, and less what the act itself changed in the
+  readings.
+- The firmware knows where the act's object lay with respect to the output. That turns the verdict into a side, handed
+  to n³ through `n3_device_side`.
+
+A teacher who says "well done" a minute late praises whatever the student is doing by then. A guess that jumps at the
+moment of the act praises the act. This is the shape series 10 of serial-experiments confirmed in floats (decision 90
+gives its numbers). Here it is in integers, so that every runtime gives the same sides.
+
+## 1. Where it sits
+
+The critic is not a front and is not offered to the runtime: no node or reader calls it, and `n3_plugins_t` holds
+front plug-ins only (`front.md`). It is a library the firmware calls once a tick, before `n3_device_tick`, written
+against `n3.h` alone. It hands its verdict through the side door n³ already has: a project states a side source on its
+output that acts (`feedback.kind = "side"` with its `side_step`, `deployment.md`), and the firmware gives the critic's
+side to that source. n³ derives no critic and reads nothing of this one; the critic reads nothing of n³'s inside and
+needs none of its units (decision 90, probe `marks_floor`).
+
+```mermaid
+flowchart LR
+    H["the firmware<br/>readings, the reward felt,<br/>its acts and where<br/>their objects lay"]
+    C["n3_reward<br/>a value, the marks,<br/>a verdict per tick"]
+    H --> C
+    C -- "a side, -1, 0 or +1" --> S["n3_device_side<br/>on the output's<br/>side source"]
+    S --> D["n3_device_tick<br/>the reader that acts<br/>takes the side (16l)"]
+```
+
+The output's one side source belongs to the critic: n³ refuses two side sources on one output (`deployment.md`), and a
+person's corrections go through a target source beside it.
+
+n³ ships it in n³'s folders, as it ships its fronts: this rule in `spec/critics/`; its C in
+`runtime/n3_reward/` (`n3_reward.c` and `n3_reward.h`), a component of its own that a firmware links only when it
+wants the critic; its tests in `runtime/tests/test_reward.c` and `python/tests/test_reward.py`; its vectors in
+`spec/vectors/reward_v1`; and its Python face, `n3.plugins.reward`, which reaches the C through `n3._native` as every
+call of n³'s does (the host library, `libn3.so`, holds it beside the runtime and the plug-ins). It is written as an
+outside critic would be: against `n3.h` alone, with no call into n³'s inside, so another critic needs nothing of n³'s
+that this one has.
+
+## 2. What the firmware gives each tick
+
+One call a tick, for the device's tick t, before `n3_device_tick` of that tick:
+
+| Given | Type | Bound | What it is |
+| --- | --- | --- | --- |
+| the readings x[i], i < R | int32 | \|x\| ≤ 2^21 − 1 | the raw readings the firmware chooses, as the device reads them at tick t, in a fixed order |
+| the reward r | int32 | \|r\| ≤ 255 | the good (above 0) or bad (below 0) felt since the last call, in the firmware's unit; 0 when nothing was felt. With no promise of when it comes, nor which act it is about. ±1 for a good or a bad is enough |
+| the counts c[k], k < K | uint8 | 0 to 255 | how many times each act was done since the last call: an act is one of the device's own doings with its object ("ate a kind-a food") |
+| the directions s[k], k < K | int8 | −1, 0 or +1 | for an act done, where its object lay with respect to the output: +1 when a higher value would have done more of it, −1 lower, 0 not known. Read where c[k] > 0; elsewhere it must still be −1, 0 or +1 |
+
+What reaches the critic at tick t is what tick t − 1 did: its acts, and the reward felt since. The critic is called on
+every tick, also on ticks with no act and nothing felt, since its value learns on every tick. A tick the device skips is
+skipped by the critic too: its time is the calls it was given.
+
+The direction is the firmware's knowledge of its own body (a food smelt more strongly on the left), and only it can
+give it. The critic gives the sign of a verdict; the direction says which way that sign moves the output.
+
+## 3. Settings, and what each derives from
+
+A setting either follows from what the project states, through a rule, or is a constant carried from an experiment.
+The table says which, for each one. A project states the reward's longest delay, in seconds. The tick is the project's
+(`board.tick_ms`). An unstated delay is refused, never defaulted (decision 21).
+
+| Setting | Value | Derived from | How it stands |
+| --- | --- | --- | --- |
+| the horizon, h = 2^S ticks | S = ⌈log2(2 × max(D, L))⌉, at least 1; refused above 12 | D, the reward's longest delay in ticks, ⌈delay_s ÷ tick⌉; L = 10 ticks, a mark's life (⌈256 ÷ (256 − 230)⌉) | "the smallest power of two at least twice the longest delay" is stage 1c's rule (series 10), and it ran only at h = 128 (delays of 20 to 60 ticks). The mark's life as its floor, for a reward that comes at once, is this rule's choice and untested |
+| the value's step, η = 1/(8h) | 2^−(S+3) | the horizon | **a constant from an experiment**: the 8 is series 11's probe `lead` (on a synthetic stream it held from 8 to 32 and failed at 1). Series 10 ran only 8 |
+| the centring window, 8h | 2^(S+3) ticks | the horizon | the same 8, from the same probe: features centred over 8 horizons learned a lead on drifting inputs (correlation 0.23 to 0.34 with the true return, against −0.22 to 0.13 left raw; more is better) |
+| the habit window, and the warm-up | 2^(S+5) = 32h ticks | the horizon | **a preset, tied to the horizon here**: stage 2b's 3,000-tick habit (series 10), carried into stage 1c and never varied since. It is rounded to the nearest power of two of the horizon (log2 3,000 = 11.55, so 4,096 at h = 128), so that it scales with the horizon. That scaling is untested, and so is 4,096 itself until series 10's check by method runs it |
+| a mark's decay | 230/256 a tick | 16l's side trace (`TRACE` = 230) | series 10 took its 0.9 from that trace, and never varied it |
+| a mark's step | (256 − 230) × 255 = 6,630, in 1/256 of a byte | so that a mark kept up by one act every tick holds at 255 bytes | a scale only: the critic centres and scales every input |
+| the floors | a reading: one count; a mark: one byte, 1/255 of its range | the readings' own step; the marks' own scale | probe `marks_floor` moved the marks' floor from 1 to 0.1 and 0.01 bytes, and no net the bars read changed on 12 seeds. The readings' floor held a smell up on 0.0003 to 0.0005 of ticks, a life's first ticks only (stage 1g) |
+| the own effect | a declared list per act, or learned; the project states which, and an unstated one is refused | the project's knowledge of what each act changes, or nothing (the learned means step 1/n) | stages 1f and 1g: the two tie; declared is cheaper by 10 words of memory |
+| the side's step | n³'s `feedback.side_step` | the project, in the output's unit | n³'s key, not the critic's. Series 10 ran 40 on a range of ±100 |
+
+In short: the horizon follows from what the project states. The step and the centring follow from the horizon by a
+constant one probe measured. The habit and the warm-up are a preset given the horizon's scale. The mark's decay is n³'s
+trace. Only a second body can say whether these settings carry; series 10 has one. Every value in the table was
+fitted on series 10's float critic. The integers of sections 4 to 6 are checked against it by method, on series 10's
+lives (decision 90).
+
+## 4. Conventions and constants
+
+As `arithmetic.md`: integers are two's complement, `>>` on a signed value is the arithmetic shift (toward −∞),
+`rdiv(n, d)` rounds half away from zero (16e), `div` truncates toward zero (16e), `isqrt` is the integer square root
+(13), `clamp(x, lo, hi)` limits x to [lo, hi], `sat(x, M)` is `clamp(x, −M, M)`, and `sign` gives −1, 0 or +1.
+`x << n` is x × 2^n, for a negative x too. One more:
+
+```
+rsh(x, n) = (x + 2^(n − 1)) >> n        for n ≥ 1: x / 2^n rounded to the nearest, halves up
+G(x)      = x − rsh(x, S)               γ × x, with γ = 1 − 2^−S
+```
+
+```
+UNIT    = 64        a feature's unit: 1/64 of its standard deviation; the bias is one standard deviation (16e's X_BIAS)
+PHI_MAX = 2^15      a feature's bound, 512 standard deviations
+U_MAX   = 2^21 − 1  a reading's bound, and a mark's
+KEEP    = 230       a mark keeps 230/256 of itself a tick (16l's TRACE)
+MARK    = 6630      what one act adds to its mark: (256 − KEEP) × 255, in 1/256 of a byte
+F_READ  = 256       a reading's floor, one count, in 1/256 of a count
+F_MARK  = 65536     a mark's floor, one byte, in 1/256 of a mark's unit
+V_MAX   = 2^33      the value's bound, 8,192 of the reward's units, in 2^-20 of them
+W_MAX   = 2^42      a weight's bound
+E_MAX   = 2^26      a trace's bound
+```
+
+The value, the surprise and the verdicts are in 2^−20 of the reward's unit (Q20). A weight is in 2^−40 of the reward's
+unit per feature unit, a trace in 2^−30 per feature unit, and the step in 2^−48.
+
+Sizes: K ≥ 1 acts and R ≥ 0 readings, with n = R + K ≤ 31 inputs and d = n + 1 ≤ 32 features (the bias last). These
+bound every product below (section 8).
+
+## 5. State
+
+What one critic keeps, in memory its caller gives (aligned to 8, sized from the settings), with a mark, its size and
+its settings set when it starts, so that a state never started, or overwritten, is refused:
+
+- **the tick**, t: the calls taken, from 0 (uint32, saturating);
+- **the marks**, mark[k] (int32, 0 to U_MAX): a trace of each act;
+- **the centring**, per input: a running mean carried with its remainder, a[i] (int64: the mean × 2^C, in 1/256 of the
+  input's unit, C = S + 3), and a running deviation squared, q[i] (int64, in 2^−16 of the unit squared);
+- **the value**: the weights w[j] (int64), the traces e[j] (int32), the last tick's features φ°[j] (int32), its value
+  V and the value before it V° (int64, Q20), and its step α (int64);
+- **the habit**: the surprise's running mean carried with its remainder, b (int64: the mean × 2^H, Q20, H = S + 5);
+- **the own effect**: declared, a list per act of the readings it changes (a bit per reading); learned, per act a count
+  of the ticks it was done alone, n[k] (uint32), and per act and reading the mean change of that reading's feature on
+  those ticks, `m[k][i]` (int32, feature units).
+
+In words, for series 10's creature (4 readings, 2 acts, 7 features): about 272 bytes with a declared own effect, 304
+with a learned one. In general about 32 n + 4 K + 64 bytes, and 4 K more for a declared own effect or 4 K (R + 1) for
+a learned one.
+
+## 6. A tick
+
+In this order. A call refused (section 9) changes nothing.
+
+**1. The marks**, from this tick's counts:
+
+```
+mark[k] = min(((mark[k] × KEEP) >> 8) + MARK × c[k], U_MAX)
+```
+
+The floor shift lets a mark no act renews fall to 0. A mark kept up by one act every tick holds near 65,280 (255 bytes).
+
+**2. The features.** The inputs are u[i] = x[i] for i < R and u[R + k] = mark[k], each with its floor, F_READ for a
+reading and F_MARK for a mark. Each input is centred and scaled by its own running statistics up to the last tick, and
+then they take this tick's value:
+
+```
+X      = u[i] × 256
+first tick: a[i] = X << C;  q[i] = 0
+μ      = a[i] >> C                                          (the mean before this tick)
+φ[i]   = clamp(div((X − μ) × UNIT, max(isqrt(q[i]), F)), −PHI_MAX, PHI_MAX)
+a[i]   = a[i] + X − (a[i] >> C)                              (the mean carries its remainder: decision 56's rule)
+q[i]   = q[i] + (((X − (a[i] >> C))² − q[i]) >> C)            (with the new mean, as 16l's running square)
+φ[n]   = UNIT                                                (the bias)
+```
+
+On the first tick every feature but the bias is 0. The mean carries its remainder, so it reaches a steady input from
+either side. The deviation squared takes the floor shift, as 16l's does, and stops short by at most 2^C/2^16 of a
+count squared, at most half the floor's square while C ≤ 15.
+
+**3. The first tick** starts the value and does nothing more: e[j] = 0, V° = 0, then *see*. The habit stays at 0,
+and t becomes 1. *See* keeps a tick's features, their value and the step they take; every later tick ends with it
+(step 8):
+
+```
+see(φ):   Σ  = Σ over j of φ[j]²                             (at least UNIT², from the bias)
+          α  = rdiv(2^(45 − S), Σ)                           (η / Σφ², in 2^-48)
+          V  = clamp(rsh(Σ over j of φ[j] × w[j], 20), −V_MAX, V_MAX)
+          φ° = φ
+```
+
+**4. The surprise**, on every later tick, from this tick's features φ, the reward r, the weights as they are and V,
+the value of the last tick's features:
+
+```
+ahead = clamp(rsh(Σ over j of φ[j] × w[j], 20), −V_MAX, V_MAX)     (this tick read with the weights as they are)
+δ     = (r << (20 − S)) + G(ahead) − V                              (the surprise: (1 − γ) r + γ V′ − V)
+```
+
+**5. The verdict**, on a tick with an act (some c[k] > 0), before the value learns from δ. It reads δ's parts with the
+weights as they are, Δφ[j] = φ[j] − φ°[j] for each input:
+
+```
+ρ      = r << (20 − S)                                       the reward's part, (1 − γ) r
+p[j]   = rsh(w[j] × Δφ[j], 20)                               a mark's part, j = R + k, before γ
+o[i]   = Δφ[i] for a reading an act done this tick declares, else 0          (declared)
+o[i]   = clamp(Σ over k of c[k] × m[k][i], −2^17, 2^17)                      (learned: the acts' usual change)
+κ      = Σ over i < R of rsh(w[i] × (Δφ[i] − o[i]), 20)     the readings' part, less what the acts themselves changed
+h      = b >> H                                              the habit: δ's usual level, before this tick's δ
+```
+
+One verdict, for every act done this tick:
+
+```
+v      = ρ + G(Σ over k of p[R + k] + κ) − h
+```
+
+The value's own part, −(1 − γ) V, is the same on any tick and small, and the verdict does not read it. The verdict
+reads what was felt and what the marks say. It leaves out what the act did to the readings, either all of a declared
+reading's change or a learned reading's usual change at that act. When the mouth eats, the smell it was following
+vanishes because it ate. That is no news about the world, and counting it as a loss was what made a good meal read as
+bad (series 10, probe `reafference`).
+
+**6. The lessons and the side**, only once t ≥ 2^H (the warm-up). Each act k done this tick with s[k] ≠ 0 gives a
+lesson, and the tick's side is the sign of their sum:
+
+```
+ℓ[k]   = −sign(v) × s[k]
+side   = sign(Σ over k of ℓ[k])
+```
+
+A good verdict on an act whose object lay higher (s = +1) says the output erred low (ℓ = −1). n³ then moves the output
+up on its recent inputs (16l), towards more of that act. A bad verdict moves it away.
+
+**7. The own effect learns** (learned only), after the verdict has read it, on a tick of exactly one act, k, with
+Σ c = 1:
+
+```
+n[k]   = min(n[k] + 1, 2^32 − 1)
+m[k][i] = m[k][i] + rdiv(Δφ[i] − m[k][i], n[k])              for each reading i
+```
+
+So `m[k][i]` is the plain mean of the change, the least-squares fit of an act's one-hot signal with no bias. A tick of
+more than one act is predicted as the sum of its acts' means and teaches nothing. Before an act's first time alone it
+predicts nothing. The marks are never predicted: the device sets them from its own acts, so they are the act's signal.
+The learned means learn from the first act on, the warm-up included.
+
+**8. The value learns** from δ: true online TD(λ) with λ = γ (van Seijen and others, 2016, from memory), as series 11
+built it in integers (its A), on the last tick's features, its trace decaying by γλ = γ²:
+
+```
+D2     = rdiv((2^S − 1)² × 2^16, 2^(2S))                    γ² in 2^-16
+e[j]   = rsh(e[j] × D2, 16)
+P      = Σ over j of φ°[j] × e[j]
+f      = clamp(2^30 − P, −2^32, 2^32)                        1 − φ°·e, in 2^-30
+st[j]  = rsh(α × φ°[j], 18)                                  α φ°, in 2^-30
+e[j]   = sat(e[j] + rsh(st[j] × f, 30), E_MAX)
+M      = V − V°
+w[j]   = sat(w[j] + rsh(e[j] × (δ + M) − st[j] × M, 10), W_MAX)
+V°     = ahead
+see(φ)
+```
+
+**9. The habit** takes this tick's surprise, carrying its remainder: `b = b + δ − (b >> H)`. Then t advances.
+
+The report of the tick gives the side, whether a verdict was taken, how many lessons there were, the verdict, δ and V,
+for a firmware's log.
+
+## 7. One side a tick, through `n3_device_side`
+
+When the side is not 0, the firmware gives it with `n3_device_side(device, source, side)` before `n3_device_tick` of
+the same tick. The reader that acts takes it at that tick's start, on its trace up to the tick before (16h, 16l), and
+the trace holds the inputs that led to the act. A side is ±1 at the source's declared step; the critic gives no size.
+
+**A second lesson on a tick** does not go as a second side. n³ keeps only the last side before a tick (16h), so the
+critic hands at most one, the sign of the sum of the tick's lessons. Two that agree go as one side, and two that clash
+go as none. Nothing waits for a later tick. In series 10's world two lessons fell on one tick 0.15 to 0.28 times a
+1,000 ticks, and dropping the clashes cost nothing that could be measured. A queue that sent each a tick late could not
+tell on the first bar (stage 1g; decision 90). Two acts on one tick share the one verdict's sign. Their lessons clash
+only when their objects lay on opposite sides, and there the verdict cannot tell which act it judged, so it sends
+nothing.
+
+## 8. Bounds
+
+Every bound holds for the sizes of section 4 (d ≤ 32), whatever the inputs within section 2's bounds, so every sum and
+product is int64. A firmware cannot reach past them: the call refuses an input outside its bound.
+
+- a mark × KEEP < 2^29; a mark < 2^21;
+- X < 2^29; a[i] < 2^(29 + C) ≤ 2^44 (C ≤ 15); (X − μ)² < 2^60, so q[i] < 2^60; (X − μ) × UNIT < 2^36;
+- |φ| ≤ 2^15 and |Δφ| ≤ 2^16; Σ φ² ≤ 2^35; |w| ≤ 2^42, so Σ φ × w ≤ 2^62 and |V|, |ahead| ≤ 2^33;
+- st: since Σ ≥ φ[j]² + UNIT², α|φ[j]| ≤ 2^(45 − S)/64 + 2^14, so |st[j]| < 2^21;
+- |δ| ≤ 255 × 2^19 + 2 × 2^33 < 2^35 and |M| ≤ 2^34, so |e × (δ + M)| < 2^62 and |st × M| < 2^55;
+- |e × D2| < 2^42; |P| < 2^46 (clamped into f); |st × f| < 2^53;
+- |w × Δφ| < 2^58, and each part is shifted before the sum, so a verdict's sum < 2^44; |w × (Δφ − o)| < 2^60;
+- |Δφ − m| ≤ 2^17, and a learned mean stays within ±2^16; |Σ c × m| < 2^29 (clamped into o);
+- |b| < 2^(35 + H) ≤ 2^52 (H ≤ 17).
+
+The clamps on V, ahead, f, a trace and a weight act only on a value gone far past its use: with |r| ≤ 255, a value
+that predicts its reward stays within ±255 of the reward's units, and a trace within 2^19 in its units.
+
+## 9. Calls and refusals
+
+Every call checks its arguments before it computes anything, and a refused call changes nothing (`AGENTS.md`,
+"Robustness").
+
+- `n3_reward_bytes(settings, &bytes)`: the state's bytes for these settings. It is refused for a NULL argument
+  (`N3_ERR_ARGUMENT`) and for settings out of range (`N3_ERR_UNSUPPORTED`): no act, more than 31 inputs, S outside 1
+  to 12, an own effect unstated or unknown, a declared reading at or beyond R, or a declared list for a learned own
+  effect or for an act at or beyond K.
+- `n3_reward_start(memory, bytes, settings, &critic)`: a critic starts in the caller's memory. It is refused for a NULL
+  argument or memory not aligned to 8 (`N3_ERR_ARGUMENT`), for settings out of range (`N3_ERR_UNSUPPORTED`, as
+  above), and for memory shorter than the settings need (`N3_ERR_BUFFER`), in that order, with nothing written.
+- `n3_reward_step(critic, x, r, c, s, &report)`: one tick, section 6. It is refused for a NULL critic or report
+  (`N3_ERR_ARGUMENT`), then for a critic never started or overwritten (`N3_ERR_STATE`: its mark, or its sizes and
+  settings kept beside the mark, are not what a start wrote). It is also refused (`N3_ERR_ARGUMENT`) for a NULL array
+  with its count above 0, a reading or a reward outside its bound, or a direction other than −1, 0 or +1.
+
+**Cost.** A tick takes about 9 d + 2 n multiply-adds, n + 1 divisions and n integer square roots. A tick with an act
+takes n more multiply-adds, and a learned own effect R K more and R divisions. For series 10's creature that is 75
+multiply-adds, 7 divisions and 6 square roots a tick, and 6 more at a meal (14 and 4 divisions learned). No heap, no
+recursion, and every loop is bounded by n, d or K.
+
+**Determinism.** The same settings and the same inputs give the same state and the same reports on every runtime and
+binding, bit for bit. The set `spec/vectors/reward_v1` checks it (the kind `reward`, `spec/vectors/README.md`): in C
+by `runtime/tests/test_reward`, and in Python by `check_vectors`, as every set there is.
+
+## 10. Not yet
+
+- **Across restarts.** The critic starts again from nothing, warm-up included. Its state as bytes the firmware keeps,
+  taken back with checks as n³'s snapshots are (16i), is the next step.
+- **A changed world.** After series 10's foods swapped, no critic relearned: nets after the swap were 0.0 to 4.7 meals
+  a 1,000 ticks against the plain rule's 3.6 and 0.9 (more is better). What did relearn there, an alarm on the
+  creature's own income and a start-over (series 10, stage 2b), has not been tried with the critic.
+- **A second body**, to say whether the settings of section 3 carry.
+- **A size for a side, or more than one a tick**: series 10 found neither needed (decision 90).
+
+**In plain words, at the end.** The firmware tells the critic what it reads, what it felt, what it did and where its
+object lay. The critic keeps a guess of what is coming and its acts' fading marks. At the first tick it sees an act's
+mark, it judges the act by the guess's jump, leaving out what the act did to its own readings, and it hands n³ one
+push a tick, or none. n³ moves its output on what it was doing just before. Nothing inside n³ changes: the push goes
+through the side source a project already states.

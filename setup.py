@@ -1,6 +1,7 @@
 """Installing n3-engine builds the C library: `make -C runtime lib` compiles libn3.so with its two declaration
 files (n3_api.h, n3_defines.h), and the wheel carries them inside the package (`n3/_lib`, with the headers a
-project's own C plug-in needs: n3.h, n3_plugins.h, n3_port.h). The installing machine needs gcc and make.
+project's own C plug-in needs: n3.h, n3_plugins.h, n3_port.h; and the reward critic's, n3_reward.h). The installing
+machine needs gcc and make.
 Building the sdist compiles nothing; the sdist carries runtime/ (MANIFEST.in) so the install can build."""
 import os
 import shutil
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parent
 BUILT = ROOT / "out" / "c-build" / "lib"
 HEADERS = [ROOT / "runtime" / "n3" / "include" / "n3.h",
            ROOT / "runtime" / "n3_plugins" / "n3_plugins.h",
+           ROOT / "runtime" / "n3_reward" / "n3_reward.h",
            ROOT / "runtime" / "ports" / "n3_port" / "n3_port.h"]
 
 

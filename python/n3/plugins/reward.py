@@ -1,0 +1,118 @@
+"""The reward critic n³ ships (spec/critics/reward.md, draft decision 90): from a late, unlabelled reward, a verdict on
+the acts and a side for a reader that acts, which the project hands over through n3_device_side. The C critic, reached
+through n3._native as every call of n3's; its horizon derived from what a project states. @experimental, as the critic.
+
+    derive(delay_s, tick_s)   the horizon S for a reward felt up to delay_s seconds late (reward.md, 3)
+    Settings, Critic, Report  a critic in memory this module holds, one step a tick
+    OWN_EFFECTS               how a project states the acts' own effect on the readings: declared or learned
+
+A refused call raises n3.runtime's N3Error, with nothing changed. Its vector sets are the kind `reward` of
+n3.conformance (spec/vectors/reward_v1).
+"""
+import math
+from dataclasses import dataclass
+from fractions import Fraction
+from typing import NamedTuple
+
+from n3._native import C, N3Error, _check, ffi, lib
+
+OWN_EFFECTS = {"declared": C.N3_REWARD_DECLARED, "learned": C.N3_REWARD_LEARNED}
+MARK_KEEP = 230                                     # reward.md, 3: a mark keeps 230/256 of itself a tick
+MARK_LIFE = math.ceil(256 / (256 - MARK_KEEP))      # a mark's life in ticks: the horizon's floor
+
+
+def derive(delay_s, tick_s):
+    """S for a reward felt up to delay_s seconds after the act, at a tick of tick_s seconds: the smallest power of two
+    at least twice the longest delay in ticks, or a mark's life (reward.md, 3). An unstated delay is refused."""
+    if delay_s is None or tick_s is None or delay_s < 0 or tick_s <= 0:
+        raise ValueError("reward critic: the reward's longest delay and the tick are stated, the tick above 0")
+    ticks = math.ceil(Fraction(str(delay_s)) / Fraction(str(tick_s)))
+    horizon = max(1, math.ceil(math.log2(2 * max(ticks, MARK_LIFE))))
+    if horizon > C.N3_REWARD_MAX_HORIZON:
+        raise ValueError(f"reward critic: a delay of {ticks} ticks needs a horizon of 2^{horizon}, "
+                         f"beyond 2^{C.N3_REWARD_MAX_HORIZON}")
+    return horizon
+
+
+@dataclass(frozen=True)
+class Settings:
+    """reward.md, 3: R readings, K acts, the horizon S and the own effect, which the project states. `declared`: per
+    act, the readings it changes (declared only)."""
+    readings: int
+    acts: int
+    horizon: int
+    own_effect: str
+    declared: tuple = ()
+
+    def c(self):
+        """As n3_reward_settings_t; what the struct cannot hold is refused here as the critic refuses it."""
+        if self.own_effect not in OWN_EFFECTS:
+            raise N3Error(C.N3_ERR_UNSUPPORTED, f"reward critic: own effect {self.own_effect!r} (declared or learned)")
+        if len(self.declared) > C.N3_REWARD_MAX_INPUTS or any(not 0 <= i < 32 for act in self.declared for i in act):
+            raise N3Error(C.N3_ERR_UNSUPPORTED, "reward critic: a declared list")
+        s = ffi.new("n3_reward_settings_t *")
+        for name in ("readings", "acts", "horizon"):
+            if not 0 <= getattr(self, name) <= 255:
+                raise N3Error(C.N3_ERR_UNSUPPORTED, f"reward critic: {name} {getattr(self, name)}")
+            setattr(s, name, getattr(self, name))
+        s.own_effect = OWN_EFFECTS[self.own_effect]
+        for k, act in enumerate(self.declared):
+            s.declared[k] = sum(1 << i for i in set(act))
+        return s
+
+    def bytes(self):
+        out = ffi.new("size_t *")
+        _check(lib.n3_reward_bytes(self.c(), out), "n3_reward_bytes")
+        return int(out[0])
+
+
+class Report(NamedTuple):
+    side: int
+    judged: int
+    lessons: int
+    verdict: int     # Q20 of the reward's unit
+    surprise: int
+    value: int
+
+
+class Critic:
+    """One critic in memory it holds; step() is one tick (reward.md, 6)."""
+
+    def __init__(self, settings):
+        self.settings = settings
+        size = settings.bytes()
+        self._memory = ffi.new("uint64_t[]", size // 8)
+        self._critic = ffi.new("n3_reward_t **")
+        _check(lib.n3_reward_start(self._memory, size, settings.c(), self._critic), "n3_reward_start")
+        self._x = ffi.new("int32_t[]", max(settings.readings, 1))
+        self._c, self._s = ffi.new("uint8_t[]", settings.acts), ffi.new("int8_t[]", settings.acts)
+        self._report = ffi.new("n3_reward_report_t *")
+
+    def step(self, readings, reward, counts, directions):
+        """This tick's raw readings, the reward felt since the last call, each act's count and direction."""
+        s = self.settings
+        if len(readings) != s.readings or len(counts) != s.acts or len(directions) != s.acts:
+            raise N3Error(C.N3_ERR_ARGUMENT,
+                          "n3_reward_step: one reading a reading, one count and one direction an act")
+        for i, value in enumerate(readings):
+            self._x[i] = _within(value, 2 ** 31, "a reading")
+        for k, (count, direction) in enumerate(zip(counts, directions)):
+            self._c[k] = _within(count, 256, "a count", low=0)
+            self._s[k] = _within(direction, 128, "a direction")
+        x = self._x if s.readings else ffi.NULL
+        _check(lib.n3_reward_step(self._critic[0], x, _within(reward, 2 ** 31, "the reward"), self._c, self._s,
+                                  self._report), "n3_reward_step")
+        r = self._report
+        return Report(r.side, r.judged, r.lessons, r.verdict, r.surprise, r.value)
+
+    def state(self):
+        """The critic's bytes, as its memory holds them (for checks)."""
+        return bytes(ffi.buffer(self._memory))
+
+
+def _within(value, limit, what, low=None):
+    """What a C argument cannot hold is refused as the critic refuses what it can hold but not take."""
+    value = int(value)
+    if not (-limit if low is None else low) <= value < limit:
+        raise N3Error(C.N3_ERR_ARGUMENT, f"n3_reward_step: {what} of {value}")
+    return value

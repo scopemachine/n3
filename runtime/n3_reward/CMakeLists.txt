@@ -1,0 +1,15 @@
+# The reward critic (spec/critics/reward.md): an ESP-IDF component named after this folder (n3_reward), or a static
+# library for any other CMake build. It reads n3.h for its results and calls nothing of the runtime's.
+if(NOT ESP_PLATFORM AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    cmake_minimum_required(VERSION 3.22)
+    project(n3_reward C)
+endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../n3_flags.cmake)
+if(ESP_PLATFORM)
+    idf_component_register(SRCS n3_reward.c INCLUDE_DIRS . REQUIRES n3)
+    target_compile_options(${COMPONENT_LIB} PRIVATE ${N3_WARNINGS})
+else()
+    add_library(n3_reward STATIC ${CMAKE_CURRENT_LIST_DIR}/n3_reward.c)
+    target_include_directories(n3_reward PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${N3_RUNTIME}/include)
+    target_compile_options(n3_reward PRIVATE ${N3_WARNINGS})
+endif()

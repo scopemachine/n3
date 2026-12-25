@@ -67,7 +67,8 @@ changing n³'s source. This is decision 30's split: a front is a plug-in, and n�
   (`python/tests/outside/`, built and offered by `test_front.py`). That test shows an outside plug-in gets through
   registration, export, bundles and vectors unchanged.
 - Vector sets are found by their folder. Python checks every set in `spec/vectors`; in C, `test_plugins <vectors root>
-  <set>` runs any plug-in's own vectors and `test_node <vectors root> <set>` any node set.
+  <set>` runs any plug-in's own vectors, `test_node <vectors root> <set>` any node set and `test_reward <vectors root>
+  <set>` any set of the reward critic's.
 
 ## Rules for the spec and the code
 
@@ -236,14 +237,15 @@ accepts a longer path, but the board cannot read it, so `test_conformance.py` ch
 
 ```
 spec/        arithmetic.md, protocol.md, bundle.md, front.md (the plug-in contract), ops.md, deployment.md, defaults.md,
-             fronts/ (the rules of the fronts n³ ships as graphs: conv, leaky-bank), vectors/ (the golden vectors
-             every runtime reproduces)
+             fronts/ (the rules of the fronts n³ ships as graphs: conv, leaky-bank), critics/ (the rules of the
+             critics n³ ships: reward), vectors/ (the golden vectors every runtime reproduces)
 runtime/     the C runtime: n3/ (include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what
-             every OS's port shares; n3_freertos), n3_plugins/ (the plug-in set n³ ships: graph), tests/, Makefile,
+             every OS's port shares; n3_freertos), n3_plugins/ (the plug-in set n³ ships: graph), n3_reward/ (the
+             reward critic's C, a component a firmware links when it wants the critic), tests/, Makefile,
              n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
 python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project built from its files, its device bundles),
              plugins/ (the fronts n³ ships as graphs: conv, leaky_bank, imported as n3.plugins.<name>; their rules in
-             spec/fronts/),
+             spec/fronts/; and reward, the reward critic's face, its rule in spec/critics/),
              deployment, derive, build, node, bundle, quant, layout, front, message, calibration;
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
              the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3); the harness: conformance;

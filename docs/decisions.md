@@ -1074,3 +1074,96 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     byte 48 and spread byte 0, reads −511, −511, 0, 511 and 511 at codes 0, 2, 3, 4 and 15; a unit whose offset fitted
     reads as before); the vectors regenerated as above. Not yet: what the bound does to a reader of steady sensors, on
     the micro:bit and the bodies. Rests on the probe's count and 7b's arithmetic. `arithmetic.md` 7b.
+90. **Reward critics are plug-ins that hand their verdict through the side door; n³ derives no critic** (a draft for the
+    maintainer, 25 Dec 2026, not yet taken; the maintainer chose this form, form (1), on 24 Dec, after series 10's stage
+    1g). n³ keeps the side door as it is: a project states a side source on an output that acts (`feedback.kind =
+    "side"` with its `side_step`), and `n3_device_side` gives it ±1 before a tick (16h, 16l). A critic, which turns a
+    reward (a good or a bad, often late, never saying which act it is about) into sides, is a plug-in outside base n³.
+    It is written against `n3.h` alone, the firmware calls it once a tick, and it hands at most one side a tick through
+    that call. n³ ships one, `n3_reward`, and derives no critic itself: no feedback kind, project key, bundle section or
+    call of n³'s changes, nor any vector set it had. The critic gives one verdict for all the acts of a tick. What an
+    act changes in its own readings is either declared per act or learned, as the project states; an unstated one is
+    refused, never defaulted (decision 21). `n3_device_side` stays experimental. It becomes stable once a project on
+    hardware depends on it, by the maturity rule (decision 75), not by this decision. **Where it sits.** n³ ships it, so
+    it follows n³'s folders as the fronts n³ ships do, with no build, package or checks of its own: its rule in
+    `spec/critics/reward.md`, beside `spec/fronts/`; its C in `runtime/n3_reward` (`n3_reward.c`, `n3_reward.h` and a
+    `CMakeLists.txt`), a component of its own, so that a firmware links it only when it wants the critic; its tests in
+    `runtime/tests/test_reward.c`, built and run with every C test, and `python/tests/test_reward.py`; its vectors in
+    `spec/vectors/reward_v1`, of a kind `reward` that `check_vectors` and `test_reward` both run; and its Python face,
+    `n3.plugins.reward`, which reaches the C through `n3._native`, as the host library `libn3.so` holds the critic
+    beside the runtime and the plug-ins. Written as an outside critic would be means that it depends on public
+    interfaces only: in C, `n3.h` alone. It is not in the plug-in set: `n3_plugins_t` is the front plug-ins a runtime is
+    offered, and no part of the runtime runs a critic. An outside critic, which n³ does not ship, keeps its own folder
+    in its own repository (decision 57). **The source.** The maintainer, 17 Dec 2026: reward supported natively in n³,
+    eventually. On 24 Dec they asked whether a plug-in is the best native form, and whether the side call staying
+    experimental would break the feature. They then leaned to a side door made stable, with critics hosted as plug-ins
+    ("makes sense indeed"), which fits their 6 Dec idea of n³ as an engine that hosts models rather than competing with
+    them, and chose that form. **Why.** Series 10 of serial-experiments (`glados-was-still-alive`) is a simulated
+    creature on n³'s runtime: one device, four smell readings, and an output that acts, `turn`, taught by a
+    demonstration and then corrected by sides alone. It eats two kinds of food, one good and one bad, which swap halfway
+    through a life of 40,000 ticks. The firmware's plain rule (`bearing`: after each meal felt, a side toward that food
+    if it was good, away if bad) learns when the taste comes at once (`now`). It fails when the taste comes 20 to 60
+    ticks late without saying which meal it is about (`late`). The shape the critic follows came out of stages 1c to 1g.
+    A value learns the reward to come from the smells and from a mark each kind eaten leaves. On the first tick a meal's
+    mark is seen, the verdict is the sign of the value's surprise from the reward and the marks, less its usual level
+    and less what the meal itself changed in the smells. The firmware's bearing of that food turns the verdict into a
+    side. Stage 1g, `kinds` (24 Dec, 12 seeds, 190 lives read with 66 of stages 1e and 1f), measured the noise first: σ
+    = 3.64 in `now` and 4.83 in `late`, the spread of one seed's net when the lessons of a single tick are flipped. Net
+    is good less bad meals a 1,000 ticks before the swap; more is better for net, smaller is steadier for σ. A bar holds
+    when the lower one-sided 90 % bound L of the 12 paired differences reaches its margin, so a higher L is better. The
+    single verdict with the act's effect declared (`own, declared`) held all four bars. Bar 1, `now` costs nothing
+    against `bearing`: mean −0.68, L −3.33 against a margin of −3.64. Bar 2, `late` is carried, net at least `bearing`'s
+    in `late` plus half its gap to `now`: +10.87, L +7.93 against 0. Bar 3, as good as a rule told which meal it was
+    (`bearing, labelled`): +23.46, L +20.43 against −4.83. Bar 4, corrections kept (`taught`: a childhood taught by one
+    who knows the good food, then late reward alone), against that teacher's net less a third: +18.23, L +17.34 against
+    0. An effect learned as a plain mean of each smell's change at each kind of meal tied with the declared one, at 10
+    more words of memory (stages 1f and 1g), so both stay and the project chooses. **What the door must carry**, read on
+    the same lives. One side a tick costs nothing measurable: two lessons fell on one tick 0.07 to 0.12 times a 1,000
+    ticks agreeing and 0.08 to 0.16 clashing, sending their sum's sign dropped 0.33 lessons a 1,000 ticks (about 1 in
+    85), and a queue that sent each one a tick late could not tell on bar 1 (mean −2.59, L −6.41 against −3.64; 12 seeds
+    cannot settle it). ±1 is enough: in the smallest quartile of verdicts, 0.969, 0.972 and 0.993 had the reward's sign
+    in `now`, `late` and `taught`, against a line of 0.9 (more is better). The critic needs no units from n³: in probe
+    `marks_floor` its floor on its own marks moved from a byte to 0.1 and 0.01, no net the bars read changed on 12
+    seeds, and 35 of 36 lives repeated window by window. Its floor on a raw reading held one up on 0.0003 to 0.0005 of
+    ticks, a life's first ticks. So nothing the critic needs is inside n³. The firmware already holds the readings (it
+    supplies them), its own acts and the reward, and n³ already takes one ±1 side a tick. **What the integers change,
+    and the check re-measures.** The critic n³ ships is the shape in integers (`spec/critics/reward.md`), not the float
+    one. Its habit and warm-up are 4,096 ticks (32 horizons) in place of 3,000. A mark keeps 230/256 of itself a tick
+    (16l's trace) in place of 0.9. A feature's spread is 16l's running square around the running mean. Features, values,
+    traces and weights are bounded. A tick of two acts gives its lessons' sum's sign, where the float arm handed both
+    and n³ kept the last. The check: series 10's `own, declared` with the C critic in place of the float one, seeds 0 to
+    11 in `now`, `late` and `taught`, read by stage 1g's bars and against the float arm as not worse (L ≥ −σ). Result
+    (series 10's stage 1h, `integer`, 25 Dec: 120 lives on this n³, seeds 0 to 11): parity holds in all three
+    conditions. The C critic's net less the float critic's has means −0.55, +0.58 and −1.27 in `now`, `late` and
+    `taught`, with L −3.09, −1.48 and −2.98 against margins of −3.64, −4.83 and −4.83, so not worse. Its verdict has the
+    float verdict's sign on 0.999, 0.999 and 0.997 of the meal ticks after the warm-up. Stage 1g's bars 2, 3 and 4 hold
+    for it (+11.45, L +9.54; +24.04, L +21.56; +16.97, L +15.13). Bar 1 (`now` no worse than the plain rule by σ_now)
+    could not tell on 12 seeds: −1.23, L −3.96 against −3.64, where the float arm holds it on the same seeds (−0.68, L
+    −3.33). On the maintainer's go, four seeds were added, the count fixed at 16 before they ran (stage 1h,
+    `integer-more`, 8 lives). On 16 seeds bar 1 holds narrowly, on a second look: −1.36, L −3.50 against −3.64 (t 1.34).
+    So all four bars hold for the C critic. Nothing was tuned. **Considered and not taken: form (2)**, n³ owning a
+    `reward` feedback kind and deriving the critic, the marks and the act's effect from its outputs, its units and its
+    budget. Stage 1g named three readings that would argue for it. A critic needing n³'s units: it does not. A side
+    needing a size or several a tick, which n³ would rather keep than freeze: neither is needed. Settings derived from
+    n³'s budget: the one thing (1) does not give, and untested, since the critic's horizon, habit and step were fixed in
+    stages 1c to 1f in one body. (2) would write one critic's rule into n³'s spec and runtime on that; under (1) another
+    critic is another plug-in. Not taken either: a verdict per act, stage 1g's `kinds, one a tick`, which leaves out of
+    each act's verdict the marks of the other acts done on that tick. It held all four bars too (bar 1: +0.85, L −1.70)
+    and tied with the single verdict (means +1.53 in `now` and +0.72 in `late`), and it costs more: 6 multiply-adds at a
+    meal against 4, and 27.7 sides a 1,000 ticks against 26.8 (fewer is cheaper). It is right by construction only on a
+    tick of two acts, which came 0.15 to 0.28 times a 1,000 ticks. Nor a queue of lessons in the critic (above), nor a
+    side call that takes a size or several sides a tick. Nor the critic as a project of its own inside
+    `runtime/n3_reward`, with its own Makefile, Python package and loader, vectors and generator, as the first draft had
+    it: n³ ships it, so it follows n³'s folders (the maintainer, 25 Dec). **What it costs.** The feature rests on a call
+    marked experimental. Until a project on hardware depends on it, n³ may still change `n3_device_side`, which would
+    break critic plug-ins until they follow it, not the idea. The critic takes, for series 10's creature (4 readings, 2
+    acts), about 272 bytes and 75 multiply-adds, 7 divisions and 6 square roots a tick. It also asks the firmware where
+    each act's object lay with respect to the output, and it takes the output's one side source. Beside decision 72,
+    which leaves general model hosting out of n³'s focus and parks a reader extension point, this hosts no model inside
+    n³ and opens no extension point: the critic runs in the firmware and reaches n³ through a call that exists. **Not
+    yet**: the critic across restarts (it starts again, warm-up included); a changed world (after series 10's swap no
+    critic relearned, nets after it 0.0 to 4.7 against `bearing`'s 3.6 and 0.9, more is better; an alarm on the
+    creature's own income with a start-over, series 10's stage 2b, is untried with it); a second body, to say whether
+    the settings carry; the Rust face. Refines 39: a critic is one more source of the device's own consequences as
+    sides. Rests on stage 1g `kinds` and probe `marks_floor`, and before them stages 1e and 1f and probe `reafference`
+    (series 10). `spec/critics/reward.md`; `arithmetic.md` 16h, 16l; `deployment.md`.

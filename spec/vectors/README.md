@@ -454,3 +454,26 @@ input's bytes per tick, concatenated in the DEVICE section's order (one frame of
 | `nights.bin` | int32 | 0 × 3 × 6 | Empty: no health |
 | `windows.bin` | uint8 | 0 × 6 | Empty: no window closes |
 | `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |
+
+## reward_v1
+
+The reward critic's own vectors (`spec/critics/reward.md`), for any runtime that offers the critic: per case its
+settings and each tick's inputs, and the report it gives from a fresh start. A runtime runs each case in order and
+compares every report. The manifest is n³'s, of the kind `reward`; its settings list the cases and their ticks. The
+inputs are procedural, so the set is shared under the spec's licence.
+
+| Case | Settings | What it covers |
+| --- | --- | --- |
+| `declared` | 3 readings, 2 acts, S = 2, declared (act 0 changes readings 0 and 1, act 1 reading 2); 1,200 ticks | readings drifting, acts that lower what they touch, the first good and the second bad, felt 0 to 3 ticks late; two acts on a tick, counts of 2, every direction |
+| `learned` | 4 readings, 3 acts, S = 3, learned; 1,500 ticks | the same kind of world, the own effect learned |
+| `no-readings` | 0 readings, 1 act, S = 1, declared; 400 ticks | the marks alone |
+| `widest` | 30 readings, 1 act, S = 12, declared over all 30; 200 ticks | every input at its bounds or jumping across them, in blocks of 50 ticks |
+| `edges` | 2 readings, 2 acts, S = 1, learned; 600 ticks | the bounds again, past the warm-up, so lessons come of them |
+
+Per case, T ticks, R readings and K acts:
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `<case>.settings.bin` | int32 | 4 + K | R, K, S, the own effect (1 declared, 2 learned), then a bit per reading each act declares (0 when learned) |
+| `<case>.given.bin` | int32 | T × (1 + R + 2K) | A row a tick: the reward, the readings, the counts, the directions |
+| `<case>.reports.bin` | int64 | T × 6 | A row a tick: the side, 1 if a verdict was taken, the lessons, the verdict, the surprise δ and the value V (the last three in 2^−20 of the reward's unit) |

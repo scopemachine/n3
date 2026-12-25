@@ -1,0 +1,153 @@
+{
+ "format": 2,
+ "kind": "reward",
+ "settings": {
+  "cases": [
+   {
+    "name": "declared",
+    "ticks": 1200
+   },
+   {
+    "name": "learned",
+    "ticks": 1500
+   },
+   {
+    "name": "no-readings",
+    "ticks": 400
+   },
+   {
+    "name": "widest",
+    "ticks": 200
+   },
+   {
+    "name": "edges",
+    "ticks": 600
+   }
+  ]
+ },
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-12-25",
+  "data": "procedural (tools/make_vectors.py, reward_world and reward_extremes)",
+  "arithmetic": "spec/critics/reward.md",
+  "pipeline": "int8"
+ },
+ "bundles": {},
+ "files": {
+  "declared.settings": {
+   "dtype": "<i4",
+   "shape": [
+    6
+   ],
+   "sha256": "12f7a8794004080ed76f3ece00dd1bb6b81ac8a43c184d39dcd31b14e1da4e90"
+  },
+  "declared.given": {
+   "dtype": "<i4",
+   "shape": [
+    1200,
+    8
+   ],
+   "sha256": "4da6b305a4af64034af9d95f29cffde5824d936af4feb181400da5db7c76854c"
+  },
+  "declared.reports": {
+   "dtype": "<i8",
+   "shape": [
+    1200,
+    6
+   ],
+   "sha256": "334a27bf85a98738823637f0d207b44dd03ffcf4476acf77d100cd6f21c624b2"
+  },
+  "learned.settings": {
+   "dtype": "<i4",
+   "shape": [
+    7
+   ],
+   "sha256": "cfec890abfeb5d3e0bec3fdfbfec6e9e445b12d09e1f9d75c6d3659af1660fcc"
+  },
+  "learned.given": {
+   "dtype": "<i4",
+   "shape": [
+    1500,
+    11
+   ],
+   "sha256": "df48b67d147d1645d8e3de4f71a37ebe1440d87c55ee73f2864a8135a92495af"
+  },
+  "learned.reports": {
+   "dtype": "<i8",
+   "shape": [
+    1500,
+    6
+   ],
+   "sha256": "4e0c24b0c37bb2df34d83ed3ccebbc2341a018637382f0ac027513b81d3f4fbf"
+  },
+  "no-readings.settings": {
+   "dtype": "<i4",
+   "shape": [
+    5
+   ],
+   "sha256": "9b0802dad61d5b21424edfd1d5c92522408534ce6d4ae6857e199cb60bb75a4f"
+  },
+  "no-readings.given": {
+   "dtype": "<i4",
+   "shape": [
+    400,
+    3
+   ],
+   "sha256": "75888b8680bfeb38d8c92b869a9a3374eb24efa6075c44723e5056b4eecd13fa"
+  },
+  "no-readings.reports": {
+   "dtype": "<i8",
+   "shape": [
+    400,
+    6
+   ],
+   "sha256": "0b9f49148e2c181b3e52b6855694654dc884c042f0a7182290ca489d9ed8027a"
+  },
+  "widest.settings": {
+   "dtype": "<i4",
+   "shape": [
+    5
+   ],
+   "sha256": "9f335737defae908ed51eb86419cae0786d92c50ec537226293ec08f8a7352f7"
+  },
+  "widest.given": {
+   "dtype": "<i4",
+   "shape": [
+    200,
+    33
+   ],
+   "sha256": "b583c0c25b765c30ce3c3c7296b8d7cb3caf27674a750934ec0cc6b01b338acf"
+  },
+  "widest.reports": {
+   "dtype": "<i8",
+   "shape": [
+    200,
+    6
+   ],
+   "sha256": "0729f70761b3539d7989b822ee744835307e47547a7eaedd65efecea552ecb91"
+  },
+  "edges.settings": {
+   "dtype": "<i4",
+   "shape": [
+    6
+   ],
+   "sha256": "89a6feae2a40717a2f33336a12e8f72ee5ec2685f91351967dfa928fad2fdfe3"
+  },
+  "edges.given": {
+   "dtype": "<i4",
+   "shape": [
+    600,
+    7
+   ],
+   "sha256": "ab51f313e1fc9d993035547501cd1b4128fba65959e4189bdc043a96dd9b3d50"
+  },
+  "edges.reports": {
+   "dtype": "<i8",
+   "shape": [
+    600,
+    6
+   ],
+   "sha256": "f12f25586d23464bf33e7cd65a55950e5fcbe61c4eefd17fd0e9f8389d409085"
+  }
+ }
+}

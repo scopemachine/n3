@@ -1,5 +1,6 @@
 """Golden vectors: written once from the reference, then every implementation must reproduce them."""
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,7 @@ from tests.test_resolver import CAMERAS, announcement, reader_parts
 from tests.test_plugin_conv import random_trunk, smooth_images
 
 COMMITTED = Path(__file__).resolve().parents[2] / "spec" / "vectors"
+BOARD = COMMITTED.parents[1] / "runtime" / "apps" / "esp-idf"
 
 
 def small_case(n=12):
@@ -184,13 +186,27 @@ def test_every_vector_path_fits_the_boards_file_system():
     assert len(longest) < int(setting), f"{longest} is {len(longest)} characters; SPIFFS holds {int(setting) - 1}"
 
 
-def test_the_vectors_fit_the_boards_partition():
-    """The conformance firmware flashes every set into the `vectors` partition (SPIFFS). Its pages carry headers and
+def board_sets():
+    """The sets the conformance firmware flashes: N3_BOARD_SETS in its main/CMakeLists.txt."""
+    return re.search(r"set\(N3_BOARD_SETS([^)]*)\)", (BOARD / "main" / "CMakeLists.txt").read_text()).group(1).split()
+
+
+def test_the_board_flashes_every_set_its_tests_read():
+    """A set a board test names is on the board's list, and every set on the list is committed."""
+    tests = re.findall(r'\{"(test_\w+)"', (BOARD / "main" / "conformance.c").read_text())
+    read = {name for test in tests
+            for name in re.findall(r'"(\w+_v\d+)"', (BOARD.parents[1] / "tests" / f"{test}.c").read_text())}
+    assert tests and read <= set(board_sets()) <= set(SETS), sorted(read - set(board_sets()))
+
+
+def test_the_boards_sets_fit_its_partition():
+    """The conformance firmware flashes its sets into the `vectors` partition (SPIFFS). Its pages carry headers and
     index pages, and the file system keeps blocks free, so the sets may fill at most three quarters of it."""
-    table = (COMMITTED.parents[1] / "runtime" / "apps" / "esp-idf" / "partitions.csv").read_text()
-    row = next(line.split(",") for line in table.splitlines() if line.startswith("vectors"))
+    row = next(line.split(",") for line in (BOARD / "partitions.csv").read_text().splitlines()
+               if line.startswith("vectors"))
     size = int(row[4], 16)
-    held = sum(-(-p.stat().st_size // 256) * 256 for p in COMMITTED.rglob("*") if p.is_file())
+    held = sum(-(-p.stat().st_size // 256) * 256 for name in board_sets() for p in (COMMITTED / name).rglob("*")
+               if p.is_file())
     assert held <= size * 3 // 4, f"the sets hold {held:,} B; the partition {size:,} B takes {size * 3 // 4:,}"
 
 

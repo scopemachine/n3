@@ -2,7 +2,7 @@
 # with a second thread a third time (with the thread sanitiser), and run them against the golden vectors.
 #
 #   make -C runtime test    (inside the n3-env container; BUILD must be writable)
-#   make -C runtime lib     the runtime and the plug-ins n³ ships as one shared library, for n3.c_runtime
+#   make -C runtime lib     the runtime, the plug-ins and the critic n³ ships as one shared library, for n3.c_runtime
 CC ?= gcc
 BUILD ?= ../out/c-build
 VECTORS ?= ../spec/vectors
@@ -18,7 +18,7 @@ SANITIZE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DN3_D
 THREADED := test_handoff
 TSAN := -O1 -g -fsanitize=thread -pthread
 
-PLUGINS := n3_plugins
+PLUGINS := n3_plugins n3_reward
 SOURCES := $(wildcard n3/src/*.c) $(wildcard ports/n3_port/*.c) $(foreach p,$(PLUGINS),$(wildcard $(p)/*.c))
 HEADERS := $(wildcard n3/include/*.h n3/src/*.h ports/n3_port/*.h tests/*.h) $(foreach p,$(PLUGINS),$(wildcard $(p)/*.h))
 INCLUDES := -In3/include -In3/src -Iports/n3_port $(addprefix -I,$(PLUGINS))
@@ -44,10 +44,10 @@ $(BUILD)/%_tsan: tests/%.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
 	$(CC) $(WARNINGS) $(CODEGEN) $(TSAN) $(INCLUDES) -o $@ $< $(SOURCES)
 
-# The runtime and the plug-ins n³ ships as one shared library (no port: the caller keeps time), with what n3.c_runtime
-# reads to declare it: the public headers preprocessed without the C library's, and their constants.
+# The runtime, and the plug-ins and the critic n³ ships, as one shared library (no port: the caller keeps time), with
+# what n3.c_runtime reads to declare it: the public headers preprocessed without the C library's, and their constants.
 LIB := $(BUILD)/lib
-API := printf '\#include "n3.h"\n\#include "n3_plugins.h"\n'
+API := printf '\#include "n3.h"\n\#include "n3_plugins.h"\n\#include "n3_reward.h"\n'
 lib: $(LIB)/libn3.so $(LIB)/n3_api.h $(LIB)/n3_defines.h
 
 $(LIB)/libn3.so: $(SOURCES) $(HEADERS)

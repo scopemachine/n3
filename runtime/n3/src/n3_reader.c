@@ -120,6 +120,12 @@ static void starting_readout(const n3_reader_t *reader, n3_reader_state_t *state
     }
 }
 
+/* 16e's input runs on running statistics: a reader that learns by corrections or naturally, with a shift. */
+static int rebases(const n3_reader_t *reader)
+{
+    return reader->learns && reader->kind != N3_LEARN_ACTS && reader->rebase_shift != 0;
+}
+
 size_t n3_reader_state_bytes(const n3_reader_t *reader)
 {
     const n3_receiver_t *r;
@@ -131,7 +137,7 @@ size_t n3_reader_state_bytes(const n3_reader_t *reader)
     bytes = ((uint64_t)r->n_senders + 7u) / 8u + (uint64_t)r->n_senders * N3_RADIO_FRAME_BYTES + r->n_senders +
             4ull * r->n_senders + 4ull * r->n_features + 4ull * r->n_features * r->n_classes + 4ull * r->n_classes +
             8ull * r->n_features + 2ull * r->n_features + 8ull * r->n_classes + 4ull * r->n_classes +
-            n3_round_bytes(r) + 64u;
+            (rebases(reader) ? 16ull * r->n_features : 0u) + n3_round_bytes(r) + 64u;
     return bytes > SIZE_MAX ? 0 : (size_t)bytes;
 }
 
@@ -177,6 +183,12 @@ int n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state, void *m
     state->logits32 = (int32_t *)(void *)at;
     at += (size_t)r->n_classes * sizeof(int32_t);
     at = (uint8_t *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
+    if (rebases(reader)) {
+        state->mean_accumulator = (int64_t *)(void *)at;
+        at += (size_t)r->n_features * sizeof(int64_t);
+        state->deviation_accumulator = (int64_t *)(void *)at;
+        at += (size_t)r->n_features * sizeof(int64_t);
+    }
     state->round = at;
     state->decision = N3_NO_DECISION;
     state->mark = STATE_MARK;
@@ -195,6 +207,19 @@ static int64_t rounded_div(int64_t n, int64_t d) /* half away from zero; d > 0 *
     return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
 }
 
+void n3_reader_take_means(const n3_reader_t *reader, n3_reader_state_t *state)
+{
+    const int64_t unit = (int64_t)1 << reader->rebase_shift;
+    uint16_t j;
+    if (!rebases(reader)) {
+        return;
+    }
+    for (j = 0; j < reader->receiver.n_features; j++) {
+        state->mean_accumulator[j] = state->mean[j] * unit;
+        state->deviation_accumulator[j] = state->deviation[j] * unit;
+    }
+}
+
 /* This tick's input from the features, rebased by running statistics when the bundle says so. */
 static void reader_input(const n3_reader_t *reader, n3_reader_state_t *state)
 {
@@ -209,12 +234,14 @@ static void reader_input(const n3_reader_t *reader, n3_reader_state_t *state)
         }
         big = f * 256;
         if (!state->rebase_started) {
-            state->mean[j] = big;
-            state->deviation[j] = 64 * 256;
+            state->mean_accumulator[j] = (int64_t)big * ((int64_t)1 << r);
+            state->deviation_accumulator[j] = (int64_t)(64 * 256) << r;
         }
-        state->mean[j] += (big - state->mean[j]) >> r;
+        state->mean_accumulator[j] += big - (state->mean_accumulator[j] >> r);
+        state->mean[j] = (int32_t)(state->mean_accumulator[j] >> r);
         deviation = big > state->mean[j] ? big - state->mean[j] : state->mean[j] - big;
-        state->deviation[j] += (deviation - state->deviation[j]) >> r;
+        state->deviation_accumulator[j] += deviation - (state->deviation_accumulator[j] >> r);
+        state->deviation[j] = (int32_t)(state->deviation_accumulator[j] >> r);
         x = (int64_t)(big - state->mean[j]) * 64 / (state->deviation[j] > D_MIN ? state->deviation[j] : D_MIN);
         state->input[j] = (int16_t)(x > X_LIMIT ? X_LIMIT : x < -X_LIMIT ? -X_LIMIT : x);
     }

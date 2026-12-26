@@ -186,7 +186,7 @@ both (sender 25, task 1; one group per node), starting empty and rebasing at shi
 the first light is below 100 and presses as in reader_v1: a press folds the input of the last decision into the right
 class and refits at once. The second node is muted at tick 220 and unmuted at 400 (decision 38: the next refit runs
 without its features, whose weights come out 0, then with them again); nights (op 5) at 150, 300 and 450 refit too.
-10 presses, the first at tick 3; right on 85 % of the last third (the light ramps slowly through the wish's threshold,
+9 presses, the first at tick 3; right on 86 % of the last third (the light ramps slowly through the wish's threshold,
 where a reader that steps errs at the same ticks). The readout after every tick is part of the set, so a refit must
 agree in every weight, not only in the decisions.
 
@@ -212,7 +212,7 @@ A person drives for 200 ticks (a target every tick, op 6), the device is taught 
 where it is more than 200 off (at a chance of 0.15 a tick), a side (op 7) where it is more than 80 off (0.3). Both
 lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second node is muted at
 460 and unmuted at 540 (the reader takes each up at once: the muted group's weights come out 0); a reference is asked
-at 580 (op 9), and its look of 16 ticks takes the unit's own. 207 targets and 66 sides; after teaching the mean error is 98 against a constant's 122;
+at 580 (op 9), and its look of 16 ticks takes the unit's own. 207 targets and 64 sides; after teaching the mean error is 98 against a constant's 122;
 the gate is open on 87 % of dim ticks and on no calm tick. The readout after every tick is part of the set.
 
 Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `acting`.
@@ -403,7 +403,7 @@ The right light reads 0 from tick 1300; the third night, at tick 1849, names it 
 takes the mute up at once (it hears one node from then on). Before tick 2100 a **copy**: another unit, with nothing
 of its own, takes the copy snapshot saved before 1201, and `steer` is asked its reference there. The copy's right sensor
 reads 0.85 x + 150 of what the first unit's read; its days start again, so its first night (at 2700) commissions.
-210 targets and 217 sides; after teaching the mean error is 47 against a constant's 80, 113 while dim, 49 on the copy
+210 targets and 224 sides; after teaching the mean error is 47 against a constant's 80, 113 while dim, 45 on the copy
 (a constant's 83); less is better. The gate opens on the last 17 of the dim ticks and stays open until its next look,
 7 ticks after; it opens on no calm tick, and stays closed through the copy's look and after it.
 

@@ -117,14 +117,16 @@ def test_a_damaged_learning_section_is_refused():
 # --- the rule -------------------------------------------------------------------------------------------------------
 
 def spec_input(features, shift):
-    """Section 16e's input with plain integers, tick by tick."""
-    out, m, d = [], None, None
+    """Section 16e's input with plain integers, tick by tick: m and d kept with `shift` more bits, as a and e."""
+    out, a, e = [], None, None
     for f in features:
         F = [int(v) * 256 for v in f]
-        if m is None:
-            m, d = list(F), [64 * 256] * len(F)
-        m = [mi + ((Fi - mi) >> shift) for mi, Fi in zip(m, F)]
-        d = [di + ((abs(Fi - mi) - di) >> shift) for di, Fi, mi in zip(d, F, m)]
+        if a is None:
+            a, e = [Fi << shift for Fi in F], [(64 * 256) << shift] * len(F)
+        a = [ai + Fi - (ai >> shift) for ai, Fi in zip(a, F)]
+        m = [ai >> shift for ai in a]
+        e = [ei + abs(Fi - mi) - (ei >> shift) for ei, Fi, mi in zip(e, F, m)]
+        d = [ei >> shift for ei in e]
         row = []
         for Fi, mi, di in zip(F, m, d):
             num, den = (Fi - mi) * 64, max(di, 4 * 256)

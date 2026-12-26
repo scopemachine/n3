@@ -7,7 +7,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-08",
+  "date": "2026-12-26",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -56,7 +56,7 @@
     600,
     34
    ],
-   "sha256": "bc093cb3dcfd9b919e1d65c299c4722d344965032616293ea62d89ee6dcb0dfd"
+   "sha256": "98a1deee0b8366ab58689313c3597df583e4657672a22848bb40e6a7c1ea720e"
   }
  }
 }

@@ -475,6 +475,7 @@ typedef struct {
     uint8_t in_tick;   /* sensed, not yet finished: the tick in its three calls */
     uint32_t mark;     /* set by n3_node_start: a state that was never started, or was overwritten, is refused */
     uint16_t repeats;    /* ticks the input has repeated exactly */
+    uint8_t withheld;    /* z moved at the last tick and the policy sent nothing (n3_node_withheld) */
     uint32_t input_hash;
     n3_alarm_t alarms[3];
     int16_t *z, *z_prev, *z_sent, *partner_z;
@@ -524,8 +525,8 @@ int n3_node_listen(const n3_node_t *node, n3_node_state_t *state, const uint8_t 
 int n3_node_finish(const n3_node_t *node, n3_node_state_t *state, n3_report_t *report);
 
 /* @experimental. For the readers of the node's own device, after n3_node_step or n3_node_sense: the ports message of the
- * node's last tick when the send policy withheld it but the node's standardised message has moved since the last one it
- * sent (arithmetic.md, section 16h): the bytes a send would have given, with the sequence number it would have taken,
+ * node's last tick when the send policy withheld it but the node's standardised message has moved since the tick before
+ * (arithmetic.md, section 16h): the bytes a send would have given, with the sequence number it would have taken,
  * which this call does not take. *written is 0 when the tick sent a message, or nothing has moved. Reads the state only. */
 int n3_node_withheld(const n3_node_t *node, const n3_node_state_t *state, uint8_t *out, size_t out_len, size_t *written);
 

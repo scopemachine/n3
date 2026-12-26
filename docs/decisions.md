@@ -1167,3 +1167,25 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the settings carry; the Rust face. Refines 39: a critic is one more source of the device's own consequences as
     sides. Rests on stage 1g `kinds` and probe `marks_floor`, and before them stages 1e and 1f and probe `reafference`
     (series 10). `spec/critics/reward.md`; `arithmetic.md` 16h, 16l; `deployment.md`.
+91. **A node that comes back to what it last sent tells its own readers so** (25 Dec 2026, experimental, draft for the
+    release after 0.3; found while making the vector sets run whole again, and the maintainer had it fixed at once). A
+    withheld message goes to the readers of the node's own device when the node's standardised message differs from the
+    tick before's, where decision 83 compared it with the last message sent. Why: the readers keep the last message
+    given, and that may be a withheld one. A node that sent A, then read B within θ, gave its readers B; when it read A
+    again nothing differed from what it had sent, so it gave nothing, and its readers kept B until the next change.
+    Decision 83 says that such a device decides as the same device alone, and its test, which presses every 61 ticks and
+    compares decisions, did not see it. Pressed every 7 ticks, the lamp of `test_multi_device.py` in a project of two
+    parted from the same lamp alone in what it learnt on 5 recordings of 5, and in its decisions on up to 616 ticks of
+    900 (0 is right); on this rule neither differs on any tick, with a rebasing reader or without. In the nodes of the
+    reader, natural and act sets, read at the default θ, the readers held other codes than their node's on 1 to 7 ticks
+    of 600 to 640, by up to 1.2 spreads. The readers are now given a message on the ticks on which θ = 0 would send one,
+    and on no other, so a withheld message that repeats the tick before's is no longer given again; that also makes the
+    two alike when a mute is lifted, since a muted sender's message is not kept. Considered and not taken: the device
+    remembering that its last message to a reader was a withheld one (the same codes, but repeats on more ticks, and
+    every caller of `n3_node_withheld` would keep that memory); waiting for a reader that takes the node's units from
+    memory (item 1 of `next`, which may replace this rule, and starts better from a right one). What it costs: a byte in
+    the node's state, within its padding. What changes: the outputs of a device in a project of several whose own reader
+    hears a node at a θ above 0; a project of one device, a node another device hears (decision 88), what the radio
+    carries and every vector set are as before, bit for bit. Tested: `test_node.c` (a message on every tick whose codes
+    moved and on no other, returns included), `test_multi_device.py` (the lamp learns, not only decides, as alone).
+    Rests on a test. Refines 83. `arithmetic.md` 16h; `n3.h`.

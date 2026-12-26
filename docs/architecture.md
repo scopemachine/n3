@@ -416,7 +416,9 @@ predict anything they will send. The scores feed:
   score healthy nodes at zero too.
 - **reported by default, muted on request** (decision 70): health's first use is the report, for whoever repairs the
   device, where a few false suspicions cost little; the mute paid on a robot's dead camera, and a project states
-  `health.mute` as `night` or `day` where it wants one. Unstated, the device reports and mutes nothing.
+  `health.mute` as `night` or `day` where it wants one. Unstated, the device reports and mutes nothing. Under an output
+  that acts the night mute has a cost: a simulated road robot whose camera was stuck for one day had it held off once it
+  was well again, 12.9 worse events a lap from then on against 4.0 with no mute (fewer is better; decision 70).
 
 Muting by the device beat muting node by node, a little: +0.2 to +0.4, every seed but one (`health`). The alarm rule,
 liveness, the stuck rule, quarantine and blame stay as specified, on codes and gaps (5.3).

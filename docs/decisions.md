@@ -642,7 +642,13 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     code moved, named the same healthy windows (06, `probes/day_mute.py`, the fixed driver's life, 2 seeds). Waiting
     the second window costs, by timing alone, a third of a fault's first day instead of a sixth; v1's step 5 measures
     it on n³'s runtime. The window's sums double health's memory per node, so only a project that asks pays them.
-    `arithmetic.md` 16g, `deployment.md`, `bundle.md` 17.
+    **What the night mute costs an output that acts** (26 Dec 2026; serial-experiments series 09, job `doubt`, a
+    simulated road robot; worse events a lap, fewer is better): the camera was stuck for one day, so the mute, which
+    comes the night after, held off a camera that was well again: 17.8 against 0.4 on that calm day, and 12.9 against
+    4.0 over the twelve days from it, of other faults and dim light too; no robot was lost with it or without. Six
+    lives each, not paired: those with no mute ran on an earlier `next`. While the camera stays stuck, off is the
+    better, 13.6 against 44.3. So the night mute is for faults that last; `day` was not tried there. `arithmetic.md`
+    16g, `deployment.md`, `bundle.md` 17.
 71. **A project's sizes are its own: an input may be a frame, and only formats and arithmetic fix a limit** (7 Dec 2026;
     the maintainer's decision, from v1 step 5's plan, which found that the robot's cameras could not reach n³'s device
     loop: "part of wanting to see n³ actually being used in the experiments, and in the light project, and real

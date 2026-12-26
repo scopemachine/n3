@@ -1351,3 +1351,43 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     device acts and decides as the old one over 700 ticks and a night's refit, the gate shut; probe `carry rule`'s
     arm `n3` gives `calibration`'s errors on every round of its three seeds; 789 Python tests pass. Rests on series
     12's probes, one synthetic stream and three seeds, and the demo board's identity. `arithmetic.md` 16i.
+
+96. **A reference may look at one input alone** (26 Dec 2026, for the release after 0.3, on `next`; found by
+    serial-experiments series 12's probes `swap` and `look`, put on `next` by the maintainer the same day as item 8 of
+    its plan and chosen next: "ponto 8"; approved as written the same day). A reference for one input (`n3_device_reference_input`, experimental) looks
+    at that input alone, for as long as a reference looks: only the features of the groups that hear it are summed,
+    and they take their own reference from the look; every other feature keeps its own reference, or, where none was
+    set, takes the teaching's (M′ = M and S′ = S), which reads it as before. While it looks, its own features read on
+    the teaching's reference, as during any look. It needs the reference set and an input the reader hears; one look names one input (for several, each
+    in turn, or every input with the reference as before, which is unchanged). A snapshot keeps the input a look runs
+    at, in the byte that was 0 after the look's flag (0 still means every input, so every snapshot written before reads
+    as it did), and a restart starts that look again. **Why:** in probe `look` a robot steering alone had one board of
+    four of its twelve line channels replaced. A reference at every input cost 0.089 to 0.091 whatever was replaced;
+    at the board alone 0.034 to 0.036; asking nothing cost 0.113 after a board of another make (a spread off, half or
+    one and a half times as loud) and nothing after one of the same model (calm error over rounds 8 to 20 against the
+    same robot with nothing replaced, lower is better; three seeds, the third near 0 in every arm). What a reference
+    costs is its look's own error: it takes a few minutes of a wandering world for normal, on every input it looks at,
+    and in probe `swap` it cost the same 0.09 on a robot with nothing replaced. Probe `look` did the look at one input
+    outside n³, by the same surgery on a local snapshot that gave n³'s own call's readout bit for bit over a whole life
+    when it looked at every input. **The look's length stays a convention:** four times
+    longer, what the look's error costs once taken halved (0.017 against 0.037 over rounds 15 to 20), but the unit read
+    the new board uncorrected four times as long, about nine rounds, costing what asking nothing costs (up to 0.21 a
+    round after a board of another make): the trade depends on how far the new sensor is, which the unit does not know
+    before it looks. `defaults.md` says what was tried. Considered and not taken: a longer look (above); a look that
+    acts on a short look at once and goes on refining it, which might take both halves (not tried: the research
+    board's inbox); several inputs in one look (the state would need a mark per group; a call per input does it).
+    **Done when** (1) `arithmetic.md` 16l and 16i and `n3.h` say it, and `defaults.md` the length tried; (2) the C
+    runtime does it, tests first: the look sums its input's features alone and keeps or sets the others' own
+    reference; it is refused before the reference is set, for an input not heard, an unknown name, an output that
+    decides and a NULL; a snapshot taken during a look at one input starts that look again; a load refuses a look's
+    byte that names no input's first group; the fuzz gives it between ticks; (3) the Python faces
+    (`DeviceLoop.reference(output, input)`, `Reader.reference(group)`); (4) the acting reader's vector set ends with a
+    look at one input, every other set byte for byte; (5) series 12's probe `look`'s `board` arm through n³'s call
+    gives the emulated arm bit for bit; (6) Python, the C tests (sanitised and threaded), `n3 check` and Rust pass. The
+    Rust face waits for a Rust firmware that uses it, as the gains' does. All six done 26 Dec: `act_v1` changes from
+    its tick 610 on, where it now looks at the second node's input alone, and every other set is unchanged byte for
+    byte, `device_act_v1`'s restart included; the probe's `board-n3` arm gives the emulated arm's readout bit for bit
+    on all nine lives (348,633 ticks, the gate shut throughout, as in the emulation); 800 Python tests pass, also on
+    the sanitised library, with the C tests, `n3 check`, Rust and the static analysis. Rests on series 12's probe
+    `look`, one synthetic stream and three seeds. `arithmetic.md` 16d, 16i, 16l; `defaults.md`;
+    `runtime/n3/include/n3.h`.

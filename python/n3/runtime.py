@@ -360,9 +360,13 @@ class Reader:
         return _check(lib.n3_acting_taught(self._reader, self._state, self._acting or ffi.NULL,
                                            self._rows or ffi.NULL, self._work or ffi.NULL), "n3_acting_taught")
 
-    def reference(self):
-        """The unit's own reference, for a copy on another unit: a look, then the teaching's scale (16l)."""
-        return _check(lib.n3_acting_reference(self._reader, self._acting or ffi.NULL), "n3_acting_reference")
+    def reference(self, group=None):
+        """The unit's own reference, for a copy on another unit: a look, then the teaching's scale (16l). With `group`, a
+        sensor replaced: the look at the input that group hears alone, every other feature read as before."""
+        if group is None:
+            return _check(lib.n3_acting_reference(self._reader, self._acting or ffi.NULL), "n3_acting_reference")
+        return _check(lib.n3_acting_reference_input(self._reader, self._acting or ffi.NULL, group),
+                      "n3_acting_reference_input")
 
     @property
     def acting(self):
@@ -892,10 +896,17 @@ class DeviceLoop:
         """Ends an acting output's teaching at the next tick (@experimental, 16l)."""
         self._wired(lib.n3_device_taught(self._device, output.encode()), "taught", output)
 
-    def reference(self, output):
+    def reference(self, output, input=None):
         """The unit's own reference for an acting output, from the next tick: it was given a copy (@experimental, 16i,
-        16l)."""
-        self._wired(lib.n3_device_reference(self._device, output.encode()), "reference", output)
+        16l). With `input`, the sensor of that input was replaced: the look at it alone, every other input read as before
+        (16l, "A reference for one input")."""
+        if input is None:
+            self._wired(lib.n3_device_reference(self._device, output.encode()), "reference", output)
+            return
+        status = lib.n3_device_reference_input(self._device, output.encode(), input.encode())
+        if status == C.N3_ERR_MISSING:
+            raise KeyError(f"the device has no output {output!r}, or its reader hears no input {input!r}")
+        _check(status, "n3_device_reference_input")
 
     _SCOPES = {"local": C.N3_SNAPSHOT_LOCAL, "copy": C.N3_SNAPSHOT_COPY}
 

@@ -502,7 +502,7 @@ static void give_any_message(void)
 }
 
 /* Any feedback a firmware could give between two ticks: presses, targets and sides on any source, taught and reference
- * days on any output, each refused or taken (arithmetic.md, 16h and 16l). */
+ * days on any output, at every input or at one, each refused or taken (arithmetic.md, 16h and 16l). */
 static void give_any_feedback(const fuzzed_device_t *d)
 {
     const int source = (int)(next() % 4u);
@@ -514,6 +514,9 @@ static void give_any_feedback(const fuzzed_device_t *d)
     }
     if (next() % 8 == 0) {
         (void)n3_device_reference(device, d->outputs[next() & 1]);
+    }
+    if (next() % 8 == 0) {
+        (void)n3_device_reference_input(device, d->outputs[next() & 1], d->inputs[next() & 1]);
     }
     give_any_message();
 }

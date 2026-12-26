@@ -278,29 +278,74 @@ static void empty_sums(const n3_reader_t *reader, n3_acting_t *acting)
     acting->reference_ticks = 0;
 }
 
+/* Feature j's mean and deviation, in 1/256, over the `k` ticks summed. */
+static void statistics_of(const n3_acting_t *acting, uint16_t j, int64_t k, int32_t *mean_of, int32_t *deviation_of)
+{
+    const int64_t mean = n3_rdiv(acting->sum_f[j] * 256, k);
+    const int64_t variance = n3_rdiv(acting->sum_ff[j] * 65536, k) - mean * mean;
+    mean_of[j] = (int32_t)mean;
+    deviation_of[j] = (int32_t)isqrt64((uint64_t)(variance > 0 ? variance : 0));
+}
+
 /* The mean and deviation, in 1/256, of the features summed since the sums were emptied; 0, taking none, with no tick.
  * The sums are emptied. */
 static uint8_t take_statistics(const n3_reader_t *reader, n3_acting_t *acting, int32_t *mean_of, int32_t *deviation_of)
 {
     const int64_t k = acting->reference_ticks;
     uint16_t j;
-    if (k > 0) {
-        for (j = 0; j < reader->receiver.n_features; j++) {
-            const int64_t mean = n3_rdiv(acting->sum_f[j] * 256, k);
-            const int64_t variance = n3_rdiv(acting->sum_ff[j] * 65536, k) - mean * mean;
-            mean_of[j] = (int32_t)mean;
-            deviation_of[j] = (int32_t)isqrt64((uint64_t)(variance > 0 ? variance : 0));
-        }
+    for (j = 0; k > 0 && j < reader->receiver.n_features; j++) {
+        statistics_of(acting, j, k, mean_of, deviation_of);
     }
     empty_sums(reader, acting);
     return k > 0;
+}
+
+uint8_t n3_acting_first_group(const n3_acting_t *acting, uint8_t g)
+{
+    uint8_t h = 0;
+    while (acting->group_input[h] != acting->group_input[g]) {
+        h++;
+    }
+    return h;
+}
+
+/* Group g's features, [*start, *start + *units), when it hears the input a look at one input looks at; else 0. */
+static int looked_at(const n3_reader_t *reader, const n3_acting_t *acting, uint8_t g, uint16_t *start, uint16_t *units)
+{
+    if (acting->look_input == 0 ||
+        acting->group_input[g] != acting->group_input[acting->look_input - 1u]) {
+        return 0;
+    }
+    (void)n3_receiver_group_units(&reader->receiver, g, units);
+    (void)n3_receiver_group_start(&reader->receiver, g, start);
+    return 1;
+}
+
+/* A look at one input: its features take what it saw, when it saw a usable tick, as the unit's own (16l). */
+static void take_input_statistics(const n3_reader_t *reader, n3_acting_t *acting)
+{
+    const int64_t k = acting->reference_ticks;
+    uint8_t g;
+    for (g = 0; k > 0 && g < reader->receiver.n_groups; g++) {
+        uint16_t start = 0, units = 0, u;
+        if (!looked_at(reader, acting, g, &start, &units)) {
+            continue;
+        }
+        for (u = 0; u < units; u++) {
+            statistics_of(acting, (uint16_t)(start + u), k, acting->own_mean, acting->own_deviation);
+        }
+    }
+    empty_sums(reader, acting);
 }
 
 /* What a look saw is the unit's own, unless there is no teaching's reference to read it against. */
 static void end_look(const n3_reader_t *reader, n3_acting_t *acting)
 {
     acting->looking = 0;
-    if (acting->reference_set) {
+    if (acting->look_input != 0) {
+        take_input_statistics(reader, acting);
+        acting->look_input = 0;
+    } else if (acting->reference_set) {
         acting->own_set = take_statistics(reader, acting, acting->own_mean, acting->own_deviation);
     } else {
         acting->reference_set = take_statistics(reader, acting, acting->reference_mean, acting->reference_deviation);
@@ -317,11 +362,7 @@ static uint8_t gate(const n3_reader_t *reader, const n3_acting_t *acting)
     uint8_t g, h, any = 0;
     for (g = 0; g < r->n_groups; g++) {
         int64_t moved = 0, features = 0;
-        int first = 1;
-        for (h = 0; h < g; h++) {
-            first &= acting->group_input[h] != acting->group_input[g];
-        }
-        if (!first) {
+        if (n3_acting_first_group(acting, g) != g) {
             continue; /* this input was counted with its first group */
         }
         for (h = g; h < r->n_groups; h++) {
@@ -739,6 +780,16 @@ int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_act
     return N3_OK;
 }
 
+/* A look of a quarter of the gate's window, at every input (0) or at one (16l); the gate closed meanwhile. */
+static void begin_look(const n3_reader_t *reader, n3_acting_t *acting, uint8_t look_input)
+{
+    acting->looking = 1;
+    acting->look_input = look_input;
+    acting->look_left = reader->rebase_shift > 2 ? (uint32_t)1 << (reader->rebase_shift - 2) : 1u;
+    acting->gate_open = 0;
+    empty_sums(reader, acting);
+}
+
 int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting)
 {
     if (reader == NULL || acting == NULL) {
@@ -750,11 +801,37 @@ int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting)
     if (acting->mark != ACTING_MARK || acting->phase != N3_PHASE_ACTING) {
         return N3_ERR_STATE;
     }
-    acting->looking = 1;
-    acting->look_left = reader->rebase_shift > 2 ? (uint32_t)1 << (reader->rebase_shift - 2) : 1u;
     acting->own_set = 0;
-    acting->gate_open = 0;
-    empty_sums(reader, acting);
+    begin_look(reader, acting, 0);
+    return N3_OK;
+}
+
+int n3_acting_reference_input(const n3_reader_t *reader, n3_acting_t *acting, uint8_t group)
+{
+    const size_t bytes = reader != NULL ? (size_t)reader->receiver.n_features * sizeof(int32_t) : 0;
+    uint8_t g;
+    if (reader == NULL || acting == NULL || group >= reader->receiver.n_groups) {
+        return N3_ERR_ARGUMENT;
+    }
+    if (!acts(reader)) {
+        return N3_ERR_MISSING;
+    }
+    if (acting->mark != ACTING_MARK || acting->phase != N3_PHASE_ACTING || !acting->reference_set) {
+        return N3_ERR_STATE;
+    }
+    if (!acting->own_set) {
+        memcpy(acting->own_mean, acting->reference_mean, bytes);
+        memcpy(acting->own_deviation, acting->reference_deviation, bytes);
+        acting->own_set = 1;
+    }
+    begin_look(reader, acting, (uint8_t)(n3_acting_first_group(acting, group) + 1u));
+    for (g = 0; g < reader->receiver.n_groups; g++) {
+        uint16_t start = 0, units = 0;
+        if (looked_at(reader, acting, g, &start, &units)) {
+            memcpy(acting->own_mean + start, acting->reference_mean + start, (size_t)units * sizeof(int32_t));
+            memcpy(acting->own_deviation + start, acting->reference_deviation + start, (size_t)units * sizeof(int32_t));
+        }
+    }
     return N3_OK;
 }
 

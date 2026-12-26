@@ -39,7 +39,7 @@ SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wrap
 SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
 FRAGMENT_SLOT = 250                            # slice: a calibration fragment's slot
 OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT = 0, 1, 2, 3, 4, 5
-OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE = 6, 7, 8, 9      # a reader that acts (arithmetic.md, 16l)
+OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE, OP_REFERENCE_INPUT = 6, 7, 8, 9, 10      # a reader that acts (16l)
 _ACTING = struct.Struct("<iBBBx")              # acting: the value, the phase, the gate open, the tick usable
 NO_SENDER = 255
 _EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender index or NO_SENDER, card period or 0
@@ -158,7 +158,8 @@ def run_reader(bundles, given, settings, runtime=RUNTIME):
 def run_acting(bundles, given, settings, runtime=RUNTIME):
     """One reader that acts on a device of its own (arithmetic.md, 16l). ops: (events,) before the tick: OP_MUTE or
     OP_UNMUTE of the sender in `mute`, OP_TARGET (a target, `values`), OP_SIDE (a side, `values`: +1 or -1),
-    OP_TAUGHT, OP_REFERENCE; heard as for a reader. Outputs: the transmission
+    OP_TAUGHT, OP_REFERENCE, OP_REFERENCE_INPUT (at the input group `values` hears); heard as for a reader. Outputs: the
+    transmission
     slot and the packed report as run_reader's, the acting report (value int32, phase, gate open, usable) and the
     readout after each tick (the weights, then the bias, int64)."""
     reader = runtime.reader(bundles["resolver.n3b"])
@@ -166,7 +167,7 @@ def run_acting(bundles, given, settings, runtime=RUNTIME):
     sender = next(iter(device.readers))
     calls = {OP_MUTE: lambda v: reader.mute(settings["mute"]), OP_UNMUTE: lambda v: reader.unmute(settings["mute"]),
              OP_TARGET: reader.target, OP_SIDE: reader.side, OP_TAUGHT: lambda v: reader.taught(),
-             OP_REFERENCE: lambda v: reader.reference()}
+             OP_REFERENCE: lambda v: reader.reference(), OP_REFERENCE_INPUT: reader.reference}
     out, report, acting, readout = [], [], [], []
     for op, value, arrived in zip(given["ops"], given["values"], given["heard"]):
         if op in calls:

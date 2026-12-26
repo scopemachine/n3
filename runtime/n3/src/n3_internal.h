@@ -122,6 +122,8 @@ size_t n3_rows_snapshot_bytes(const n3_reader_t *reader);
 uint8_t *n3_rows_put(const n3_rows_t *rows, uint8_t *out);
 int n3_rows_valid(const n3_reader_t *reader, const uint8_t *in);
 void n3_rows_take(const n3_reader_t *reader, n3_rows_t *rows, const uint8_t *in);
+/* The first of a reader that acts's groups that hears what group g hears (16l): a look at one input names it. */
+uint8_t n3_acting_first_group(const n3_acting_t *acting, uint8_t g);
 /* Rows emptied in the memory they already have. */
 void n3_rows_clear(const n3_reader_t *reader, n3_rows_t *rows);
 

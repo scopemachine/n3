@@ -727,6 +727,7 @@ typedef struct {
 typedef struct {
     uint32_t mark;
     uint8_t phase, reference_set, looking, usable, gate_open, has_target, own_set;
+    uint8_t look_input;   /* a look's: 0 at every input, else one more than the first group hearing its input alone */
     uint8_t *group_input; /* the input each group of the reader hears, for the gate, into its memory */
     int32_t value, target;
     int64_t bias, bias_fit;
@@ -788,6 +789,10 @@ int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_act
 /* The unit's own reference, for a copy on another unit: it looks for a quarter of the gate's window, then reads every
  * feature on the teaching's scale (16l). N3_ERR_STATE while teaching. */
 int n3_acting_reference(const n3_reader_t *reader, n3_acting_t *acting);
+/* A reference for one input, a sensor replaced (16l): the look of n3_acting_reference at the input group `group` hears
+ * alone; every other feature keeps its own reference, or takes the teaching's. N3_ERR_ARGUMENT for a group the reader
+ * lacks, N3_ERR_STATE while teaching or with the reference not set, and then nothing changes. */
+int n3_acting_reference_input(const n3_reader_t *reader, n3_acting_t *acting, uint8_t group);
 /* A take-up (a mute or an unmute): the refit on what is heard, keeping what was learnt at once. 1 when refitted. */
 int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
                     n3_natural_work_t *work);
@@ -1056,6 +1061,10 @@ int n3_device_taught(n3_device_t *device, const char *output); /* @experimental 
 /* For an acting output of a device given a copy, at the next tick: the unit looks and takes its own reference, so it
  * reads its sensors on the scale the copy was taught on (16i and 16l). Ask it where the unit will work. */
 int n3_device_reference(n3_device_t *device, const char *output); /* @experimental */
+/* For an acting output of a unit whose sensor at input `input` was replaced, at the next tick: that reference's look at
+ * that input alone, every other input read as before (16l, "A reference for one input"). N3_ERR_MISSING for an
+ * unknown output or input, or one its reader does not hear; N3_ERR_ARGUMENT for NULL or an output that decides. */
+int n3_device_reference_input(n3_device_t *device, const char *output, const char *input); /* @experimental */
 /* An output that acts's gains for the step its targets take (16l, "The step's gains"): n3_acting_gains on its reader, at
  * once. `n` is the reader's features and one. N3_ERR_MISSING for an unknown output, N3_ERR_ARGUMENT for one that
  * decides. */

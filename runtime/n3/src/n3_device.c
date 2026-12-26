@@ -235,7 +235,36 @@ static int do_reference(n3_device_t *device, const char *output)
     if (k < 0) {
         return k;
     }
-    n3_handoff_give_call(&device->outputs[k].referenced);
+    n3_handoff_give_value(&device->outputs[k].referenced, 0);
+    return N3_OK;
+}
+
+/* The first of reader `reader`'s groups that hears device input `input`, or -1. */
+static int first_group_hearing(const n3_device_t *device, uint8_t reader, int input)
+{
+    const n3_receiver_t *r = &device->readers[reader].receiver;
+    uint8_t g;
+    for (g = 0; g < r->n_groups; g++) {
+        if (n3_dev_heard_input(device, r, g) == input) {
+            return g;
+        }
+    }
+    return -1;
+}
+
+static int do_reference_input(n3_device_t *device, const char *output, const char *input)
+{
+    const int k = output == NULL || input == NULL ? N3_ERR_ARGUMENT : acting_output(device, output);
+    int named, group;
+    if (k < 0) {
+        return k;
+    }
+    named = input_named(device, input);
+    group = named < 0 ? -1 : first_group_hearing(device, device->outputs[k].reader, named);
+    if (group < 0) {
+        return N3_ERR_MISSING;
+    }
+    n3_handoff_give_value(&device->outputs[k].referenced, group + 1);
     return N3_OK;
 }
 
@@ -417,6 +446,11 @@ int n3_device_taught(n3_device_t *device, const char *output)
 int n3_device_reference(n3_device_t *device, const char *output)
 {
     return n3_dev_guarded(device, do_reference(device, output));
+}
+
+int n3_device_reference_input(n3_device_t *device, const char *output, const char *input)
+{
+    return n3_dev_guarded(device, do_reference_input(device, output, input));
 }
 
 int n3_device_gains(n3_device_t *device, const char *output, const uint16_t *gains, size_t n)

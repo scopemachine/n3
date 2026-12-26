@@ -456,14 +456,14 @@ reference of an output may come from any task or interrupt while the device tick
 call for one source or output comes from one task or interrupt at a time (a button's presses from its interrupt and
 the same source's resets from a task are two). Each kind of call for a source or output hands over through three
 32-bit words: a count and the value the call carries, which its caller alone writes, and the count the tick last took,
-which the tick alone writes. A press, a forget, a taught and a reference carry no value: the caller adds one to the
-count with a release, and the tick reads it with an acquire and takes the call when it is not the count it last took.
-A reset (its day), a target and a side carry one: the caller makes the count odd, writes the value with a release and
+which the tick alone writes. A press, a forget and a taught carry no value: the caller adds one to the count with a
+release, and the tick reads it with an acquire and takes the call when it is not the count it last took. A reset (its
+day), a target, a side and a reference (the input its look is at, 0 for every input) carry one: the caller makes the count odd, writes the value with a release and
 makes the count even with a release; the tick reads the count and the value, each with an acquire, then the count
 again, and takes the call only when both counts are equal, even and not the one it last took. So a call is taken by
 the next tick to read its count, or by the one after when a call with a value lands while that tick reads it; none is
 lost or taken twice, and a value is taken with the count its call gave. What 16h says of calls that pend still holds:
-presses of one source between two ticks count once, and the last reset day, target and side count. Every other call
+presses of one source between two ticks count once, and the last reset day, target, side and reference count. Every other call
 on a device (opening it, the wiring, the tick, `hear`, `missed`, a snapshot and its load, and the reads after a tick)
 is the ticking task's.
 
@@ -864,7 +864,7 @@ The bytes, little-endian:
 | 1 | the nodes health scores (0 without health) |
 | 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
 | 4 | the length of every byte before the digest |
-| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs (1 byte each, then 1 byte 0), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, nothing |
+| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs, the input it looks at (0 every input, else one more than the first of the reader's groups that hear it) (1 byte each), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, nothing |
 | local only | the device's days (16k) |
 | local only | per reader that acts, in the device's order, its unit's **own reference** (16l): whether it is set (1 byte, then 3 bytes 0), its mean M′ and deviation S′ (features int32 each) |
 | 32 | the SHA-256 of every byte before it |
@@ -875,7 +875,8 @@ places): the magic, its length and the length it states, the digest; then its ve
 the device's own taken and another refused as unsupported (`N3_ERR_UNSUPPORTED`, decision 85); then the scope and the
 zeros, the fingerprint of the bundle the device was opened from, its readers and health's nodes as this device has
 them, each readout as 16e can give it (W within ±W_MAX, B any int32 as 16f's refit gives it, m within ±511 × 256, d
-within 0 and 2 × 511 × 256, whether rebasing started 0 or 1), each acting reader's block within 16l's bounds, each
+within 0 and 2 × 511 × 256, whether rebasing started 0 or 1), each acting reader's block within 16l's bounds (a look's input 0, or, for a look that runs with the reference set,
+one more than a group that is the first to hear its input), each
 reader's statistics of its shape (its classes and d, a weighing even or counted) and within what folds, resets and
 rows give: for each class, n ≤ N_MAX, |s[i]| ≤ 2^9 (n + 2), |G[i][l]| ≤ 2^18 (n + 2) and G[i][i] ≥ 0 (16f); the rows
 within 16l's; and, local, the days as 16k checks them and each own reference's flag 0 or 1, its zeros, and its mean
@@ -1016,7 +1017,7 @@ S_MIN = 4 × 256  the least deviation divided by (16e's D_MIN)
 TRACE = 230      the side's trace keeps 230/256 of itself a tick
 ```
 
-**State**, besides 16b's: the **phase**, teaching or acting, and whether a look runs; the readout W[j]
+**State**, besides 16b's: the **phase**, teaching or acting, and whether a look runs and at which input; the readout W[j]
 (int32) and B (int64), and W°[j], B°, the readout as last refitted (what was learnt at once since is W − W°); the
 **rows** (kept by a local snapshot, as natural's statistics, 16f and 16i): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
 and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] for i ≤ l, and c[i] = Σ u[i] × t
@@ -1152,6 +1153,17 @@ nothing to read on: what the look saw becomes its M and S instead. The look take
 so it should be asked where the unit will work and in its usual conditions: what it sees is what it will take for
 normal.
 
+**A reference for one input** (a device call, while acting, with the reference set; decision 96) is for a sensor
+replaced on a unit: the look above at that input alone, of the same length. Only the features of the groups that hear
+the input are summed, and at the end they take M′ and S′ from the sums; while it runs they read on the teaching's
+reference, as during any look (M′ = M and S′ = S, so x = f), and if no tick was usable they stay so. Every other feature
+keeps its own reference, or, where none was set, takes the teaching's, which reads it as before; the own reference is
+then set. The gate closes while it looks, as for any look. A reference while a look runs starts the new look in its
+place, whatever input either names, so one look names one input: for several, look at each in turn, or at every input
+with the reference above. Refused, the look not begun: an input the reader does not hear, and a reader whose reference
+is not set (there is nothing to read the other inputs on). On the reader alone, an input is named by a group that
+hears it.
+
 **The refit**, at taught and, while acting, whenever the reader's muted set changes (a mute or an unmute, 16g and
 16k, taken up at once). It is 16f's factorisation and solve with one target, from the rows:
 
@@ -1189,7 +1201,7 @@ W°, B° and the reference travel in the bytes 16i gives, and in a local snapsho
 0 ≤ S′ ≤ 511 × 256, as M and S. What a restart drops: the running statistics (the gate is closed
 until they have run 2^r ticks again), the trace, the last tick's input, deviation and target, and the sums of a teaching
 or a look: a restart while teaching keeps its rows and takes the reference over the teaching ticks after it,
-and a look that ran starts again.
+and a look that ran starts again, at the input it looked at.
 
 **In the experimental read of the last tick (16h):** the value acted, the phase, whether the gate is open, whether a
 target and a side were taken, and whether a refit ran or was refused.

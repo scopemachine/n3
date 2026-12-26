@@ -442,6 +442,130 @@ static void test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(c
     CHECK(lowest >= 104858 / 2 && widest < 1LL << 25); /* P: 0.1 x 64^2 x 2^8 */
 }
 
+/* --- its own device's nodes, read from memory (arithmetic.md, 16h) --------------------------------------------------- */
+
+static n3_reader_state_t twin_state; /* the twin that reads the node's codes from memory */
+static uint64_t twin_memory[2048];
+static uint8_t twin_codes[SLOT];
+
+/* The codes in twin_codes as those of the one node the reader hears. */
+static n3_node_codes_t heard_node(void)
+{
+    n3_node_codes_t own = {0, reader.receiver.n_features, twin_codes};
+    n3_sender_t sender;
+    CHECK(n3_receiver_sender(&reader.receiver, 0, &sender) == N3_OK && sender.units == own.units);
+    own.sender_id = sender.id;
+    return own;
+}
+
+static int twin_step(const n3_node_codes_t *own, size_t n_own, const uint8_t *const *messages, const size_t *lengths,
+                     size_t n, n3_reader_report_t *report)
+{
+    uint8_t out[SLOT];
+    size_t written;
+    return n3_reader_step_own(&reader, &twin_state, NEXT(&twin_state), own, n_own, messages, lengths, n, out, sizeof out,
+                              &written, report);
+}
+
+/* Reader_v1's stream heard by one reader, its node's codes read from memory by the other, which is given no message of
+ * the node: they decide and learn alike on every tick. */
+static void test_a_node_read_from_memory_is_as_its_message_of_the_tick(const char *root)
+{
+    const size_t readout = (size_t)reader.receiver.n_features * reader.receiver.n_classes * sizeof(int32_t);
+    const size_t ticks = load_bundle(root, "reader_v1", "ops.bin", ops, sizeof ops);
+    const size_t slots = load_bundle(root, "reader_v1", "heard.bin", heard, HEARD_BYTES) / (ticks * SLOT);
+    n3_node_codes_t own = heard_node();
+    size_t t, s, count = 0, wrong = 0;
+
+    own.codes = NULL; /* until the first message: a node with no good tick yet */
+    for (t = 0; t < ticks; t++) {
+        const uint8_t *messages[MAX_SLOTS], *others[MAX_SLOTS];
+        size_t lengths[MAX_SLOTS], other_lengths[MAX_SLOTS], n = 0, m = 0, written;
+        uint8_t out[SLOT];
+        n3_reader_report_t report, twin_report;
+        if (ops[t] == OP_WRONG) {
+            const int took = n3_reader_wrong(&reader, &state);
+            CHECK(took >= 0 && n3_reader_wrong(&reader, &twin_state) == took);
+            wrong += took == 1;
+        }
+        for (s = 0; s < slots; s++) {
+            const uint8_t *slot = heard + (t * slots + s) * SLOT;
+            if (slot[0] == 0) {
+                continue;
+            }
+            messages[n] = slot + 1;
+            lengths[n++] = slot[0];
+            if (slot[1 + 5] == N3_KIND_PORTS) {
+                CHECK(n3_message_codes(slot + 1, slot[0], twin_codes, sizeof twin_codes, &count) == N3_OK);
+                CHECK(count == own.units);
+                own.codes = twin_codes;
+            } else {
+                others[m] = slot + 1;
+                other_lengths[m++] = slot[0];
+            }
+        }
+        CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+        CHECK(twin_step(&own, 1, others, other_lengths, m, &twin_report) == N3_OK);
+        CHECK(memcmp(&twin_report, &report, sizeof report) == 0);
+        CHECK(memcmp(twin_state.weights, state.weights, readout) == 0 && memcmp(twin_state.input, state.input, own.units * 2u) == 0);
+    }
+    CHECK(wrong > 5); /* or the two learnt nothing */
+}
+
+/* Never expired, left out while muted and read again on the tick the mute is lifted, and never through a message. */
+static void test_a_node_read_from_memory_is_neither_stale_nor_expired(void)
+{
+    const n3_node_codes_t own = heard_node();
+    n3_node_codes_t other = own;
+    n3_reader_report_t report;
+    const uint32_t ticks = twin_state.counters.ticks;
+    uint8_t message[SLOT] = {0};
+    const uint8_t *messages[1] = {message};
+    size_t length = N3_HEADER_BYTES + 2u + (own.units + 1u) / 2u;
+    int32_t feature;
+    int t;
+
+    for (t = 0; t < 4 * reader.heartbeat_ticks; t++) {
+        CHECK(twin_step(&own, 1, NULL, NULL, 0, &report) == N3_OK && report.used == 1);
+    }
+    CHECK(n3_reader_mute(&reader, &twin_state, own.sender_id) == N3_OK);
+    CHECK(twin_step(&own, 1, NULL, NULL, 0, &report) == N3_OK && report.used == 0 && report.decision == N3_NO_DECISION);
+    CHECK(n3_reader_unmute(&reader, &twin_state, own.sender_id) == N3_OK);
+    CHECK(twin_step(&own, 1, NULL, NULL, 0, &report) == N3_OK && report.used == 1 && report.decision != N3_NO_DECISION);
+    feature = twin_state.features[0];
+    message[0] = own.sender_id;
+    message[1] = N3_SENDER_NODE;
+    message[5] = N3_KIND_PORTS;
+    message[N3_HEADER_BYTES] = 1;
+    message[N3_HEADER_BYTES + 1] = (uint8_t)own.units;
+    memset(message + N3_HEADER_BYTES + 2, twin_codes[0] < 8 ? 0xFF : 0, (own.units + 1u) / 2u);
+    CHECK(twin_step(&own, 1, messages, &length, 1, &report) == N3_OK && report.used == 1);
+    CHECK(twin_state.features[0] == feature);
+    CHECK(twin_step(NULL, 0, messages, &length, 1, &report) == N3_OK && twin_state.features[0] != feature);
+
+    CHECK(n3_reader_start(&reader, &twin_state, twin_memory, sizeof twin_memory) == N3_OK);
+    other.codes = NULL; /* no good tick yet */
+    CHECK(twin_step(&other, 1, NULL, NULL, 0, &report) == N3_OK && report.used == 0);
+    other = own;
+    other.units--; /* not what the reader's table says of it */
+    CHECK(twin_step(&other, 1, NULL, NULL, 0, &report) == N3_OK && report.used == 0);
+    other = own;
+    other.sender_id++; /* a node of the device this reader does not hear */
+    CHECK(twin_step(&other, 1, NULL, NULL, 0, &report) == N3_OK && report.used == 0);
+    CHECK(twin_state.counters.ticks == 3 && ticks > 3);
+    CHECK(twin_step(NULL, 1, NULL, NULL, 0, &report) == N3_ERR_ARGUMENT && twin_state.counters.ticks == 3);
+}
+
+static void test_a_reader_reads_its_own_devices_nodes_from_memory(const char *root)
+{
+    const size_t len = load_bundle(root, "reader_v1", "resolver.n3b", replay_words, sizeof replay_words);
+    CHECK(n3_reader_open(&reader, (const uint8_t *)replay_words, len) == N3_OK && reader.receiver.n_senders == 1);
+    CHECK(n3_reader_start(&reader, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_reader_start(&reader, &twin_state, twin_memory, sizeof twin_memory) == N3_OK);
+    test_a_node_read_from_memory_is_as_its_message_of_the_tick(root);
+    test_a_node_read_from_memory_is_neither_stale_nor_expired();
+}
+
 int main(int argc, char **argv)
 {
     int k;
@@ -463,6 +587,7 @@ int main(int argc, char **argv)
     test_a_reader_learns_only_from_its_mistakes(argv[1]);
     test_a_confirmation_takes_the_confirm_step(argv[1]);
     test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(argv[1]);
+    test_a_reader_reads_its_own_devices_nodes_from_memory(argv[1]);
     test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(argv[1]);
     return report("test_resolver");
 }

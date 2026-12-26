@@ -33,3 +33,20 @@ class CameraPeak(NodeV1):
 
     def front(self, build):
         return PeakFront()
+
+
+class ChangeFront(FrontV1):
+    """What each pixel has gained and lost against its recent past, near and far: four units a pixel, 512 in one port."""
+    shape = (8, 16, 1)
+
+    def build(self, x):
+        pasts = [ops.leaky(x, shift) for shift in (1, 4)]
+        return {"change": ops.concat(*[ops.positive(v) for past in pasts for v in (ops.sub(x, past), ops.sub(past, x))])}
+
+
+class CameraChange(NodeV1):
+    """Where the frame brightens and where it darkens: a node no radio frame carries (arithmetic.md, 11; decision 93)."""
+    reads = Frame("camera", ChangeFront.shape)
+
+    def front(self, build):
+        return ChangeFront()

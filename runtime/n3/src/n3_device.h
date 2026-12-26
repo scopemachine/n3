@@ -66,6 +66,7 @@ typedef struct {
     const uint8_t **heard, **sent, **frames;
     size_t *heard_len, *frame_len;
     const int16_t **codes;
+    n3_node_codes_t *own; /* what the readers read of each node (16h) */
     uint8_t *cards; /* a card per part, in the order of the parts */
     n3_report_t *nodes;
     n3_reader_report_t *readers;
@@ -111,7 +112,6 @@ struct n3_device {
     size_t scratch_bytes; /* the most a node's tick needs */
     uint8_t *sent;        /* [2][slots][N3_RADIO_FRAME_BYTES]: this tick's and the tick before's, by `now` */
     size_t *sent_len;     /* [2][slots] */
-    size_t *held_len;     /* [n_nodes]: the length of a message a node's policy withheld this tick, in its slot of `now` (16h) */
     uint8_t n_remote;     /* the senders of other devices that a part here hears */
     uint8_t *remote_ids;  /* theirs, ascending */
     uint8_t *inbox;       /* [2 n_remote][N3_RADIO_FRAME_BYTES]: the newest ports message of each, then heartbeats */

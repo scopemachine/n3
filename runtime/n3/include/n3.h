@@ -38,7 +38,9 @@ extern "C" {
 
 #define N3_MAX_PORTS 4
 #define N3_MAX_SEGMENTS 4
-#define N3_MAX_UNITS 256   /* units of one node's message, and of its front */
+#define N3_MAX_UNITS 1024  /* units of a node, over its ports: past 1,025 novelty leaves uint32 (arithmetic.md, 12) */
+#define N3_MAX_PORT_UNITS 255 /* a port's units in a message, whose count is a byte (protocol.md, 3) */
+#define N3_MAX_PROJECTED 256 /* units a cross-modal projection takes */
 #define N3_MAX_DIMS 16     /* novelty directions, projection dimensions */
 #define N3_MAX_WINDOW 32   /* alarm window */
 #define N3_RADIO_FRAME_BYTES 250 /* one radio frame: the longest message a node keeps */
@@ -391,7 +393,7 @@ uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted); /* retur
 
 /* A device hosts nodes and readers on one tick. Its pacemaker keeps a silent count per hosted sender and sends one
  * heartbeat for all of them. The application runs a device's tick as: n3_rhythm_tick; every node's n3_node_step in
- * ascending sender id; every reader's n3_reader_step (with what the nodes sent this tick); n3_rhythm_transmitted
+ * ascending sender id; every reader's n3_reader_step_own (with its nodes' codes, n3_node_codes); n3_rhythm_transmitted
  * for each sender that sent something (or published between ticks); n3_rhythm_end_tick, and when it says so
  * n3_rhythm_heartbeat with every hosted sender's card, once for each of its n3_rhythm_frames. */
 typedef struct {
@@ -452,19 +454,19 @@ typedef struct {
     n3_receiver_t peers;
     n3_alarm_params_t alarms[3];
     n3_calibration_t calibration;
-    uint16_t gain[N3_MAX_UNITS]; /* the node's own table, derived from its calibration */
-    int16_t offset[N3_MAX_UNITS];
     uint32_t change_threshold, scratch_bytes; /* scratch: the state after the step, then the front's own (front.md, 6) */
     uint16_t units, front_version;
     uint16_t stuck_ticks;          /* identical input ticks that mean stuck; 0 = heartbeat_ticks (arithmetic.md, 12b) */
     uint8_t rest_low, rest_high;   /* the input bytes at which the sensor rests; none when rest_low > rest_high */
     uint8_t sender_id, node_type, heartbeat_ticks, period_tenths;
     uint8_t has_peers, has_projections;
+    uint8_t fits_frame; /* a radio frame carries its ports message (arithmetic.md, 11); else it sends none */
 } n3_node_t;
 
 /* A node's memory between ticks, as its bundle sizes it: a shape over memory the caller gives
  * (n3_node_state_bytes of it, 8-aligned): the muted senders' bits, the z of this tick and the last, the
- * z last sent, the partner's z, the front's step's output, the codes, each listened sender's last message,
+ * z last sent, the partner's z, the node's own table (from its calibration, at the start), the front's step's output, the
+ * codes, each listened sender's last message,
  * how long it is and when it was heard, the peers' features, the front's own state (front.md, 6), and a
  * round's memory. */
 typedef struct {
@@ -475,10 +477,10 @@ typedef struct {
     uint8_t in_tick;   /* sensed, not yet finished: the tick in its three calls */
     uint32_t mark;     /* set by n3_node_start: a state that was never started, or was overwritten, is refused */
     uint16_t repeats;    /* ticks the input has repeated exactly */
-    uint8_t withheld;    /* z moved at the last tick and the policy sent nothing (n3_node_withheld) */
     uint32_t input_hash;
     n3_alarm_t alarms[3];
-    int16_t *z, *z_prev, *z_sent, *partner_z;
+    int16_t *z, *z_prev, *z_sent, *partner_z, *offset;
+    uint16_t *gain;
     uint8_t *codes, *kept, *kept_len, *front_state;
     uint32_t *heard_at;
     int32_t *features, *units; /* units: the front's step output, before it is coded */
@@ -508,8 +510,8 @@ int n3_node_start(const n3_node_t *node, n3_node_state_t *state, void *memory, s
 
 /* One tick: `input` is the sensor frame; `heard` the messages that arrived since the last tick (any bytes: they
  * are checked). `scratch` holds node->scratch_bytes. A ports message, if the node sends one, is written to `out` (at
- * most n3_message_size bytes) and *written is its length, else 0. A node decides nothing and sends no heartbeat:
- * deciding is a reader's job, keeping time the device's. */
+ * most n3_message_size bytes; a node that does not fit a frame writes none) and *written is its length, else 0. A node
+ * decides nothing and sends no heartbeat: deciding is a reader's job, keeping time the device's. */
 int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *now, const uint8_t *input, const uint8_t *const *heard,
                  const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
                  size_t out_len, size_t *written, n3_report_t *report);
@@ -524,11 +526,15 @@ int n3_node_listen(const n3_node_t *node, n3_node_state_t *state, const uint8_t 
                    size_t n_heard, n3_report_t *report);
 int n3_node_finish(const n3_node_t *node, n3_node_state_t *state, n3_report_t *report);
 
-/* @experimental. For the readers of the node's own device, after n3_node_step or n3_node_sense: the ports message of the
- * node's last tick when the send policy withheld it but the node's standardised message has moved since the tick before
- * (arithmetic.md, section 16h): the bytes a send would have given, with the sequence number it would have taken,
- * which this call does not take. *written is 0 when the tick sent a message, or nothing has moved. Reads the state only. */
-int n3_node_withheld(const n3_node_t *node, const n3_node_state_t *state, uint8_t *out, size_t out_len, size_t *written);
+/* @experimental. A node's codes as its last good tick left them, for the readers of its own device (arithmetic.md, 16h):
+ * `codes` points into the node's state, and is NULL before the first good tick. */
+typedef struct {
+    uint8_t sender_id;
+    uint16_t units;
+    const uint8_t *codes;
+} n3_node_codes_t;
+
+int n3_node_codes(const n3_node_t *node, const n3_node_state_t *state, n3_node_codes_t *codes); /* @experimental */
 
 void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t card[N3_CARD_BYTES]);
 
@@ -614,11 +620,16 @@ int n3_reader_open(n3_reader_t *reader, const uint8_t *bundle, size_t len);
 size_t n3_reader_state_bytes(const n3_reader_t *reader);
 int n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state, void *memory, size_t bytes);
 
-/* One tick on the messages heard since the last one, its device's nodes' messages of this tick included. A decision
- * message, when one is due, is written to `out` (N3_DECISION_BYTES) and *written is its length, else 0. */
+/* One tick on the messages heard since the last one, for a reader with no node of its own device. A decision message, when
+ * one is due, is written to `out` (N3_DECISION_BYTES) and *written is its length, else 0. */
 int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const n3_now_t *now, const uint8_t *const *heard,
                      const size_t *heard_len, size_t n_heard, uint8_t *out, size_t out_len, size_t *written,
                      n3_reader_report_t *report);
+/* @experimental. The same tick, reading beside the messages `own`, the codes of its device's nodes (n3_node_codes) as of
+ * this tick: each that its table names with as many units, unless muted, in the place of any message of that sender. */
+int n3_reader_step_own(const n3_reader_t *reader, n3_reader_state_t *state, const n3_now_t *now,
+                       const n3_node_codes_t *own, size_t n_own, const uint8_t *const *heard, const size_t *heard_len,
+                       size_t n_heard, uint8_t *out, size_t out_len, size_t *written, n3_reader_report_t *report);
 int n3_reader_mute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
 int n3_reader_unmute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
 /* A correction (arithmetic.md, 16e): `right` is the class the last decision should have been. Returns 1 when it changed

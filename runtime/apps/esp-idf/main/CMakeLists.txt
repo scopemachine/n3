@@ -18,9 +18,9 @@ idf_component_register(SRCS ${sources}
                                      esp_driver_tsens)
 # The golden sets the board's tests read (conformance.c), copied as they are into their own flash partition (mounted
 # at /v); the rest of spec/vectors does not fit the flash. test_conformance.py checks this list against the tests.
-set(N3_BOARD_SETS act_v1 conv_v1 device_act_v1 device_day_v1 device_frame_v1 device_label_v1 device_time_v1 device_v1
-                  graph_v2 health_day_v1 health_v1 leaky_bank_v1 liveness_v1 natural_v1 node_state_v1 node_v1 reader_v1
-                  resolver_v1 slice_v1)
+set(N3_BOARD_SETS act_v1 conv_v1 device_act_v1 device_day_v1 device_frame_v1 device_label_v1 device_large_v1
+                  device_time_v1 device_v1 graph_v2 health_day_v1 health_v1 leaky_bank_v1 liveness_v1 natural_v1
+                  node_state_v1 node_v1 reader_v1 resolver_v1 slice_v1)
 set(board_vectors ${CMAKE_CURRENT_BINARY_DIR}/vectors)
 file(REMOVE_RECURSE ${board_vectors})
 foreach(set IN LISTS N3_BOARD_SETS)

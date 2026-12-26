@@ -137,47 +137,46 @@ static void test_the_node_reproduces_a_golden_stream(const char *root, const cha
     }
 }
 
-/* What the readers of the node's own device are given of it (arithmetic.md, 16h): on every tick whose z moved, and on no
- * other, this tick's message, sent or withheld; a return to the codes last sent among them. */
-static void test_a_nodes_own_readers_are_given_every_change(const char *root)
+/* What the readers of the node's own device read of it (arithmetic.md, 16h): nothing before its first good tick, then its
+ * codes as its last good tick left them, whatever the send policy did with them. */
+static void test_a_nodes_codes_are_read_where_its_last_good_tick_left_them(const char *root)
 {
     static uint8_t scratch[4096];
-    static int16_t before[N3_MAX_UNITS], z_sent[N3_MAX_UNITS];
-    uint8_t out[SLOT], built[SLOT];
-    const n3_header_t header = {0};
-    size_t t, ticks, z_bytes, built_len, written = 1, withheld = 0, returned = 0;
+    uint8_t out[SLOT], sent[SLOT];
+    size_t t, ticks, n, written = 0, silent = 0;
+    n3_node_codes_t codes, before;
     n3_node_state_t unstarted;
     n3_report_t report;
 
     CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &n3_standard_plugins) == N3_OK && node.change_threshold > 0);
     CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     memset(&unstarted, 0, sizeof unstarted);
-    CHECK(n3_node_withheld(&node, &unstarted, out, sizeof out, &written) == N3_ERR_STATE);
-    CHECK(n3_node_withheld(NULL, &state, out, sizeof out, &written) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_withheld(&node, &state, NULL, 0, &written) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_withheld(&node, &state, out, sizeof out, &written) == N3_OK && written == 0); /* no tick yet */
-    z_bytes = node.units * sizeof *before;
+    memset(&codes, 0xA5, sizeof codes);
+    before = codes;
+    CHECK(n3_node_codes(&node, &unstarted, &codes) == N3_ERR_STATE && n3_node_codes(NULL, &state, &codes) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_codes(&node, NULL, &codes) == N3_ERR_ARGUMENT && n3_node_codes(&node, &state, NULL) == N3_ERR_ARGUMENT);
+    CHECK(memcmp(&codes, &before, sizeof codes) == 0); /* a refused call changes nothing */
+    CHECK(n3_node_codes(&node, &state, &codes) == N3_OK && codes.codes == NULL && codes.units == node.units);
     ticks = load_bundle(root, STATE_SET, "inputs.bin", given, sizeof given);
     for (t = 0; t < ticks; t++) {
-        int moved;
         CHECK(n3_node_step(&node, &state, NEXT(&state), given + t, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out,
                            &written, &report) == N3_OK);
-        moved = t == 0 || memcmp(state.z, before, z_bytes) != 0;
+        CHECK(n3_node_codes(&node, &state, &codes) == N3_OK && codes.codes != NULL);
+        CHECK(codes.sender_id == node.sender_id && codes.units == node.units);
+        silent += written == 0;
         if (written != 0) {
-            memcpy(z_sent, state.z, z_bytes);
-            CHECK(n3_node_withheld(&node, &state, built, sizeof built, &built_len) == N3_OK && built_len == 0);
-        } else {
-            CHECK(n3_node_withheld(&node, &state, out, sizeof out, &written) == N3_OK);
-            withheld += written != 0;
-            returned += moved && memcmp(state.z, z_sent, z_bytes) == 0;
+            CHECK(n3_message_codes(out, written, sent, sizeof sent, &n) == N3_OK && n == codes.units);
+            CHECK(memcmp(codes.codes, sent, n) == 0);
         }
-        CHECK((written != 0) == moved);
-        CHECK(n3_message_build(&node.ports, &header, state.codes, built, sizeof built, &built_len) == N3_OK);
-        CHECK(written == 0 || (written == built_len &&
-                               memcmp(out + N3_HEADER_BYTES, built + N3_HEADER_BYTES, built_len - N3_HEADER_BYTES) == 0));
-        memcpy(before, state.z, z_bytes);
+        for (n = 0; n < codes.units; n++) {
+            CHECK(state.z[n] == n3_standardise(codes.codes[n], state.gain[n], state.offset[n]));
+        }
     }
-    CHECK(withheld > 0 && returned > 0); /* or the stream shows nothing */
+    CHECK(silent > 0); /* or the stream shows nothing the messages do not */
+    memcpy(sent, codes.codes, codes.units);
+    CHECK(n3_node_step(&node, &state, NEXT(&state), given, NULL, NULL, 0, scratch, node.scratch_bytes - 1, out, sizeof out,
+                       &written, &report) == N3_ERR_BUFFER);
+    CHECK(n3_node_codes(&node, &state, &codes) == N3_OK && memcmp(codes.codes, sent, codes.units) == 0);
 }
 
 /* The three calls in order, each refused out of it with nothing changed; a refused sense leaves no tick open. */
@@ -251,8 +250,9 @@ static void test_the_alarm_rule_by_hand(void)
 static void test_the_node_publishes_its_calibration(void)
 {
     uint8_t out[256], count = 0;
-    uint16_t version = 0, first = 0, gain[N3_MAX_UNITS];
-    int16_t offset[N3_MAX_UNITS];
+    static uint16_t gain[N3_MAX_UNITS]; /* static: the board's task stack is 16 KB */
+    uint16_t version = 0, first = 0;
+    static int16_t offset[N3_MAX_UNITS];
     const uint8_t *mean, *spread;
     n3_header_t header;
     size_t written = 0;
@@ -272,7 +272,7 @@ static void test_the_node_publishes_its_calibration(void)
         n3_calibration_table(mean, spread, count, gain + first, offset + first);
     }
     CHECK(k == 3 && state.counters.sequence == (uint16_t)(sequence + 3));
-    CHECK(memcmp(gain, node.gain, 2u * node.units) == 0 && memcmp(offset, node.offset, 2u * node.units) == 0);
+    CHECK(memcmp(gain, state.gain, 2u * node.units) == 0 && memcmp(offset, state.offset, 2u * node.units) == 0);
     CHECK(n3_node_publish(&node, &state, 3, out, sizeof out, &written) == N3_ERR_MISSING);
 }
 
@@ -614,7 +614,7 @@ int main(int argc, char **argv)
         test_the_node_reproduces_a_golden_stream(argv[1], argv[k], 1);
     }
     test_a_tick_in_three_calls_is_refused_out_of_order();
-    test_a_nodes_own_readers_are_given_every_change(argv[1]);
+    test_a_nodes_codes_are_read_where_its_last_good_tick_left_them(argv[1]);
     test_the_node_publishes_its_calibration();
     test_the_alarm_rule_by_hand();
     test_a_senders_counters();

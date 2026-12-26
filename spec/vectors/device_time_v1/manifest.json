@@ -10,7 +10,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-08",
+  "date": "2026-12-26",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -63,7 +63,7 @@
     3600,
     2
    ],
-   "sha256": "eec62f175f0f9976b3ff3b66c16fdfd2f679239c221db51c530a5dce23190e51"
+   "sha256": "e86d7475c8d0af00ebccca81fba2bde99fc24919357feb2b00213c74f38a48b4"
   },
   "acted": {
    "dtype": "<i4",
@@ -71,7 +71,7 @@
     3600,
     2
    ],
-   "sha256": "1e029809a30c820ffdd71a18a2f103490b0b2553cab72f494a1cf90c92370333"
+   "sha256": "1c621393d65d9db76555a37e6aa1511512da405b9d9005c195ee89a311cbb29b"
   },
   "taken": {
    "dtype": "<u2",
@@ -106,7 +106,7 @@
     2,
     20
    ],
-   "sha256": "7e47f31525c636ea76f7d40f4a66772a1e1e40f8e6d4b8b2398e462359b98f4c"
+   "sha256": "eecc9756e2b327bd8016fc6b94eeb3733284248d5f2476aa24dad0bfd0ab89d0"
   },
   "heartbeat": {
    "dtype": "u1",

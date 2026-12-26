@@ -234,7 +234,7 @@ static void test_sha256_gives_the_standards_digests(void)
 static void test_a_step_fills_every_port_within_its_range(void)
 {
     n3_front_t front;
-    int32_t again[N3_MAX_UNITS];
+    static int32_t again[N3_MAX_UNITS];
     uint16_t j;
     int ok = 1;
 

@@ -8,7 +8,8 @@ const MAX_PORTS: usize = N3_MAX_PORTS as usize;
 /* The room's state buffers: a front whose state is larger than this is refused when it opens. The C runtime
  * holds no cap of its own; a node lays the state out from the bundle. */
 const MAX_STATE: usize = 8192;
-const MAX_UNITS: usize = N3_MAX_UNITS as usize;
+/* The units a room holds, four bytes each: a front of more is refused when it opens. A node (n3.h) takes N3_MAX_UNITS. */
+const MAX_UNITS: usize = 256;
 const SCRATCH: usize = 4096; /* the largest scratch a front a room serves may declare */
 
 /// What a front declares for one port (front.md, 2).

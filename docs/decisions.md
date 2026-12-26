@@ -1208,3 +1208,51 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     of the last third to more than 90 %: it is right on 94 % there, against 100 % on the thin stream (more is better),
     where always answering "off" would be right on 65 %. Every other set regenerates byte for byte, and
     `tools/make_vectors.py` runs whole. Rests on no experiment. `spec/vectors/README.md`.
+93. **A device's readers read its nodes from its memory, and a node may be larger than one radio frame** (25 Dec 2026,
+    experimental, for the release after 0.3; `next`'s item 1; the maintainer took this spec the same day, the memory
+    read for every node). On every tick a reader reads the codes of its own device's nodes where the nodes left them,
+    with the message's quantisation, instead of being handed messages; a message is only what the radio carries. A node
+    may then have up to 1,024 units in any split over its ports, and one whose message no frame carries sends none.
+    Why: 256 units a node, and 255 a port, were the message's limits put inside a device (beta.2's item 2), as the 13
+    parts and 16 names of decision 79 were; the project's block and tick are what should limit it. The bound that stays
+    is arithmetic: past 1,025 units novelty's energy leaves its uint32. **The formats.** None changes. The bundle stays
+    version 1 (every count it needs is already a uint16; what goes is a check), the snapshot version 2 (its arrays are
+    sized by features, which the bundle gives) and the protocol version 0 (such a node sends no ports message;
+    heartbeats and cards are as they were). A runtime from before refuses such a bundle whole, since the port or the
+    units are over its limits, and misreads nothing. **What changes in what a device does.** A reader sees its own node
+    at once on the tick a mute is lifted, and after skipped ticks, where before it kept the message from before the
+    mute, or none once that had expired, until the node's next change. So one vector set of the twenty changes,
+    `device_time_v1`, on 11 of its 3,600 ticks: tick 2,980, the first after 40 skipped ones, where each reader now
+    reads its two nodes and before read one, the other having expired; and ticks 3,560 to 3,569, after the night that
+    lifts a mute, where each reader reads its four nodes at once and before went without one or both of those it had
+    just taken back. The decisions of those ticks change, and with them what is acted on and the readers' reports and
+    cards from tick 2,980 on; the nights and the kept snapshots are the same. The other nineteen stay byte for byte
+    (measured on a runtime that hands its readers every node's message on every tick). **What is replaced.** Decisions
+    83 and 91's rule and `n3_node_withheld` (experimental), by two experimental calls: one that gives a node's codes,
+    and a reader's tick that takes them beside the messages heard; `n3_reader_step` stays as it is, the tick of a
+    reader with no node of its own device. **Memory.** A node's own table of gains and offsets leaves `n3_node_t`,
+    where it has 256 units' room whatever the node (1,024 bytes of its 1,704), for the node's state, at 4 bytes a unit:
+    a node of 8 units takes 992 bytes less of the block (less is better), one of 1,024 units 3,072 more. **What a large
+    node cannot do:** be heard by another device or by a node (the build refuses it, naming the node and its message's
+    size), listen to peers, or sit on a device with health, whose sums are worked out for 255 units a node (16g;
+    refused as today). Which readers take one: a reader of corrections (4,096 features) and one that does not learn; a
+    natural one takes 128 features and one that acts 256, as today. Considered and not taken: the memory only for nodes
+    that do not fit a frame, small ones as now (no vector would change, but two rules for one thing, and a node's size
+    would decide what its reader sees after a mute); a ports message in fragments (a protocol change, for a radio no
+    project asks to carry it); wider sums in novelty and in health (nothing asks for more than 1,024, and health's
+    bounds are a piece of work of their own). **Done when**: (1) a node of 512 units, a single port and a message of
+    266 bytes, opens and runs, and its reader of corrections decides and learns, tick for tick, as a reader of the same
+    512 units split over four nodes of 128 on the same input; (2) a node at 1,024 units with the worst data its bundle
+    allows overflows no sum (sanitised), and one of 1,025 is refused; (3) such a node puts no ports message on the
+    radio, its card goes in the heartbeats, and each refusal above has its test; (4) the nineteen sets regenerate byte
+    for byte, `device_time_v1` changes as said here and nowhere else, and a new set, `device_large_v1`, runs in C,
+    Python and Rust; (5) the C tests (plain, guarded, sanitised, threads), the analysis, the Python suite and Rust
+    pass, and no device of the vector sets needs a larger block. The boards' conformance and the night on the ESP32-S3
+    (item 4) follow, when the maintainer connects them. **Built** (26 Dec): `n3_node_codes` and `n3_reader_step_own`.
+    The equality of (1) holds on each of 400 ticks, readout included, with 10 presses on mistakes; the 11 ticks of
+    `device_time_v1` are the ones above. The devices of the vector sets need 1,936 to 3,872 bytes less than before
+    (`device_v1` 94,344 from 98,216; less is better), and `device_large_v1`'s 30,312. That set is short (121 ticks, 41
+    kB, no snapshots) because the board's partition had 44 kB left for sets: the next one needs room made for it. Not
+    yet: a reader still has a radio frame's 250 bytes kept for each sender of its table, those of its own device
+    included, which nothing fills now. Rests on no experiment: it is arithmetic and layout. Refines 71 and 79; replaces
+    83 and 91. `arithmetic.md` 11, 12, 16b, 16c, 16h; `bundle.md` 3; `protocol.md` 3; `deployment.md`.

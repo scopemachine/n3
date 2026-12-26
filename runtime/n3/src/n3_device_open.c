@@ -645,7 +645,6 @@ static void take_buffers(n3_device_t *d, cursor_t *c, const shape_t *s)
     const size_t waiting = 2u * (size_t)s->n_remote; /* a ports message and a heartbeat frame a remote sender */
     d->sent_len = take(c, 2u * slots, sizeof *d->sent_len);
     d->sent = take(c, 2u * slots, N3_RADIO_FRAME_BYTES);
-    d->held_len = take(c, s->n_nodes, sizeof *d->held_len);
     d->remote_ids = take(c, s->n_remote, 1);
     d->inbox_len = take(c, waiting, 1);
     d->inbox = take(c, waiting, N3_RADIO_FRAME_BYTES);
@@ -655,6 +654,7 @@ static void take_buffers(n3_device_t *d, cursor_t *c, const shape_t *s)
     b->frames = take(c, slots, sizeof *b->frames);
     b->frame_len = take(c, slots, sizeof *b->frame_len);
     b->codes = take(c, s->n_nodes, sizeof *b->codes);
+    b->own = take(c, s->n_nodes, sizeof *b->own);
     b->cards = take(c, s->n_parts, N3_CARD_BYTES);
     b->nodes = take(c, s->n_nodes, sizeof *b->nodes);
     b->readers = take(c, s->n_readers, sizeof *b->readers);

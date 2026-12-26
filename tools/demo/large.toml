@@ -1,0 +1,53 @@
+# The demo's board with a node larger than one radio frame (spec/arithmetic.md, 11 and 16h; decision 93): a camera of
+# 8 x 16 read by a node of 512 units, whose ports message would be 266 bytes, beside a small light node; one reader of
+# corrections reads both from the device's memory. Built by tools/make_vectors.py into device_large_v1.
+
+project = "n3-demo-large"
+format = 0
+
+[board]
+tick_ms = 100
+
+[needs]
+reaction_s = 30
+
+[[inputs]]
+name = "camera"
+kind = "camera"
+shape = [8, 16, 1]
+rest = [0, 10]                        # a black frame is the sensor resting, not stuck
+stuck_after_s = 100
+
+[[inputs]]
+name = "light"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[outputs]]
+name = "side"
+classes = ["left", "right"]
+rebase_s = 6.4
+step = 0.25
+
+[[feedback]]
+output = "side"
+from = "button-1"
+
+[[devices]]
+name = "board"
+inputs = ["camera", "light"]
+outputs = ["side"]
+kept_bytes = 0                        # corrections: a natural reader reads at most 128 features (16f)
+
+[[nodes]]
+name = "camera-change"
+type = "nodes.camera:CameraChange"
+input = "camera"
+
+[[nodes]]
+name = "light-1"
+type = "nodes.light:LightLevel"
+input = "light"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }

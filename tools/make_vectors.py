@@ -38,6 +38,9 @@ digits follow the number of threads.
   device_frame_v1  tools/demo/frame.toml for 601 ticks: one frame input (8 x 8 x 3, a moving pattern with noise)
                read by two graph nodes, one reading input read by a leaky bank, a natural reader that decides
                (decision 71)
+  device_large_v1  tools/demo/large.toml for 121 ticks: a node of 512 units, which no radio frame carries (its message
+               would be 266 bytes), beside a small light node, and a reader of corrections that reads both from the
+               device's memory (decision 93); short, for the board's flash
   reward_v1    the reward critic's cases (spec/critics/reward.md), each from a fresh critic: declared (3 readings,
                2 acts, S = 2; each act lowers the readings it declares, the first good and the second bad, felt 0
                to 3 ticks late; two acts on a tick, counts of 2, every direction), learned (4 readings, 3 acts,
@@ -66,7 +69,7 @@ from n3.graph import GRAPH
 from n3.plugins import leaky_bank
 from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, export_node
 from n3.plugins.reward import Settings as RewardSettings
-from n3 import ops
+from n3 import limits, ops
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
 from n3.policy import ResolverPolicy
 from n3.reader import Act, Learning
@@ -75,7 +78,7 @@ from n3.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbe
 from n3.node import assemble_node, build_node, node_codes, node_messages
 from n3.receiver import Receiver, SenderTable, fit_readout, pool, quantise_readout, sender_table
 from n3.parts import node_to_bundle as to_bundle
-from n3.runtime import RUNTIME
+from n3.runtime import NO_DECISION, RUNTIME
 
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors"
 EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS, VERSION = 2000, 5000, 56, 0.1, (1, 2), 1
@@ -1097,6 +1100,7 @@ def device_act_set():
 FRAME_DEMO = DEMO.with_name("frame.toml")
 FRAME_TICKS = 601
 FRAME_SIZE = 8 * 8 * 3
+LARGE_DEMO, LARGE_SHAPE, LARGE_TICKS, LARGE_HALF = DEMO.with_name("large.toml"), (8, 16), 121, 15
 
 
 def frame_pattern(n, rng):
@@ -1141,6 +1145,66 @@ def device_frame_set():
           f"{int((out['acted'] != NOT_ACTED).sum())} times; the frame nodes sent on {int((sent[:, :2] != 0).sum())} "
           f"of {ticks * 2} ticks", flush=True)
     assert int((out["acted"] != NOT_ACTED).sum()) > 0 and int((sent[:, :2] != 0).sum()) > 0
+
+
+def sides(n, rng):
+    """8 x 16 frames: a bright 3 x 3 patch that jumps about one half for LARGE_HALF ticks, then about the other, over
+    noise; and the half it is in (1: right)."""
+    height, width = LARGE_SHAPE
+    frames, right = rng.integers(0, 24, (n, height, width)), np.arange(n) // LARGE_HALF % 2
+    for t in range(n):
+        x, y = rng.integers(0, width // 2 - 2) + width // 2 * right[t], rng.integers(0, height - 2)
+        frames[t, y:y + 3, x:x + 3] += 200
+    return frames.astype(np.uint8), right
+
+
+def presses_on_mistakes(bundle, inputs, wish, source):
+    """A tick's press (0 or 1) after each decision that was not the wish's: `inputs` wires a loop to the tick it is given."""
+    now, presses, decided = [0], np.zeros((len(wish), 1), np.uint8), NO_DECISION
+    loop = RUNTIME.device_loop(bundle)
+    inputs(loop, now)
+    for t in range(len(wish)):
+        now[0], presses[t, 0] = t, decided not in (NO_DECISION, wish[t - 1])
+        if presses[t, 0]:
+            loop.press(loop.feedback(source))
+        decided = loop.tick().decisions[0]
+    return presses
+
+
+def device_large_set():
+    """A node larger than one radio frame through the device loop (arithmetic.md, 11 and 16h; decision 93):
+    tools/demo/large.toml, its reader pressed "wrong" on the tick after each mistake about the half the patch is in."""
+    from n3.project import build_project
+    rng = np.random.default_rng(26)
+    recording, light_recording = sides(2 * DEVICE_DAY, rng)[0], readings(2 * DEVICE_DAY, rng)[:, 0]
+    (built,) = build_project(LARGE_DEMO, recordings={"camera": recording[..., None], "light": light_recording},
+                             day_ticks=DEVICE_DAY)
+    bundles, left_out = {"device.n3b": built.device_bundle()}, {"empty": ["nodes", "heartbeat", "acting"]}
+    frames, right = sides(LARGE_TICKS, rng)
+    light = readings(LARGE_TICKS, rng)[:, 0]
+
+    def wired(loop, now):
+        loop.frame("camera", lambda: frames[now[0]].reshape(-1))
+        loop.input("light", lambda: int(light[now[0]]))
+        loop.output("side", lambda value: None)
+
+    presses = presses_on_mistakes(bundles["device.n3b"], wired, right, "button-1")
+    given = {"readings": np.stack([np.zeros(LARGE_TICKS, np.int32), light.astype(np.int32)], 1), "presses": presses,
+             "frames": frames.reshape(LARGE_TICKS, -1)}
+    write_vectors(OUT / "device_large_v1", "device", given, left_out, bundles, provenance(
+        data="procedural (tools/make_vectors.py, sides)",
+        device=f"tools/demo/large.toml built on a day of {DEVICE_DAY} ticks: a camera of 8 x 16 (a 3 x 3 patch that jumps "
+               f"about one half for {LARGE_HALF} ticks, then the other) read by a node of 512 units in one port, a "
+               "leaky-bank node of one light sensor, a reader of corrections over both; button-1 pressed on the tick after "
+               "each mistake"))
+    out, last = run_device(bundles, given, left_out), 4 * LARGE_HALF
+    sent, good = out["nodes"][:, :, 0], out["decisions"][:, 0] == right
+    print(f"device_large_v1: {LARGE_TICKS} ticks, bundle {len(bundles['device.n3b']):,} B, block "
+          f"{limits.block_bytes(bundles['device.n3b']):,} B; {int(presses.sum())} presses, right on {good[:last].mean():.0%} of "
+          f"the first {last} ticks and {good[-last:].mean():.0%} of the last; the nodes sent on {(sent != 0).sum(0).tolist()}",
+          flush=True)
+    assert good[-last:].mean() > 0.8 and presses.sum() > 5            # always "left" would be right on half
+    assert not sent[:, 0].any() and sent[:, 1].any()
 
 
 # --- the reward critic's vectors (spec/critics/reward.md) ------------------------------------------------------------
@@ -1220,4 +1284,5 @@ if __name__ == "__main__":
     device_day_set()
     device_act_set()
     device_frame_set()
+    device_large_set()
     reward_set()

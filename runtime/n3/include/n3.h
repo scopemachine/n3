@@ -576,7 +576,7 @@ typedef struct {
     n3_counters_t counters;
     uint8_t *muted; /* a bit per sender, by position in the RECEIVER section, into the state's memory */
     uint8_t *kept, *kept_len;
-    uint32_t *heard_at; /* the tick counter when that sender was last heard; 0 = never */
+    uint32_t *heard_at; /* the tick counter when that sender was last heard; read only where kept_len says it was */
     uint8_t known_id[N3_MAX_KNOWN_READERS];
     uint32_t known_at[N3_MAX_KNOWN_READERS];
     uint8_t n_known, active, has_announced, announced, decision, used;

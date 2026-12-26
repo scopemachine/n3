@@ -1025,7 +1025,7 @@ TRACE = 230      the side's trace keeps 230/256 of itself a tick
 
 **State**, besides 16b's: the **phase**, teaching or acting, and whether a look runs and at which input; the readout W[j]
 (int32) and B (int64), and W°[j], B°, the readout as last refitted (what was learnt at once since is W − W°); the
-**rows** (kept by a local snapshot, as natural's statistics, 16f and 16i): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
+teaching's **rows** (kept by a local snapshot, as natural's statistics, 16f and 16i): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
 and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] for i ≤ l, and c[i] = Σ u[i] × t
 (int64); the **gate**: per feature a running mean m[j] (int32, kept with r more bits as a[j], int64, as 16e's) and
 square v[j] (int64), the ticks since they started,
@@ -1097,12 +1097,13 @@ callback gets a, an `int32`, every tick.
 2^14. It starts at 0 when acting starts and when a look ends.
 
 **A target** t (a whole number within the range) says "the value should be t now". It is for the input of the value
-last acted: the last tick's x, as a press is for the last decision. If that tick was usable, the row is kept
-(a reader at N_A rows keeps no more), and while acting the readout takes a step at once (decision 39, 16e's step on
-one output):
+last acted: the last tick's x, as a press is for the last decision. If that tick was usable, a reader that is teaching
+keeps the row (at N_A rows it keeps no more), and one that acts takes a step at once (decision 39, 16e's step on one
+output):
 
 ```
-n += 1;  s[i] += u[i];  G[i][l] += u[i] × u[l];  c[i] += u[i] × t
+teaching:  n += 1;  s[i] += u[i];  G[i][l] += u[i] × u[l];  c[i] += u[i] × t
+acting:
 S = Σ over j of δ[j]² + X_BIAS²                                            (the last tick's δ; int64, < 2^29)
 e = t × V − (B + Σ over j of W[j] × x[j])                                 (the last tick's x, |e| < 2^42)
 s[i] = rdiv(step × γ[i], 256)                                              (the step input i takes, in 1/256; input 0 the bias)
@@ -1116,7 +1117,8 @@ bit for bit.
 ΔW[j] is what the line above changed W[j] by, after saturation. The step is 16e's on the moment's deviation, the bias an
 input of X_BIAS beside it: what the step adds to the weights it takes from the bias at the teaching means, so the value
 changes by about Σ ΔW[j] × δ[j] plus the bias's own share, X_BIAS² / S of the step, and a moment at the means changes by
-that share alone. With a step of 256 the moment reads t at once, as before. Every product is below 2^62.
+that share alone. With a step of 256 the moment reads t at once, as before. Every product is below 2^62. A target taken
+while acting is not a row: the refit below keeps what was learnt at once, so its row would count it twice (decision 98).
 
 **The step's gains** *(experimental)*. How much of the step each input takes is the firmware's to say (decision 82):
 n³ states no rule for it, and the rules that choose it (a step that follows the squared error, one per feature learnt
@@ -1175,7 +1177,7 @@ is not set (there is nothing to read the other inputs on). On the reader alone, 
 hears it.
 
 **The refit**, at taught and, while acting, whenever the reader's muted set changes (a mute or an unmute, 16g and
-16k, taken up at once). It is 16f's factorisation and solve with one target, from the rows:
+16k, taken up at once). It is 16f's factorisation and solve with one target, from the teaching's rows:
 
 ```
 A[i][l] = rdiv(G[i][l] × 2^8, n)       i ≤ l; A[l][i] = A[i][l];  A[i][i] += P_A for i ≥ 1 (not the bias)
@@ -1195,7 +1197,9 @@ whatever weight the teaching asks of it (decision 77).
 Mutes are taken up as in 16f: a feature of a group whose every sender is muted has A's row and column 0 but for
 A[i][i] = P_A, and b[i] = 0, so its weight comes out 0. While acting, what was learnt at once is kept on what is heard:
 `W[j] = sat(W°[j] + W[j] − W°_before[j])` for every feature heard and `W°[j]` (0) for the others, `B = sat(B° + B −
-B°_before)`; at taught, W = W° and B = B°. Bounds: |u| ≤ 511 and |t| ≤ 2^15, so A's means are below 2^26 and b's
+B°_before)`; at taught, W = W° and B = B°. So, short of saturation, a mute that comes and goes leaves the bias and the
+weights of what was heard all along bit for bit as they were; what the muted input had learnt at once is gone. Bounds:
+|u| ≤ 511 and |t| ≤ 2^15, so A's means are below 2^26 and b's
 below 2^32; b^T A^-1 b ≤ 2^8 E[t²] bounds |z[i]| below 2^19 √D[i] < 2^33, and the pivots, at least P_A, bound |L|
 below 256 (in Q20, 2^28). The refit is **refused**, and the readout kept, if D[0] ≤ 0, any later D[j] < P_A / 2, any
 |L| ≥ 2^28, any |z| or |w| ≥ 2^34, or |B°| > B_MAX: within these bounds every product stays below 2^63. Its price is

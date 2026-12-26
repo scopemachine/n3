@@ -116,7 +116,7 @@ impl Tick<'_> {
         marked(self.feedback, source.0, N3_TOOK_LEARNT)
     }
 
-    /// The source's target was taken before the tick (kept as a row when that tick was usable). `@experimental` (16l).
+    /// The source's target was taken before the tick: a row while teaching, a step at once while acting. `@experimental` (16l).
     pub fn target_taken(&self, source: Feedback) -> bool {
         marked(self.acting_feedback, source.0, N3_TOOK_TARGET)
     }

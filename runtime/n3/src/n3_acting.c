@@ -1,5 +1,6 @@
 /* A reader that acts (spec/arithmetic.md, section 16l): teaching, then a value every tick from its readout, rebased only
- * behind the gate; targets taken at once and kept as rows, sides along a trace; refits at taught and at a take-up. */
+ * behind the gate; targets kept as rows while teaching and taken at once while acting, sides along a trace; refits at
+ * taught and at a take-up. */
 #include <string.h>
 
 #include "n3_internal.h"
@@ -572,7 +573,7 @@ int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_act
     if (!acting->usable) {
         return 0;
     }
-    if (rows->count < N_ROWS) {
+    if (acting->phase == N3_PHASE_TEACHING && rows->count < N_ROWS) {
         rows->count++;
         for (i = 0; i < rows->d; i++) {
             const int64_t ui = row_entry(state, i);

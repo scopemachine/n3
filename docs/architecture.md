@@ -284,7 +284,7 @@ differently:
 | closes a loop? | no: deciding does not change what is sensed | yes: acting changes what its own nodes sense next |
 | rebasing | yes, by the day's moments: a dim day costs a reader 19 points without it in rendered pictures (`transfer`) | only behind a gate, open while every camera's codes have moved together from youth's, mapped back to youth's scale: dim's cost -82 %, nothing lost elsewhere (`reroute`). Always on, it takes its own errors for the world's: +6 to +11 worse events a lap in calm (`route`; decision 40) |
 | its first readout | empty, taught by presses | a demonstration on the device: a person drives, every tick a row, then a refit; one day is enough, taught from nothing is not yet (`clone`; decision 65) |
-| a correction | on its mistakes, kept as statistics, the readout refitted from them at once and each night (natural, decisions 36 and 44) | a target, taken at once by a step and kept as a row (decisions 39 and 65) |
+| a correction | on its mistakes, kept as statistics, the readout refitted from them at once and each night (natural, decisions 36 and 44) | a target, taken at once by a step; only the teaching's targets are rows (decisions 39, 65 and 98) |
 | the night | refits from the statistics | none: the gate keeps learning at once safe, the night bought nothing and carry cost on dim days (`nights`; decision 65); mutes are taken up at once |
 | a reset | the class's past kept as a day of presses, every moment weighing one after it: a changed habit +29.1, the rest +0.6 (`reteach`; decision 45) | none yet: it learns at once |
 | a copy on another unit | its bytes | its bytes, read on the teacher's scale after a short look at its own sensors (experimental; decision 76) |

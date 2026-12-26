@@ -766,8 +766,8 @@ int n3_rows_check(const n3_reader_t *reader, const n3_rows_t *rows);
 /* The tick's value, after n3_reader_step on the same state (16l): its input, the gate, the value, the trace. */
 int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting,
                    n3_acting_report_t *report);
-/* A target for the last tick's input: kept as a row and, while acting, taken at once. 1 when it was kept, 0 when the
- * last tick heard nothing usable; N3_ERR_ARGUMENT for a value outside the range. */
+/* A target for the last tick's input: a row while teaching, a step at once while acting. 1 when it was taken, 0 when
+ * the last tick heard nothing usable; N3_ERR_ARGUMENT for a value outside the range. */
 int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, n3_rows_t *rows,
                      int32_t target);
 /* The share of the step a target takes on each input, 0 to 256 (16l, "The step's gains", experimental): the bias's,
@@ -1109,7 +1109,7 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
  * experimental field sits in the stable report: the last night's health report (zero when no night ran at that tick,
  * or the device has no health); whether a window closed at that tick and, then, its report (1 if one did, else 0);
  * and the acting bits with each acting output's report (zero for the outputs that decide). */
-#define N3_TOOK_TARGET 1 /* a feedback source's target was kept as a row */
+#define N3_TOOK_TARGET 1 /* a feedback source's target was taken: a row while teaching, a step while acting */
 #define N3_TOOK_SIDE 2   /* its side moved the readout */
 #define N3_OUTPUT_ACTS 1
 #define N3_OUTPUT_TAUGHT 2 /* its teaching ended before the tick */

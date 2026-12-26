@@ -21,7 +21,7 @@ static int press(n3_device_t *d, uint8_t k, uint8_t named)
                       : n3_reader_correct(&d->readers[k], &d->reader_states[k], (uint8_t)(named - 1));
 }
 
-/* 16h step 1: a target source's last target (kept as a row), a side source's last side. */
+/* 16h step 1: a target source's last target, a side source's last side. */
 static void take_acting_feedback(n3_device_t *d, uint8_t f)
 {
     n3_device_feedback_t *source = &d->feedback[f];

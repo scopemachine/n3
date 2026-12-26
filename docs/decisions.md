@@ -1443,3 +1443,28 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     to and kept read a deviation off) and series 13's lives on that robot whose gate opened (`ghost` and `dark`); series
     12's, at r = 14, where probe `alone` runs again on this first. Series 10's gates are never looked at within a life.
     Rests on 16e's arithmetic and the probe. `arithmetic.md` 16e, 16i and 16l.
+
+98. **A correction to an output that acts is learnt at once and is not a row** (26 Dec 2026, on `main` and `next`;
+    found by serial-experiments series 09's job `doubt`). 65 kept a target given while acting twice: as a row beside
+    the teaching's, and in what was learnt at once. Its refit then solves over the rows and adds what was learnt at
+    once, so at a mute or an unmute each correction counted twice: a reader corrected from 158 to 358 said 358, and 431
+    at the same moment once another input's mute had come and gone (a right rule says 358). Now a target is a row while
+    teaching and a step while acting, never both, so a mute that comes and goes leaves the bias and the weights of what
+    was heard all along bit for bit as they were, short of saturation. Refines 65; natural's corrections are statistics
+    alone (36) and sides were never rows, so neither had it. Whom it touches: an output that acts, corrected by
+    targets, whose muted set changes, by health's opt-in mute (70) or by a firmware's call; 0.3.0 to 0.3.2 have the
+    defect. What it costs: what a muted input had learnt at once is gone at its unmute, where the rows gave a part of
+    it back; a snapshot saved before this keeps its rows, whose corrections count twice at a mute until the output is
+    taught again. Considered and not taken: corrections kept as rows and what was learnt at once dropped at the refit,
+    which counts once too, but then every mute or unmute moves the output from what it was corrected to at once to what
+    a ridge over all its rows says, and a side, which is no row, is forgotten. On the simulated road robot of series 09
+    it shows neither help nor harm: 6 lives of 18 days with it, 6 without, on `next`, with health's night mute taken up
+    in each: no robot lost in either, 12.8 against 12.9 worse events a lap from the mute on (fewer is better), the
+    difference −0.1 with a 95 % interval of −5.1 to +4.9. It is mended because the arithmetic is wrong without it, not
+    for a gain in driving. An earlier run of the same lives lost 4 of 6 with it and 3 without; every one of those
+    robots had tipped over in the simulator's own rescue, so it is not counted. Tested: `test_acting.py`, a mute that
+    comes and goes leaves what was learnt as it was, and a correction while acting adds no row. Vectors: `act_v1` and
+    `device_act_v1` answer differently from the tick of their first mute on, and no other set changes (`act_v1` 210
+    targets and 69 sides, its errors as before; `device_act_v1` 212 and 225, its errors calm and dim as before, 46 on
+    the copy against 45, a constant's 83; less is better). On `next` the same two: `act_v1` 200 targets and 28 sides,
+    `device_act_v1` 211 and 219, their errors as before (27; 46 calm, 97 dim, 45 on the copy). `arithmetic.md` 16l.

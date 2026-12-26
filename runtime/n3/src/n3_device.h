@@ -48,7 +48,8 @@ typedef struct {
 typedef struct {
     n3_act_t act;
     void *context;
-    n3_handoff_t taught, referenced; /* an acting output's, from any one task each (16d) */
+    n3_handoff_t taught, referenced; /* an acting output's, from any one task each (16d); a reference carries its
+                                      * look's input: 0 every input, else one more than its reader's first group */
     uint8_t reader, shown;           /* the reader that decides it; the decision it last acted on */
 } n3_device_output_t;
 
@@ -142,6 +143,8 @@ static inline int n3_dev_refusal_sized(const n3_refusal_t *refusal)
 int n3_dev_refused(n3_refusal_t *refusal, int status, const n3_refusal_t *at);
 const uint8_t *n3_dev_output_names(const uint8_t *names, uint8_t n_inputs);
 const uint8_t *n3_dev_feedback_entries(const uint8_t *names, uint8_t n_inputs, uint8_t n_outputs);
+/* The device input group g of receiver r hears, or -1 for a group of senders hosted elsewhere. */
+int n3_dev_heard_input(const n3_device_t *d, const n3_receiver_t *r, uint8_t g);
 void n3_dev_label_inputs(const n3_device_t *d, const n3_receiver_t *r, uint8_t *group_input);
 void n3_dev_take_up_mutes(n3_device_t *d);
 

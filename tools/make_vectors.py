@@ -61,7 +61,7 @@ from n3.calibration import publish, table_of
 from n3.bundle import read_device_bundle
 from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, NOT_ACTED, RESTART_COPY, RESTART_OWN,
                             NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_TARGET, OP_SIDE,
-                            OP_TAUGHT, OP_REFERENCE, run_acting,
+                            OP_TAUGHT, OP_REFERENCE, OP_REFERENCE_INPUT, run_acting,
                             DAMAGED, FLAGGED, MUTED, NAMED, UNMUTED_TONIGHT, heard_messages, liveness_events, run_device, run_health,
                             run_liveness, run_node, run_reader, run_slice, slots, write_reward_vectors, write_vectors)
 from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
@@ -598,7 +598,7 @@ def natural_set():
 # --- a reader that acts (arithmetic.md, 16l) ------------------------------------------------------------------------
 
 ACT_ID, ACT_SHIFT, ACT_STEP, ACT_TICKS, ACT_TEACH = 26, 6, 128, 640, 200       # 640 ticks: the board's partition
-ACT_DIM, ACT_MUTE, ACT_UNMUTE, ACT_REFERENCE = (330, 430), 460, 540, 580
+ACT_DIM, ACT_MUTE, ACT_UNMUTE, ACT_REFERENCE, ACT_REFERENCE_INPUT = (330, 430), 460, 540, 580, 610
 ACT = Act(-1000, 1000, 0, 120, 40)
 
 
@@ -608,7 +608,7 @@ def act_set():
     (the gate's window, as a simulated robot's is a lap) with fresh noise. A person drives for ACT_TEACH ticks (a target every tick), the
     device is taught, then acts: a correction (a target) now and then where it is far off, a side where it is off;
     both lights dimmed by half over ACT_DIM while the wish is the undimmed scene's (the gate's case); the second node
-    muted and unmuted; a reference at ACT_REFERENCE."""
+    muted and unmuted; a reference at ACT_REFERENCE, and at ACT_REFERENCE_INPUT one at the second node's input alone."""
     rng = np.random.default_rng(16)
     bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
     experience = light(EXPERIENCE, rng)
@@ -638,12 +638,15 @@ def act_set():
             ops[t] = OP_MUTE if t == ACT_MUTE else OP_UNMUTE
         elif t == ACT_REFERENCE:
             ops[t] = OP_REFERENCE
+        elif t == ACT_REFERENCE_INPUT:
+            ops[t], values[t] = OP_REFERENCE_INPUT, 1
         elif t > ACT_TEACH and abs(last - wish[t - 1]) > 200 and rng.random() < 0.15:
             ops[t], values[t] = OP_TARGET, wish[t - 1]
         elif t > ACT_TEACH and abs(last - wish[t - 1]) > 80 and rng.random() < 0.3:
             ops[t], values[t] = OP_SIDE, 1 if last > wish[t - 1] else -1
         {OP_TARGET: reader.target, OP_SIDE: reader.side, OP_TAUGHT: lambda v: reader.taught(),
-         OP_REFERENCE: lambda v: reader.reference(), OP_MUTE: lambda v: reader.mute(SECOND_NODE),
+         OP_REFERENCE: lambda v: reader.reference(), OP_REFERENCE_INPUT: reader.reference,
+         OP_MUTE: lambda v: reader.mute(SECOND_NODE),
          OP_UNMUTE: lambda v: reader.unmute(SECOND_NODE)}.get(int(ops[t]), lambda v: None)(int(values[t]))
         tick = device.step({NODE_ID: seen[0][t], SECOND_NODE: seen[1][t]})
         messages.append([tick.nodes[NODE_ID].out, tick.nodes[SECOND_NODE].out])
@@ -659,7 +662,8 @@ def act_set():
                f"(op 8) at {ACT_TEACH} after a target (op 6) every tick, then targets where off by 200 and sides "
                f"(op 7) where off by 80; both lights at half over {list(ACT_DIM)}; the second node muted (op 1) at "
                f"{ACT_MUTE} and unmuted (op 3) at {ACT_UNMUTE}; a reference (op 9) at {ACT_REFERENCE}, its look "
-               f"{1 << (ACT_SHIFT - 2)} ticks",
+               f"{1 << (ACT_SHIFT - 2)} ticks, and one at the second node's input alone (op 10, its group) at "
+               f"{ACT_REFERENCE_INPUT}",
         node="two graphs of the leaky-bank light node (node_state_v1's bank; theta 0; senders 4 and 5, each its own light) on "
              "the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before "
              "in slot 2"))

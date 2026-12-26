@@ -711,7 +711,7 @@ static int arrange(n3_device_t *d, cursor_t *c, const shape_t *s, const uint8_t 
 /* --- opening: the device written into the block ------------------------------------------------------------------ */
 
 /* The device input group `g` hears through its node, or -1: its senders are not on the device. */
-static int heard_input(const n3_device_t *d, const n3_receiver_t *r, uint8_t g)
+int n3_dev_heard_input(const n3_device_t *d, const n3_receiver_t *r, uint8_t g)
 {
     int input = -1;
     uint8_t s, j;
@@ -736,7 +736,7 @@ void n3_dev_label_inputs(const n3_device_t *d, const n3_receiver_t *r, uint8_t *
     uint8_t first[N3_DEVICE_MAX_NAMES], g;
     memset(first, UINT8_MAX, sizeof first); /* past the last group */
     for (g = 0; g < r->n_groups; g++) {
-        const int input = heard_input(d, r, g);
+        const int input = n3_dev_heard_input(d, r, g);
         if (input < 0) {
             group_input[g] = g;
             continue;

@@ -104,6 +104,7 @@ static uint8_t *put_acting(const n3_device_t *d, uint8_t k, uint8_t *at)
     at[0] = a->phase;
     at[1] = a->reference_set;
     at[2] = a->looking;
+    at[3] = a->look_input;
     at += 4;
     memcpy(at, d->reader_states[k].weights, 4u * f);
     memcpy(at + 4u * f, a->weights_fit, 4u * f);
@@ -114,13 +115,25 @@ static uint8_t *put_acting(const n3_device_t *d, uint8_t k, uint8_t *at)
     return at + 16u * f + 16u;
 }
 
+/* A look's input (16i): 0, or, for a look that runs with the reference set, one more than a group that is the first
+ * to hear its input. */
+static int look_input_valid(const n3_device_t *d, uint8_t k, const uint8_t *at)
+{
+    const n3_acting_t *a = &d->acting[d->reader_hosts[k].acting];
+    const uint8_t g = (uint8_t)(at[3] - 1u);
+    if (at[3] == 0) {
+        return 1;
+    }
+    return at[1] == 1 && at[2] == 1 && g < d->readers[k].receiver.n_groups && n3_acting_first_group(a, g) == g;
+}
+
 /* An acting reader's block holds what 16l can give it: flags of 0 or 1, readouts and a reference within bounds. */
 static int acting_valid(const n3_device_t *d, uint8_t k, const uint8_t *at)
 {
     const size_t f = d->readers[k].receiver.n_features;
     int64_t b, b_fit;
     size_t j;
-    if (at[0] > N3_PHASE_ACTING || at[1] > 1 || at[2] > 1 || at[3] != 0) {
+    if (at[0] > N3_PHASE_ACTING || at[1] > 1 || at[2] > 1 || !look_input_valid(d, k, at)) {
         return 0;
     }
     at += 4;
@@ -179,7 +192,7 @@ static uint8_t *put_readout(const n3_device_t *d, uint8_t k, uint8_t *at)
 }
 
 /* 16l, "Across restarts": the phase, the readouts and the reference back; the running statistics, the trace, the
- * last tick and a teaching's or a look's sums start again (a look that ran starts again). */
+ * last tick and a teaching's or a look's sums start again (a look that ran starts again, restart_looks). */
 static const uint8_t *get_acting(n3_device_t *d, uint8_t k, const uint8_t *at)
 {
     const n3_reader_t *r = &d->readers[k];
@@ -192,9 +205,6 @@ static const uint8_t *get_acting(n3_device_t *d, uint8_t k, const uint8_t *at)
     a->value = value;
     a->phase = at[0];
     a->reference_set = at[1];
-    if (at[2] != 0) {
-        (void)n3_acting_reference(r, a);
-    }
     at += 4;
     memcpy(d->reader_states[k].weights, at, 4u * f);
     memcpy(a->weights_fit, at + 4u * f, 4u * f);
@@ -446,6 +456,24 @@ static int load_checked(const n3_device_t *d, const uint8_t *in, size_t len, n3_
     return snapshot_valid(d, in, len, checking);
 }
 
+/* 16l, "Across restarts": a look that ran starts again, at the input it looked at, once the references are back. */
+static void restart_looks(n3_device_t *d, const uint8_t *in)
+{
+    const uint8_t *at = in + HEAD;
+    uint8_t k;
+    for (k = 0; k < d->n_readers; k++) {
+        if (acting_reader(d, k) && at[2] != 0) {
+            n3_acting_t *a = &d->acting[d->reader_hosts[k].acting];
+            if (at[3] == 0) {
+                (void)n3_acting_reference(&d->readers[k], a);
+            } else {
+                (void)n3_acting_reference_input(&d->readers[k], a, (uint8_t)(at[3] - 1u));
+            }
+        }
+        at += readout_bytes(d, k) + statistics_bytes(d, k);
+    }
+}
+
 static int do_load(n3_device_t *device, const uint8_t *in, size_t len, n3_refusal_t *refusal)
 {
     n3_refusal_t checking;
@@ -463,6 +491,7 @@ static int do_load(n3_device_t *device, const uint8_t *in, size_t len, n3_refusa
         take_days(device, at);
         take_own_references(device, at + days_bytes(device));
     }
+    restart_looks(device, in);
     return n3_dev_refused(refusal, N3_OK, &checking);
 }
 

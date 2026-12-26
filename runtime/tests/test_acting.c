@@ -11,7 +11,10 @@
 #define ACTING 8
 #define MAX_TICKS 900
 #define MAX_SLOTS 4
-enum { OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT, OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE };
+enum {
+    OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT, OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE,
+    OP_REFERENCE_INPUT
+};
 
 static uint32_t bundle_words[4096];
 #define HEARD_BYTES (MAX_TICKS * MAX_SLOTS * SLOT)
@@ -81,6 +84,8 @@ static void apply_op(uint8_t op, int32_t value, long muted)
         CHECK(n3_acting_taught(&reader, &state, &acting, &rows, &work) == N3_OK);
     } else if (op == OP_REFERENCE) {
         CHECK(n3_acting_reference(&reader, &acting) == N3_OK);
+    } else if (op == OP_REFERENCE_INPUT) {
+        CHECK(n3_acting_reference_input(&reader, &acting, (uint8_t)value) == N3_OK);
     }
 }
 
@@ -182,11 +187,16 @@ static void test_a_reader_that_acts_refuses_misuse(void)
     CHECK(n3_acting_side(&reader, &state, &acting, 2) == N3_ERR_ARGUMENT);
     CHECK(n3_acting_taught(&reader, &state, &acting, &rows, &work) == N3_ERR_STATE); /* acting already */
     CHECK(n3_acting_reference(&reader, &blank) == N3_ERR_STATE);
+    CHECK(n3_acting_reference_input(&reader, &blank, 0) == N3_ERR_STATE);
+    CHECK(n3_acting_reference_input(NULL, &acting, 0) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_reference_input(&reader, NULL, 0) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_reference_input(&reader, &acting, reader.receiver.n_groups) == N3_ERR_ARGUMENT);
     CHECK(memcmp(&before, &acting, sizeof acting) == 0); /* a refused call changes nothing */
 
     CHECK(n3_acting_start(&reader, &blank, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_OK);
     CHECK(n3_acting_side(&reader, &state, &blank, 1) == 0);
     CHECK(n3_acting_reference(&reader, &blank) == N3_ERR_STATE);
+    CHECK(n3_acting_reference_input(&reader, &blank, 0) == N3_ERR_STATE); /* teaching: no reference yet */
     CHECK(n3_rows_start(&reader, &damaged, damaged_memory, ROWS_BYTES) == N3_OK);
     CHECK(n3_acting_taught(&reader, &state, &blank, &damaged, &work) == N3_ERR_STATE);
     CHECK(blank.phase == N3_PHASE_TEACHING);

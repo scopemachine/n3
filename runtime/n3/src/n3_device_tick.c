@@ -39,6 +39,18 @@ static void take_acting_feedback(n3_device_t *d, uint8_t f)
     }
 }
 
+/* A reference's look at every input (0) or at the input group `look` - 1 hears (16l). */
+static int take_reference(const n3_reader_t *reader, n3_acting_t *acting, int32_t look)
+{
+    if (look == 0) {
+        return n3_acting_reference(reader, acting);
+    }
+    if (look < 0 || look > UINT8_MAX) {
+        return N3_ERR_STATE;
+    }
+    return n3_acting_reference_input(reader, acting, (uint8_t)(look - 1));
+}
+
 /* 16h step 1, then: per output that acts, a pending taught, then a pending reference. */
 static void take_acting_calls(n3_device_t *d)
 {
@@ -46,6 +58,7 @@ static void take_acting_calls(n3_device_t *d)
     for (o = 0; o < d->n_outputs; o++) {
         n3_device_output_t *output = &d->outputs[o];
         const uint8_t k = output->reader, a = d->reader_hosts[k].acting;
+        int32_t look = 0;
         if (a == NOT_KEPT) {
             continue;
         }
@@ -53,8 +66,8 @@ static void take_acting_calls(n3_device_t *d)
             n3_acting_taught(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a], &d->work) == N3_OK) {
             d->buffers.acting_outputs[o] |= N3_OUTPUT_TAUGHT;
         }
-        if (n3_handoff_take_call(&output->referenced) &&
-            n3_acting_reference(&d->readers[k], &d->acting[a]) == N3_OK) {
+        if (n3_handoff_take_value(&output->referenced, &look) &&
+            take_reference(&d->readers[k], &d->acting[a], look) == N3_OK) {
             d->buffers.acting_outputs[o] |= N3_OUTPUT_REFERENCED;
         }
     }

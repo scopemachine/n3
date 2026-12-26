@@ -22,7 +22,7 @@ typedef struct {
     int32_t value;         /* what the last call carried, for a kind that carries one */
 } n3_handoff_t;
 
-/* A call that carries nothing (a press, a forget, a taught, a reference): the count, one more. */
+/* A call that carries nothing (a press, a forget, a taught): the count, one more. */
 static inline void n3_handoff_give_call(n3_handoff_t *h)
 {
     N3_STORE_RELEASE(&h->given, N3_LOAD_RELAXED(&h->given) + 1u);

@@ -497,6 +497,11 @@ static void test_the_wiring_and_what_the_device_refuses(void)
     CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK); /* outputs need no action wired */
     CHECK(n3_device_missed(device, 5) >= 0 && device->rhythm.ticks == 6);
     CHECK(n3_device_missed(NULL, 5) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_reference_input(NULL, "reading-light", "light-lamp") == N3_ERR_ARGUMENT);
+    CHECK(n3_device_reference_input(device, NULL, "light-lamp") == N3_ERR_ARGUMENT);
+    CHECK(n3_device_reference_input(device, "reading-light", NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_reference_input(device, "reading-light", "light-lamp") == N3_ERR_ARGUMENT); /* it decides */
+    CHECK(n3_device_reference_input(device, "no-such", "light-lamp") == N3_ERR_MISSING);
 }
 
 /* The bundle `data` refused with `status` by n3_device_needs and by n3_device_open, each record stopped at `at`, `part`

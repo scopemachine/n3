@@ -915,7 +915,8 @@ firmware asks (a gesture or a command of its own) and carried over whatever link
 back whole on any unit of the bundle, then a reference (`n3_device_reference`) on a new unit; `n3 snapshot` checks one against its bundle
 on the host. A sensor fitted after a unit learnt means a new bundle; `n3 carry` carries the old bundle's copy into it on
 the host, every learnt value kept and the new sensor's weights 0, so the unit goes on from what it knew (16i, decision
-95).
+95). A sensor replaced on a unit takes a reference at its input alone (`n3_device_reference_input`), every other input
+read as before (16l, decision 96).
 Names are resolved once, when the firmware wires them; a tick takes the presses since the last one, runs the night
 when the day is over, reads each input once, samples it for each node, runs the parts in their order and calls each
 output on a change. `n3_device_tick(&board, &report, sizeof report)` runs one tick for a firmware that keeps its own

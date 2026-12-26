@@ -212,15 +212,16 @@ A person drives for 200 ticks (a target every tick, op 6), the device is taught 
 where it is more than 200 off (at a chance of 0.15 a tick), a side (op 7) where it is more than 80 off (0.3). Both
 lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second node is muted at
 460 and unmuted at 540 (the reader takes each up at once: the muted group's weights come out 0); a reference is asked
-at 580 (op 9), and its look of 16 ticks takes the unit's own. 202 targets and 21 sides; after teaching the mean error is 27 against a constant's 122;
+at 580 (op 9), and its look of 16 ticks takes the unit's own; at 610 a reference at the second node's input alone
+(op 10, value 1, its group), whose look takes that input's own and keeps the first's. 202 targets and 27 sides; after teaching the mean error is 27 against a constant's 122;
 the gate is open on 87 % of dim ticks and on no calm tick. The readout after every tick is part of the set.
 
 Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `acting`.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
-| `ops.bin` | uint8 | 640 | Before the tick: 0 nothing, 1 mute sender 5, 3 unmute it (each taken up: `n3_acting_refit`), 6 a target (`n3_acting_target`), 7 a side (`n3_acting_side`), 8 taught (`n3_acting_taught`), 9 a reference (`n3_acting_reference`) |
-| `values.bin` | int32 | 640 | The op's value: the target or the side (+1 or -1); 0 otherwise |
+| `ops.bin` | uint8 | 640 | Before the tick: 0 nothing, 1 mute sender 5, 3 unmute it (each taken up: `n3_acting_refit`), 6 a target (`n3_acting_target`), 7 a side (`n3_acting_side`), 8 taught (`n3_acting_taught`), 9 a reference (`n3_acting_reference`), 10 a reference at one input (`n3_acting_reference_input`) |
+| `values.bin` | int32 | 640 | The op's value: the target, the side (+1 or -1) or the group whose input a reference looks at; 0 otherwise |
 | `heard.bin` | uint8 | 640 × 3 × 140 | Message slots: the two nodes' ports messages of the tick, the device's heartbeat of the tick before |
 | `out.bin` | uint8 | 640 × 140 | As in reader_v1 |
 | `report.bin` | uint8 | 640 × 20 | As in resolver_v1 (the decision is 0 while a message qualifies, 255 otherwise) |

@@ -243,6 +243,7 @@ version 1.
 
 Not normative for runtimes. A front class (`n3.v1.FrontV1`) gives `build(x)`, which composes `n3.ops` on the input
 value `x` and returns its ports by name, in order. Each value carries, on the host, the real value of one of its units
-(the input's is 1; `scale` divides it by 2^bits; `conv2d` is given its own; the others keep their input's, and `sub` and
-`absdiff` take inputs with the same one). A port's segments (`arithmetic.md`, 6) are its value's: one per value, and a
-`concat` joins its inputs' segments, merging neighbours with the same real unit and the same largest value.
+(the input's is 1; `scale` divides it by 2^bits; `conv2d` is given its own; the others keep their input's, `resample`
+too, as a crop or a mean whose weights add up to 2^shift does; and `sub` and `absdiff` take inputs with the same one).
+A port's segments (`arithmetic.md`, 6) are its value's: one per value, and a `concat` joins its inputs' segments,
+merging neighbours with the same real unit and the same largest value.

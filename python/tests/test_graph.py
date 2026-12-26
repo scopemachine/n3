@@ -325,7 +325,19 @@ def test_resample_shape_range_and_storage_from_mixed_sign_weights():
     lo = min((3 * 0 + -1 * 255 + 1) >> 1, (-2 * 255 + 5 * 0 + 1) >> 1)
     hi = max((3 * 255 + -1 * 0 + 1) >> 1, (-2 * 0 + 5 * 255 + 1) >> 1)
     assert y.range == (lo, hi)
-    assert y.unit == graph.input.unit / 2
+    assert y.unit == graph.input.unit
+
+
+def _mean_of_four(x):
+    """Every pixel of a 2 x 2 frame read as the frame's mean, with weights of 64 in 256."""
+    return ops.resample(x, (2, 2, 1), np.tile(np.arange(4), (4, 1)), np.full((4, 4), 64), 8)
+
+
+def test_a_mean_by_resample_is_in_its_inputs_unit():
+    graph = ops.Graph((2, 2, 1))
+    beside = ops.concat(graph.input, _mean_of_four(graph.input))
+    assert beside.segments == ((8, 1.0, 255),)                      # a port reads both on one scale
+    assert ops.absdiff(graph.input, _mean_of_four(graph.input)).unit == 1.0
 
 
 def test_resample_runs_its_weighted_sum():

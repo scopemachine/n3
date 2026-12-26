@@ -120,6 +120,11 @@ alone, and a project may keep it in a table of its own.
 | Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
 | Heard set | device `bytes`, node units, relevance on the experience | open (decision 53): all nodes by default today (`project.build_project`); pruning by scored relevance awaits the 03 stage 2 job |
 
+**Warned of** (`build.UnitAtCeiling`): a unit that the node's own table (`arithmetic.md`, 7b) reads at the end of its
+scale, ±511, on more than 1 tick in 32 of the node's own recording. A value lies 8 of its spreads from its mean on at most
+1 tick in 64, whatever its distribution, so past twice that the unit is not read as its spread says, and what it does is
+hardly heard. It is how a steady sensor read before decision 89. The bundle is written all the same.
+
 ## A device's block
 
 n³ holds a device in one block of memory its firmware gives it, with no heap (decision 68): `n3_device_open` lays the

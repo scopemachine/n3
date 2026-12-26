@@ -15,12 +15,13 @@ import numpy as np
 
 from n3 import build, derive, limits
 from n3.bundle import DeviceBundle, DevicePart, Sampler, write_device_bundle
-from n3.calibration import publish
+from n3.calibration import publish, table_of
 from n3.deployment import NotStated, load
-from n3.node import build_node
+from n3.node import build_node, node_codes
 from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
 from n3.reader import Learning
+from n3.receiver import SenderTable
 from n3.v1 import Build, Corrections, Frame, FrontV1, Natural, NodeV1, Reading, ReaderBuild, ReaderV1
 
 ID_MAX = 254
@@ -232,6 +233,8 @@ def _calibrate(deployment, folder, node, sender_id, recordings):
 def _assemble(deployment, calibrated, heard_elsewhere):
     parts = build.node_parts(deployment, calibrated.input, calibrated.node, calibrated.experience, calibrated.to_input,
                              calibrated.sender_id, heard_elsewhere=heard_elsewhere)
+    build.warn_at_ceiling(calibrated.name, SenderTable(calibrated.sender_id, 0, *table_of(parts.calibration)),
+                          node_codes(calibrated.node, calibrated.experience))
     if calibrated.sampler is not None:
         parts = replace(parts, sampler=calibrated.sampler)
     return Part(calibrated.name, calibrated.sender_id, parts, calibrated.input)

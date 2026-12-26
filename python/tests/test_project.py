@@ -2,6 +2,7 @@
 file, node types as classes inheriting NodeV1, ids and wiring derived by n³."""
 import sys
 import textwrap
+import warnings
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,10 +12,12 @@ import pytest
 from n3.plugins import leaky_bank
 from n3 import build
 from n3.bundle import Sampler
+from n3.calibration import Published, table_of
 from n3.deployment import NotStated, load, parse
 from n3.front import run_front
 from n3.node import build_node
 from n3.project import assign_ids, build_project, sample_table
+from n3.receiver import SenderTable
 from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
 from n3.v1 import FrontV1, NodeV1, Reading
@@ -381,6 +384,28 @@ def test_a_frame_node_type_with_a_sample_is_refused_at_build(tmp_path):
 def test_a_frame_node_type_of_another_shape_is_refused_at_build(tmp_path):
     with pytest.raises(ValueError, match="shape"):
         build_project(frame_project(tmp_path, cams=CAMS.replace('(8, 8, 3))', '(4, 4, 3))', 1)), recordings=frame_recordings())
+
+
+def _steady_near_the_top(ticks=640):
+    """Codes of two units: the micro:bit's accelerometer (decision 89), steady at 15 with a 14 now and then, and one
+    that moves over its whole scale."""
+    codes = np.column_stack([np.full(ticks, 15), np.arange(ticks) % 16])
+    codes[::50, 0] = 14
+    return codes
+
+
+def test_a_unit_read_at_the_end_of_its_scale_through_its_recording_is_warned_of():
+    moving = 1024 // 5, -(1024 // 5 * 120 >> 4)
+    cut = SenderTable(1, 0, np.array([11585, moving[0]], np.uint16), np.array([-32768, moving[1]], np.int16))
+    with pytest.warns(build.UnitAtCeiling, match=r"node accel-x.*1 of its 2 units \(0\)"):
+        build.warn_at_ceiling("accel-x", cut, _steady_near_the_top())
+
+
+def test_units_read_about_their_usual_code_are_not_warned_of():
+    published = Published(np.array([238, 120], np.uint8), np.array([72, 165], np.uint8))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", build.UnitAtCeiling)
+        build.warn_at_ceiling("accel-x", SenderTable(1, 0, *table_of(published)), _steady_near_the_top())
 
 
 def test_a_partial_frame_recording_is_refused_at_build(tmp_path):

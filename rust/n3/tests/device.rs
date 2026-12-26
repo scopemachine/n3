@@ -416,6 +416,36 @@ fn a_frame_wired_and_a_tick_run_on_the_new_vector_set() {
     }
 }
 
+/// device_large_v1 (arithmetic.md, 11 and 16h; decision 93): a node of 512 units, which no radio frame carries, read by
+/// its device's reader from memory: every decision, before and after what it learns from the presses.
+#[test]
+fn a_node_no_radio_frame_carries_is_read_from_the_devices_memory() {
+    const SET: &str = "device_large_v1";
+    const FRAME_BYTES: usize = 8 * 16;
+    let set = |name| set_vector(SET, name);
+    let readings: Vec<i32> = set("readings.bin").as_chunks::<4>().0.iter().map(|&b| i32::from_le_bytes(b)).collect();
+    let (presses, decisions, frames) = (set("presses.bin"), set("decisions.bin"), set("frames.bin"));
+    let bundle = Words::of(SET);
+    let mut room = zeroed::<DeviceRoom>();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let tick = std::cell::Cell::new(0usize);
+    let mut fill = |out: &mut [u8]| out.copy_from_slice(&frames[tick.get() * FRAME_BYTES..][..FRAME_BYTES]);
+    device.frame("camera", &mut fill).unwrap();
+    let light = device.input("light").unwrap();
+    let output = device.output("side").unwrap();
+    let button = device.feedback("button-1").unwrap();
+    for t in 0..ticks_of(SET) {
+        tick.set(t);
+        device.set(light, readings[2 * t + 1]);
+        if presses[t] != 0 {
+            device.press(button).unwrap();
+        }
+        let tick_out = device.tick().unwrap();
+        assert_eq!(tick_out.decision(output), Some(decisions[t]), "tick {t}");
+    }
+}
+
 fn ticks_of(set: &str) -> usize {
     set_vector(set, "decisions.bin").len()
 }

@@ -1,9 +1,9 @@
-/* The device loop (arithmetic.md, 16h) against device_v1, device_time_v1, device_label_v1 and device_act_v1
- * (spec/vectors/README.md, one kind): each set's bundle, readings, presses and calls, every tick and every night, the
- * snapshots at each save, restarts from the last local snapshot and a copy on another unit; then what a snapshot of
- * either scope holds and refuses (16i, 16k), the wiring, and what the device refuses; and the block a device lives in
- * (deployment.md, "A device's block"): what a bundle needs, a block too short or misaligned refused with nothing
- * written, a longer one fine, and the guards of a sanitised build.
+/* The device loop (arithmetic.md, 16h) against the sets of the kind `device` (spec/vectors/README.md): each set's
+ * bundle, readings, presses and calls, every tick and every night, the snapshots at each save, restarts from the last
+ * local snapshot and a copy on another unit; then what a snapshot of either scope holds and refuses (16i, 16k), the
+ * wiring, and what the device refuses; and the block a device lives in (deployment.md, "A device's block"): what a
+ * bundle needs, a block too short or misaligned refused with nothing written, a longer one fine, and the guards of a
+ * sanitised build.
  *
  *   test_device <vectors root>
  */
@@ -45,6 +45,7 @@
 #define MAX_NIGHTS 6
 #define MAX_SAVES 5
 #define MAX_SNAPSHOT 20236
+#define MAX_FRAMES (601u * 192u) /* the frames of the biggest set that has any */
 #define SNAPSHOT_MAX 32768 /* room for any snapshot of these sets */
 #define COMMISSIONING 2    /* nights of commissioning, device_v1's */
 #define CALL_TAUGHT 1 /* calls.bin, per output */
@@ -77,7 +78,7 @@ static n3_device_acting_report_t tick_acting;
 static n3_health_report_t tick_health;
 static n3_health_window_t tick_window;
 static int tick_window_closed;
-static size_t now_tick;
+static size_t now_tick, frame_stride;
 static int32_t acted[OUTPUTS];
 
 static int open_on(unit_t *u, const uint8_t *data)
@@ -103,29 +104,33 @@ typedef struct {
     int has_acting;
     const char *inputs[INPUTS], *outputs[OUTPUTS], *sources[MAX_SOURCES];
     uint8_t kinds[MAX_SOURCES];
+    size_t frame; /* a tick's bytes of all its frame inputs */
 } set_t;
 
 static const set_t device_v1 = {SET, TICKS, INPUTS, OUTPUTS, FEEDBACK, NIGHTS, 0, 0, 0, NODES, NODES, READERS, 0, 1,
                                 {"light-window", "light-lamp"}, {"night-light", "reading-light"},
-                                {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
+                                {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0};
 static const set_t device_time_v1 = {"device_time_v1", 3600, INPUTS, OUTPUTS, FEEDBACK, 6, 5, 20236, 20128, 0, NODES,
                                      READERS, 0, 0, {"light-window", "light-lamp"},
                                      {"night-light", "reading-light"}, {"button-1", "button-2"},
-                                     {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
+                                     {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0};
 static const set_t device_label_v1 = {"device_label_v1", 1201, INPUTS, OUTPUTS, 5, 0, 0, 0, 0, 2, 2, READERS, 0, 1,
                                       {"light-window", "light-lamp"}, {"scene", "night-light"},
                                       {"button-dark", "button-dim", "button-bright", "button-1", "button-on"},
                                       {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS,
-                                       N3_FEEDBACK_PRESS}};
+                                       N3_FEEDBACK_PRESS}, 0};
 static const set_t device_act_v1 = {"device_act_v1", 2820, INPUTS, OUTPUTS, 3, 4, 3, 12108, 11868, 0, NODES, READERS, 0, 1,
                                     {"light-left", "light-right"}, {"steer", "night-light"},
                                     {"hand", "line", "button-1"},
-                                    {N3_FEEDBACK_TARGET, N3_FEEDBACK_SIDE, N3_FEEDBACK_PRESS}};
+                                    {N3_FEEDBACK_TARGET, N3_FEEDBACK_SIDE, N3_FEEDBACK_PRESS}, 0};
 static const set_t device_day_v1 = {"device_day_v1", 1801, INPUTS, OUTPUTS, FEEDBACK, 3, 0, 0, 0, 0, NODES, READERS, 6, 0,
                                     {"light-window", "light-lamp"}, {"night-light", "reading-light"},
-                                    {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}};
+                                    {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0};
 static const set_t device_frame_v1 = {"device_frame_v1", 601, INPUTS, 1, 1, 0, 0, 0, 0, 0, 3, 1, 0, 1,
-                                      {"camera", "light"}, {"scene"}, {"button-1"}, {N3_FEEDBACK_PRESS}};
+                                      {"camera", "light"}, {"scene"}, {"button-1"}, {N3_FEEDBACK_PRESS}, 192};
+/* A node of 512 units, which no radio frame carries, beside a small one (decision 93). */
+static const set_t device_large_v1 = {"device_large_v1", 121, INPUTS, 1, 1, 0, 0, 0, 0, 0, 2, 1, 0, 0,
+                                      {"camera", "light"}, {"side"}, {"button-1"}, {N3_FEEDBACK_PRESS}, 128};
 
 /* Every file of the biggest set, so one buffer set serves all; taken by take_set_buffers(). */
 static int32_t *given_readings, *given_values;
@@ -143,7 +148,7 @@ static void take_set_buffers(void)
     TEST_TAKE(given_readings, MAX_TICKS * INPUTS);
     TEST_TAKE(given_values, MAX_TICKS * MAX_SOURCES);
     TEST_TAKE(given_skipped, MAX_TICKS);
-    TEST_TAKE(given_frames, MAX_TICKS * 192);
+    TEST_TAKE(given_frames, MAX_FRAMES);
     TEST_TAKE(given_presses, MAX_TICKS * MAX_SOURCES);
     TEST_TAKE(given_calls, MAX_TICKS * OUTPUTS);
     TEST_TAKE(given_saves, MAX_TICKS);
@@ -168,7 +173,7 @@ static int32_t read_given(void *context)
 /* A frame input's fill: this tick's bytes for it, at its offset in the concatenated frames. */
 static void fill_given(void *context, uint8_t *frame, size_t bytes)
 {
-    memcpy(frame, given_frames + now_tick * 192 + (size_t)(uintptr_t)context, bytes);
+    memcpy(frame, given_frames + now_tick * frame_stride + (size_t)(uintptr_t)context, bytes);
 }
 
 static void act(void *context, int32_t value)
@@ -245,7 +250,9 @@ static void load_set(const char *root, const set_t *s)
     const size_t t = s->ticks;
     bundle_len = load_bundle(root, s->name, "device.n3b", bundle_words, sizeof bundle_words);
     load_file(root, s->name, "readings.bin", given_readings, t * s->n_inputs * 4);
-    load_optional(root, s, "frames.bin", given_frames, t * 192);
+    CHECK(t * s->frame <= MAX_FRAMES);
+    frame_stride = s->frame;
+    load_optional(root, s, "frames.bin", given_frames, t * s->frame);
     load_file(root, s->name, "presses.bin", given_presses, t * s->feedback);
     load_optional(root, s, "values.bin", given_values, t * s->feedback * 4);
     load_optional(root, s, "calls.bin", given_calls, t * s->n_outputs);
@@ -1488,6 +1495,27 @@ static void test_a_frame_is_asked_by_index_and_wired_by_kind(const char *root)
     CHECK(n3_device_tick(frame_device, &tick, sizeof tick) == N3_ERR_STATE);
 }
 
+/* On device_large_v1's device as its replay leaves it (arithmetic.md, 11): the node of 512 units sends nothing, and each
+ * heartbeat carries its card. */
+static void test_a_node_no_frame_carries_is_on_the_radio_by_its_card_alone(void)
+{
+    const uint8_t id = device->nodes[0].sender_id;
+    size_t f;
+    int t, cards = 0;
+    CHECK(device->nodes[0].units == 512 && !device->nodes[0].fits_frame && device->nodes[1].fits_frame);
+    for (t = 0; t < 2 * device->rhythm.heartbeat_ticks + 2; t++) {
+        CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && tick.nodes[0].sent == 0);
+        for (f = 0; f < tick.n_frames; f++) {
+            CHECK(tick.frames[f][0] != id);
+            if (tick.frames[f][5] == N3_KIND_HEARTBEAT) {
+                CHECK(tick.frames[f][9] == id && memcmp(tick.frames[f] + 11, tick.nodes[0].card, N3_CARD_BYTES) == 0);
+                cards++;
+            }
+        }
+    }
+    CHECK(cards >= 2 && device->node_states[0].counters.sequence == 0 && device->node_states[0].counters.sent == 0);
+}
+
 /* A short report size is refused with nothing changed and no tick taken (16h, decision 75); a larger one gets
  * every known field and zeros beyond. The experimental reads give the last tick's acting, health and window. */
 static void test_a_short_report_is_refused_and_the_experimental_parts_are_read_after_the_tick(void)
@@ -1572,6 +1600,8 @@ int main(int argc, char **argv)
     replay(root, &device_act_v1);
     CHECK(needs_now() != need_v1);
     replay(root, &device_frame_v1);
+    replay(root, &device_large_v1);
+    test_a_node_no_frame_carries_is_on_the_radio_by_its_card_alone();
     test_a_frame_is_asked_by_index_and_wired_by_kind(root);
     return report("test_device");
 }

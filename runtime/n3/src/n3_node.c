@@ -80,7 +80,7 @@ static int open_projection(n3_projection_t *projection, n3_cursor_t *c)
     projection->units = n3_rd16(f + 2);
     projection->mult = (int32_t)n3_rd32(f + 4);
     /* 252 x 1022 x 127 < 2^25: a left shift of up to 6 keeps the product within int32. */
-    if (projection->dims > N3_MAX_DIMS || projection->units > N3_MAX_UNITS || projection->shift > 6) {
+    if (projection->dims > N3_MAX_DIMS || projection->units > N3_MAX_PROJECTED || projection->shift > 6) {
         return N3_ERR_UNSUPPORTED;
     }
     projection->mean = (const int16_t *)(const void *)n3_take(c, 2u * projection->units, 4);
@@ -184,6 +184,18 @@ static int parts_fit_together(const n3_node_t *node)
     return 1;
 }
 
+/* arithmetic.md, 11: each port's count is a byte of the message, and the message one radio frame. */
+static uint8_t fits_a_frame(const n3_ports_t *ports)
+{
+    uint8_t p;
+    for (p = 0; p < ports->n_ports; p++) {
+        if (ports->ports[p].units > N3_MAX_PORT_UNITS) {
+            return 0;
+        }
+    }
+    return n3_message_size(ports) <= N3_RADIO_FRAME_BYTES;
+}
+
 /* A state buffer in the scratch, padded to 8 bytes. */
 static uint64_t state_room(const n3_front_t *front)
 {
@@ -232,11 +244,14 @@ int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_pl
     if (node->has_peers && node->peers.n_classes != 0) {
         return N3_ERR_BUNDLE; /* deciding for the network is a reader's job (bundle.md, section 10) */
     }
-    n3_calibration_table(node->calibration.mean, node->calibration.spread, node->units, node->gain, node->offset);
+    node->fits_frame = fits_a_frame(&node->ports);
+    if (node->has_peers && !node->fits_frame) {
+        return N3_ERR_BUNDLE; /* a peer of its units would have to fit one (arithmetic.md, 12) */
+    }
     return scratch_for(node);
 }
 
-/* The state's memory, in order, each region aligned to its type: muted bits, four z rows, the front's units
+/* The state's memory, in order, each region aligned to its type: muted bits, four z rows, the table, the front's units
  * and codes, kept messages with their lengths and ticks, peers' features, the front's own state, a round. */
 typedef struct {
     const n3_node_t *node;
@@ -262,8 +277,8 @@ size_t n3_node_state_bytes(const n3_node_t *node)
         return 0;
     }
     sizes = node_sizes(node);
-    bytes = ((uint64_t)sizes.n_kept + 7u) / 8u + 4ull * 2ull * node->units + 4ull * node->front.units + node->units +
-            (uint64_t)sizes.n_kept * N3_RADIO_FRAME_BYTES + sizes.n_kept + 4ull * sizes.n_kept + 4ull * sizes.features +
+    bytes = ((uint64_t)sizes.n_kept + 7u) / 8u + (4ull + 2ull) * 2ull * node->units + 4ull * node->front.units +
+            node->units + (uint64_t)sizes.n_kept * N3_RADIO_FRAME_BYTES + sizes.n_kept + 4ull * sizes.n_kept + 4ull * sizes.features +
             sizes.front_state + n3_round_bytes(&node->peers) + 64u;
     return bytes > SIZE_MAX ? SIZE_MAX : (size_t)bytes; /* SIZE_MAX: no memory holds it */
 }
@@ -291,6 +306,11 @@ int n3_node_start(const n3_node_t *node, n3_node_state_t *state, void *memory, s
     state->z_prev = state->z + node->units;
     state->z_sent = state->z_prev + node->units;
     state->partner_z = state->z_sent + node->units;
+    state->gain = (uint16_t *)(void *)at;
+    at += (size_t)node->units * sizeof(uint16_t);
+    state->offset = (int16_t *)(void *)at;
+    at += (size_t)node->units * sizeof(int16_t);
+    n3_calibration_table(node->calibration.mean, node->calibration.spread, node->units, state->gain, state->offset);
     at = (uint8_t *)(((uintptr_t)at + 3u) & ~(uintptr_t)3u);
     state->units = (int32_t *)(void *)at;
     at += (size_t)node->front.units * sizeof(int32_t);
@@ -705,7 +725,8 @@ static int wants_ports(const n3_node_t *node, const n3_node_state_t *state)
     return !state->started || squared_change(node, state) > node->change_threshold;
 }
 
-/* Step 5: a ports message on change, or nothing (heartbeats are the device's, section 16c). */
+/* Step 5: a ports message on change, or nothing (heartbeats are the device's, section 16c); a node that fits no frame
+ * goes through the policy alike and sends nothing (section 11). */
 static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trace, int sends_ports, uint8_t *out,
                     size_t out_len, size_t *written, n3_report_t *report)
 {
@@ -716,39 +737,35 @@ static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trac
     if (!sends_ports) {
         return N3_OK;
     }
+    memcpy(state->z_sent, state->z, (size_t)node->units * sizeof(int16_t));
+    state->started = 1;
+    update_alarm(node, state, N3_ALARM_NOVELTY, report->novelty, report); /* novelty: on the policy's changes only */
+    if (!node->fits_frame) {
+        return N3_OK;
+    }
     header.sender_id = node->sender_id;
     header.node_type = node->node_type;
     header.trace_id = trace;
     header.kind = N3_KIND_PORTS;
     header.sequence = n3_counters_transmitted(&state->counters, 1);
-    memcpy(state->z_sent, state->z, (size_t)node->units * sizeof(int16_t));
-    state->started = 1;
     report->sent = N3_KIND_PORTS;
-    update_alarm(node, state, N3_ALARM_NOVELTY, report->novelty, report); /* novelty: on transmissions only */
     return n3_message_build(&node->ports, &header, state->codes, out, out_len, written);
 }
 
-int n3_node_withheld(const n3_node_t *node, const n3_node_state_t *state, uint8_t *out, size_t out_len, size_t *written)
+int n3_node_codes(const n3_node_t *node, const n3_node_state_t *state, n3_node_codes_t *codes)
 {
-    n3_header_t header;
-    int status = usable(node, state);
+    const int status = usable(node, state);
 
-    if (status != N3_OK && node != NULL && state != NULL) {
+    if (status != N3_OK) {
         return status;
     }
-    if (status != N3_OK || out == NULL || written == NULL) {
+    if (codes == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    *written = 0;
-    if (!state->withheld) {
-        return N3_OK;
-    }
-    header.sender_id = node->sender_id;
-    header.node_type = node->node_type;
-    header.trace_id = (uint16_t)((state->counters.ticks - 1u) & 0xFFFF);
-    header.kind = N3_KIND_PORTS;
-    header.sequence = state->counters.sequence;
-    return n3_message_build(&node->ports, &header, state->codes, out, out_len, written);
+    codes->sender_id = node->sender_id;
+    codes->units = node->units;
+    codes->codes = state->started ? state->codes : NULL; /* the policy passes the first good tick, whatever z is */
+    return N3_OK;
 }
 
 int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *now, const uint8_t *input, uint8_t *scratch,
@@ -770,7 +787,7 @@ int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t 
     if (state->in_tick) {
         return N3_ERR_STATE;
     }
-    if (scratch_len < node->scratch_bytes || out_len < n3_message_size(&node->ports)) {
+    if (scratch_len < node->scratch_bytes || (node->fits_frame && out_len < n3_message_size(&node->ports))) {
         return N3_ERR_BUFFER;
     }
     /* The state after the step goes to the scratch's first buffer, kept on success (front.md, 6). */
@@ -787,12 +804,11 @@ int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t 
     trace = n3_counters_at(&state->counters, now);
     check_input(node, state, input);
     for (j = 0; j < node->units; j++) {
-        state->z[j] = (int16_t)n3_standardise(state->codes[j], node->gain[j], node->offset[j]);
+        state->z[j] = (int16_t)n3_standardise(state->codes[j], state->gain[j], state->offset[j]);
     }
     memset(report, 0, sizeof *report);
     report->novelty = n3_novelty(&node->novelty, state->z);
     status = transmit(node, state, trace, wants_ports(node, state), out, out_len, written, report);
-    state->withheld = report->sent == 0 && memcmp(state->z, state->z_prev, (size_t)node->units * sizeof(int16_t)) != 0;
     state->in_tick = 1;
     return status;
 }

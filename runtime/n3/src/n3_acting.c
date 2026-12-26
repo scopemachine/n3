@@ -374,22 +374,6 @@ static int64_t as_the_taught_unit(const n3_acting_t *acting, uint16_t j, int64_t
     return as_taught(acting, j, away, acting->own_deviation[j]);
 }
 
-/* A bit per group with a qualifying kept message (16b's step 3, as the reader's decide pools them): a sender of it
- * keeps one and is neither muted nor expired. Its features then read their mean over those senders, else 0. */
-static void groups_present(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t present[32])
-{
-    const n3_receiver_t *r = &reader->receiver;
-    uint8_t s;
-    memset(present, 0, 32);
-    for (s = 0; s < r->n_senders; s++) {
-        n3_sender_t sender;
-        if (state->kept_len[s] != 0 && !((state->muted[s >> 3] >> (s & 7u)) & 1u) &&
-            n3_reader_fresh(reader, state, state->heard_at[s]) && n3_receiver_sender(r, s, &sender) == N3_OK) {
-            present[sender.group >> 3] = (uint8_t)(present[sender.group >> 3] | (1u << (sender.group & 7u)));
-        }
-    }
-}
-
 static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting)
 {
     const uint8_t r = reader->rebase_shift;
@@ -415,11 +399,11 @@ static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting
         acting->gate_open = gate(reader, acting);
     }
     {
-        uint8_t g, present[32];
-        groups_present(reader, state, present);
+        const uint8_t *present = n3_reader_present(reader, state);
+        uint8_t g;
         for (g = 0; g < reader->receiver.n_groups; g++) {
             uint16_t units_g = 0, start_g = 0, u;
-            const int heard = (present[g >> 3] >> (g & 7u)) & 1u;
+            const int heard = present[g] != 0; /* else its features read 0 */
             (void)n3_receiver_group_units(&reader->receiver, g, &units_g);
             (void)n3_receiver_group_start(&reader->receiver, g, &start_g);
             for (u = 0; u < units_g; u++) {

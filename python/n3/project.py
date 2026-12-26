@@ -340,6 +340,8 @@ def build_project(path, recordings=None, day_ticks=None):
                      for o in deployment.outputs if o.name in device.outputs)
                for k, (device, own) in enumerate(zip(deployment.devices, calibrated))]
     elsewhere = _heard_elsewhere(calibrated, choices)
+    for heard in (c for own in calibrated for c in own if c.name in elsewhere):
+        build.check_heard_by_radio(heard.name, heard.node.ports)
     built = [tuple(_assemble(deployment, c, c.name in elsewhere) for c in own) for own in calibrated]
     every = {p.name: p for own in built for p in own}
     for device, nodes, chosen in zip(deployment.devices, built, choices):

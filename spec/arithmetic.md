@@ -163,7 +163,15 @@ on send:                                  z_sent = z
 ```
 
 A tick without a ports message is a silent tick; heartbeats are the device's (section 16c). The policy decides what the
-radio carries; the readers of the node's own device do not read the node through it (section 16h).
+radio carries; the readers of the node's own device read the node from the device's memory, not through it (section
+16h).
+
+**A node no radio frame carries** *(experimental; decision 93)*. A node **fits a frame** when each of its ports has at
+most 255 units (`protocol.md`, 3, whose count is a byte) and its ports message is at most 250 bytes. One that does not
+fit sends no ports message. Its policy runs all the same: when D > T, `z_sent = z` and novelty's alarm takes its value
+(section 16, step 3), but nothing is transmitted, its sequence number and `messages sent` do not move, and the tick's
+report says nothing was sent. Its card goes in the device's heartbeats as any node's. Whether a node fits follows from
+its PORTS section alone; nothing in the bundle states it.
 
 ## 12. Novelty, peer deviation and cross-modal distance
 
@@ -207,8 +215,11 @@ The node projects its own z with its own projection, and its partner's z (group 
 present) with the partner-side projection it keeps. `distance = min(E(z), E(z_prev))` with
 `E(y) = Σ over k of (v_own(y)[k] − v_partner[k])²`; k ≤ 16, `z_prev` as for peer deviation.
 
-Every `mean` lies within ±511 (the range of z) and a projection's `shift` is at most 6, so no sum above leaves
-int32; a runtime rejects a bundle that breaks either.
+Every `mean` lies within ±511 (the range of z), a projection's `shift` is at most 6 and its units at most 256, and a
+node has at most **1,024 units**, so no sum above leaves int32 and novelty stays within uint32; a runtime rejects a
+bundle that breaks any of them. The 1,024 is novelty's: its energy is at most 1,024 × 2047² = 4,290,774,016 < 2^32
+(1,025 units is the last that holds), and its sum over 16 directions leaves int32 past 1,042. The send policy's D (11)
+holds to 2,056. A node with peers or a partner (group 0 or 1 above) fits a frame, since a peer of its units has to.
 
 Export: novelty `mean = round(64 × μ)`, `basis = round(127 × direction)`. Projection (CCA, 10 dimensions,
 regularisation 1e-3 × mean variance, on standardised messages): `scale = max|P| / 127`, `matrix = round(P / scale)`,
@@ -328,16 +339,17 @@ other; the alarm would learn too small a spread and fire on ordinary scene chang
 change, so the values become close to independent, as the events the alarm rule was measured on (E3). Peer
 deviation follows the same rule (section 12); cross-modal distance takes a value when the partner is heard.
 
-**Maturity** (device calls, sections 16b to 16l). **Stable**: a device call a project depends on, marked `@stable`
-in `n3.h`: it never changes its meaning, and a new need gets a new call. **Experimental**: a device call no project on
+**Maturity** (device calls, sections 16b to 16l). **Stable**: a device call a project depends on, marked `@stable` in
+`n3.h`: it never changes its meaning, and a new need gets a new call. **Experimental**: a device call no project on
 hardware depends on yet, marked `@experimental` in `n3.h`: it may change in any release and becomes stable once a
-project depends on it. Experimental here: health (16g), with its project keys, its part of the local snapshot
-(16i) and of the days it keeps (16k), and the calls that read its last night and window after a tick (16h); a
-reader that acts (16l), with its target, side, taught and reference calls, the call that reads its last tick
-(16h) and the calls that set its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind and shape (16h); the call that gives a node's withheld message
-(16h); and natural readers (16f). No experimental field sits inside a struct a stable call
-fills: the tick report (16h) holds stable fields only, and the experimental parts of a tick are read through
-experimental calls of their own after it. Everything else in sections 16b to 16l is stable.
+project depends on it. Experimental here: health (16g), with its project keys, its part of the local snapshot (16i) and
+of the days it keeps (16k), and the calls that read its last night and window after a tick (16h); a reader that acts
+(16l), with its target, side, taught and reference calls, the call that reads its last tick (16h) and the calls that set
+its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind
+and shape (16h); the calls that give a node's codes and hand them to a reader (16h); and natural readers (16f). No
+experimental field sits inside a struct a stable call fills: the tick report (16h) holds stable fields only, and the
+experimental parts of a tick are read through experimental calls of their own after it. Everything else in sections 16b
+to 16l is stable.
 
 ## 16b. The reader
 
@@ -345,8 +357,8 @@ A **reader** decides one output: it listens to senders, pools their latest messa
 one task settle among themselves which of them acts: the **resolver** role, set by the RESOLVER section. A reader is
 a component of its own, with its own sender id and bundle (RECEIVER with C > 0 classes, and RESOLVER: `bundle.md`,
 section 14), hosted by a device next to its nodes, or alone (a central receiver is a reader on a device with no
-nodes). It does not perceive: the device's own nodes reach it as any sender does, only sooner and on every tick (sections 16c
-and 16h).
+nodes). It does not perceive: it reads the codes of the device's own nodes, as it does any sender's, only sooner and on
+every tick (sections 16c and 16h).
 
 **State:** the last ports message kept from every sender of its table (as a node keeps its peers', section 12: the
 first one per sender per tick that fits one radio frame and has that sender's units), the tick each sender was last
@@ -354,17 +366,19 @@ heard (any accepted message, a heartbeat for every sender it lists), the known r
 the decision it last announced, whether it is active, its tick counter, sequence number and decisions sent.
 
 **Its tick**, in this order: (1) the tick counter t gives the trace id `t mod 65536`; uptime becomes t + 1. (2) The
-messages heard this tick update the kept messages and the ticks last heard. A sender becomes a **known reader** of
-the task when a decision message from it, or a heartbeat entry of sender type 5, carries a reader card of the same
-task. (3) **The decision**: the receiver rule of section 7 over the kept messages of senders that are neither muted
-nor expired (not heard for more than `2 × heartbeat_ticks` ticks); `decision` = the lowest class with the largest
-logit, or 255 (none) when no kept message qualifies. (4) **Who acts**: the reader is **active** unless a known
-reader with a lower sender id was heard within `2 × heartbeat_ticks` ticks; otherwise it is on standby: it still
-decides, but sends nothing. So the lowest live id acts, a standby takes over within `2 × heartbeat_ticks` of the active
-one falling silent, and two readers that cannot hear each other (a network split) both act until they hear each
-other again, when the higher id steps back. (5) **Announcing**: an active reader with a decision (not 255) sends a
-decision message (`protocol.md`, section 6) when the decision differs from the one it last announced, or when it has
-just become active. It takes a sequence number and counts in `decisions sent`.
+messages heard this tick update the kept messages and the ticks last heard. A node of the reader's own device is not
+heard by message: its codes are read from the device's memory (section 16h), and it counts as heard this tick. A sender
+becomes a **known reader** of the task when a decision message from it, or a heartbeat entry of sender type 5, carries a
+reader card of the same task. (3) **The decision**: the receiver rule of section 7 over the codes of its own device's
+nodes and the kept messages of other senders, those neither muted nor expired (not heard for more than `2 ×
+heartbeat_ticks` ticks); `decision` = the lowest class with the largest logit, or 255 (none) when none qualifies. (4)
+**Who acts**: the reader is **active** unless a known reader with a lower sender id was heard within `2 ×
+heartbeat_ticks` ticks; otherwise it is on standby: it still decides, but sends nothing. So the lowest live id acts, a
+standby takes over within `2 × heartbeat_ticks` of the active one falling silent, and two readers that cannot hear each
+other (a network split) both act until they hear each other again, when the higher id steps back. (5) **Announcing**: an
+active reader with a decision (not 255) sends a decision message (`protocol.md`, section 6) when the decision differs
+from the one it last announced, or when it has just become active. It takes a sequence number and counts in `decisions
+sent`.
 
 Mute and unmute leave a sender out of the decision and take it back, as at a node (section 13). Calibration updates
 are not applied by readers yet (section 17).
@@ -383,13 +397,13 @@ time, with three sides:
   heartbeats;
 - **entrainment**, synchronising with other rhythms: not specified yet (section 17).
 
-**The device's tick**, in this order: (1) The tick counter t (from 0) gives the heartbeat's trace id `t mod 65536`.
-(2) Every node, in ascending sender id, runs its tick (section 16) on its sensor's input and on what it heard: the
-radio messages that arrived, and what the device sent the tick before: its other components' messages and its
-heartbeat (so a reader keeps its own device's silent nodes fresh, as any listener does). (3) Every reader, in
-ascending sender id, runs its tick (section 16b) on the same, **plus what the device's nodes sent this tick** (local
-delivery: a reader hears its own device's nodes without delay). (4) Transmissions, in this order: the nodes'
-messages, the readers' decision messages, then the heartbeat if one is due.
+**The device's tick**, in this order: (1) The tick counter t (from 0) gives the heartbeat's trace id `t mod 65536`. (2)
+Every node, in ascending sender id, runs its tick (section 16) on its sensor's input and on what it heard: the radio
+messages that arrived, and what the device sent the tick before: its other components' messages and its heartbeat (so a
+reader keeps its own device's silent nodes fresh, as any listener does). (3) Every reader, in ascending sender id, runs
+its tick (section 16b) on the same, and **reads the codes the device's nodes have this tick** from its memory (section
+16h: a reader reads its own device's nodes without delay). (4) Transmissions, in this order: the nodes' messages, the
+readers' decision messages, then the heartbeat if one is due.
 
 **The heartbeat.** The Rhythm Machine keeps a silent count per hosted sender: 0 after a tick in which that sender
 transmitted (a ports message, a calibration fragment or a decision), +1 after any other tick. A heartbeat is due when
@@ -748,24 +762,30 @@ takes the frame's bytes as they are, the front's input of the same shape.
 3. **The parts,** as 16c: the Rhythm Machine's tick; every input read once (a frame filled once, the same bytes for
    each of its nodes); every node, in ascending sender id, on its
    sampled reading; health observes each node's code (16g); every reader on what the device sent the tick before
-   (other than itself) and what its nodes gave it this tick (below); the transmissions; the heartbeat when one is due.
+   (other than itself) and its nodes' codes (below); the transmissions; the heartbeat when one is due.
 4. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
    differs from the one last acted on is acted on; each output that acts is acted on with its value, every tick.
    The action gets an `int32`: a class or a value.
 5. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick.
 
-**What a device's own readers hear of its nodes** *(experimental; decisions 83 and 91)*. A node that sent a ports
-message this tick gives its readers that message. A node whose policy withheld it (section 11) gives them the message a
-send would have given when its standardised message `z` differs from `z_prev`, the tick before's (16): the same bytes,
-with the sequence number the next send takes, which a withheld message does not consume and a reader does not read. A
-node whose `z` has not moved gives nothing: the message its readers keep already says it. The change is read against the
-tick before and not against the last message sent, since the readers may keep a withheld one: a node that comes back to
-exactly what it last sent gives that again. So the readers of a device hear its nodes on the ticks, and with the codes,
-that θ = 0 would send, and the policy keeps deciding what the radio carries: the frames of the tick, the node's
-counters, card and alarms, and what the device's other nodes hear are as they were. With θ = 0 only a tick without
-change is withheld, so a device of one project alone decides and keeps its state bit for bit as before. Why: in a
-project of several devices θ is 0.85 by default, and a reader that read its own node through the policy lost a change of
-the device's own output smaller than θ that the same device alone read at once.
+**What a device's own readers read of its nodes** *(experimental; decision 93)*. A reader reads the nodes of its own
+device from the device's memory, on every tick: for each such node its table names, the node's codes as the node's last
+good tick left them (section 16, step 2), standardised by the reader's own table for it (section 7), exactly as if a
+ports message of this tick had carried them. The quantisation is the message's: the same 4-bit codes, the same gain and
+offset, the same z. A node that has not yet had a good tick gives nothing, as a sender not yet heard. A node read so is
+never expired, and nothing of it is kept in the reader's memory; a muted one is left out (16b), and read again on the
+tick its mute is lifted. Where sections 16b to 16l speak of a sender's qualifying kept message, a node read so and not
+muted has one.
+
+So what a reader reads of its own device does not depend on the send policy (11), on whether the node fits a radio
+frame, on a mute that was lifted or on ticks that were skipped (16d): it is what the node senses now. The policy keeps
+deciding what the radio carries, and what the device's other nodes and other devices hear is what was sent. A node's
+ports message this tick, when there is one, goes to the radio and to the device's other nodes the tick after, and not to
+its readers.
+
+Why the memory and not a message: a message is what a radio frame can carry (250 bytes) and what a policy lets through,
+and neither is a limit of a device that reads itself. Two rules that gave the readers messages the policy withheld
+(decisions 83 and 91) mended the second and left the first.
 
 A refused node or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
 rest of the tick to run.

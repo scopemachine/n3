@@ -146,12 +146,14 @@ class Node:
         self._tick = (report, _bytes(self._out, written[0]))
         return self._tick[1]
 
-    def withheld(self):
-        """Experimental (16h): the ports message the send policy withheld from the last tick when the node's message has moved
-        since the tick before, for the readers of its own device (b"" when the tick sent one, or nothing has moved)."""
-        written = ffi.new("size_t *")
-        _check(lib.n3_node_withheld(self._node, self._state, self._out, len(self._out), written), "n3_node_withheld")
-        return _bytes(self._out, written[0])
+    fits_frame = property(lambda self: bool(self._node.fits_frame), doc="A radio frame carries its message (11).")
+
+    def codes(self):
+        """Experimental (16h): the node's codes as its last good tick left them, for the readers of its own device: the
+        runtime's n3_node_codes_t, read in place while the node lives."""
+        codes = ffi.new("n3_node_codes_t *")
+        _check(lib.n3_node_codes(self._node, self._state, codes), "n3_node_codes")
+        return codes[0]
 
     def listen(self, heard=()):
         messages, report = _Messages(heard), self._tick[0] if self._tick else ffi.new("n3_report_t *")
@@ -296,13 +298,14 @@ class Reader:
         bias = np.frombuffer(ffi.buffer(self._state.bias, 4 * receiver.n_classes), np.int32)
         return Readout(weights.copy(), bias.copy())
 
-    def step(self, heard=(), now=None):
-        """One tick at `now`, a Now (the tick after its last when None)."""
-        messages = _Messages(heard)
+    def step(self, heard=(), now=None, own=()):
+        """One tick at `now`, a Now (the tick after its last when None); `own`: the nodes of its own device, whose codes
+        it reads from their memory (16h, experimental)."""
+        messages, own = _Messages(heard), ffi.new("n3_node_codes_t[]", [node.codes() for node in own])
         written, report = ffi.new("size_t *"), ffi.new("n3_reader_report_t *")
         now = (now or Now(self._state.counters.ticks)).c()
-        _check(lib.n3_reader_step(self._reader, self._state, now, messages.pointers, messages.lengths, messages.count,
-                                    self._out, len(self._out), written, report), "n3_reader_step")
+        _check(lib.n3_reader_step_own(self._reader, self._state, now, own, len(own), messages.pointers, messages.lengths,
+                                      messages.count, self._out, len(self._out), written, report), "n3_reader_step_own")
         acting = None
         if self.acts:
             tick = ffi.new("n3_acting_report_t *")
@@ -505,9 +508,9 @@ class LoopTick:
 
 class Device:
     """A device's tick as the application runs it (n3.h, the Rhythm Machine), with the reference's interface
-    (spec/arithmetic.md, section 16c): sense, its nodes in ascending sender id; finish, their listening, then its readers on what
-    they heard and what the nodes sent or the policy withheld, then the heartbeat when one is due. A reader hears its
-    device's nodes the same tick, everything else the next. `health`, an n3.health.HealthSettings, or None for none; the day is its
+    (spec/arithmetic.md, section 16c): sense, its nodes in ascending sender id; finish, their listening, then its readers on
+    the nodes' codes in memory and what they heard, then the heartbeat when one is due. A reader reads its device's nodes
+    the same tick, and hears everything else the next. `health`, an n3.health.HealthSettings, or None for none; the day is its
     day_ticks, or `day_ticks` without health (none when 0). The night runs when the device's time says (16j)."""
     def __init__(self, device_id, nodes=(), readers=(), health=None, day_ticks=0):
         self.nodes = {n.sender_id: n for n in sorted(nodes, key=lambda n: n.sender_id)}
@@ -552,12 +555,10 @@ class Device:
             node.listen(heard + [d for sender, d in before if sender != s])
             nodes[s] = node.finish()
         sent_now = [(s, r.out) for s, r in nodes.items() if r.out]
-        own = [(s, r.out or self.nodes[s].withheld()) for s, r in nodes.items()]
         readers = {}
         for s, reader in self.readers.items():
-            local = [d for _, d in own if d] + [d for sender, d in before
-                                                if sender in (*self.readers, self.device_id) and sender != s]
-            readers[s] = reader.step(heard + local, self._now)
+            local = [d for sender, d in before if sender in (*self.readers, self.device_id) and sender != s]
+            readers[s] = reader.step(heard + local, self._now, self.nodes.values())
         sent_now += [(s, r.out) for s, r in readers.items() if r.out]
         for s, _ in sent_now:
             self.rhythm.transmitted(s)

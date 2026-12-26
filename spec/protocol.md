@@ -56,7 +56,8 @@ Codes come from `arithmetic.md`, section 6. A receiver reads a code as `code × 
 sender's published `port_scale`.
 
 **Size:** 8 + the sum over the ports of 2 + ceil(n / 2): **138 bytes** for the node of `node_v1`, whose conv front
-declares 216 and 36 units.
+declares 216 and 36 units. A node whose message would be longer than a radio frame's 250 bytes, or that has a port of
+more than 255 units, sends none (`arithmetic.md`, 11).
 
 ## 4. What a receiver must reject
 

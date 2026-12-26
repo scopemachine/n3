@@ -79,8 +79,9 @@ hear the next one push errors back.
 **The radio.** n³ builds a node that a reader of another device hears with θ = 0, so that it sends every change of its
 codes (decision 88): a pair hearing each other through the default θ (0.85) kept turns but lost the taught beat on all
 five seeds, and came back from no knock. A node no other device hears keeps the default θ, and its own device's readers
-still hear its every change (decision 83). The radio column above was measured with every node at θ = 0; a heard node
-sends 2.3 to 2.9 times what it would at the default θ.
+still read its every change, from the device's memory (decision 93). A node whose message is longer than a radio frame
+is read by them only: the build refuses it a reader of another device. The radio column above was measured with every
+node at θ = 0; a heard node sends 2.3 to 2.9 times what it would at the default θ.
 
 ## What is not known
 

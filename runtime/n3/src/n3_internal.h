@@ -93,8 +93,10 @@ void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES])
 
 /* A reader and a state it can use: N3_OK, N3_ERR_ARGUMENT for NULL, N3_ERR_STATE for a state never started. */
 int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
-/* A sender last heard at `heard_at` has not expired (16b: heard within twice the heartbeat's ticks). */
-int n3_reader_fresh(const n3_reader_t *reader, const n3_reader_state_t *state, uint32_t heard_at);
+/* arithmetic.md, 16h: a node's codes from memory, taken into the round as n3_receiver_hear takes its message. */
+int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_node_codes_t *own);
+/* The groups with a sender in the reader's last decision (16b's step 3): how many of each, n_groups counts. */
+const uint8_t *n3_reader_present(const n3_reader_t *reader, const n3_reader_state_t *state);
 /* Natural's refit, shared with the reader that acts (arithmetic.md, 16f and 16l). */
 void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work);
 int n3_ldl(uint16_t d, n3_natural_work_t *work, int64_t ridge, int64_t l_limit);

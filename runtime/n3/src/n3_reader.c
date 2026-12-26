@@ -418,7 +418,8 @@ void n3_reader_card(const n3_reader_t *reader, const n3_reader_state_t *state, u
 
 /* --- the tick ---------------------------------------------------------------------------------------------------- */
 
-int n3_reader_fresh(const n3_reader_t *reader, const n3_reader_state_t *state, uint32_t heard_at)
+/* A sender last heard at `heard_at` has not expired (16b: heard within twice the heartbeat's ticks). */
+static int fresh(const n3_reader_t *reader, const n3_reader_state_t *state, uint32_t heard_at)
 {
     return heard_at != 0 && state->counters.ticks - heard_at <= 2u * reader->heartbeat_ticks;
 }
@@ -501,17 +502,22 @@ static void hear(const n3_reader_t *reader, n3_reader_state_t *state, const uint
     }
 }
 
-/* The receiver rule over the kept messages of senders neither muted nor expired. */
-static void decide(const n3_reader_t *reader, n3_reader_state_t *state)
+/* The receiver rule over the codes of the device's own nodes, then over the kept messages of senders neither muted nor
+ * expired: a node read from memory is not read again from a message. */
+static void decide(const n3_reader_t *reader, n3_reader_state_t *state, const n3_node_codes_t *own, size_t n_own)
 {
     const n3_receiver_t *receiver = &reader->receiver;
     n3_round_t round;
+    size_t k;
     uint8_t s;
 
     (void)n3_receiver_begin(receiver, &round, state->features, state->round, n3_round_bytes(receiver));
     round.muted = state->muted;
+    for (k = 0; k < n_own; k++) {
+        (void)n3_receiver_read(receiver, &round, state->features, &own[k]);
+    }
     for (s = 0; s < receiver->n_senders; s++) {
-        if (state->kept_len[s] != 0 && n3_reader_fresh(reader, state, state->heard_at[s])) {
+        if (state->kept_len[s] != 0 && fresh(reader, state, state->heard_at[s])) {
             (void)n3_receiver_hear(receiver, &round, state->features, state->kept + (size_t)s * N3_RADIO_FRAME_BYTES,
                                    state->kept_len[s]);
         }
@@ -538,16 +544,28 @@ static uint8_t is_active(const n3_reader_t *reader, const n3_reader_state_t *sta
 {
     uint8_t k;
     for (k = 0; k < state->n_known && k < N3_MAX_KNOWN_READERS; k++) {
-        if (state->known_id[k] < reader->sender_id && n3_reader_fresh(reader, state, state->known_at[k])) {
+        if (state->known_id[k] < reader->sender_id && fresh(reader, state, state->known_at[k])) {
             return 0;
         }
     }
     return 1;
 }
 
+const uint8_t *n3_reader_present(const n3_reader_t *reader, const n3_reader_state_t *state)
+{
+    return state->round + (reader->receiver.n_senders + 7u) / 8u; /* n3_receiver_begin's layout, as decide left it */
+}
+
 int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const n3_now_t *now, const uint8_t *const *heard,
                      const size_t *heard_len, size_t n_heard, uint8_t *out, size_t out_len, size_t *written,
                      n3_reader_report_t *report)
+{
+    return n3_reader_step_own(reader, state, now, NULL, 0, heard, heard_len, n_heard, out, out_len, written, report);
+}
+
+int n3_reader_step_own(const n3_reader_t *reader, n3_reader_state_t *state, const n3_now_t *now,
+                       const n3_node_codes_t *own, size_t n_own, const uint8_t *const *heard, const size_t *heard_len,
+                       size_t n_heard, uint8_t *out, size_t out_len, size_t *written, n3_reader_report_t *report)
 {
     uint16_t trace;
     uint8_t active;
@@ -557,7 +575,7 @@ int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const n3
         return status;
     }
     if (status != N3_OK || now == NULL || out == NULL || written == NULL || report == NULL ||
-        (n_heard != 0 && (heard == NULL || heard_len == NULL))) {
+        (n_own != 0 && own == NULL) || (n_heard != 0 && (heard == NULL || heard_len == NULL))) {
         return N3_ERR_ARGUMENT;
     }
     if (out_len < N3_DECISION_BYTES) {
@@ -565,7 +583,7 @@ int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const n3
     }
     trace = n3_counters_at(&state->counters, now);
     hear(reader, state, heard, heard_len, n_heard);
-    decide(reader, state);
+    decide(reader, state, own, n_own);
     active = is_active(reader, state);
     *written = 0;
     memset(report, 0, sizeof *report);

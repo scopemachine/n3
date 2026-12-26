@@ -455,6 +455,34 @@ input's bytes per tick, concatenated in the DEVICE section's order (one frame of
 | `windows.bin` | uint8 | 0 × 6 | Empty: no window closes |
 | `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |
 
+## device_large_v1
+
+A node larger than one radio frame, on its device (`arithmetic.md`, 11 and 16h; decision 93): `tools/demo/large.toml`
+built on a day of 600 ticks: a frame input `camera` (8 × 16 × 1: a bright 3 × 3 patch that jumps about one half of the
+frame for 15 ticks, then about the other), one graph node of it (`camera-change`: what each pixel gained and lost against
+two leaky pasts, 512 units in one port, whose ports message would be 266 bytes, so it sends none), one leaky-bank node of
+the light sensor (`light`), and a reader of corrections (`side`) that reads both from the device's memory. `button-1` is
+pressed on the tick after each mistake about the half the patch is in: 8 presses, and the reader, which starts empty, is
+right on 97 % of the last 60 ticks (more is better; one answer always would be right on half). A runtime that read a node
+only through its messages would never see `camera-change`. Left out (`settings.empty`): `nodes`, `heartbeat`, `acting`;
+with them and more ticks the set would not fit the board's partition.
+
+Given: `device.n3b`, `readings.bin`, `presses.bin`, `frames.bin`. Kind: `device`, with the frame input's bytes as in
+`device_frame_v1`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `readings.bin` | int32 | 121 × 2 | As in `device_v1`; the frame input's column is 0 |
+| `presses.bin` | uint8 | 121 × 1 | As in `device_v1` |
+| `frames.bin` | uint8 | 121 × 128 | The camera's frame at each tick, 8 × 16 |
+| `decisions.bin` | uint8 | 121 × 1 | As in `device_v1` |
+| `acted.bin` | int32 | 121 × 1 | As in `device_v1` |
+| `taken.bin` | uint16 | 121 × 8 | As in `device_v1` |
+| `readers.bin` | uint8 | 121 × 1 × 20 | As in `device_v1`: `used` is 2 on every tick |
+| `nights.bin` | int32 | 0 × 2 × 6 | Empty: no health |
+| `windows.bin` | uint8 | 0 × 6 | Empty: no window closes |
+| `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |
+
 ## reward_v1
 
 The reward critic's own vectors (`spec/critics/reward.md`), for any runtime that offers the critic: per case its

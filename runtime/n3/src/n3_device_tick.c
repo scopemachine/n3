@@ -210,21 +210,6 @@ static size_t gather(n3_device_t *d, uint8_t side, uint16_t first, uint16_t end,
     return n;
 }
 
-/* What this device's nodes sent this tick, and the message a node's policy withheld, appended to the heard: the radio
- * keeps the policy, the device's own readers do not (16h). */
-static size_t gather_own_nodes(n3_device_t *d, size_t n)
-{
-    uint16_t k;
-    for (k = 0; k < d->n_nodes; k++) {
-        const size_t len = *sent_len_at(d, d->now, k) != 0 ? *sent_len_at(d, d->now, k) : d->held_len[k];
-        if (len != 0) {
-            d->buffers.heard[n] = sent_at(d, d->now, k);
-            d->buffers.heard_len[n++] = len;
-        }
-    }
-    return n;
-}
-
 /* What other devices sent since the last tick, appended to the heard. */
 static size_t gather_remote(n3_device_t *d, size_t n)
 {
@@ -256,21 +241,17 @@ static void step_nodes(n3_device_t *d, const n3_now_t *at)
         b->node_status[k] = n3_node_step(&d->nodes[k], &d->node_states[k], at, input, b->heard, b->heard_len, n,
                                          d->scratch, d->scratch_bytes, sent_at(d, now, k), N3_RADIO_FRAME_BYTES,
                                          sent_len_at(d, now, k), &b->nodes[k]);
-        d->held_len[k] = 0;
         if (b->node_status[k] != N3_OK) {
             *sent_len_at(d, now, k) = 0;
             n3_node_card(&d->nodes[k], &d->node_states[k], b->nodes[k].card);
-        } else if (*sent_len_at(d, now, k) == 0 &&
-                   n3_node_withheld(&d->nodes[k], &d->node_states[k], sent_at(d, now, k), N3_RADIO_FRAME_BYTES,
-                                    &d->held_len[k]) != N3_OK) {
-            d->held_len[k] = 0;
         }
         memcpy(b->cards + (size_t)d->node_hosts[k].part * N3_CARD_BYTES, b->nodes[k].card, N3_CARD_BYTES);
         b->codes[k] = d->node_states[k].z;
+        (void)n3_node_codes(&d->nodes[k], &d->node_states[k], &b->own[k]);
     }
 }
 
-/* Every reader, on what other devices sent, what the nodes sent this tick and what the readers and the heartbeat sent
+/* Every reader, on the nodes' codes in memory (16h), what other devices sent and what the readers and the heartbeat sent
  * the tick before. */
 static void step_readers(n3_device_t *d, const n3_now_t *at)
 {
@@ -279,11 +260,10 @@ static void step_readers(n3_device_t *d, const n3_now_t *at)
     uint8_t k;
     for (k = 0; k < d->n_readers; k++) {
         const uint16_t slot = (uint16_t)(d->n_nodes + k);
-        size_t n = gather_own_nodes(d, gather_remote(d, 0));
-        n = gather(d, before, d->n_nodes, d->slots, slot, n);
-        b->reader_status[k] = n3_reader_step(&d->readers[k], &d->reader_states[k], at, b->heard, b->heard_len, n,
-                                             sent_at(d, now, slot), N3_RADIO_FRAME_BYTES, sent_len_at(d, now, slot),
-                                             &b->readers[k]);
+        const size_t n = gather(d, before, d->n_nodes, d->slots, slot, gather_remote(d, 0));
+        b->reader_status[k] = n3_reader_step_own(&d->readers[k], &d->reader_states[k], at, b->own, d->n_nodes, b->heard,
+                                                 b->heard_len, n, sent_at(d, now, slot), N3_RADIO_FRAME_BYTES,
+                                                 sent_len_at(d, now, slot), &b->readers[k]);
         if (b->reader_status[k] != N3_OK) {
             *sent_len_at(d, now, slot) = 0;
             b->readers[k].decision = N3_NO_DECISION;

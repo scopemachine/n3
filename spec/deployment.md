@@ -136,16 +136,15 @@ binding's build script does the same. A block too small for the bundle is refuse
 (`N3_ERR_BUFFER`), with nothing written; one larger than needed leaves the rest unused, so one firmware runs any
 bundle its block holds.
 
-**What still fixes a limit** (decision 71): every part is laid out from its bundle (a front's state, the senders a
-node or reader keeps, a receiver's senders and groups, a reader's features, classes and readout, the units health
-scores and their others, a frame input's bytes), so what limits a
-project's sizes is its block and its tick, and else only a format or an arithmetic bound, each with its reason: the
-formats' (ids 1 to 254, so 253 parts a device beside its own; a node's units within one radio frame; names of 31
-bytes; 255 inputs, outputs and feedback sources; 255 nights of commissioning; a shape's sides and channels to 65,535),
-health's arithmetic (on a device that has it, a node of at most 255 units whose mates and
-relations send at most 3,060 together) and the readers' (4,096 features for a reader of corrections,
-128 for a natural reader, 256 for one that acts). A device beyond them does not open: `N3_ERR_BUNDLE`, or `N3_ERR_UNSUPPORTED` for a node of more units
-than it takes.
+**What still fixes a limit** (decision 71): every part is laid out from its bundle (a front's state, the senders a node
+or reader keeps, a receiver's senders and groups, a reader's features, classes and readout, the units health scores and
+their others, a frame input's bytes), so what limits a project's sizes is its block and its tick, and else only a format
+or an arithmetic bound, each with its reason: the formats' (ids 1 to 254, so 253 parts a device beside its own; a node
+that other devices or nodes hear, within one radio frame; names of 31 bytes; 255 inputs, outputs and feedback sources;
+255 nights of commissioning; a shape's sides and channels to 65,535), novelty's arithmetic (1,024 units a node),
+health's (on a device that has it, a node of at most 255 units whose mates and relations send at most 3,060 together)
+and the readers' (4,096 features for a reader of corrections, 128 for a natural reader, 256 for one that acts). A device
+beyond them does not open: `N3_ERR_BUNDLE`, or `N3_ERR_UNSUPPORTED` for a node of more units than it takes.
 
 ## Node types
 

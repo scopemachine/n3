@@ -1189,3 +1189,22 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     carries and every vector set are as before, bit for bit. Tested: `test_node.c` (a message on every tick whose codes
     moved and on no other, returns included), `test_multi_device.py` (the lamp learns, not only decides, as alone).
     Rests on a test. Refines 83. `arithmetic.md` 16h; `n3.h`.
+92. **The reader's own vector sets hear a node that sends every change** (25 Dec 2026, for the release after 0.3; the
+    maintainer's choice). The nodes of `reader_v1`, `natural_v1` and `act_v1` are built at θ = 0, as a project of one
+    device builds them (decision 55), so what the device sent is all its reader heard and the replay is given the same.
+    Why: since decision 83 the live reader of these sets also heard what its node withheld, while the set kept only what
+    was sent, so `tools/make_vectors.py` stopped at its own check and a change that must leave every output as it was
+    could be checked only set by set. With decision 83's door shut the three sets came out byte for byte, so nothing
+    else had changed. Considered and not taken: giving the replay what the reader heard, withheld messages included (it
+    would have written into the vectors the stale codes decision 91 then removed, and tied a reader's sets to a rule of
+    the device that may change again); running the live reader on a device of its own, as the replay does (every output
+    the same and only the heartbeats heard changed, but a node at the default θ heard from another device is what no
+    project builds since decision 88, and a thin stream: 8 different codes in 600 ticks). What it brings: the readers'
+    arithmetic meets far more inputs, 134 different codes in `reader_v1` against 8, 175 and 233 in `natural_v1` against
+    17 and 17, 155 and 414 in `act_v1` against 21 and 75. What it costs: the three sets change (what is heard, the
+    presses, targets and sides chosen from it, and what follows; bundles and sizes stay), and they no longer hold a
+    silence longer than 40 ticks, which only a heartbeat bridges; the device sets hold it (a runtime whose reader
+    ignores heartbeats fails 12,043 of `test_device`'s checks). `reader_v1`'s own bar goes from right on more than 95 %
+    of the last third to more than 90 %: it is right on 94 % there, against 100 % on the thin stream (more is better),
+    where always answering "off" would be right on 65 %. Every other set regenerates byte for byte, and
+    `tools/make_vectors.py` runs whole. Rests on no experiment. `spec/vectors/README.md`.

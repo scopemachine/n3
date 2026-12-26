@@ -159,12 +159,12 @@ Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 77 (no tick mute
 ## reader_v1
 
 One reader that learns (sender 25, task 1, `arithmetic.md`, 16e) of a light node, for 600 ticks. The
-node is node_state_v1's leaky bank (sender 4), built on this set's own light. The reader starts from an
-empty two-class readout, rebases its input at shift 8 and takes half steps (128 of 256). It was run on the node's
-device (40), so it heard the node's ports messages the same tick and the device's heartbeat the tick after (16c),
-which keeps the node fresh while it is silent. The presses are a user's who wants the LED on (class 1) while the
+node is node_state_v1's leaky bank (sender 4), built on this set's own light and sending every change of its codes
+(θ = 0), as a project of one device builds it. The reader starts from an empty two-class readout, rebases its input at
+shift 8 and takes half steps (128 of 256). It was run on the node's device (40), so it heard the node's ports messages
+the same tick (on 292 of the 600) and the device's heartbeat the tick after (16c). The presses are a user's who wants the LED on (class 1) while the
 light is below 100: when the reader was wrong, a press came before the next tick with a chance of 0.2. The reader
-reads "off" until the first press at tick 10, and is right on every tick of the last third. The inputs are
+reads "off" until the first press at tick 10, and is right on 94 % of the last third. The inputs are
 procedural, so the set is shared under the spec's licence.
 
 The replay runs the reader on a device of its own (60) and gives it what it heard on device 40.
@@ -181,12 +181,12 @@ Given: `ops.bin`, `heard.bin`. Settings: `mute` = 4 (no tick mutes), `device` = 
 ## natural_v1
 
 The demo's shape (`arithmetic.md`, 16f): two light sensors, each read by a leaky-bank node on device 40
-(senders 4 and 5, node_state_v1's bank; the second light is the first with its own noise), and a **natural** reader of
+(senders 4 and 5, node_state_v1's bank, θ = 0; the second light is the first with its own noise), and a **natural** reader of
 both (sender 25, task 1; one group per node), starting empty and rebasing at shift 8. The user wants the LED on while
 the first light is below 100 and presses as in reader_v1: a press folds the input of the last decision into the right
 class and refits at once. The second node is muted at tick 220 and unmuted at 400 (decision 38: the next refit runs
 without its features, whose weights come out 0, then with them again); nights (op 5) at 150, 300 and 450 refit too.
-10 presses, the first at tick 3; right on 85 % of the last third (the light ramps slowly through the wish's threshold,
+11 presses, the first at tick 3; right on 86 % of the last third (the light ramps slowly through the wish's threshold,
 where a reader that steps errs at the same ticks). The readout after every tick is part of the set, so a refit must
 agree in every weight, not only in the decisions.
 
@@ -204,7 +204,7 @@ outputs and the readout).
 ## act_v1
 
 A reader that acts (`arithmetic.md`, 16l; decision 65), as a robot steers by two cameras round a track: two light
-sensors, each read by a leaky-bank node on device 40 (senders 4 and 5, node_state_v1's bank, each its own light), and
+sensors, each read by a leaky-bank node on device 40 (senders 4 and 5, node_state_v1's bank, θ = 0, each its own light), and
 a reader that acts on both (sender 26, task 1; one group per node, each its own input), range -1000 to 1000, safe 0,
 slew 120 a tick, side step 40, the gate's window 2^6 ticks, a target's step 128. Each light repeats a lap of 64 ticks
 (the gate's window, as a simulated robot's is a lap) with fresh noise; the wish is four times the first light less the second.
@@ -212,7 +212,7 @@ A person drives for 200 ticks (a target every tick, op 6), the device is taught 
 where it is more than 200 off (at a chance of 0.15 a tick), a side (op 7) where it is more than 80 off (0.3). Both
 lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second node is muted at
 460 and unmuted at 540 (the reader takes each up at once: the muted group's weights come out 0); a reference is asked
-at 580 (op 9), and its look of 16 ticks takes the unit's own. 207 targets and 66 sides; after teaching the mean error is 98 against a constant's 122;
+at 580 (op 9), and its look of 16 ticks takes the unit's own. 202 targets and 21 sides; after teaching the mean error is 27 against a constant's 122;
 the gate is open on 87 % of dim ticks and on no calm tick. The readout after every tick is part of the set.
 
 Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `acting`.

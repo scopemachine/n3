@@ -258,19 +258,37 @@ def test_a_reader_that_steps_has_no_night():
 
 # --- mutes taken up (decision 38) -----------------------------------------------------------------------------------
 
-def test_a_refit_without_a_muted_group_gives_its_features_zero_and_the_rest_exactly_as_if_it_were_not_there():
-    x, y = rows(400, 9, 2, np.random.default_rng(8))
+def two_groups():
+    """A natural reader of 9 features: sender 4's group of 6, then sender 5's of 3."""
     tables = (SenderTable(4, 0, np.zeros(6, np.uint16), np.zeros(6, np.int16)),
               SenderTable(5, 1, np.zeros(3, np.uint16), np.zeros(3, np.int16)))
-    both = ReaderParts(Receiver(tables, np.zeros((9, 2), np.int8), np.zeros(2, np.int32)),
-                         ResolverPolicy(21, 1, 20, 20), natural())
-    reader = kept(x, y, 2, senders=both)
+    return ReaderParts(Receiver(tables, np.zeros((9, 2), np.int8), np.zeros(2, np.int32)),
+                       ResolverPolicy(21, 1, 20, 20), natural())
+
+
+def test_a_refit_without_a_muted_group_gives_its_features_zero_and_the_rest_exactly_as_if_it_were_not_there():
+    x, y = rows(400, 9, 2, np.random.default_rng(8))
+    reader = kept(x, y, 2, senders=two_groups())
     reader.mute(5)
     assert reader.night() == 1
     alone = refit(x[:, :6], y, 2)
     assert not reader.readout.weights[6:].any()
     assert np.array_equal(reader.readout.weights[:6], alone.weights) and np.array_equal(reader.readout.bias, alone.bias)
 
+
+
+def test_a_mute_that_comes_and_goes_over_two_nights_gives_the_readout_back_bit_for_bit():
+    """16f: the night after a mute refits without the muted group and the night after the unmute with it again, on the
+    same statistics, so with nothing folded between them the readout comes back as it was."""
+    x, y = rows(400, 9, 2, np.random.default_rng(8))
+    reader = kept(x, y, 2, senders=two_groups())
+    assert reader.night() == 1
+    weights, bias = reader.readout.weights.copy(), reader.readout.bias.copy()
+    reader.mute(5)
+    assert reader.night() == 1 and not np.array_equal(reader.readout.weights, weights)
+    reader.unmute(5)
+    reader.night()
+    assert np.array_equal(reader.readout.weights, weights) and np.array_equal(reader.readout.bias, bias)
 
 def two_node_reader():
     """A natural reader of two light nodes (senders 4 and 5), each a group of its own: the demo's shape."""

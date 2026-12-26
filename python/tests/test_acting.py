@@ -208,8 +208,7 @@ def test_a_full_step_makes_the_corrected_moment_read_its_target():
     reader.taught()
     codes = random_codes(0, rng)
     reader.step(heard(codes, 300))
-    rows = reader.acting.rows
-    assert reader.target(-400) == 1 and reader.acting.rows == rows + 1
+    assert reader.target(-400) == 1
     reader._acting.phase = 1                    # the same moment read again, without its running statistics moving
     x, readout = reader.input.astype(np.int64), reader.readout
     y = int(readout.bias[0] + x @ readout.weights[:, 0].astype(np.int64))
@@ -280,6 +279,37 @@ def test_a_mute_is_taken_up_by_a_refit_on_what_is_heard_keeping_what_was_learnt_
     weights = reader.readout.weights[:, 0]
     assert not weights[PER:].any() and reader.acting.weights_fit[PER:].tolist() == [0] * PER
     assert np.array_equal(weights[:PER] - reader.acting.weights_fit[:PER], learnt)
+
+
+def test_a_correction_while_acting_is_taken_at_once_and_is_not_a_row():
+    rng = np.random.default_rng(5)
+    reader = two_inputs()
+    teach(reader, random_codes, linear, 300, rng)
+    reader.taught()
+    taught = reader.readout.weights.copy()
+    reader.step(heard(random_codes(0, rng), 300))
+    assert reader.target(900) == 1
+    assert reader.acting.rows == 300 and not np.array_equal(reader.readout.weights, taught)
+
+
+def test_a_mute_that_comes_and_goes_counts_a_correction_once():
+    """The first unit never moves in the teaching, as a distance sensor on a clear road: a row with it moved would
+    give it a weight at the refit, on top of what the correction gave it at once."""
+    def codes(first, rng):
+        return np.concatenate([[first], rng.integers(0, 16, 2 * PER - 1)])
+
+    rng = np.random.default_rng(3)
+    reader = two_inputs()
+    teach(reader, lambda t, rng: codes(8, rng), linear, 300, rng)
+    reader.taught()
+    moment = codes(14, rng)
+    reader.step(heard(moment, 300))
+    reader.target(358)
+    weights, bias = reader.readout.weights[:, 0].copy(), int(reader.readout.bias[0])
+    reader.mute(SENDERS[1])
+    reader.unmute(SENDERS[1])
+    assert np.array_equal(reader.readout.weights[:PER, 0], weights[:PER]) and reader.readout.bias[0] == bias
+    assert np.array_equal(reader.readout.weights[PER:, 0], reader.acting.weights_fit[PER:])    # what it had learnt is gone
 
 
 def look_codes(t):

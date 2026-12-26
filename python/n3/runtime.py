@@ -321,7 +321,7 @@ class Reader:
     # --- a reader that acts (arithmetic.md, 16l) ---
 
     def target(self, value):
-        """A target for the last tick's input: 1 when kept as a row (and, acting, taken at once), 0 when not."""
+        """A target for the last tick's input, a row while teaching and a step while acting: 1 when taken, 0 when not."""
         return _check(lib.n3_acting_target(self._reader, self._state, self._acting or ffi.NULL,
                                            self._rows or ffi.NULL, int(value)), "n3_acting_target")
 
@@ -473,7 +473,7 @@ class LoopTick:
     readers: dict
     heartbeats: tuple
     window: object = None   # @experimental: the window that closed on this tick's observe, or None (arithmetic.md, 16g)
-    targets: tuple = ()     # the target sources whose target was kept as a row (arithmetic.md, 16l)
+    targets: tuple = ()     # the target sources whose target was taken (arithmetic.md, 16l)
     sides: tuple = ()       # the side sources whose side moved the readout
     taught: tuple = ()      # the outputs whose teaching ended before the tick
     referenced: tuple = ()  # the outputs whose reference began

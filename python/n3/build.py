@@ -9,6 +9,7 @@ node's codes decide.
   health_settings  a device's health: the input each of its nodes reads, its day and its nights of commissioning (16g)
 """
 import math
+import warnings
 from dataclasses import replace
 
 import numpy as np
@@ -22,7 +23,7 @@ from n3.message import SENDER_NODE
 from n3.node import assemble_node
 from n3.policy import DEFAULT_HEARTBEAT_TICKS, ResolverPolicy, squared_change
 from n3.reader import ACTS, CORRECTIONS, NATURAL, STEP_FULL, Act, Learning
-from n3.receiver import Receiver, SenderTable
+from n3.receiver import Z_LIMIT, Receiver, SenderTable, standardise
 from n3.parts import ReaderParts
 from n3.parts import node_to_bundle as to_bundle
 from n3.runtime import C
@@ -58,6 +59,24 @@ def _changes(parts, experience_u8):
         if z_sent is None or squared_change(z, z_sent) > parts.policy.change_threshold:
             z_sent, passed = z, passed + 1
     return passed
+
+
+class UnitAtCeiling(UserWarning):
+    """A node's unit reads at the end of its scale through its own recording, so what it does is hardly heard."""
+
+
+_CEILING_SHARE = 1 / 32     # a value lies 8 of its spreads from its mean on at most 1 tick in 64 (Chebyshev); twice that
+
+
+def warn_at_ceiling(name, table, codes):
+    """Warns of the units that `table`, the node's own (a SenderTable), reads at the end of their scale on its own
+    recording, whose codes are (n, units) (deployment.md, "Derived settings")."""
+    share = (np.abs(standardise(table, codes)) == Z_LIMIT).mean(0)
+    stuck = np.flatnonzero(share > _CEILING_SHARE)
+    if len(stuck):
+        warnings.warn(f"node {name}: {len(stuck)} of its {len(share)} units ({', '.join(map(str, stuck))}) read at the end "
+                      f"of their scale on up to {share.max():.0%} of its own recording: what they do is hardly heard",
+                      UnitAtCeiling, stacklevel=2)
 
 
 def check_heard_by_radio(name, ports):

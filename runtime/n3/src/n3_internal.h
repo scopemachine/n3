@@ -95,6 +95,11 @@ void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES])
 int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
 /* arithmetic.md, 16h: a node's codes from memory, taken into the round as n3_receiver_hear takes its message. */
 int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_node_codes_t *own);
+/* n3_reader_state_bytes and n3_reader_start for a reader handed the messages of only the senders in `heard`, a bit per
+ * sender id: the others are nodes it reads from memory (16h), and no message of theirs is kept. NULL: all of them. */
+size_t n3_reader_bytes_hearing(const n3_reader_t *reader, const uint8_t *heard);
+int n3_reader_start_hearing(const n3_reader_t *reader, n3_reader_state_t *state, void *memory, size_t bytes,
+                            const uint8_t *heard);
 /* The groups with a sender in the reader's last decision (16b's step 3): how many of each, n_groups counts. */
 const uint8_t *n3_reader_present(const n3_reader_t *reader, const n3_reader_state_t *state);
 /* Natural's refit, shared with the reader that acts (arithmetic.md, 16f and 16l). */

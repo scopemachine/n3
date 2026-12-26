@@ -89,7 +89,7 @@ typedef struct {
     uint8_t device_id, n_parts, n_inputs, n_outputs, n_feedback, commissioning, mute, n_nodes, n_readers;
     uint8_t n_natural, n_acting;
     uint8_t n_remote;      /* the senders a part hears that the device does not host: other devices' */
-    uint8_t listened[32];  /* a bit per sender id that a part's tables name */
+    uint8_t listened[32];  /* a bit per sender id that a part's tables name; after the survey, other devices' alone */
     uint32_t tick_us, day_ticks;
     uint16_t refit_d;      /* the largest d among the readers that refit */
     uint8_t refit_classes; /* the most classes among them */
@@ -556,10 +556,10 @@ static void take_node_memory(n3_device_t *d, cursor_t *c, uint8_t n, const n3_no
     }
 }
 
-static void take_reader_memory(n3_device_t *d, cursor_t *c, uint8_t r, const n3_reader_t *reader,
+static void take_reader_memory(n3_device_t *d, cursor_t *c, const shape_t *s, uint8_t r, const n3_reader_t *reader,
                                n3_device_reader_t host)
 {
-    host.state_bytes = n3_reader_state_bytes(reader);
+    host.state_bytes = n3_reader_bytes_hearing(reader, s->listened);
     host.acting_bytes = n3_acting_bytes(reader);
     host.statistics_bytes = kept_memory(reader);
     host.state_mem = take(c, host.state_bytes, 1);
@@ -595,7 +595,7 @@ static int take_part_memory(n3_device_t *d, cursor_t *c, const shape_t *s, const
                 host.part = k;
                 host.kept = learns_as(&reader, N3_LEARN_NATURAL) ? natural++ : NOT_KEPT;
                 host.acting = learns_as(&reader, N3_LEARN_ACTS) ? acting++ : NOT_KEPT;
-                take_reader_memory(d, c, readers++, &reader, host);
+                take_reader_memory(d, c, s, readers++, &reader, host);
             }
         }
         if (status != N3_OK) {
@@ -873,7 +873,7 @@ static void set_guards(n3_device_t *d, const cursor_t *c)
 #endif
 
 /* Each part's state, started over the memory the layout gave it, at its own sizes. */
-static int start_states(n3_device_t *d)
+static int start_states(n3_device_t *d, const shape_t *s)
 {
     uint8_t k;
     for (k = 0; k < d->n_nodes; k++) {
@@ -884,8 +884,8 @@ static int start_states(n3_device_t *d)
         }
     }
     for (k = 0; k < d->n_readers; k++) {
-        const int status = n3_reader_start(&d->readers[k], &d->reader_states[k], d->reader_hosts[k].state_mem,
-                                           d->reader_hosts[k].state_bytes);
+        const int status = n3_reader_start_hearing(&d->readers[k], &d->reader_states[k], d->reader_hosts[k].state_mem,
+                                                   d->reader_hosts[k].state_bytes, s->listened);
         if (status != N3_OK) {
             return status;
         }
@@ -937,7 +937,7 @@ static int build(n3_device_t *d, const shape_t *s, const uint8_t *bundle, size_t
         status = start_rhythm(d);
     }
     if (status == N3_OK) {
-        status = start_states(d);
+        status = start_states(d, s);
     }
     if (status == N3_OK) {
         status = start_health(d, s);

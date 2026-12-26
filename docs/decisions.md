@@ -1252,7 +1252,9 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     The equality of (1) holds on each of 400 ticks, readout included, with 10 presses on mistakes; the 11 ticks of
     `device_time_v1` are the ones above. The devices of the vector sets need 1,936 to 3,872 bytes less than before
     (`device_v1` 94,344 from 98,216; less is better), and `device_large_v1`'s 30,312. That set is short (121 ticks, 41
-    kB, no snapshots) because the board's partition had 44 kB left for sets: the next one needs room made for it. Not
-    yet: a reader still has a radio frame's 250 bytes kept for each sender of its table, those of its own device
-    included, which nothing fills now. Rests on no experiment: it is arithmetic and layout. Refines 71 and 79; replaces
-    83 and 91. `arithmetic.md` 11, 12, 16b, 16c, 16h; `bundle.md` 3; `protocol.md` 3; `deployment.md`.
+    kB, no snapshots) because the board's partition had 44 kB left for sets: the next one needs room made for it. A
+    reader's memory has a radio frame's 250 bytes only for each sender of another device (26 Dec, a change after the
+    first): the sets' devices need 496 to 2,000 bytes less again (`device_v1` 92,344, `device_large_v1` 29,816),
+    light-habit's 7,984 from 8,976 and held's 9,280 from 10,032, on a 64-bit host. Rests on no experiment: it is
+    arithmetic and layout. Refines 71 and 79; replaces 83 and 91. `arithmetic.md` 11, 12, 16b, 16c, 16h; `bundle.md` 3;
+    `protocol.md` 3; `deployment.md`.

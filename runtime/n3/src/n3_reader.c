@@ -120,7 +120,31 @@ static void starting_readout(const n3_reader_t *reader, n3_reader_state_t *state
     }
 }
 
+/* In kept_len, a sender whose node is read from memory: it has no frame in `kept`, which the others' fill in order. */
+#define FROM_MEMORY 255u
+
+static int is_heard(const n3_receiver_t *receiver, uint8_t index, const uint8_t *heard)
+{
+    n3_sender_t sender;
+    return heard == NULL || n3_receiver_sender(receiver, index, &sender) != N3_OK ||
+           ((heard[sender.id >> 3] >> (sender.id & 7u)) & 1u);
+}
+
+static uint8_t count_heard(const n3_receiver_t *receiver, const uint8_t *heard)
+{
+    uint8_t s, n = 0;
+    for (s = 0; s < receiver->n_senders; s++) {
+        n = (uint8_t)(n + is_heard(receiver, s, heard));
+    }
+    return n;
+}
+
 size_t n3_reader_state_bytes(const n3_reader_t *reader)
+{
+    return n3_reader_bytes_hearing(reader, NULL);
+}
+
+size_t n3_reader_bytes_hearing(const n3_reader_t *reader, const uint8_t *heard)
 {
     const n3_receiver_t *r;
     uint64_t bytes;
@@ -128,7 +152,7 @@ size_t n3_reader_state_bytes(const n3_reader_t *reader)
         return 0;
     }
     r = &reader->receiver;
-    bytes = ((uint64_t)r->n_senders + 7u) / 8u + (uint64_t)r->n_senders * N3_RADIO_FRAME_BYTES + r->n_senders +
+    bytes = ((uint64_t)r->n_senders + 7u) / 8u + (uint64_t)count_heard(r, heard) * N3_RADIO_FRAME_BYTES + r->n_senders +
             4ull * r->n_senders + 4ull * r->n_features + 4ull * r->n_features * r->n_classes + 4ull * r->n_classes +
             8ull * r->n_features + 2ull * r->n_features + 8ull * r->n_classes + 4ull * r->n_classes +
             n3_round_bytes(r) + 64u;
@@ -137,9 +161,15 @@ size_t n3_reader_state_bytes(const n3_reader_t *reader)
 
 int n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state, void *memory, size_t bytes)
 {
+    return n3_reader_start_hearing(reader, state, memory, bytes, NULL);
+}
+
+int n3_reader_start_hearing(const n3_reader_t *reader, n3_reader_state_t *state, void *memory, size_t bytes,
+                            const uint8_t *heard)
+{
     const n3_receiver_t *r;
-    uint8_t *at;
-    const size_t need = reader != NULL ? n3_reader_state_bytes(reader) : 0;
+    uint8_t *at, s;
+    const size_t need = n3_reader_bytes_hearing(reader, heard);
     if (reader == NULL || state == NULL || memory == NULL || !n3_aligned8(memory)) {
         return N3_ERR_ARGUMENT;
     }
@@ -153,9 +183,12 @@ int n3_reader_start(const n3_reader_t *reader, n3_reader_state_t *state, void *m
     state->muted = at;
     at += (r->n_senders + 7u) / 8u;
     state->kept = at;
-    at += (size_t)r->n_senders * N3_RADIO_FRAME_BYTES;
+    at += (size_t)count_heard(r, heard) * N3_RADIO_FRAME_BYTES;
     state->kept_len = at;
     at += r->n_senders;
+    for (s = 0; s < r->n_senders; s++) {
+        state->kept_len[s] = is_heard(r, s, heard) ? 0u : FROM_MEMORY;
+    }
     at = (uint8_t *)(((uintptr_t)at + 3u) & ~(uintptr_t)3u);
     state->heard_at = (uint32_t *)(void *)at;
     at += (size_t)r->n_senders * sizeof(uint32_t);
@@ -469,6 +502,20 @@ static void hear_other(const n3_reader_t *reader, n3_reader_state_t *state, cons
     }
 }
 
+static void keep(n3_reader_state_t *state, uint8_t index, const uint8_t *message, size_t len)
+{
+    uint8_t *frame = state->kept;
+    uint8_t s;
+    if (len > N3_RADIO_FRAME_BYTES || state->kept_len[index] == FROM_MEMORY) {
+        return;
+    }
+    for (s = 0; s < index; s++) {
+        frame += state->kept_len[s] == FROM_MEMORY ? 0 : N3_RADIO_FRAME_BYTES;
+    }
+    memcpy(frame, message, len);
+    state->kept_len[index] = (uint8_t)len;
+}
+
 /* This tick's messages: the first acceptable ports message per sender is kept (section 12's rule). */
 static void hear(const n3_reader_t *reader, n3_reader_state_t *state, const uint8_t *const *heard,
                  const size_t *heard_len, size_t n_heard)
@@ -491,10 +538,7 @@ static void hear(const n3_reader_t *reader, n3_reader_state_t *state, const uint
             }
             if (index < receiver->n_senders) {
                 state->heard_at[index] = state->counters.ticks;
-                if (heard_len[i] <= N3_RADIO_FRAME_BYTES) {
-                    memcpy(state->kept + (size_t)index * N3_RADIO_FRAME_BYTES, heard[i], heard_len[i]);
-                    state->kept_len[index] = (uint8_t)heard_len[i];
-                }
+                keep(state, index, heard[i], heard_len[i]);
             }
         } else if (heard_len[i] > N3_HEADER_BYTES) {
             hear_other(reader, state, heard[i], heard_len[i]);
@@ -507,6 +551,7 @@ static void hear(const n3_reader_t *reader, n3_reader_state_t *state, const uint
 static void decide(const n3_reader_t *reader, n3_reader_state_t *state, const n3_node_codes_t *own, size_t n_own)
 {
     const n3_receiver_t *receiver = &reader->receiver;
+    const uint8_t *frame = state->kept;
     n3_round_t round;
     size_t k;
     uint8_t s;
@@ -517,10 +562,13 @@ static void decide(const n3_reader_t *reader, n3_reader_state_t *state, const n3
         (void)n3_receiver_read(receiver, &round, state->features, &own[k]);
     }
     for (s = 0; s < receiver->n_senders; s++) {
-        if (state->kept_len[s] != 0 && fresh(reader, state, state->heard_at[s])) {
-            (void)n3_receiver_hear(receiver, &round, state->features, state->kept + (size_t)s * N3_RADIO_FRAME_BYTES,
-                                   state->kept_len[s]);
+        if (state->kept_len[s] == FROM_MEMORY) {
+            continue;
         }
+        if (state->kept_len[s] != 0 && fresh(reader, state, state->heard_at[s])) {
+            (void)n3_receiver_hear(receiver, &round, state->features, frame, state->kept_len[s]);
+        }
+        frame += N3_RADIO_FRAME_BYTES;
     }
     state->used = 0;
     for (s = 0; s < receiver->n_senders; s++) {

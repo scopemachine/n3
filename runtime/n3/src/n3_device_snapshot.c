@@ -226,6 +226,7 @@ static const uint8_t *get_readout(n3_device_t *d, uint8_t k, const uint8_t *at)
     at = get_words(at, s->bias, c);
     at = get_words(at, s->mean, f);
     at = get_words(at, s->deviation, f);
+    n3_reader_take_means(&d->readers[k], s);
     s->rebase_started = at[0];
     return at + 4;
 }

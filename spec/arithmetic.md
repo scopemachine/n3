@@ -474,8 +474,8 @@ mistakes (decision 26; corrections alone, decision 36, until natural is specifie
 
 **State**, besides 16b's: the weights W[j][c] and biases B[c] (int32), which start as the RECEIVER readout's
 `weight × 2^14` and `bias × 2^14`, saturated to ±W_MAX; when rebased, a running mean m[j] and deviation d[j] per
-feature (int32, in 1/256 of a z unit) and whether they have started; the input x of its last decision, and that
-decision.
+feature (int32, in 1/256 of a z unit), each kept with r more bits as a[j] and e[j] (int64), and whether they have
+started; the input x of its last decision, and that decision.
 
 ```
 W_MAX = 2^22;  T = 2^22 (the target logit);  X_BIAS = 64 (the bias's input: one standard deviation);  D_MIN = 4 × 256
@@ -486,13 +486,18 @@ W_MAX = 2^22;  T = 2^22 (the target logit);  X_BIAS = 64 (the bias's input: one 
 ```
 not rebased (r = 0):   x[j] = f[j]
 rebased:               F = f[j] × 256
-                       first tick: m[j] = F;  d[j] = 64 × 256
-                       m[j] = m[j] + ((F − m[j]) >> r)
-                       d[j] = d[j] + ((|F − m[j]| − d[j]) >> r)
+                       first tick: a[j] = F × 2^r;  e[j] = 64 × 256 × 2^r
+                       a[j] = a[j] + F − (a[j] >> r);              m[j] = a[j] >> r
+                       e[j] = e[j] + |F − m[j]| − (e[j] >> r);     d[j] = e[j] >> r
                        x[j] = clamp(div((F − m[j]) × 64, max(d[j], D_MIN)), −511, 511)
 ```
 
 `div` truncates toward zero, as C does. A reader with no qualifying kept message (decision 255) updates nothing.
+m and d are running averages over about the last 2^r ticks, of the features and of how far they lie from m, each
+kept with the r bits the shift would drop, as `leaky` keeps its integrator (`ops.md`, 7.6), so no rounding gathers
+(decision 97): updated in 1/256 alone, as m + ((F − m) >> r), each tick rounded toward −∞, and the mean settled
+about 2^(r − 1) below the features' own (half a deviation at r = 14), stopped short of a level it climbed to by up to
+2^r, and the deviation likewise. With |F| ≤ 511 × 256 and r ≤ 16, |a| < 2^34 and 0 ≤ e < 2^35.
 
 **Its decision** replaces 16b's step (3) readout: `logit[c] = B[c] + Σ over j of W[j][c] × x[j]` in
 int64, and the decision is the lowest c with the largest logit.
@@ -875,7 +880,8 @@ places): the magic, its length and the length it states, the digest; then its ve
 the device's own taken and another refused as unsupported (`N3_ERR_UNSUPPORTED`, decision 85); then the scope and the
 zeros, the fingerprint of the bundle the device was opened from, its readers and health's nodes as this device has
 them, each readout as 16e can give it (W within ±W_MAX, B any int32 as 16f's refit gives it, m within ±511 × 256, d
-within 0 and 2 × 511 × 256, whether rebasing started 0 or 1), each acting reader's block within 16l's bounds (a look's input 0, or, for a look that runs with the reference set,
+within 0 and 2 × 511 × 256, whether rebasing started 0 or 1; taken back, a[j] = m[j] × 2^r and e[j] = d[j] × 2^r, so
+what lay below 1/256 of a z unit starts again from 0), each acting reader's block within 16l's bounds (a look's input 0, or, for a look that runs with the reference set,
 one more than a group that is the first to hear its input), each
 reader's statistics of its shape (its classes and d, a weighing even or counted) and within what folds, resets and
 rows give: for each class, n ≤ N_MAX, |s[i]| ≤ 2^9 (n + 2), |G[i][l]| ≤ 2^18 (n + 2) and G[i][i] ≥ 0 (16f); the rows
@@ -1021,7 +1027,8 @@ TRACE = 230      the side's trace keeps 230/256 of itself a tick
 (int32) and B (int64), and W°[j], B°, the readout as last refitted (what was learnt at once since is W − W°); the
 **rows** (kept by a local snapshot, as natural's statistics, 16f and 16i): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
 and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] for i ≤ l, and c[i] = Σ u[i] × t
-(int64); the **gate**: per feature a running mean m[j] (int32) and square v[j] (int64), the ticks since they started,
+(int64); the **gate**: per feature a running mean m[j] (int32, kept with r more bits as a[j], int64, as 16e's) and
+square v[j] (int64), the ticks since they started,
 and whether it is open; the **reference**, per feature a mean M[j] and deviation S[j] (int32), and whether it is set;
 the unit's **own reference**, a mean M′[j] and deviation S′[j] (int32), and whether it is set; a reference's sums, per feature Σ f and Σ f² (int64), and their ticks; the **trace** τ[j] (int32); the last tick's
 input x, its deviation δ (int16) and whether it was usable; the last target given; the value last acted, a; the
@@ -1035,8 +1042,8 @@ acts its safe value (below).
 **Its input**, each usable tick, from the features f of section 7 (z units, |f| ≤ 511), with F = f × 256:
 
 ```
-running:     first tick: m[j] = F;  v[j] = 0
-             m[j] = m[j] + ((F − m[j]) >> r)
+running:     first tick: a[j] = F × 2^r;  v[j] = 0
+             a[j] = a[j] + F − (a[j] >> r);  m[j] = a[j] >> r             (int64, 16e's mean)
              v[j] = v[j] + (((F − m[j])² − v[j]) >> r)                    (int64; with the new m)
 closed:      x[j] = f[j]                                                  no own reference
              x[j] = clamp(rdiv(M[j] + d, 256), −511, 511)                 own reference set:
@@ -1045,7 +1052,10 @@ closed:      x[j] = f[j]                                                  no own
 open:        x[j] = clamp(rdiv(M[j] + div((F − m[j]) × S[j], max(isqrt(v[j]), S_MIN)), 256), −511, 511)
 ```
 
-`>>` is the arithmetic shift (16e's), isqrt the integer square root (13), r the LEARNING section's shift. Open, each
+`>>` is the arithmetic shift (16e's), isqrt the integer square root (13), r the LEARNING section's shift. The mean
+keeps its r more bits for 16e's reason (decision 97); the square needs none: what its rounding drops, under 2^r in
+(1/256 z)², moves its root by less than 2^r / (2 × S_MIN), an eighth of a z unit at r = 16, where the mean in 1/256
+alone lost about 128. Open, each
 feature is standardised by its running statistics and put back on the reference's scale, which the readout was taught
 on (decision 40). Closed with an own reference, it is standardised by what this unit saw when it looked, so a unit whose
 sensors read higher or wider than the taught one's is read as that one would have (decision 76); a feature that hardly

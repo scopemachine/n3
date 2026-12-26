@@ -594,6 +594,7 @@ typedef struct {
     uint32_t known_at[N3_MAX_KNOWN_READERS];
     uint8_t n_known, active, has_announced, announced, decision, used;
     int32_t *features, *weights, *bias, *mean, *deviation;
+    int64_t *mean_accumulator, *deviation_accumulator; /* 16e's a and e: m and d with r more bits; NULL unless rebased */
     int16_t *input;
     int64_t *logits;
     int32_t *logits32; /* a decision over the bundle's readout, in int32 (arithmetic.md, section 7) */
@@ -732,7 +733,7 @@ typedef struct {
     int32_t value, target;
     int64_t bias, bias_fit;
     int32_t *weights_fit, *mean;
-    int64_t *square;
+    int64_t *mean_accumulator, *square; /* the gate's m with r more bits (arithmetic.md, 16l, as 16e's a) */
     uint32_t running;
     int32_t *reference_mean, *reference_deviation; /* the teaching's: the scale the readout reads on */
     int32_t *own_mean, *own_deviation;             /* what this unit saw when it looked (a copy's) */

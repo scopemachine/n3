@@ -102,6 +102,8 @@ int n3_reader_start_hearing(const n3_reader_t *reader, n3_reader_state_t *state,
                             const uint8_t *heard);
 /* The groups with a sender in the reader's last decision (16b's step 3): how many of each, n_groups counts. */
 const uint8_t *n3_reader_present(const n3_reader_t *reader, const n3_reader_state_t *state);
+/* A rebased reader's means taken back (16i): its accumulators from m and d, what lay below 1/256 starting from 0. */
+void n3_reader_take_means(const n3_reader_t *reader, n3_reader_state_t *state);
 /* Natural's refit, shared with the reader that acts (arithmetic.md, 16f and 16l). */
 void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work);
 int n3_ldl(uint16_t d, n3_natural_work_t *work, int64_t ridge, int64_t l_limit);

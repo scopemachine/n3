@@ -164,7 +164,7 @@ node is node_state_v1's leaky bank (sender 4), built on this set's own light and
 shift 8 and takes half steps (128 of 256). It was run on the node's device (40), so it heard the node's ports messages
 the same tick (on 292 of the 600) and the device's heartbeat the tick after (16c). The presses are a user's who wants the LED on (class 1) while the
 light is below 100: when the reader was wrong, a press came before the next tick with a chance of 0.2. The reader
-reads "off" until the first press at tick 10, and is right on 94 % of the last third. The inputs are
+reads "off" until the first press at tick 10, and is right on 93 % of the last third. The inputs are
 procedural, so the set is shared under the spec's licence.
 
 The replay runs the reader on a device of its own (60) and gives it what it heard on device 40.
@@ -213,7 +213,7 @@ where it is more than 200 off (at a chance of 0.15 a tick), a side (op 7) where 
 lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second node is muted at
 460 and unmuted at 540 (the reader takes each up at once: the muted group's weights come out 0); a reference is asked
 at 580 (op 9), and its look of 16 ticks takes the unit's own; at 610 a reference at the second node's input alone
-(op 10, value 1, its group), whose look takes that input's own and keeps the first's. 202 targets and 27 sides; after teaching the mean error is 27 against a constant's 122;
+(op 10, value 1, its group), whose look takes that input's own and keeps the first's. 202 targets and 30 sides; after teaching the mean error is 27 against a constant's 122;
 the gate is open on 87 % of dim ticks and on no calm tick. The readout after every tick is part of the set.
 
 Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `acting`.
@@ -404,9 +404,9 @@ The right light reads 0 from tick 1300; the third night, at tick 1849, names it 
 takes the mute up at once (it hears one node from then on). Before tick 2100 a **copy**: another unit, with nothing
 of its own, takes the copy snapshot saved before 1201, and `steer` is asked its reference there. The copy's right sensor
 reads 0.85 x + 150 of what the first unit's read; its days start again, so its first night (at 2700) commissions.
-210 targets and 217 sides; after teaching the mean error is 47 against a constant's 80, 113 while dim, 49 on the copy
-(a constant's 83); less is better. The gate opens on the last 17 of the dim ticks and stays open until its next look,
-7 ticks after; it opens on no calm tick, and stays closed through the copy's look and after it.
+210 targets and 221 sides; after teaching the mean error is 46 against a constant's 80, 97 while dim, 45 on the copy
+(a constant's 83); less is better. The gate is open on 57 of the dim ticks, over ticks 727 to 758 and 775 to 814, until
+its look 15 ticks after the dim; it opens on no calm tick, and stays closed through the copy's look and after it.
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `saves.bin`, `restarts.bin`. Kind:
 `device`, as `device_v1` replays it. Left out (`settings.empty`): `nodes`, `heartbeat`.

@@ -78,7 +78,7 @@ size_t n3_acting_bytes(const n3_reader_t *reader)
     if (reader == NULL || !acts(reader) || features == 0) {
         return 0;
     }
-    return (size_t)reader->receiver.n_groups + (size_t)features * 4u * 7u + (size_t)features * 8u * 3u +
+    return (size_t)reader->receiver.n_groups + (size_t)features * 4u * 7u + (size_t)features * 8u * 4u +
            (size_t)features * 2u + (size_t)(features + 1u) * 2u + 64u;
 }
 
@@ -111,6 +111,8 @@ int n3_acting_start(const n3_reader_t *reader, n3_acting_t *acting, void *memory
     acting->mean = (int32_t *)(void *)at;
     at += (size_t)features * sizeof(int32_t);
     at = (uint8_t *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
+    acting->mean_accumulator = (int64_t *)(void *)at;
+    at += (size_t)features * sizeof(int64_t);
     acting->square = (int64_t *)(void *)at;
     at += (size_t)features * sizeof(int64_t);
     acting->reference_mean = (int32_t *)(void *)at;
@@ -424,10 +426,11 @@ static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting
         const int32_t big = state->features[j] * 256;
         int64_t away;
         if (acting->running == 0) {
-            acting->mean[j] = big;
+            acting->mean_accumulator[j] = (int64_t)big * ((int64_t)1 << r);
             acting->square[j] = 0;
         }
-        acting->mean[j] += (big - acting->mean[j]) >> r;
+        acting->mean_accumulator[j] += big - (acting->mean_accumulator[j] >> r);
+        acting->mean[j] = (int32_t)(acting->mean_accumulator[j] >> r);
         away = (int64_t)big - acting->mean[j];
         acting->square[j] += (away * away - acting->square[j]) >> r;
     }

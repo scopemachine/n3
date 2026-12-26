@@ -796,12 +796,14 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     copy took the other unit for a moved world and rebased on most calm ticks). The look's length is a convention: no
     other length was tried. Rests on:
     serial-experiments 09's copy grid (14 Dec 2026, local, exploratory: a taught driver copied to two further units in
-    turn; a life drove under 20 worse events a lap on the worse of the two and lost control over 50, lines drawn after
-    seeing the data). With other senses or wheels on the copies, 3 of 21 lives drove and 17 lost control before; with
-    this rule 18 drove, 3 were a bit off and none lost control, and with a teacher's lessons on top all 21 drove. What
-    it costs and where it is weak: on copies identical to the first unit all 6 lives drove, at a median 0.9 and 1.7
-    worse events a lap on the two units against 0.2 and 0.0 before (one life 13.6; with a teacher 0.2 and 0.0); a look
-    taken in dim light drove in 2 of 3 lives, with days of turning in circles in 2 of 3, and in all 3 with a teacher.
+    turn; a life drove under 20 worse events a lap on the worse of the two and lost control from 50, lines drawn after
+    seeing the data; a day with under half of the teaching days' laps counts as at least 50, since a robot that stands
+    still makes no mistakes on the road). With other senses or wheels on the copies, 1 of 21 lives drove and 20 lost
+    control before; with this rule 17 drove, 3 were a bit off and 1 lost control, and with a teacher's lessons on top
+    all 21 drove. What it costs and where it is weak: on copies identical to the first unit all 6 lives drove, at a
+    median 0.9 and 1.7 worse events a lap on the two units against 0.2 and 0.0 before (one life 13.6; with a teacher
+    0.2 and 0.0); a look taken in dim light drove in 1 of 3 lives, the other two turning in circles and then standing
+    still, one of them from its third day on, and in all 3 with a teacher.
     On serial-experiments 06's road robot, whose units differ a little in cameras and wheels (`n3-clone`, 14 Dec 2026,
     local, seeds 43-48 paired): a copy against teaching the unit itself +0.19 [-0.08, +0.47] worse events a lap and a
     copy of a copy +0.30 [+0.11, +0.49], both within the bars a copy is held to, with no day of turning in circles;
@@ -1391,3 +1393,53 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the sanitised library, with the C tests, `n3 check`, Rust and the static analysis. Rests on series 12's probe
     `look`, one synthetic stream and three seeds. `arithmetic.md` 16d, 16i, 16l; `defaults.md`;
     `runtime/n3/include/n3.h`.
+
+97. **A running mean keeps the bits its shift drops, so it settles on its features' mean** (26 Dec 2026, in 0.3.2 on
+    `main` and on `next`; found by serial-experiments series 12's probe `alone`). 16e's rebased reader keeps its running
+    mean m and deviation d, and 16l's gate its running mean m, each with r more bits, a and e (int64), as `leaky` keeps
+    its integrator (`ops.md`, 7.6): a = a + F − (a >> r) and m = a >> r, and so e and d. m and d stand for what they
+    did, every rule that reads them is unchanged, and a snapshot keeps them as before (int32 each); taken back, a = m ×
+    2^r and e = d × 2^r, so only what lay below 1/256 of a z unit starts again from 0. Why: updated in 1/256 alone, m +
+    ((F − m) >> r) rounds every tick toward −∞, so on a feature that varies the mean settles about 2^(r − 1) / 256 z
+    below the feature's own: a 128th of a deviation at r = 8, an eighth at r = 12, half at r = 14 and two at r = 16 (one
+    deviation is 64 z); a mean climbing to a steady level stops up to 2^r short of it; and the deviation reads low too.
+    A simulated feature of mean 0 and deviation 64 z read, after six windows, a mean of −0.12, −0.50 and −1.90
+    deviations at r = 12, 14 and 16, and a mean deviation of 0.68, 0.37 and 0.09 where it is 0.80; with the bits kept,
+    within 0.02 of 0 and 0.80 to 0.81, at two seeds (nearer the truth is better). Series 12's robots run their gate at r
+    = 14 (a window of 16,384 ticks), and probe `alone` (serial-experiments 1fb490d and eadfb3b, 26 Dec) found there that
+    with nothing wrong a plain mean of the last window after youth lies 0.01 to 0.15 of a deviation from youth's normal,
+    where the running mean n³ computed lay 0.45 to 0.51 from it, which hid a sensor's creeping zero (0.93 of a deviation
+    on each of its features) from the gate's measure. An input that climbs to a level and stays there, as a lamp after a
+    step or a stuck sensor, was the worst case (series 13's reading, 26 Dec): at r = 10 the gate's mean stopped 4 z
+    short of it and its square settled on that gap, so the open gate read the input a whole reference deviation from the
+    reference's mean, where it now reads it at that mean. The vectors' windows are short (2^6 and 2^8 ticks), where the
+    rounding was small. What it changes: three sets, every other regenerating byte for byte. `act_v1` and
+    `device_act_v1` act differently from the first tick their gate is open, which it is on the same ticks as before:
+    `act_v1` 64 sides against 66, its errors as before (98 calm, a constant's 122; 92 dim); `device_act_v1` 224 sides
+    against 217, its errors calm and dim as before (47 and 113) and 45 on the copy against 49 (a constant's 83; less is
+    better); `natural_v1`'s readout changes, its presses and score as before (9, right on 86 % of the last third; the
+    set's README had said 10 and 85 %, of an older run). On `next` four sets change, the three and `reader_v1`, rebased
+    at shift 8, whose reader there hears a node that sends every change (decision 92): 4 of its 600 decisions change, 9
+    presses against 8 and right on 93 % of the last third against 94 %; `act_v1` 30 sides against 27, its error as
+    before (27); `device_act_v1` 221 sides against 200, 97 while dim against 103, calm and the copy as before (46 and
+    45), the gate open on the same 57 of the dim ticks; `natural_v1`'s presses and score as before (11, 86 %). Memory: a
+    reader that rebases and learns by corrections or naturally needs 16 bytes more a feature, a reader that acts 8 more;
+    a reader that is not rebased needs nothing more, so a project whose outputs state `rebase_s = 0` and act on nothing
+    keeps its block. Of the vectors' six devices, `device_act_v1`'s block grows by 128 bytes to 90,520 (85,232 on
+    `next`) (a reader of 16 features that acts), and the other five, none of whose readers is rebased, need what they
+    did. Considered and not taken: rounding to the nearest in place of the floor (no lean at the centre, but a dead
+    band: a mean stops anywhere within 2^(r − 1) of a steady level, and follows a feature that varies by less than 2^r
+    only slowly); an int32 a (it fits only up to r = 13, and the shift goes to 16); a in place of m (8 bytes a feature
+    less on a rebased reader, 4 on one that acts, but the snapshot, the gate and the binding's views read m, and each
+    would then shift a; for a device whose block it decides); a snapshot that keeps a (a new version for less than 1/256
+    of a z unit); the same for 16l's square v (what its rounding drops moves its root by under 2^r / (2 × S_MIN), an
+    eighth of a z unit at r = 16). Tested: `test_running_mean.py`, on features of −64 and +64 z in turn for twelve
+    windows at r = 6 and 10: the rebased reader's mean within 1/256 z of 0 over the swing (it read −0.24 and −3.96 z)
+    and its deviation within 2/256 z of the exact, 64 z less its lag of 16,384 / 2^(r + 1) (it read 0.13 and 1.94 z
+    below that), the gate's mean and its square's root likewise; climbing from 0 to 16 z, both means reach 16 z exactly
+    within sixteen windows (they stopped 0.25 and 4 z short); `test_reader.py`'s tick by tick model of 16e follows the
+    new rule; the three sets regenerated. Not yet: results read through an open gate or a rebased reader, to be read
+    again where they lean on it: series 09's robots (r = 10, their means a 32nd of a deviation low, but a level climbed
+    to and kept read a deviation off) and series 13's lives on that robot whose gate opened (`ghost` and `dark`); series
+    12's, at r = 14, where probe `alone` runs again on this first. Series 10's gates are never looked at within a life.
+    Rests on 16e's arithmetic and the probe. `arithmetic.md` 16e, 16i and 16l.

@@ -7,7 +7,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-25",
+  "date": "2026-12-26",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -23,7 +23,7 @@
    "shape": [
     600
    ],
-   "sha256": "b8730af22cb8bf28faaf9b800cadbdd8d716b4e431d07ed1fa694d4f4055d381"
+   "sha256": "e21313bdb1fd18a8c5ae02a0e25f7f37e265c8390e86ff224552e25540d3bc48"
   },
   "heard": {
    "dtype": "u1",
@@ -32,7 +32,7 @@
     2,
     140
    ],
-   "sha256": "e2e6d9896716058b1f9971cefb65c16f9c3d337f4d2bd1b88ec99c3c86e9b27e"
+   "sha256": "b8323f35b11dd01a91c1416b2792c5cb1baa2b650e1fcdac430d54a253aba6db"
   },
   "out": {
    "dtype": "u1",
@@ -40,7 +40,7 @@
     600,
     140
    ],
-   "sha256": "50c46097821f266475a59f039003e98bcd9bf2fd71ec9418de25e38af152d0d4"
+   "sha256": "c7762ca05d4d9bdb99ce03f51e2a6ecabf39ea6d10ab37116e20f8407e7af75c"
   },
   "report": {
    "dtype": "u1",
@@ -48,7 +48,7 @@
     600,
     20
    ],
-   "sha256": "60f1921203aca6c8ed2f1d60ab3772cb313c8b8cfee7c87a1ff8019def4af2a2"
+   "sha256": "ca106400e09159d2346ea26c5c57be233f8234b19540937a26bf14f10e443927"
   }
  }
 }

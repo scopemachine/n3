@@ -82,6 +82,14 @@ changing nÂ³'s source. This is decision 30's split: a front is a plug-in, and nÂ
   failure that names its decision (`pytest.mark.xfail(strict=True, reason=...)`), which fails on the day it is mended
   and so cannot be forgotten. A sentence is not enough: decision 56 wrote one, and decision 97 mended the same defect
   three weeks later.
+- **A property is tested at every level that keeps it**, not only where a defect showed it: a life across the tick
+  counter's wrap for a reader, a node and a whole device; a mute that comes and goes for every kind of reader the
+  spec promises it for. Decision 98's test asked the second of the reader that acts alone, and `test_age.py` the
+  first of a reader and a node.
+- **A change says what it touches.** Before a fix or a decision is merged, it lists the vector sets and the results
+  that rest on the rule it changes, and the projects and experiments built on that rule, running ones included,
+  each with a line: read again, or unaffected and why. Decision 98 took away rows that a running experiment refitted
+  from. A decision takes its number when it is merged, not as a draft: two drafts were both 94.
 - **Two tiers for what a firmware calls.** Every device call and port function in `n3.h` ends its line with
   `/* @stable */` or `/* @experimental */` (`spec/arithmetic.md`, the Maturity paragraph before 16b), and the Rust
   and Python faces mark their experimental methods `@experimental`. A new device call starts experimental and
@@ -183,7 +191,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
 | Feedback from other tasks | `make -C runtime test` runs `runtime/tests/test_handoff.c` a third time under ThreadSanitizer: a thread gives every kind of feedback call at random moments while `device_act_v1` ticks, and the handoff alone takes 200,000 calls given as fast as they come | A race on what a feedback call hands over; a call lost or taken twice, or a value taken with another call's count (16d) |
 | Frozen formats | `python/tests/test_frozen_formats.py`; before a stable release, `tools/freeze_formats.py --check` (`release.yml`) | A runtime that no longer runs a frozen release's vector sets, takes back their snapshots as written or reads its project files; a stable release whose format versions are not frozen (decision 85) |
-| Meaning and age | `python/tests/test_meaning.py`, `test_running_mean.py`, `test_age.py` | A rule its formula's tests pass and that gives a wrong value; a device that behaves otherwise once its tick counter wraps |
+| Meaning and age | `python/tests/test_meaning.py`, `test_running_mean.py`, `test_age.py`, `test_natural.py`'s mute that comes and goes; `runtime/tests/test_device.c`, every device set again with its tick counter wrapping mid-life | A rule its formula's tests pass and that gives a wrong value; a device that behaves otherwise once its tick counter wraps |
 | Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
 | Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged reader bundles of each kind (an acting one ticked, given targets and sides, taught and refitted), for two devices (`device_v1`'s, and `device_act_v1`'s with an output that acts), each given presses, targets, sides, taught and references between ticks: 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged snapshots of each scope (half resealed, so a good digest hides the damage, a third of the local ones damaged in the days alone) taken back or refused with nothing changed; 300 sets of natural statistics within their bounds but of no rows taken back through a snapshot and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
 | Fuzzing, long | `make -C runtime fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |

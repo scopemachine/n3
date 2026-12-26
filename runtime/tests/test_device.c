@@ -343,13 +343,35 @@ static uint16_t outputs(uint8_t bit)
 #define RESETS sources(tick.feedback, N3_TOOK_RESET)
 #define FORGETS sources(tick.feedback, N3_TOOK_FORGET)
 
+/* What the device's tick counter was moved by in this life (0 but in an aged replay, and from a restart on): what
+ * carries the tick, a frame's trace id and a card's uptime (protocol.md, sections 2 and 5), is the set's moved by it,
+ * the rest is the set's. */
+static uint32_t age;
+#define CARD_UPTIME 4
+
+static void aged_u32(uint8_t *at)
+{
+    uint32_t v;
+    memcpy(&v, at, 4);
+    v += age;
+    memcpy(at, &v, 4);
+}
+
+static void aged_u16(uint8_t *at)
+{
+    uint16_t v;
+    memcpy(&v, at, 2);
+    v = (uint16_t)(v + age);
+    memcpy(at, &v, 2);
+}
+
 static void check_tick(const set_t *s, size_t t)
 {
     const uint16_t taken[TAKEN] = {PRESSES, LEARNT, RESETS, FORGETS,
                                    sources(tick_acting.feedback, N3_TOOK_TARGET),
                                    sources(tick_acting.feedback, N3_TOOK_SIDE),
                                    outputs(N3_OUTPUT_TAUGHT), outputs(N3_OUTPUT_REFERENCED)};
-    uint8_t packed[NODE_REPORT];
+    uint8_t packed[NODE_REPORT], want[SLOT];
     size_t k;
     CHECK(memcmp(tick.decisions, want_decisions + t * s->n_outputs, s->n_outputs) == 0);
     CHECK(memcmp(acted, want_acted + t * s->n_outputs, s->n_outputs * sizeof acted[0]) == 0);
@@ -360,17 +382,29 @@ static void check_tick(const set_t *s, size_t t)
     }
     for (k = 0; k < s->nodes; k++) {
         pack_node(&tick.nodes[k], packed);
-        CHECK(memcmp(packed, want_nodes + (t * s->nodes + k) * NODE_REPORT, NODE_REPORT) == 0);
+        memcpy(want, want_nodes + (t * s->nodes + k) * NODE_REPORT, NODE_REPORT);
+        aged_u32(want + 16 + CARD_UPTIME);
+        CHECK(memcmp(packed, want, NODE_REPORT) == 0);
     }
     for (k = 0; k < s->readers; k++) {
         pack_reader(&tick.readers[k], packed);
-        CHECK(memcmp(packed, want_readers + (t * s->readers + k) * READER_REPORT, READER_REPORT) == 0);
+        memcpy(want, want_readers + (t * s->readers + k) * READER_REPORT, READER_REPORT);
+        aged_u32(want + 4 + CARD_UPTIME);
+        CHECK(memcmp(packed, want, READER_REPORT) == 0);
     }
     if (s->nodes) {
         const uint8_t *beat = want_heartbeat + t * SLOT;
         const size_t beat_len = tick.n_beats != 0 ? tick.frame_len[tick.n_frames - 1] : 0;
         CHECK(tick.n_beats <= 1 && beat_len == beat[0]);
-        CHECK(beat_len == 0 || memcmp(tick.frames[tick.n_frames - 1], beat + 1, beat_len) == 0);
+        if (beat_len != 0 && beat_len < SLOT) {
+            size_t at;
+            memcpy(want, beat + 1, beat_len);
+            aged_u16(want + 6);
+            for (at = N3_HEADER_BYTES + 1; at + N3_ENTRY_BYTES <= beat_len; at += N3_ENTRY_BYTES) {
+                aged_u32(want + at + 2 + CARD_UPTIME);
+            }
+            CHECK(memcmp(tick.frames[tick.n_frames - 1], want, beat_len) == 0);
+        }
     }
 }
 
@@ -388,13 +422,32 @@ static void check_window(size_t t, size_t *window)
     (*window)++;
 }
 
-/* Before each tick, in this order: a save, a restart, skipped ticks, the feedback sources, then the calls. */
-static void replay(const char *root, const set_t *s)
+/* The ticks before the set's first restart, which opens a new life from tick 0. */
+static size_t ticks_before_restart(const set_t *s)
+{
+    size_t t = 0;
+    while (t < s->ticks && !given_restarts[t]) {
+        t++;
+    }
+    return t;
+}
+
+/* Before each tick, in this order: a save, a restart, skipped ticks, the feedback sources, then the calls. When
+ * `wrap_quarters` is not 0, the device's tick counter starts so that it wraps that many quarters of the way to the
+ * first restart: a device's age changes nothing it does (arithmetic.md, 16j). */
+static void replay(const char *root, const set_t *s, unsigned wrap_quarters)
 {
     size_t night = 0, save = 0, local_len = 0, copy_len = 0, t;
     size_t window = 0;
     load_set(root, s);
     open_wired(s);
+    age = 0;
+    if (wrap_quarters != 0) {
+        const size_t wrap_at = ticks_before_restart(s) * wrap_quarters / 4u;
+        CHECK(wrap_at > 0);
+        age = 0u - (uint32_t)wrap_at;
+        device->rhythm.ticks = age;
+    }
     for (t = 0; t < s->ticks; t++) {
         size_t k;
         now_tick = t;
@@ -411,6 +464,7 @@ static void replay(const char *root, const set_t *s)
         }
         if (given_restarts[t]) {
             open_wired(s);
+            age = 0;
             CHECK(given_restarts[t] == RESTART_COPY ? n3_device_load(device, last_copy, copy_len, NULL) == N3_OK
                                                     : n3_device_load(device, last_local, local_len, NULL) == N3_OK);
         }
@@ -1534,12 +1588,27 @@ static void test_a_short_report_is_refused_and_the_experimental_parts_are_read_a
     CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && PRESSES == 0);
 }
 
+/* Every set again, its tick counter wrapping a quarter, half and three quarters of the way to its first restart: the
+ * nights, the looks, the gate, the liveness of what is heard and the health all live as they did from 0. */
+static void test_every_set_lives_across_the_tick_counters_wrap_as_from_0(const char *root)
+{
+    const set_t *const sets[] = {&device_v1, &device_time_v1, &device_label_v1,
+                                 &device_day_v1, &device_act_v1, &device_frame_v1};
+    size_t k;
+    unsigned quarters;
+    for (k = 0; k < sizeof sets / sizeof sets[0]; k++) {
+        for (quarters = 1; quarters <= 3; quarters++) {
+            replay(root, sets[k], quarters);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *root = argc > 1 ? argv[1] : "../spec/vectors";
     take_set_buffers();
     load_file(root, SET, "presses.bin", presses, sizeof presses);
-    replay(root, &device_v1); /* leaves its bundle and readings for the tests that follow */
+    replay(root, &device_v1, 0); /* leaves its bundle and readings for the tests that follow */
     need_v1 = needs_now();
     test_a_reset_is_taken_at_the_next_tick_and_presses_say_what_changed();
     test_a_device_opens_empty_and_a_forget_goes_back_to_the_bundles_readout();
@@ -1564,14 +1633,15 @@ int main(int argc, char **argv)
 #ifdef N3_DEVICE_GUARDS
     test_a_damaged_guard_stops_the_next_call();
 #endif
-    replay(root, &device_time_v1);
-    replay(root, &device_label_v1);
+    replay(root, &device_time_v1, 0);
+    replay(root, &device_label_v1, 0);
     test_a_press_names_only_a_class_its_reader_has();
     CHECK(needs_now() < need_v1); /* two nodes and no health: a smaller device */
-    replay(root, &device_day_v1);
-    replay(root, &device_act_v1);
+    replay(root, &device_day_v1, 0);
+    replay(root, &device_act_v1, 0);
     CHECK(needs_now() != need_v1);
-    replay(root, &device_frame_v1);
+    replay(root, &device_frame_v1, 0);
     test_a_frame_is_asked_by_index_and_wired_by_kind(root);
+    test_every_set_lives_across_the_tick_counters_wrap_as_from_0(root);
     return report("test_device");
 }

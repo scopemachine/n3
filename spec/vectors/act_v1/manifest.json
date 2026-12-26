@@ -7,12 +7,12 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-15",
+  "date": "2026-12-25",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "reader": "acts (arithmetic.md 16l) on two nodes, the gate's shift 6, a target's step 128, range -1000 to 1000, safe 0, slew 120, side step 40; taught (op 8) at 200 after a target (op 6) every tick, then targets where off by 200 and sides (op 7) where off by 80; both lights at half over [330, 430]; the second node muted (op 1) at 460 and unmuted (op 3) at 540; a reference (op 9) at 580, its look 16 ticks",
-  "node": "two graphs of the leaky-bank light node (node_state_v1's bank; senders 4 and 5, each its own light) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
+  "node": "two graphs of the leaky-bank light node (node_state_v1's bank; theta 0; senders 4 and 5, each its own light) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
  },
  "bundles": {
   "resolver.n3b": "7ef42d86e325c8e0c68a69ea3d609094f9c83a6f1461db55260771a0f98b013a"
@@ -23,14 +23,14 @@
    "shape": [
     640
    ],
-   "sha256": "57b51d9113b3bda41eb68ea4d9916c46f1eaf63ebb75b5b7cb899b8f3ace69db"
+   "sha256": "ed48858840d31d3f1196bc4ffb450ba65338592979c722052fe970ae74bbbe2a"
   },
   "values": {
    "dtype": "<i4",
    "shape": [
     640
    ],
-   "sha256": "f2b6a5c3867603b44e67224608531db9b128769529f7da626da703ec7cd91bb8"
+   "sha256": "a040fa53be2e74d09cefbca65f6cc9f58615c4bc6b3e9322bbd52e695809690f"
   },
   "heard": {
    "dtype": "u1",
@@ -39,7 +39,7 @@
     3,
     140
    ],
-   "sha256": "87c9b50e059dbeb98ec83525f9e7aa6f5c71d484a93dd8b68bc7d181000c34b8"
+   "sha256": "a29d50002dd7218bdc1344cb568decefd0251f795f7d4c26855f5a7cde85951b"
   },
   "out": {
    "dtype": "u1",
@@ -63,7 +63,7 @@
     640,
     8
    ],
-   "sha256": "6f38e47a33d12c7690a7f4850f64abc7aac1fc4b5628f4a1579478589e8443a8"
+   "sha256": "31b8f643c2740d792d364a8f1f07526c6557595594a7c13d5173348b0f71ee73"
   },
   "readout": {
    "dtype": "<i8",
@@ -71,7 +71,7 @@
     640,
     17
    ],
-   "sha256": "0c183a07c0b234b04a1b8956d9adecadf0f83a47bc034fea0be3a5b3a767fca1"
+   "sha256": "c44898a007d4bede2546fe02893fbe670584c0e18e0ee3e05364ff389d713dbc"
   }
  }
 }

@@ -909,6 +909,23 @@ that acts (16l), so that the unit reads its sensors on the scale the readouts we
 against itself and not the unit it was taught on. A copy goes on learning as any device does: what was taught travels,
 and each unit adapts to its own body.
 
+**A copy carried into a bundle that adds nodes** (decision 95), on the host, for a sensor fitted after a unit learnt:
+n³'s builder takes a copy written by a device of the old bundle and gives one that a device of the new bundle takes.
+The new bundle has the same outputs, each reader of the same kind, classes, LEARNING and ACT, hearing every node the
+old one heard through the same sender table, and perhaps more nodes; a node is matched by the input it reads and by
+its table, a node of another device by its table. Each old feature's values move to the feature's place in the new
+reader. Each new feature starts at nothing: its weights (W, and W° for a reader that acts) and its entries in every
+row and statistic 0 (s, G and the cross at its index, 16f and 16l); a reader that acts takes its teaching mean M = 0
+and deviation `S = floor(16 × 2^((e − 128) / 16) × gain + 1/2)`, in 1/256 of a z unit, with e its node's published
+spread byte and gain the reader's table for it (the spread at which the reader reads the build's recordings, 7b); a
+rebased reader whose rebasing started takes the running mean 0 and the deviation S. The result carries the new
+bundle's fingerprint. Until it learns, the device acts and decides as the old one did: a weight of 0 reads nothing, and
+a refit over statistics with zeros at a feature gives every other weight as before (16f, mutes). A gate looks at the
+new input as at every input (16l). Refused, with nothing written: a copy of another bundle than the old, a local
+snapshot (its days and health's record are the old nodes'), an output added or taken away, a reader changed in
+anything but the nodes it hears, an old node missing or read through another table, and a node added that the device
+does not host (its calibration is not in the bundle).
+
 ## 16j. The device's time
 
 The Rhythm Machine owns a device's logical time; no other part keeps a clock. The pacemaker in the port says when a

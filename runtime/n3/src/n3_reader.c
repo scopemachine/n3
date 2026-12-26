@@ -447,7 +447,7 @@ void n3_reader_card(const n3_reader_t *reader, const n3_reader_state_t *state, u
 
 int n3_reader_fresh(const n3_reader_t *reader, const n3_reader_state_t *state, uint32_t heard_at)
 {
-    return heard_at != 0 && state->counters.ticks - heard_at <= 2u * reader->heartbeat_ticks;
+    return state->counters.ticks - heard_at <= 2u * reader->heartbeat_ticks;
 }
 
 /* A reader of this task, from a decision message or a heartbeat entry: the first N3_MAX_KNOWN_READERS are kept. */

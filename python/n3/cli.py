@@ -49,9 +49,12 @@ def derive_command(args):
             print(f"output {output.name}: learns {learning}, " + (f"rebase shift {shift}" if shift else "not rebased"))
     for device in deployment.devices or ():
         day = derived(f"device {device.name}", lambda: derive.day_ticks(deployment))
-        nights = derived(f"device {device.name}", lambda: derive.commissioning_nights(deployment))
-        if day and nights:
-            print(f"device {device.name}: day {day} ticks, commissioning {nights} nights")
+        if deployment.health.commissioning_s is None:       # no health, as build_project takes it
+            health = "no health"
+        else:
+            health = f"commissioning {derive.commissioning_nights(deployment)} nights"
+        if day:
+            print(f"device {device.name}: day {day} ticks, {health}")
     for problem in dict.fromkeys(derived.problems):
         print(f"not derived, {problem}")
     return 1 if derived.problems else 0

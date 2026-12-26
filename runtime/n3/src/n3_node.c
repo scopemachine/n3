@@ -740,7 +740,7 @@ int n3_node_withheld(const n3_node_t *node, const n3_node_state_t *state, uint8_
         return N3_ERR_ARGUMENT;
     }
     *written = 0;
-    if (!state->started || squared_change(node, state) == 0) {
+    if (!state->withheld) {
         return N3_OK;
     }
     header.sender_id = node->sender_id;
@@ -792,6 +792,7 @@ int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t 
     memset(report, 0, sizeof *report);
     report->novelty = n3_novelty(&node->novelty, state->z);
     status = transmit(node, state, trace, wants_ports(node, state), out, out_len, written, report);
+    state->withheld = report->sent == 0 && memcmp(state->z, state->z_prev, (size_t)node->units * sizeof(int16_t)) != 0;
     state->in_tick = 1;
     return status;
 }

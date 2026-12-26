@@ -137,6 +137,49 @@ static void test_the_node_reproduces_a_golden_stream(const char *root, const cha
     }
 }
 
+/* What the readers of the node's own device are given of it (arithmetic.md, 16h): on every tick whose z moved, and on no
+ * other, this tick's message, sent or withheld; a return to the codes last sent among them. */
+static void test_a_nodes_own_readers_are_given_every_change(const char *root)
+{
+    static uint8_t scratch[4096];
+    static int16_t before[N3_MAX_UNITS], z_sent[N3_MAX_UNITS];
+    uint8_t out[SLOT], built[SLOT];
+    const n3_header_t header = {0};
+    size_t t, ticks, z_bytes, built_len, written = 1, withheld = 0, returned = 0;
+    n3_node_state_t unstarted;
+    n3_report_t report;
+
+    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &n3_standard_plugins) == N3_OK && node.change_threshold > 0);
+    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
+    memset(&unstarted, 0, sizeof unstarted);
+    CHECK(n3_node_withheld(&node, &unstarted, out, sizeof out, &written) == N3_ERR_STATE);
+    CHECK(n3_node_withheld(NULL, &state, out, sizeof out, &written) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_withheld(&node, &state, NULL, 0, &written) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_withheld(&node, &state, out, sizeof out, &written) == N3_OK && written == 0); /* no tick yet */
+    z_bytes = node.units * sizeof *before;
+    ticks = load_bundle(root, STATE_SET, "inputs.bin", given, sizeof given);
+    for (t = 0; t < ticks; t++) {
+        int moved;
+        CHECK(n3_node_step(&node, &state, NEXT(&state), given + t, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out,
+                           &written, &report) == N3_OK);
+        moved = t == 0 || memcmp(state.z, before, z_bytes) != 0;
+        if (written != 0) {
+            memcpy(z_sent, state.z, z_bytes);
+            CHECK(n3_node_withheld(&node, &state, built, sizeof built, &built_len) == N3_OK && built_len == 0);
+        } else {
+            CHECK(n3_node_withheld(&node, &state, out, sizeof out, &written) == N3_OK);
+            withheld += written != 0;
+            returned += moved && memcmp(state.z, z_sent, z_bytes) == 0;
+        }
+        CHECK((written != 0) == moved);
+        CHECK(n3_message_build(&node.ports, &header, state.codes, built, sizeof built, &built_len) == N3_OK);
+        CHECK(written == 0 || (written == built_len &&
+                               memcmp(out + N3_HEADER_BYTES, built + N3_HEADER_BYTES, built_len - N3_HEADER_BYTES) == 0));
+        memcpy(before, state.z, z_bytes);
+    }
+    CHECK(withheld > 0 && returned > 0); /* or the stream shows nothing */
+}
+
 /* The three calls in order, each refused out of it with nothing changed; a refused sense leaves no tick open. */
 static void test_a_tick_in_three_calls_is_refused_out_of_order(void)
 {
@@ -571,6 +614,7 @@ int main(int argc, char **argv)
         test_the_node_reproduces_a_golden_stream(argv[1], argv[k], 1);
     }
     test_a_tick_in_three_calls_is_refused_out_of_order();
+    test_a_nodes_own_readers_are_given_every_change(argv[1]);
     test_the_node_publishes_its_calibration();
     test_the_alarm_rule_by_hand();
     test_a_senders_counters();

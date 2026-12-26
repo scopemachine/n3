@@ -10,6 +10,7 @@ from n3.bundle import read_device_bundle
 from n3.policy import DEFAULT_THETA, change_threshold
 from n3.project import build_project
 from n3.runtime import Device, DeviceLoop, NO_DECISION
+from n3.snapshot import Snapshot
 from tests.helpers import on_runtime
 from tests.test_project import LEVEL, recording
 
@@ -263,18 +264,24 @@ def test_the_far_node_is_in_the_readers_table_of_the_bundle_only(tmp_path):
 
 
 def test_a_devices_own_reader_hears_its_node_every_tick_whatever_theta(tmp_path):
-    """The lamp in a project of two devices (the default theta withholds a quiet node's frames from the radio) decides as
-    the same lamp alone (theta 0): a device's own reader reads its node's codes every tick, not only the sent frames."""
+    """The lamp in a project of two devices (the default theta withholds a quiet node's frames from the radio) decides and
+    learns as the same lamp alone (theta 0): its own reader reads its node's codes every tick, not only the sent frames.
+    A press learns from the codes the reader keeps, so pressed often, one stale tick parts the two."""
     two, alone = house(tmp_path / "two", ALONE)[0], house(tmp_path / "one", ALONE, SOLO)[0]
     (loop_two, clock_two), (loop_one, clock_one) = lamp_loop(two), lamp_loop(alone)
     button_two, button_one = loop_two.feedback("button"), loop_one.feedback("button")
     node_two, withheld = two.nodes[0].sender_id, 0
+
+    def learnt(loop):
+        return Snapshot.parse(loop.snapshot("copy")).body
+
     for t in range(TICKS):
         clock_two[0] = clock_one[0] = t
-        if t % 61 == 60:
+        if t % 7 == 6:
             loop_two.press(button_two)
             loop_one.press(button_one)
         got_two, got_one = loop_two.tick(), loop_one.tick()
         withheld += not got_two.nodes[node_two].sent
         assert got_two.decisions == got_one.decisions, t
+        assert learnt(loop_two) == learnt(loop_one), t
     assert withheld > 100, "the default theta must withhold frames here, or the test shows nothing"

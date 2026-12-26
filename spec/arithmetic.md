@@ -754,16 +754,18 @@ takes the frame's bytes as they are, the front's input of the same shape.
    The action gets an `int32`: a class or a value.
 5. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick.
 
-**What a device's own readers hear of its nodes** *(experimental; decision 83)*. A node that sent a ports message this
-tick gives its readers that message. A node whose policy withheld it (section 11) gives them the message a send would
-have given when its standardised message `z` differs from the last it sent: the same bytes, with the sequence number
-the next send takes, which a withheld message does not consume and a reader does not read. A node whose `z` has not
-moved gives nothing: the message its readers keep already says it. So the readers of a device read every change of its
-nodes, and the policy keeps deciding what the radio carries: the frames of the tick, the node's counters, card and
-alarms, and what the device's other nodes hear are as they were. With θ = 0 only a tick without change is withheld, so
-a device of one project alone decides and keeps its state bit for bit as before. Why: in a project of several devices
-θ is 0.85 by default, and a reader that read its own node through the policy lost a change of the device's own output
-smaller than θ that the same device alone read at once.
+**What a device's own readers hear of its nodes** *(experimental; decisions 83 and 91)*. A node that sent a ports
+message this tick gives its readers that message. A node whose policy withheld it (section 11) gives them the message a
+send would have given when its standardised message `z` differs from `z_prev`, the tick before's (16): the same bytes,
+with the sequence number the next send takes, which a withheld message does not consume and a reader does not read. A
+node whose `z` has not moved gives nothing: the message its readers keep already says it. The change is read against the
+tick before and not against the last message sent, since the readers may keep a withheld one: a node that comes back to
+exactly what it last sent gives that again. So the readers of a device hear its nodes on the ticks, and with the codes,
+that θ = 0 would send, and the policy keeps deciding what the radio carries: the frames of the tick, the node's
+counters, card and alarms, and what the device's other nodes hear are as they were. With θ = 0 only a tick without
+change is withheld, so a device of one project alone decides and keeps its state bit for bit as before. Why: in a
+project of several devices θ is 0.85 by default, and a reader that read its own node through the policy lost a change of
+the device's own output smaller than θ that the same device alone read at once.
 
 A refused node or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
 rest of the tick to run.

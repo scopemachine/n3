@@ -147,8 +147,8 @@ class Node:
         return self._tick[1]
 
     def withheld(self):
-        """Experimental (16h): the ports message the send policy withheld from the last tick once the node's message has moved
-        since the last it sent, for the readers of its own device (b"" when the tick sent one, or nothing has moved)."""
+        """Experimental (16h): the ports message the send policy withheld from the last tick when the node's message has moved
+        since the tick before, for the readers of its own device (b"" when the tick sent one, or nothing has moved)."""
         written = ffi.new("size_t *")
         _check(lib.n3_node_withheld(self._node, self._state, self._out, len(self._out), written), "n3_node_withheld")
         return _bytes(self._out, written[0])

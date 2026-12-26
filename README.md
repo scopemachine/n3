@@ -60,6 +60,8 @@ n3 build   n3.toml [--out build]      a project's device bundles, one file per d
 n3 inspect node.n3b                   what a bundle holds
 n3 check   [set ...]                  the golden vectors on the C runtime
 n3 snapshot bundle.n3b snapshot.bin   whether a device of the bundle takes a snapshot
+n3 carry   old.n3b new.n3b copy.bin --out carried.bin
+                                      a copy carried into a bundle that adds nodes (a sensor fitted later)
 ```
 
 In a checkout, `n3` is `python -m n3`. Installed (`pip install` of a checkout or of a release's source archive; the

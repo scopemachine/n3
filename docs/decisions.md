@@ -1306,3 +1306,48 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     worse by more than 5 a lap on two seeds in every case and better on one to four, so it reshuffles which robots run
     away more than it cures that. Rests on series 12's probe, one synthetic stream and three seeds, the vector sets,
     and those six robots. `arithmetic.md` 7b.
+
+95. **A copy is carried, on the host, into a bundle that adds nodes** (26 Dec 2026, for the release after 0.3, on
+    `next`; found by serial-experiments series 12's probe `added`, put on `next` by the maintainer the same day:
+    "Coloquemos esses 4 pontos no next para vermos já"; approved as written, readers of every kind, the same day). Today a sensor fitted to a unit after it learnt means a new
+    bundle, and a snapshot loads only on its own bundle (decision 86), so the readers start again. n³'s builder takes
+    a copy written by a device of the old bundle and gives one that a device of the new bundle takes, when the new
+    bundle has the same outputs, each reader of the same kind, classes, LEARNING and ACT, hearing every node the old
+    one heard through the same table (a node matched by the input it reads and by its table; a node of another device
+    by its table), and perhaps more nodes. Every learnt value moves to its feature's place in the new reader; each new
+    feature starts at nothing: its weights (W and W°) and its entries in every row or statistic 0, its teaching mean 0
+    and its deviation `16 × 2^((e − 128) / 16) × gain`, rounded, in 1/256 of a z unit (e its node's published spread
+    byte, gain the reader's table for it: the spread at which the reader reads the build's recordings, 7b), and a
+    rebased reader's running mean 0 and deviation the same. The result carries the new bundle's fingerprint and is
+    checked by a device of the new bundle taking it. **What it gives:** until it learns, the device acts and decides
+    as the old one did, since a weight of 0 reads nothing and a refit over statistics with zeros gives every other
+    weight as before (16f's mute rule); an acting reader's gate (16l) also asks the new input to have moved, as it asks
+    every input. On the same unit no reference is asked (its means and spreads are its own); on another unit, as with
+    any copy (16i). **Why:** in series 12's probe `added`, a robot that learnt to steer without a tilt sensor and then
+    got one steered, from its second round with it, as well as one sent back to school with both sensors (calm error
+    0.218 against 0.213 over rounds 9 to 20, lower is better; 0.581 without the tilt) on a quarter of the lessons (848
+    against 3,255); a second device beside the old one, for the tilt alone, did worse in every form tried (0.276 at
+    best). Why the bundle alone: probe `carry rule` gave the same errors whether the tilt's mean and spread were
+    measured by running the new device over the recordings or read from its calibration (0.243 and 0.218 both), and
+    0.244 and 0.216 with the calibration's values off by the worst n³'s demo board showed (a device read 0.73 of the
+    spread there, a mean 0.13 of it off 0): the new weight settles to its reading's scale within its first round, and
+    its mean goes into the bias. Considered and not taken: measured on the host (needs the recordings and a device
+    run, and gave the same); 64 × 256, the deviation 16e starts every feature with (off by decision 94's floor for a
+    quiet unit); a second device beside the first (`added`, above); a reference asked after loading (it looks at every
+    feature again, the old ones too; a look for the inputs that changed is item 8 of the plan). **Not carried, and
+    refused:** another bundle's copy; a local snapshot (its days and health's record are the old nodes'; the unit's
+    health commissions its sensors again, as a new unit's does); an output added or taken away; a reader changed in
+    anything but the nodes it hears; an old node missing or read through another table (a node calibrated anew reads
+    the carried weights on another scale: build the new bundle with the old inputs' recordings); a node added that the
+    device does not host, a node of another device heard by radio (its calibration is not in the bundle). A sensor removed or
+    swapped is not this decision's (series 12's probes `swap` and `drift`). Host side alone: no device call, format,
+    C or vector set changes. Natural readers and readers of corrections are carried by the same rule; what they gain
+    rests on the identity alone, as no experiment has measured it. **Done when** (1) `arithmetic.md` 16i says it; (2)
+    `n3.snapshot.carry` and `n3 carry` do it, tested first on the demo's acting board with a third light in the middle
+    of its file (so the ids shift and the new features fall between old ones): the carried device acts and decides as
+    the old one until its first lesson, its acting and natural readers both; the new features' values as above; each
+    refusal; (3) series 12's probe `added`'s `carry` arm through `n3.snapshot.carry` gives probe `carry rule`'s
+    `calibration` arm bit for bit; (4) the Python suite passes. All four done 26 Dec: on the demo board the carried
+    device acts and decides as the old one over 700 ticks and a night's refit, the gate shut; probe `carry rule`'s
+    arm `n3` gives `calibration`'s errors on every round of its three seeds; 789 Python tests pass. Rests on series
+    12's probes, one synthetic stream and three seeds, and the demo board's identity. `arithmetic.md` 16i.

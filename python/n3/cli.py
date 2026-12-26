@@ -165,6 +165,18 @@ def snapshot_command(args):
     return 0
 
 
+def carry_command(args):
+    from n3.snapshot import carry
+    try:
+        carried = carry(Path(args.copy).read_bytes(), Path(args.old).read_bytes(), Path(args.new).read_bytes())
+    except (ValueError, OSError) as refused:
+        print(f"{args.copy}: not carried, nothing written: {refused}")
+        return 1
+    Path(args.out).write_bytes(carried)
+    print(f"{args.out}: {args.copy} carried into {args.new} ({len(carried)} bytes), and a device of it takes it")
+    return 0
+
+
 def parser():
     top = argparse.ArgumentParser(prog="n3", description="n³, an engine for local adaptive systems")
     commands = top.add_subparsers(dest="command", required=True)
@@ -185,6 +197,12 @@ def parser():
     p.add_argument("bundle")
     p.add_argument("snapshot")
     p.set_defaults(run=snapshot_command)
+    p = commands.add_parser("carry", help="a copy of what a device learnt, carried into a bundle that adds nodes")
+    p.add_argument("old", help="the bundle the copy was written on")
+    p.add_argument("new", help="the bundle with the nodes added")
+    p.add_argument("copy")
+    p.add_argument("--out", required=True)
+    p.set_defaults(run=carry_command)
     return top
 
 

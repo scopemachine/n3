@@ -299,8 +299,8 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
   named by what it holds, so the branch is named `next`, not by a number.
 - At 1.0, `main` becomes `stable`. When a stable release is replaced, the one before keeps a branch of its own for its
   fixes, named by its number (`1.0.y`, as Linux's stable trees are), and the documents call it `oldstable`.
-- CI runs on pushes to `main` and `next`, and on every pull request. Nothing of the experimental tier moves to the
-  stable boundary except by a release.
+- CI runs on pushes to `main` and `next`, except a push that only changes documents (`paths-ignore` in `ci.yml`), and on
+  every pull request. Nothing of the experimental tier moves to the stable boundary except by a release.
 - An experimental part (a call or a key marked `@experimental`) lands on `next` like any other; whether it becomes
   stable is decided at the release that holds it.
 

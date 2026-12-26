@@ -1220,6 +1220,17 @@ static void test_a_senders_counters_wrap_and_count_its_transmissions(void)
 
 #define FILL 0x5A
 
+/* arithmetic.md, 16h: each reader's memory has a radio frame for a sender of another device, none for a node of its own. */
+static void check_room_for_what_is_heard(const n3_device_t *d, size_t heard)
+{
+    uint8_t k;
+    for (k = 0; k < d->n_readers; k++) {
+        const size_t own = d->readers[k].receiver.n_senders - heard;
+        CHECK(own > 0);
+        CHECK(d->reader_hosts[k].state_bytes == n3_reader_state_bytes(&d->readers[k]) - own * N3_RADIO_FRAME_BYTES);
+    }
+}
+
 /* What a bundle needs is what open takes: a block one byte short is refused with nothing written, a misaligned one is
  * refused, one exactly as long opens and writes no byte beyond it, and a longer one is fine. */
 static void test_a_device_lives_in_the_block_its_bundle_needs(void)
@@ -1251,6 +1262,7 @@ static void test_a_device_lives_in_the_block_its_bundle_needs(void)
 
     CHECK(n3_device_open(block->block, need, bundle, bundle_len, &n3_standard_plugins, &opened, NULL) == N3_OK);
     CHECK(opened == (n3_device_t *)(void *)block->block);
+    check_room_for_what_is_heard(opened, 0);
     for (k = need; k < sizeof block->block; k++) {
         CHECK(bytes[k] == FILL); /* nothing beyond what needs said */
         if (bytes[k] != FILL) {
@@ -1362,6 +1374,7 @@ static void test_a_device_hears_what_another_device_sent(void)
     CHECK(n3_device_open(spare.block, sizeof spare.block, data, len, &n3_standard_plugins, &spare.device, NULL) == N3_OK);
     wire_inputs(spare.device);
     CHECK(spare.device->n_remote == 2 && spare.device->n_nodes == 2);
+    check_room_for_what_is_heard(spare.device, 2);
 
     CHECK(n3_device_hear(NULL, quick.bytes, quick.len) == N3_ERR_ARGUMENT);
     CHECK(n3_device_hear(spare.device, NULL, quick.len) == N3_ERR_ARGUMENT);

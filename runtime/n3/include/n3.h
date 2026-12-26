@@ -581,9 +581,9 @@ typedef struct {
 } n3_reader_t;
 
 /* A reader's memory between ticks, as its bundle sizes it: a shape over memory the caller gives
- * (n3_reader_state_bytes of it, 8-aligned): the muted senders' bits, each sender's last message with how
- * long it is and when it was heard, the features, the readout, the rebasing statistics and the input of
- * its last decision (arithmetic.md, 16e), the logits a decision is taken over, and a round's memory. */
+ * (n3_reader_state_bytes of it, 8-aligned): the muted senders' bits, each sender's last message (in a device, none for
+ * its own nodes, 16h) with how long it is and when it was heard, the features, the readout, the rebasing statistics and
+ * the input of its last decision (16e), the logits a decision is taken over, and a round's memory. */
 typedef struct {
     uint32_t mark;
     n3_counters_t counters;

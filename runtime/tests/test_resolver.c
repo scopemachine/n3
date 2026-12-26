@@ -5,6 +5,7 @@
  */
 #include "check.h"
 #include "n3.h"
+#include "n3_internal.h"
 
 #define SET "resolver_v1" /* the tests after the replays use its bundle */
 #define SLOT 140
@@ -446,7 +447,7 @@ static void test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(c
 
 static n3_reader_state_t twin_state; /* the twin that reads the node's codes from memory */
 static uint64_t twin_memory[2048];
-static uint8_t twin_codes[SLOT];
+static uint8_t twin_codes[N3_MAX_PORT_UNITS + 1];
 
 /* The codes in twin_codes as those of the one node the reader hears. */
 static n3_node_codes_t heard_node(void)
@@ -566,6 +567,82 @@ static void test_a_reader_reads_its_own_devices_nodes_from_memory(const char *ro
     test_a_node_read_from_memory_is_neither_stale_nor_expired();
 }
 
+/* One sender's codes read from memory and the others' messages heard, in a memory with no frame for the first: as a reader
+ * handed the messages of all, that sender's on every tick. Nothing is kept of a message of it, nor written past the end. */
+static void check_a_reader_with_no_frame_for(uint8_t index, size_t ticks, size_t slots)
+{
+    const uint8_t fill = 0xA5;
+    uint64_t *const memory = state_memory + 4096; /* the twin's; the state has the first half */
+    const size_t half = sizeof state_memory / 2u, whole = n3_reader_state_bytes(&reader);
+    uint8_t others_ids[32], last[SLOT];
+    n3_node_codes_t own = {0, 0, NULL};
+    n3_sender_t sender;
+    const size_t silence = 2u * reader.heartbeat_ticks + 2u; /* after the stream: the others expire */
+    size_t t, s, k, bytes, last_len = 0, count = 0, all = 0, used = 0;
+
+    CHECK(n3_receiver_sender(&reader.receiver, index, &sender) == N3_OK);
+    own.sender_id = sender.id;
+    memset(others_ids, 0xFF, sizeof others_ids);
+    others_ids[sender.id >> 3] ^= (uint8_t)(1u << (sender.id & 7u));
+    bytes = n3_reader_bytes_hearing(&reader, others_ids);
+    CHECK(whole <= half && bytes == whole - N3_RADIO_FRAME_BYTES);
+    memset(memory, fill, half);
+    CHECK(n3_reader_start_hearing(&reader, &twin_state, memory, bytes - 1u, others_ids) == N3_ERR_BUFFER);
+    CHECK(*(const uint8_t *)memory == fill);
+    CHECK(n3_reader_start_hearing(&reader, &twin_state, memory, bytes, others_ids) == N3_OK);
+    CHECK(n3_reader_start(&reader, &state, state_memory, half) == N3_OK);
+
+    for (t = 0; t < ticks + silence; t++) {
+        const uint8_t *messages[MAX_SLOTS + 1], *given[MAX_SLOTS];
+        size_t lengths[MAX_SLOTS + 1], given_lengths[MAX_SLOTS], n = 1, m = 0, written;
+        uint8_t out[SLOT];
+        n3_reader_report_t report, twin_report;
+        for (s = 0; t < ticks && s < slots; s++) {
+            const uint8_t *slot = heard + (t * slots + s) * SLOT;
+            if (slot[0] == 0) {
+                continue;
+            }
+            given[m] = messages[n] = slot + 1;
+            given_lengths[m++] = lengths[n++] = slot[0];
+            if (slot[1] == sender.id && n3_message_codes(slot + 1, slot[0], twin_codes, sizeof twin_codes, &count) == N3_OK &&
+                count == sender.units) {
+                memcpy(last, slot + 1, slot[0]);
+                last_len = slot[0];
+                own.units = sender.units;
+                own.codes = twin_codes;
+            }
+        }
+        messages[0] = last_len != 0 ? last : NULL; /* first, so that it is the one of its sender that counts */
+        lengths[0] = last_len;
+        CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, n, out, sizeof out, &written, &report) == N3_OK);
+        CHECK(twin_step(&own, 1, given, given_lengths, m, &twin_report) == N3_OK);
+        CHECK(memcmp(&twin_report, &report, sizeof report) == 0);
+        CHECK(memcmp(twin_state.features, state.features, reader.receiver.n_features * sizeof(int32_t)) == 0);
+        used = report.used;
+        all += used == reader.receiver.n_senders;
+    }
+    CHECK(all > 0 && used == 1); /* all were read together, and at the end the node alone */
+    for (k = bytes; k < half && ((const uint8_t *)memory)[k] == fill; k++) {
+    }
+    CHECK(k == half);
+}
+
+static void test_a_reader_keeps_a_frame_only_for_the_senders_it_hears(const char *root)
+{
+    const uint8_t nobody[32] = {0};
+    const size_t ticks = load_bundle(root, SET, "ops.bin", ops, sizeof ops);
+    const size_t slots = load_bundle(root, SET, "heard.bin", heard, HEARD_BYTES) / (ticks * SLOT);
+    uint8_t s;
+
+    CHECK(n3_reader_open(&reader, bundle, bundle_len) == N3_OK && reader.receiver.n_senders == 3);
+    CHECK(n3_reader_bytes_hearing(&reader, NULL) == n3_reader_state_bytes(&reader));
+    CHECK(n3_reader_bytes_hearing(&reader, nobody) == n3_reader_state_bytes(&reader) - 3u * N3_RADIO_FRAME_BYTES);
+    CHECK(n3_reader_bytes_hearing(NULL, nobody) == 0);
+    for (s = 0; s < reader.receiver.n_senders; s++) {
+        check_a_reader_with_no_frame_for(s, ticks, slots);
+    }
+}
+
 int main(int argc, char **argv)
 {
     int k;
@@ -588,6 +665,7 @@ int main(int argc, char **argv)
     test_a_confirmation_takes_the_confirm_step(argv[1]);
     test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(argv[1]);
     test_a_reader_reads_its_own_devices_nodes_from_memory(argv[1]);
+    test_a_reader_keeps_a_frame_only_for_the_senders_it_hears(argv[1]);
     test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(argv[1]);
     return report("test_resolver");
 }

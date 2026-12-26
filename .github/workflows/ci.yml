@@ -3,6 +3,13 @@ name: CI
 on:
   push:
     branches: [main]
+    # A push of these alone changes nothing the checks read. README.md and fixtures/README.md ship in the packages.
+    paths-ignore:
+      - "docs/**"
+      - "spec/**/*.md"
+      - AGENTS.md
+      - CONTRIBUTING.md
+      - SECURITY.md
   pull_request:
 
 permissions:

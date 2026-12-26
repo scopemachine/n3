@@ -1302,13 +1302,13 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     suite, the C tests on the regenerated sets and Rust pass; (5) series 12's probe `floor` gives the floor's take-up
     with no emulation (done: identical, six lives); (6) what it costs on series 09's road robot, of many kinds of
     sensor, against `next` (the maintainer: judge on many sensors; done 26 Dec, serial-experiments `1323dfb`): job
-    `unmoved`'s set, six seeds of the single robot and two of the copies. No cost: the floor's mean worse events a lap
-    are lower or the same in every case (calm days 17.0 against 32.7, the box 11.6 against 36.1, dim days 30.1 against
-    57.1, the reversed road 34.0 against 66.0, the stuck camera 37.9 against 37.8, the stuck ground sensor 24.7
-    against 24.2; fewer is better), and it runs away on one seed of six where `next` runs away on three; per seed it is
-    worse by more than 5 a lap on two seeds in every case and better on one to four, so it reshuffles which robots run
-    away more than it cures that. Rests on series 12's probe, one synthetic stream and three seeds, the vector sets,
-    and those six robots. `arithmetic.md` 7b.
+    `unmoved`'s set, six seeds of the single robot and two of the copies. No cost shown on the three days before any
+    robot fell: the floor's mean worse events a lap are 37.9 against 37.8 with the stuck camera, 17.1 against 22.7 on
+    the calm day after and 24.7 against 24.2 with the stuck ground sensor (fewer is better). The days after say nothing
+    of the floor: the robots that ran away, one of six with it and three without, had fallen over, tipped by the
+    simulator's own rescue (read again on 26 Dec with their tilt sensor). With the rescue mended and this rule in, none
+    of 12 lives of 18 days lost its robot; no life without the rule was run again. Rests on series 12's probe, one
+    synthetic stream and three seeds, the vector sets, and those six robots. `arithmetic.md` 7b.
 
 95. **A copy is carried, on the host, into a bundle that adds nodes** (26 Dec 2026, for the release after 0.3, on
     `next`; found by serial-experiments series 12's probe `added`, put on `next` by the maintainer the same day:

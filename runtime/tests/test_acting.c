@@ -84,7 +84,8 @@ static void apply_op(uint8_t op, int32_t value, long muted)
     }
 }
 
-static void test_the_reader_reproduces_act_v1(const char *root)
+/* `aged`: once its running statistics count, the device's ticks jump to a window short of where the count ends. */
+static void test_the_reader_reproduces_act_v1(const char *root, int aged)
 {
     const uint8_t sender_type = N3_SENDER_READER;
     const uint8_t *messages[MAX_SLOTS];
@@ -121,6 +122,10 @@ static void test_the_reader_reproduces_act_v1(const char *root)
     CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, reader.heartbeat_ticks, reader.period_tenths, &reader.sender_id,
                           &sender_type, 1, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
     for (t = 0; t < ticks; t++) {
+        const uint32_t window = (uint32_t)1 << reader.rebase_shift;
+        if (aged && acting.running == window) {
+            acting.running = UINT32_MAX - window + 1;
+        }
         apply_op(ops[t], values[t], muted);
         for (n = 0, s = 0; s < slots; s++) {
             const uint8_t *slot = heard + (t * slots + s) * SLOT;
@@ -280,7 +285,8 @@ int main(int argc, char **argv)
     TEST_TAKE(expected_readout, READOUT_VALUES);
     TEST_TAKE(rows_memory, ROWS_WORDS);
     TEST_TAKE(damaged_memory, ROWS_WORDS);
-    test_the_reader_reproduces_act_v1(argv[1]);
+    test_the_reader_reproduces_act_v1(argv[1], 1);
+    test_the_reader_reproduces_act_v1(argv[1], 0);
     test_a_reader_that_acts_refuses_misuse();
     test_a_damaged_act_section_is_refused();
     return report("test_acting");

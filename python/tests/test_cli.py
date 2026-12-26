@@ -26,9 +26,17 @@ def test_derive_shows_what_n3_derives_from_the_file(capsys):
 
 def test_derive_names_what_is_not_stated_and_fails(tmp_path, capsys):
     unstated = tmp_path / "deployment.toml"
-    unstated.write_text(DEMO.read_text().replace("commissioning_s = 172800", "").replace('mute = "night"', ""))
+    unstated.write_text(DEMO.read_text().replace("stuck_after_s = 300", "", 1))
     assert main(["derive", str(unstated)]) == 1
-    assert "health.commissioning_s is not stated" in capsys.readouterr().out
+    assert "inputs.light-window.stuck_after_s is not stated" in capsys.readouterr().out
+
+
+def test_derive_takes_a_project_without_health_as_the_build_does(tmp_path, capsys):
+    without = tmp_path / "deployment.toml"
+    without.write_text(DEMO.read_text().replace("commissioning_s = 172800", "").replace('mute = "night"', ""))
+    assert main(["derive", str(without)]) == 0
+    out = capsys.readouterr().out
+    assert "device board: day 864000 ticks, no health" in out and "not derived" not in out
 
 
 def test_inspect_says_what_a_bundle_holds(capsys):

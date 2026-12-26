@@ -796,12 +796,14 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     copy took the other unit for a moved world and rebased on most calm ticks). The look's length is a convention: no
     other length was tried. Rests on:
     serial-experiments 09's copy grid (14 Dec 2026, local, exploratory: a taught driver copied to two further units in
-    turn; a life drove under 20 worse events a lap on the worse of the two and lost control over 50, lines drawn after
-    seeing the data). With other senses or wheels on the copies, 3 of 21 lives drove and 17 lost control before; with
-    this rule 18 drove, 3 were a bit off and none lost control, and with a teacher's lessons on top all 21 drove. What
-    it costs and where it is weak: on copies identical to the first unit all 6 lives drove, at a median 0.9 and 1.7
-    worse events a lap on the two units against 0.2 and 0.0 before (one life 13.6; with a teacher 0.2 and 0.0); a look
-    taken in dim light drove in 2 of 3 lives, with days of turning in circles in 2 of 3, and in all 3 with a teacher.
+    turn; a life drove under 20 worse events a lap on the worse of the two and lost control from 50, lines drawn after
+    seeing the data; a day with under half of the teaching days' laps counts as at least 50, since a robot that stands
+    still makes no mistakes on the road). With other senses or wheels on the copies, 1 of 21 lives drove and 20 lost
+    control before; with this rule 17 drove, 3 were a bit off and 1 lost control, and with a teacher's lessons on top
+    all 21 drove. What it costs and where it is weak: on copies identical to the first unit all 6 lives drove, at a
+    median 0.9 and 1.7 worse events a lap on the two units against 0.2 and 0.0 before (one life 13.6; with a teacher
+    0.2 and 0.0); a look taken in dim light drove in 1 of 3 lives, the other two turning in circles and then standing
+    still, one of them from its third day on, and in all 3 with a teacher.
     On serial-experiments 06's road robot, whose units differ a little in cameras and wheels (`n3-clone`, 14 Dec 2026,
     local, seeds 43-48 paired): a copy against teaching the unit itself +0.19 [-0.08, +0.47] worse events a lap and a
     copy of a copy +0.30 [+0.11, +0.49], both within the bars a copy is held to, with no day of turning in circles;

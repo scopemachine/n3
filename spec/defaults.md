@@ -10,6 +10,7 @@ float models with v0 messages; it is used as is and still has to be re-measured 
 | Activation scale | maximum over the node's experience | milestone 2 (as good as the 99.99th percentile) | int8 |
 | Calibration clip | 99.9th percentile | E2 | int8: fitted on the node's integer port values at export |
 | Spread floor | 0.01 × median std | brief 3.4 | int8: same |
+| A reader's spread floor | the node's median published spread | decision 94: serial-experiments series 12's probe `floor` (a unit quiet in the recordings took up a new move in 9 to 12 lessons, against never); a node's own table keeps the published spread, which its alarms need (`node_v1`) | int8 |
 | Published calibration | per unit: mean in 1/16 code step, spread on a log scale (16 steps per octave); fragments of 118 units | design, 16 Nov 2026 (option A: per-unit spread published) | int8 |
 | Send threshold θ | 0.85 | E2b part 1 | **float** |
 | Heartbeat after | 20 silent ticks of any sender on the device; one heartbeat per device | E2b; one per device: design, 19 Nov 2026 | **float** |

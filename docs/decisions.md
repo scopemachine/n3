@@ -1259,3 +1259,50 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     light-habit's 7,984 from 8,976 and held's 9,280 from 10,032, on a 64-bit host. Rests on no experiment: it is
     arithmetic and layout. Refines 71 and 79; replaces 83 and 91. `arithmetic.md` 11, 12, 16b, 16c, 16h; `bundle.md` 3;
     `protocol.md` 3; `deployment.md`.
+
+94. **A reader does not turn a unit quieter in the build's recordings than its node's typical unit up beyond it** (26
+    Dec 2026, for the release after 0.3, on `next`; found by serial-experiments series 12's probe `floor`, put on `next`
+    by the maintainer the same day; first approved as a floor at export, revised the same day when the vectors showed
+    what that costs the alarms, below, and approved as revised once series 09's robot had shown its cost). A reader derives its sender tables from its nodes' published bytes with each
+    unit's spread byte raised to at least its node's median one (the lower of the two middle ones of an even count). A
+    node's own table, and the tables it holds for its peers and partner, keep the published bytes. No number is picked:
+    the floor is the node's own typical spread, in code steps, where every port's codes share one range. Why: a sensor
+    that only hummed in youth (1 % noise at rest, 80 % of its range awake) among twelve that moved got a gain of 6,049
+    against 450, read its hum at a z spread of 136 against 64 for the others, its waking near the clamp, and took 0.199
+    of every usual lesson against 0.057 for each of them; the robot then never took up a new move only that sensor
+    announced (60 lessons on each of three seeds). With the floor its gain is 470, its hum takes 0.004 of a lesson, and
+    the move is taken up in 9 to 12 lessons, as with a sensor resting at exactly 0, which decision 6 would call stuck;
+    the habit's error is 0.214 against 0.234 (lower is better); at a lesson's full share the two are a wash (0.475
+    against 0.484, one seed of three the other way). This branch gives those numbers exactly, with no emulation. Why
+    readers only: the floor first approved, at export (`max(std, median(std))` per port, in place of `0.01 ×
+    median(std)`, brief 3.4), floored the node's own table too, and in `node_v1` its alarms then heard the brighter
+    camera later (novelty at tick 284 against 247, the fault at 200) and peer deviation fired before it (tick 168).
+    Amplifying a unit that seldom moves is what lets an alarm hear it move, and what lets its hum take a reader's
+    lessons: the alarms keep it, the readers do not. Considered and not taken: the floor at export (above); a floor tied
+    to the code's step (decision 89's third: it changes units whose offset fits); a fraction of the median (a number to
+    pick; only the whole median was tried); a rest at exactly 0 (decision 6). What it changes: each reader's table for
+    every unit whose published spread lies below its node's median, about half the units of a node of several, read
+    with up to that many times less gain; nodes of one unit and units at or above the median as before; decision 89's
+    bound applies after it. A project with such a node builds a new bundle, so a snapshot kept against the old one is
+    refused as another bundle's (decision 86). Seven vector sets change, the device sets, whose readers n³'s build
+    makes: in `device_act_v1` the error falls while calm (46 against 47), dim (103 against 113) and on the copy (45
+    against 49), the gate opening on 57 % of the dim ticks against 17 % (lower errors are better; a gate that opens on
+    a dim world follows it), with 200 sides against 217; in `device_large_v1` 6 presses against 8, right on 100 % of
+    the last ticks against 97 %; in `device_label_v1` right on 72 % against 71 %; `device_v1` acts 106 times against
+    144; `device_day_v1`, `device_frame_v1` and `device_time_v1` change their readers' values and decisions, their
+    summaries as before. Every other set regenerates byte for byte, `node_v1` with its alarms at 247, 247 and 293, 246.
+    Not helped: a node whose units were all quiet in the recordings, whose median is as quiet and whose clip scale is
+    taken from those quiet values, a matter of the export before the calibration. Calibration updates at readers are
+    not specified yet (17), so the floor is the build's. **Done when** (1) `arithmetic.md` 7b and `defaults.md` say it;
+    (2) the build does it, tested (a reader's table floors a quiet unit at its node's median, the published bytes stay;
+    the lower middle of an even count; a lone unit its own); (3) the vector sets regenerate as above; (4) the Python
+    suite, the C tests on the regenerated sets and Rust pass; (5) series 12's probe `floor` gives the floor's take-up
+    with no emulation (done: identical, six lives); (6) what it costs on series 09's road robot, of many kinds of
+    sensor, against `next` (the maintainer: judge on many sensors; done 26 Dec, serial-experiments `1323dfb`): job
+    `unmoved`'s set, six seeds of the single robot and two of the copies. No cost: the floor's mean worse events a lap
+    are lower or the same in every case (calm days 17.0 against 32.7, the box 11.6 against 36.1, dim days 30.1 against
+    57.1, the reversed road 34.0 against 66.0, the stuck camera 37.9 against 37.8, the stuck ground sensor 24.7
+    against 24.2; fewer is better), and it runs away on one seed of six where `next` runs away on three; per seed it is
+    worse by more than 5 a lap on two seeds in every case and better on one to four, so it reshuffles which robots run
+    away more than it cures that. Rests on series 12's probe, one synthetic stream and three seeds, the vector sets,
+    and those six robots. `arithmetic.md` 7b.

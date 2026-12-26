@@ -124,7 +124,11 @@ spreads above zero, as a steady sensor's does, is read as if its spread were 1/3
 usual code, and saturated once it moves by more than about a quarter of it. Every other unit is read as its spread says.
 
 A node standardises its own codes with the same table (section 9). Every sender table in a bundle is derived this
-way; bundles store the tables, not the calibrations, for the senders a receiver listens to.
+way; bundles store the tables, not the calibrations, for the senders a receiver listens to. A **reader** derives its
+tables from its nodes' bytes with each unit's spread byte raised to at least its node's median one (the lower of the
+two middle ones of an even count): a unit quieter in the build's recordings than its node's typical unit is not turned
+up beyond it (decision 94). A node's own table and the tables it holds for its peers and partner keep the published
+bytes, so its alarms hear a unit that seldom moves as loudly as its spread says.
 
 ## 8. Export rules (host side)
 

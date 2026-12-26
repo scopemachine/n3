@@ -182,7 +182,4 @@ def resample(x, shape, index, weight, shift):
         raise ValueError("resample takes index and weight as integer arrays of shape (E, K)")
     attrs = {"shape": tuple(int(s) for s in shape), "index": index.astype(np.uint32),
              "weight": weight.astype(np.int16), "shift": int(shift)}
-    derived = g.derive(g.RESAMPLE, [x], dict(attrs))
-    unit = x.unit / (1 << int(shift))
-    segments = ((derived.shape[0] * derived.shape[1] * derived.shape[2], unit, derived.hi),)
-    return x.graph.add(g.RESAMPLE, [x], attrs, unit, segments)
+    return x.graph.add(g.RESAMPLE, [x], attrs, x.unit)

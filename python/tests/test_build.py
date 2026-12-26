@@ -7,7 +7,7 @@ import pytest
 from n3.alarm import AlarmParams
 from n3.build import health_settings, node_parts, reader_parts
 from n3.runtime import Device
-from n3.calibration import table_of
+from n3.calibration import read_floored, table_of
 from n3.deployment import NotStated, parse
 from n3.derive import alarm_for_reaction
 from n3.node import build_node
@@ -109,7 +109,7 @@ def test_a_reader_reads_its_nodes_codes_from_an_empty_readout_and_learns_by_the_
     node = built_node()
     parts = reader_parts(parse(READERS), "led", [node], sender_id=21, step=128)
     table, = parts.receiver.senders
-    gain, offset = table_of(node.calibration)
+    gain, offset = table_of(read_floored(node.calibration))                   # decision 94
     assert (table.sender_id, table.group) == (4, 0) and (table.gain == gain).all() and (table.offset == offset).all()
     assert parts.receiver.weights.shape == (len(gain), 2) and not parts.receiver.weights.any()
     assert not parts.receiver.bias.any()

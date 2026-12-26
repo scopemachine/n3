@@ -17,7 +17,7 @@
   "device": "device_v1's bundle and its first 1801 ticks, then 1799 more; saves before ticks [601, 1201, 1801, 2000, 3561], a restart before tick 2050 from the save before tick 2000, skipped ticks {1900: 30, 2050: 20, 2980: 40}"
  },
  "bundles": {
-  "device.n3b": "7d168cf9ee5c68d5856115e49064836bc688a885e18cabd9a06bc61f9ff96cd5"
+  "device.n3b": "ce5f58d14a275e6feb14f18ae5819c9cb17f9167720cdbf6ad6d2c02f2cf0333"
  },
  "files": {
   "readings": {
@@ -63,7 +63,7 @@
     3600,
     2
    ],
-   "sha256": "e86d7475c8d0af00ebccca81fba2bde99fc24919357feb2b00213c74f38a48b4"
+   "sha256": "1e7313724ebd3858e08b194db02828340f6bee04e433f59b4f5fff3fdd28d6aa"
   },
   "acted": {
    "dtype": "<i4",
@@ -71,7 +71,7 @@
     3600,
     2
    ],
-   "sha256": "1c621393d65d9db76555a37e6aa1511512da405b9d9005c195ee89a311cbb29b"
+   "sha256": "c6c64282c44d0e13ed2e0046fe0d4ffd58c63c9d78e002c42d10663e66ccdfa2"
   },
   "taken": {
    "dtype": "<u2",
@@ -106,7 +106,7 @@
     2,
     20
    ],
-   "sha256": "eecc9756e2b327bd8016fc6b94eeb3733284248d5f2476aa24dad0bfd0ab89d0"
+   "sha256": "00d5a2481c9b839e0306614931261ae639ed107ef9d17c976ea302e179419639"
   },
   "heartbeat": {
    "dtype": "u1",
@@ -139,7 +139,7 @@
     5,
     20236
    ],
-   "sha256": "0794aad88da850304081c1084dae59d1b15f2cd0110f86af6b49fde6cda1f3d2"
+   "sha256": "299bfc462a62cda10dbd7f8d163f187c1541488cb76a3340963467da1b03da9e"
   },
   "copy": {
    "dtype": "u1",
@@ -147,7 +147,7 @@
     5,
     20128
    ],
-   "sha256": "0d15d0692a724f61ddefbafbd509e37f6bf1ad64108a105815d4597708dcd448"
+   "sha256": "26053171da248f2396a64f84094dc3f1dc1058167ec8ff35f5a33681653813ed"
   }
  }
 }

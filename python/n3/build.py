@@ -15,7 +15,7 @@ import numpy as np
 
 from n3 import derive
 from n3.alarm import AlarmParams
-from n3.calibration import table_of
+from n3.calibration import read_floored, table_of
 from n3.deployment import NotStated
 from n3.health import HealthSettings
 from n3.message import SENDER_NODE
@@ -77,7 +77,8 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
     output = deployment.output(output_name)
     if not any(fb.output == output_name for fb in deployment.feedback):
         raise NotStated(f"feedback for {output_name}", "its reader's learning")
-    senders = tuple(SenderTable(n.policy.sender_id, group, *table_of(n.calibration)) for group, n in enumerate(nodes))
+    senders = tuple(SenderTable(n.policy.sender_id, group, *table_of(read_floored(n.calibration)))
+                    for group, n in enumerate(nodes))
     features = sum(len(t.gain) for t in senders)
     if output.acts:
         _check_features(output_name, features, ACTS)

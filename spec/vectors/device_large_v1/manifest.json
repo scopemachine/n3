@@ -17,7 +17,7 @@
   "device": "tools/demo/large.toml built on a day of 600 ticks: a camera of 8 x 16 (a 3 x 3 patch that jumps about one half for 15 ticks, then the other) read by a node of 512 units in one port, a leaky-bank node of one light sensor, a reader of corrections over both; button-1 pressed on the tick after each mistake"
  },
  "bundles": {
-  "device.n3b": "bc500f4ca2934bdbe0fd6eb6f5309fb79d2d4dd5bab29a5c4d6f5ec604c73359"
+  "device.n3b": "e50409b1f673f65754cd0426c7143bc46b50ae42b7d24de337f0329ae30a1f0d"
  },
  "files": {
   "readings": {
@@ -34,7 +34,7 @@
     121,
     1
    ],
-   "sha256": "977d9300813c989bcd0f62cfdc2f94dc70ee0abd4088e86e02e805e86fb128db"
+   "sha256": "26cb8c1aa9914c6621a0c2ea795f1d92f31681a21f6b72ac69c3861434f72239"
   },
   "frames": {
    "dtype": "u1",
@@ -50,7 +50,7 @@
     121,
     1
    ],
-   "sha256": "81923087f58ae28d176cd65a4e967a541d3f6bba47b290f1a29b27d2c8dfe069"
+   "sha256": "a6771b0bdf64f8e4542daeec967ab8258a6b038a274a1f89558c07e40a7024c8"
   },
   "acted": {
    "dtype": "<i4",
@@ -58,7 +58,7 @@
     121,
     1
    ],
-   "sha256": "ca606b87aa4b4f81bbe1147477abfb605d8b29897e627565192ff2de75947250"
+   "sha256": "3b5bbcf2a07c76c1670d391c6d2ad12856f7d5fb4c0c765d3c66d2c7780f3ff7"
   },
   "taken": {
    "dtype": "<u2",
@@ -66,7 +66,7 @@
     121,
     8
    ],
-   "sha256": "b9fd186b5094eaa5283fa16f00a5d774ef571ac0aaeee10d27c96f0e7b2836a0"
+   "sha256": "09c89872e2e483cc4ef61f2c068756e19458af2155e17e683cf27b0868f3b67f"
   },
   "acting": {
    "dtype": "u1",
@@ -93,7 +93,7 @@
     1,
     20
    ],
-   "sha256": "2783434e27ed9e94683fbb94b1ae9b485d344aa4b170f216f000002cff3e0d74"
+   "sha256": "c3ed5c7e2167a72862a6836869bb10935b1fac1dc39233486fede71e22cbab03"
   },
   "heartbeat": {
    "dtype": "u1",

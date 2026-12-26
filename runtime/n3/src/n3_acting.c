@@ -434,9 +434,8 @@ static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting
         away = (int64_t)big - acting->mean[j];
         acting->square[j] += (away * away - acting->square[j]) >> r;
     }
-    if (acting->running < UINT32_MAX) {
-        acting->running++;
-    }
+    /* past its end the count goes on from half way, a multiple of every `every`: the gate keeps its beat for life */
+    acting->running = acting->running < UINT32_MAX ? acting->running + 1 : (uint32_t)1 << 31;
     if (!acting->reference_set || acting->looking) {
         acting->gate_open = 0;
     } else if (acting->running >= ((uint32_t)1 << r) && acting->running % every == 0) {

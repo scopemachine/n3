@@ -970,7 +970,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the stable boundary"; `AGENTS.md`, "Branches and releases".
 89. **A unit's gain is bounded so that its offset fits, and a steady unit reads about 0 at its usual code** (23 Dec
     2026, in 0.3.1 on `main` and on `next`; found by series 11's probe `ceiling`. The maintainer had it fixed on `next`
-    first, to see what it changes, and brought it to `main` once series 09's job `unmoved` showed what it costs). The
+    first, to see what it changes, and brought it to `main` once series 09's job `unmoved` found it there too). The
     sender table of 7b bounds a unit's gain by its usual code, gain = min(g, 65535, floor(524295 / m)) for m > 0, so
     that its offset, −((gain × m + 8) >> 4), fits its int16 (at least −32768) and is never cut. A unit whose usual code
     lies more than 32 of its spreads above zero, as a steady sensor's does, is read as if its spread were 1/32 of its
@@ -981,9 +981,10 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     temperature reading +511 on every tick of their recordings: the accelerometer's x (published mean 238, spread 72)
     needs an offset of −172,327 and read +511 at every code from 4 up, so a reader heard nothing of it but a fall below
     code 4. The clamp had been in 7b since 16 Nov 2026, so 0.3.0 has it. On series 09's road robot it was most of what
-    that series called signals that do not move: 0.3.0's bundle has 20 of its 122 table units cut, and the robot runs
-    away on a new road (139 to 179 worse events a lap, calm days 26 to 52), where on `next` it makes 1 to 4 (calm days 3
-    to 7; two seeds; fewer is better; a project of one device sends at θ 0, so decisions 83 and 88 do not enter). The
+    that series called signals that do not move: 0.3.0's bundle has 20 of its 122 table units cut. What that costs the
+    robot is not shown: the runaways first given here for 0.3.0 (139 to 179 worse events a lap on a new road, two
+    seeds; fewer is better) were robots lying on the floor since days before that road, tipped over by the simulator's
+    own rescue (read again on 26 Dec with their tilt sensor). The
     vectors had it as well: in `device_act_v1` each of the left light's two nodes has one such unit (usual codes 14.1
     and 14.9, spreads 0.35 and 0.05), the quicker one reading +486 at code 14 where its spread says about −23; in
     `device_frame_v1` all three units of both frame nodes (usual codes 8.7 to 14.4, spreads 0.17 to 0.24), which kept

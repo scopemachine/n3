@@ -7,6 +7,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 from n3.cli import main
 from tests.test_project import BOUNDARY, LEVEL, NODE
 
@@ -22,6 +24,12 @@ def test_derive_shows_what_n3_derives_from_the_file(capsys):
     assert "input light-window: stuck after 3000 ticks" in out
     assert "output night-light: learns natural, not rebased" in out
     assert "device board: day 864000 ticks, commissioning 2 nights" in out
+
+
+@pytest.mark.parametrize("project", sorted(DEMO.parent.glob("*.toml")), ids=lambda path: path.stem)
+def test_derive_takes_every_project_here_that_builds(project, capsys):
+    """The vectors are built from these files, so derive has nothing to refuse in them."""
+    assert main(["derive", str(project)]) == 0, capsys.readouterr().out
 
 
 def test_derive_names_what_is_not_stated_and_fails(tmp_path, capsys):

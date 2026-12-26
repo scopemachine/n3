@@ -640,7 +640,7 @@ static void hear(const n3_node_t *node, n3_node_state_t *state, const uint8_t *c
 /* Heard (any message) within 2 x heartbeat_ticks ticks (section 12). */
 static int fresh(const n3_node_t *node, const n3_node_state_t *state, uint8_t slot)
 {
-    return state->heard_at[slot] != 0 && state->counters.ticks - state->heard_at[slot] <= 2u * node->heartbeat_ticks;
+    return state->counters.ticks - state->heard_at[slot] <= 2u * node->heartbeat_ticks;
 }
 
 /* Starts a round over the kept messages of senders that are neither muted nor expired (sums only). */

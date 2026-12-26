@@ -93,6 +93,8 @@ void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES])
 
 /* A reader and a state it can use: N3_OK, N3_ERR_ARGUMENT for NULL, N3_ERR_STATE for a state never started. */
 int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
+/* A rebased reader's means taken back (16i): its accumulators from m and d, what lay below 1/256 starting from 0. */
+void n3_reader_take_means(const n3_reader_t *reader, n3_reader_state_t *state);
 /* A sender last heard at `heard_at` has not expired (16b: heard within twice the heartbeat's ticks). */
 int n3_reader_fresh(const n3_reader_t *reader, const n3_reader_state_t *state, uint32_t heard_at);
 /* Natural's refit, shared with the reader that acts (arithmetic.md, 16f and 16l). */

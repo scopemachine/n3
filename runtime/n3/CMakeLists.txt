@@ -9,7 +9,7 @@
 # states live wherever the caller puts them, and the platform's part is the port layer's.
 if(NOT ESP_PLATFORM AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     cmake_minimum_required(VERSION 3.22)
-    project(n3 VERSION 0.3.1 LANGUAGES C)
+    project(n3 VERSION 0.3.2 LANGUAGES C)
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../n3_flags.cmake)
 file(GLOB n3_sources ${N3_RUNTIME}/src/*.c)

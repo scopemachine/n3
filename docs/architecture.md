@@ -773,7 +773,8 @@ class Holds(Intake):
         return {"longest": round(self.longest_s / build.tick_s)}
 ```
 
-and `holds.c`, beside it, has the same names in its struct, whose types say what each is, and does one tick:
+and `holds.c`, beside it, has the same names in its struct, whose types say what each is, does one tick, and says at its end
+that it is a core:
 
 ```c
 #include "n3_core.h"
@@ -784,7 +785,7 @@ typedef struct {
     n3_units_t pressure, held;       /* given */
 } holds_t;
 
-void holds_step(const holds_t *holds, const n3_frame_t *takes)
+static void holds_step(const holds_t *holds, const n3_frame_t *takes)
 {
     uint32_t k;
     for (k = 0; k < takes->count; k++) {
@@ -797,6 +798,10 @@ void holds_step(const holds_t *holds, const n3_frame_t *takes)
         holds->held.at[k] = holds->ticks.at[k];
     }
 }
+
+N3_CORE(holds_t) holds_core = {
+    .step = holds_step,              /* and .refusal, when some settings cannot run */
+};
 ```
 
 | Member | Required | What it gives |
@@ -902,7 +907,7 @@ needs more. `OpsV1` is the first set; an intake keeps its meaning whichever set 
 
 **The escape hatch.** An operation outside the set is an **operation plug-in** (decision 51): outside C code against
 `n3.h` alone, under the plug-in contract of `spec/front.md` (8), which a runtime that lacks it refuses. A project writes
-only the computation, the core of an intake (14.3): one struct and one function. The build makes the plug-in of it, runs
+only the computation, the core of an intake (14.3): one struct, a function for a tick, and the line that names them. The build makes the plug-in of it, runs
 it on the builder's machine and puts it in the firmware's folder (14.6), so a project packs no bytes, registers nothing and
 lists nothing. A new kind of computation needs C once; a new front never does.
 

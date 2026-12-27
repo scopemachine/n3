@@ -1,5 +1,6 @@
-/* A core: the computation of an intake as C of a project's own (spec/front.md, 8), one file that includes this header. It
- * holds one struct and one function, named after the file, <name>.c:
+/* A core: the computation of an intake as C of a project's own (spec/front.md, 8), one file that includes this header. Its
+ * data is one struct, whose types say what each member is; what it does is in functions; and it says at its end that it is a
+ * core, and which function does what. For <name>.c:
  *
  *     typedef struct {
  *         int32_t longest;            a setting: a number of 8 to 32 bits, or an array of them (n3_i32s_t)
@@ -7,12 +8,11 @@
  *         n3_units_t held;            what it gives
  *     } holds_t;
  *
- *     void holds_step(const holds_t *holds, const n3_frame_t *takes) { ... }      one tick
+ *     static void holds_step(const holds_t *holds, const n3_frame_t *takes) { ... }
  *
- * and, when some settings cannot run, a second one, asked before the first tick with every count but nothing yet in what it
- * takes, keeps and gives: NULL when all is well, else what is wrong, in words:
- *
- *     const char *holds_refuses(const holds_t *holds, const n3_frame_t *takes) { ... }
+ *     N3_CORE(holds_t) holds_core = {
+ *         .step = holds_step,
+ *     };
  *
  * The intake that names the file states the same names in Python, with their values and how many there are; n³ compares the
  * two when the project is built, and fills the struct on each tick. */
@@ -52,6 +52,16 @@ typedef struct { uint64_t *at; uint32_t count; } n3_kept_u64s_t;
 /* What it gives, to be written on each tick: whole numbers from 0 up, and 0 where nothing is written. */
 typedef struct { int32_t *at; uint32_t count; } n3_units_t;
 
+/* What a core is, declared at its end as <name>_core:
+ *   .step      does one tick, on what it takes
+ *   .refusal   when some settings cannot run: asked before the first tick, with every count but nothing yet in what it takes,
+ *              keeps and gives; NULL when all is well, else what is wrong, in words */
+#define N3_CORE(type) \
+    const struct { \
+        void (*step)(const type *core, const n3_frame_t *takes); \
+        const char *(*refusal)(const type *core, const n3_frame_t *takes); \
+    }
+
 /* --- n³'s side: a core as a front plug-in (front.md, 3). `n3 build` writes these records under the core's own C. ---------- */
 
 #define N3_CORE_NUMBER 0 /* what a member is: a setting alone, an array of settings, an array kept, units */
@@ -75,11 +85,11 @@ typedef struct {
     uint8_t form, kind;
 } n3_core_member_t;
 
-/* Each list ends at a member without a name; `refuses` is NULL when the core has none. */
+/* A core of any struct; each list ends at a member without a name. */
 typedef struct {
     uint16_t struct_bytes;
     void (*step)(const void *core, const n3_frame_t *takes);
-    const char *(*refuses)(const void *core, const n3_frame_t *takes);
+    const char *(*refusal)(const void *core, const n3_frame_t *takes);
     const n3_core_member_t *settings, *keeps, *gives;
 } n3_core_t;
 

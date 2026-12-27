@@ -42,6 +42,7 @@ _STRANGE = {"settings": "states the setting {}", "keeps": "keeps {}", "gives": "
 _WHOLE = ("-Wl,-z,defs",) if sys.platform == "linux" else ()            # a function that is missing is told now, by its name
 _INCLUDE = re.compile(rb'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)
 _COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+_DECLARED = re.compile(r"\bN3_CORE\s*\(\s*(\w+)\s*\)\s*(\w+)\s*=")
 _MEMBER = re.compile(r"(\w+)\s+(\w+(?:\s*,\s*\w+)*)")
 _ready = {}                             # the files' digest -> the Core this process compiled and offers
 
@@ -90,42 +91,46 @@ class Core:
     def __init__(self, path, version, files):
         self.stem, self.name, self.version = path.stem, path.stem.replace("_", "-"), version
         self.symbol, self.plugin = f"n3_{path.stem}_core", f"n3_{path.stem}_plugin"
-        members, refuses = _read(path, files[path.name].decode(errors="replace"))
+        members, struct_ = _read(path, files[path.name].decode(errors="replace"))
         self.settings, self.keeps, self.gives = ([m for m in members if m.part == part] for part in PARTS)
-        self.files = {**files, path.name: files[path.name] + self._under(refuses).encode()}      # as compiled: a firmware gets these
+        self.files = {**files, path.name: files[path.name] + self._under(struct_).encode()}      # as compiled: a firmware gets these
         self._record = None
 
     def offer(self, library):
         self._record = _native.offer_core(library, self.symbol, self.plugin)
 
-    def _under(self, refuses):
+    def _under(self, struct_):
         """What runs the core as a front plug-in, written under its own C so that one compiler sees both."""
-        asked = f"""
-static const char *n3_{self.stem}_refuses(const void *core, const n3_frame_t *takes)
-{{
-    return {self.stem}_refuses((const {self.stem}_t *)core, takes);
-}}
-""" if refuses else ""
-        lists = "\n".join(f"static const n3_core_member_t n3_{self.stem}_{part}[] = {{{self._listed(getattr(self, part))}}};"
+        core, own = f"{self.stem}_core", f"n3_{self.stem}"
+        lists = "\n".join(f"static const n3_core_member_t {own}_{part}[] = {{{self._listed(struct_, getattr(self, part))}}};"
                           for part in PARTS)
         return f"""
 
 /* --- Written by n3 build: what runs the core above on n³ (n3_core.h). ------------------------------------------------- */
-static void n3_{self.stem}_step(const void *core, const n3_frame_t *takes)
+static void {own}_step(const void *core, const n3_frame_t *takes)
 {{
-    {self.stem}_step((const {self.stem}_t *)core, takes);
+    {core}.step((const {struct_} *)core, takes);
 }}
-{asked}
+
+static const char *{own}_refusal(const void *core, const n3_frame_t *takes)
+{{
+    if ({core}.step == NULL) {{
+        return "it declares no .step, which does one tick";
+    }}
+    return {core}.refusal == NULL ? NULL : {core}.refusal((const {struct_} *)core, takes);
+}}
+
 {lists}
 extern const n3_core_t {self.symbol};
 extern const n3_front_plugin_t {self.plugin};
-const n3_core_t {self.symbol} = {{sizeof({self.stem}_t), n3_{self.stem}_step, {f"n3_{self.stem}_refuses" if refuses else "NULL"},
-    {", ".join(f"n3_{self.stem}_{part}" for part in PARTS)}}};
+const n3_core_t {self.symbol} = {{
+    sizeof({struct_}), {own}_step, {own}_refusal, {", ".join(f"{own}_{part}" for part in PARTS)}}};
 N3_CORE_PLUGIN({self.plugin}, {self.symbol}, "{self.name}", {self.version});
 """
 
-    def _listed(self, members):
-        entries = (f'{{"{m.name}", (uint16_t)offsetof({self.stem}_t, {m.name}), N3_CORE_{m.form}, N3_CORE_{m.short.upper()}}}'
+    @staticmethod
+    def _listed(struct_, members):
+        entries = (f'{{"{m.name}", (uint16_t)offsetof({struct_}, {m.name}), N3_CORE_{m.form}, N3_CORE_{m.short.upper()}}}'
                    for m in members)
         return "\n    " + ",\n    ".join([*entries, "{NULL, 0, 0, 0}"])
 
@@ -138,28 +143,30 @@ N3_CORE_PLUGIN({self.plugin}, {self.symbol}, "{self.name}", {self.version});
 
 
 def _read(path, source):
-    """The members of its struct, in order, and whether it has a refuses."""
-    code, stem = _COMMENT.sub(" ", source), path.stem
-    struct_ = re.search(rf"\btypedef\s+struct\b[^{{;]*{{([^{{}}]*)}}\s*{stem}_t\s*;", code)
-    if struct_ is None:
-        raise ValueError(f"{path.name} says what it is told, keeps and gives in one struct, `typedef struct {{ ... }} {stem}_t;`, "
-                         f"which is not there")
-    if not re.search(rf"\b{stem}_step\s*\(", code):
-        raise ValueError(f"{path.name} does one tick in `void {stem}_step(const {stem}_t *{stem}, const n3_frame_t *takes)`, "
-                         f"which is not there")
-    members = [member for line in struct_[1].split(";") if line.strip() for member in _members(path, line.strip())]
+    """The members of its struct, in order, and the struct's name."""
+    code = _COMMENT.sub(" ", source)
+    declared = _DECLARED.findall(code)
+    if [name for _, name in declared] != [f"{path.stem}_core"]:
+        raise ValueError(f"{path.name} says at its end that it is a core, `N3_CORE(<its struct>) {path.stem}_core = {{.step = ...}};`, "
+                         f"once; it has {', '.join(repr(name) for _, name in declared) or 'no N3_CORE'}")
+    (struct_, _), = declared
+    body = re.search(rf"\btypedef\s+struct\b[^{{;]*{{([^{{}}]*)}}\s*{struct_}\s*;", code)
+    if body is None:
+        raise ValueError(f"{path.name} is a core of {struct_}, but holds no `typedef struct {{ ... }} {struct_};`, which says what it "
+                         f"is told, keeps and gives")
+    members = [member for line in body[1].split(";") if line.strip() for member in _members(path, struct_, line.strip())]
     if len(members) > C.N3_CORE_MEMBERS:
-        raise ValueError(f"{path.name}: {stem}_t has {len(members)} members; a core has at most {C.N3_CORE_MEMBERS}")
+        raise ValueError(f"{path.name}: {struct_} has {len(members)} members; a core has at most {C.N3_CORE_MEMBERS}")
     given = sum(member.part == "gives" for member in members)
     if not 1 <= given <= C.N3_CORE_NAMES:
-        raise ValueError(f"{path.name}: {stem}_t has {given} members of n3_units_t; a core gives 1 to {C.N3_CORE_NAMES} names")
-    return members, re.search(rf"\b{stem}_refuses\s*\(", code) is not None
+        raise ValueError(f"{path.name}: {struct_} has {given} members of n3_units_t; a core gives 1 to {C.N3_CORE_NAMES} names")
+    return members, struct_
 
 
-def _members(path, line):
+def _members(path, struct_, line):
     found = _MEMBER.fullmatch(line)
     if found is None or found[1] not in _TYPES:
-        raise ValueError(f"{path.name}: {path.stem}_t holds {line!r}, which n³ cannot fill; a member is a setting (int8_t to "
+        raise ValueError(f"{path.name}: {struct_} holds {line!r}, which n³ cannot fill; a member is a setting (int8_t to "
                          f"uint32_t, or an array of them, n3_i8s_t to n3_u32s_t), something it keeps (n3_kept_i8s_t to "
                          f"n3_kept_u64s_t) or gives (n3_units_t)")
     return [Member(name.strip(), *_TYPES[found[1]]) for name in found[2].split(",")]

@@ -58,7 +58,7 @@ class Holds(Intake):                                # intakes/holds.py, which n3
     gives = {"pressure": 4, "held": 4}
     keeps = {"ticks": 4}
     settings = {"longest": 60}
-    core = "holds.c"                                # one struct with these names, and one function that does a tick
+    core = "holds.c"                                # one struct with these names, and a function that does a tick
 ```
 
 An output may also name a reader type, inheriting `n3.v1.ReaderV1`. `n3 build` fits each node on its experience

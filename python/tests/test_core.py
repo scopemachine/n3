@@ -108,7 +108,7 @@ typedef struct {
 
 #define IS(what) e->same.at[k++] = (what)
 
-void every_step(const every_t *e, const n3_frame_t *takes)
+static void step(const every_t *e, const n3_frame_t *takes)
 {
     uint32_t k = 0;
     IS(e->i8 == -5 && e->u8 == 250 && e->i16 == -300 && e->u16 == 65000);
@@ -124,6 +124,8 @@ void every_step(const every_t *e, const n3_frame_t *takes)
     e->near.at[2] = (int8_t)(e->near.at[2] - 1);
     e->ticks.at[1] = 10 + e->near.at[2];
 }
+
+N3_CORE(every_t) every_core = {.step = step};
 """ % (" ".join(f"{kind.replace('i', 'int', 1) if kind[0] == 'i' else kind.replace('u', 'uint')}_t {kind};" for kind in KINDS),
        " ".join(f"n3_{kind}s_t {kind}s;" for kind in KINDS))
 
@@ -143,7 +145,8 @@ def test_every_kind_of_number_reaches_the_c_and_what_it_keeps_starts_as_stated(t
 LEAST_C = """
 #include "n3_core.h"
 typedef struct { n3_units_t first; } least_t;
-void least_step(const least_t *least, const n3_frame_t *takes) { least->first.at[0] = takes->at[0]; }
+static void step(const least_t *least, const n3_frame_t *takes) { least->first.at[0] = takes->at[0]; }
+N3_CORE(least_t) least_core = {.step = step};
 """
 
 
@@ -168,7 +171,8 @@ def test_more_names_than_a_port_has_scales_take_another_port(tmp_path):
     many = intake(tmp_path, f"""
 #include "n3_core.h"
 typedef struct {{ n3_units_t {", ".join(names)}; }} many_t;
-void many_step(const many_t *m, const n3_frame_t *takes) {{ {writes} }}
+static void step(const many_t *m, const n3_frame_t *takes) {{ {writes} }}
+N3_CORE(many_t) many_core = {{.step = step}};
 """, "many", gives=dict.fromkeys(names, 1))
     made, segments = many.front(AT).made_on(PRESSED)
     assert [len(s) for s in segments] == [4, 2] and [p.units for p in made.declared.ports] == [4, 2]
@@ -204,14 +208,33 @@ def test_the_core_says_what_is_wrong_with_its_settings_and_is_heard(tmp_path):
     pytest.param("n3_units_t pressure, held;", "n3_kept_i32s_t pressure, held;", "held_t.*n3_units_t.*gives", id="gives nothing"),
     pytest.param("int32_t longest;", " ".join(f"int8_t s{k};" for k in range(30)), "33 members.*32", id="too many"),
     pytest.param("} held_t;", "} other_t;\ntypedef other_t held_t;", "held.c.*typedef struct.*held_t", id="another struct"),
-    pytest.param("void held_step(", "void step(", "held.c.*held_step", id="another function"),
+    pytest.param("N3_CORE(held_t) held_core = {", "static const int held_core[] = {", "held.c.*N3_CORE.*held_core", id="not declared"),
+    pytest.param("N3_CORE(held_t) held_core = {", "N3_CORE(held_t) core = {", "held.c.*held_core.*'core'", id="under another name"),
+    pytest.param("    .step = held_step,\n", "", "(?s)does not compile.*held_step", id="its step left out"),
+    pytest.param("    .refusal = held_refuses,\n", "", "(?s)does not compile.*held_refuses", id="its refusal left out"),
+    pytest.param(".refusal = ", ".refusl = ", "(?s)does not compile.*refusl", id="a field misspelt"),
     pytest.param("(const held_t *held, const n3_frame_t *takes)\n{\n    uint32_t", "(const n3_frame_t *takes, const held_t *held)"
-                 "\n{\n    uint32_t", "(?s)does not compile.*held_step", id="its arguments the other way round"),
-    pytest.param("const char *held_refuses(", "int held_refuses(", "(?s)does not compile.*held_refuses", id="refuses in numbers")])
+                 "\n{\n    uint32_t", "(?s)does not compile.*step", id="its arguments the other way round")])
 def test_c_that_n3_cannot_run_is_told_what_is_wrong(tmp_path, old, new, refused):
     assert HELD_C.count(old) == 1
     with pytest.raises(ValueError, match=refused):
         intake(tmp_path, HELD_C.replace(old, new), **HELD).front(AT).make()
+
+
+def test_a_core_that_does_nothing_on_a_tick_is_refused(tmp_path):
+    """Its struct stands and it compiles, so nothing else would say it."""
+    idle = """
+#include "n3_core.h"
+typedef struct { n3_units_t first; } idle_t;
+N3_CORE(idle_t) idle_core = {.refusal = NULL};
+"""
+    with pytest.raises(ValueError, match="idle.c refuses.*step"):
+        intake(tmp_path, idle, "idle", gives={"first": 1}).front(AT).make()
+
+
+def test_its_struct_and_functions_have_the_names_their_author_gave(tmp_path):
+    named = HELD_C.replace("held_t", "pads_t").replace("held_step", "one_tick").replace("held_refuses", "why_not")
+    assert intake(tmp_path, named, **HELD).try_on(PRESSED, tick_s=0.1)["held"][29, 0] == 30
 
 
 def test_a_struct_is_read_past_its_comments_and_however_it_is_laid_out(tmp_path):

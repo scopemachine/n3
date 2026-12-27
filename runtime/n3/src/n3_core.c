@@ -162,7 +162,7 @@ const char *n3_core_refusal(const n3_core_t *core, const uint8_t *blob, size_t l
         (uint64_t)sizes.takes.height * sizes.takes.width > UINT32_MAX / sizes.takes.channels) {
         return "it takes a frame, or keeps an array, of a size no device has";
     }
-    return core->refuses != NULL ? core->refuses(filled, &sizes.takes) : NULL;
+    return core->refusal(filled, &sizes.takes);
 }
 
 int n3_core_open(const n3_core_t *core, void *params, size_t params_len, const uint8_t *blob, size_t len,

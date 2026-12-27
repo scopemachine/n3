@@ -132,9 +132,17 @@ alone. It provides `open`, `start` and `step` exactly as section 3 states; n³ r
 (section 4) and the same conformance (section 5). n³ ships none and keeps no C plug-in sources.
 
 **A project writes only the computation, a core**: one C file that includes `n3_core.h`, named by the intake that runs it,
-`core = "<name>.c"` (`deployment.md`, "Intakes"). It holds, named after the file:
+`core = "<name>.c"` (`deployment.md`, "Intakes"). It says at its end what it is, once, as `<name>_core`:
 
-- **one struct**, `typedef struct { ... } <name>_t;`, of at most 32 members, whose types say what each is:
+```c
+N3_CORE(holds_t) holds_core = {
+    .step = holds_step,
+    .refusal = holds_refuses,
+};
+```
+
+- **Its data is one struct**, the one `N3_CORE` names, `typedef struct { ... } holds_t;`, of at most 32 members, whose types say
+  what each is:
 
 | Type | What it is |
 | --- | --- |
@@ -143,11 +151,12 @@ alone. It provides `open`, `start` and `step` exactly as section 3 states; n³ r
 | `n3_kept_i8s_t` to `n3_kept_u64s_t` | an array it keeps from one tick to the next |
 | `n3_units_t` | units it gives, whole numbers from 0 up, 0 where it writes nothing; 1 to 16 names, each with a scale of its own, 4 to a port |
 
-- **one function**, `void <name>_step(const <name>_t *, const n3_frame_t *takes)`: one tick, on the input's bytes;
-- when some settings cannot run, `const char *<name>_refuses(const <name>_t *, const n3_frame_t *takes)`, asked before the first
+- **`.step`**, `void (const holds_t *, const n3_frame_t *takes)`: one tick, on the input's bytes.
+- **`.refusal`**, when some settings cannot run, `const char *(const holds_t *, const n3_frame_t *takes)`: asked before the first
   tick with every count but nothing yet in what it takes, keeps and gives: NULL, or what is wrong, in words.
 
-The core has no blob to read, no state to lay out and no identity to declare. n³ does the rest:
+The struct and the functions have the names their author gives. There is no blob to read, no state to lay out and no version
+to state. n³ does the rest:
 
 - **It holds the two sides to each other**: a name one has and the other lacks, a value its number does not hold, a member
   of another type, are refused by name when the project is built.

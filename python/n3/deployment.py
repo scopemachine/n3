@@ -77,7 +77,8 @@ class Output(Stated):
     name: str
     classes: tuple = None           # an output that decides; None for one that acts
     rebase_s: float = None
-    step: float = None
+    learns: str = None              # an output that decides: one of LEARNS; None: by its device's kept bytes
+    step: float = None              # an output that acts: the share of its error a target removes
     confirm_step: float = 0         # decision 64; 0: a press on a right decision changes nothing
     reader: str = None              # a reader type: its file, or module:Class; None: n³'s standard reader
     reader_args: dict = None
@@ -355,6 +356,7 @@ def _input(table):
                  stuck_after_s=_positive(table, "stuck_after_s", where), recording=recording, shape=shape)
 
 
+LEARNS = ("natural", "corrections")  # how an output that decides learns (arithmetic.md, 16f and 16e)
 VALUE_MAX = 32767                   # an acting output's values (bundle.md, 18)
 
 
@@ -374,8 +376,14 @@ def _output(table):
         for key in ("range", "safe", "slew_per_s"):
             if key in table:
                 raise ValueError(f"{where}{key} is for an output that acts (acts = true)")
-        return Output(classes=_texts(table, "classes", where, at_least=2, at_most=255, required=True), **common)
-    for key in ("classes", "confirm_step"):
+        if step is not None:
+            raise ValueError(f"{where}step is for an output that acts; the reader of one that decides sizes its own steps "
+                             "(arithmetic.md, 16e): leave it out")
+        learns = table.get("learns")
+        if learns not in (None, *LEARNS):
+            raise ValueError(f"{where}learns must be one of {', '.join(map(repr, LEARNS))}, not {learns!r}")
+        return Output(learns=learns, classes=_texts(table, "classes", where, at_least=2, at_most=255, required=True), **common)
+    for key in ("classes", "confirm_step", "learns"):
         if key in table:
             raise ValueError(f"{where}{key} is for an output that decides; this one acts")
     low_high = _range(table, "range", where, required=True)

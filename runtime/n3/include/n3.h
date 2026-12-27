@@ -561,7 +561,7 @@ typedef struct {
     uint8_t sender_id, task, heartbeat_ticks, period_tenths;
     uint8_t learns, rebase_shift; /* LEARNING (bundle.md, 15): the readout learns from corrections; 0: not rebased */
     uint8_t kind;                 /* N3_LEARN_CORRECTIONS or N3_LEARN_NATURAL */
-    uint16_t step;                /* in 1/256 of the error a correction removes; 0 for natural */
+    uint16_t step;                /* a reader that acts: in 1/256 of the error a target removes; 0 for the others */
     uint16_t confirm;             /* in 1/256 of the error a confirmation removes (decision 64); 0 for natural */
     uint8_t moments;              /* its last ticks it keeps, for corrections that come late; 0 for acts */
     n3_act_spec_t act;            /* a reader that acts (N3_LEARN_ACTS): its ACT section */
@@ -591,6 +591,7 @@ typedef struct {
     int32_t *logits32; /* a decision over the bundle's readout, in int32 (arithmetic.md, section 7) */
     uint8_t *round; /* the rounds' heard bits and counts (n3_round_bytes of them) */
     uint8_t rebase_started;
+    uint32_t lessons; /* 16e's n: the mistakes a reader of corrections was corrected on */
 } n3_reader_state_t;
 
 /* What one tick did. @stable and frozen, as n3_report_t: an array of it sits in the device's tick report. */
@@ -631,11 +632,11 @@ int n3_reader_unmute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_
  * "wrong" to an output of two classes. */
 int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right, uint8_t late);
 int n3_reader_wrong(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t late);
-/* A reset (arithmetic.md, 16e): scale the readout by 1/day, so the past weighs one day of presses (decisions 45
+/* A reset (arithmetic.md, 16e): scale the readout and the count of lessons by 1/day, so the past weighs one day of presses (decisions 45
  * and 52). Returns 1; day must be a whole number of presses per day, at least 1. A natural reader is reset with its
  * statistics: n3_natural_reset. */
 int n3_reader_reset(const n3_reader_t *reader, n3_reader_state_t *state, uint32_t day);
-/* A forget (arithmetic.md, 16e): the readout its bundle gave it, as at the start. Returns 1; N3_ERR_MISSING for a
+/* A forget (arithmetic.md, 16e): the readout its bundle gave it and no lessons, as at the start. Returns 1; N3_ERR_MISSING for a
  * reader that does not learn. A natural reader's statistics are emptied apart: n3_natural_start. */
 int n3_reader_forget(const n3_reader_t *reader, n3_reader_state_t *state);
 

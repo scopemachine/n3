@@ -881,7 +881,7 @@ def test_what_an_output_that_acts_states_wrongly_is_refused(change, message):
 
 def test_a_target_or_a_side_for_an_output_that_decides_is_refused():
     deciding = ROBOT.replace("acts = true\nrange = [-1000, 1000]\nsafe = 0\nslew_per_s = 2000\n",
-                             'classes = ["left", "right"]\n')
+                             'classes = ["left", "right"]\n').replace("step = 0.5\n", "")
     with pytest.raises(ValueError, match="target"):
         parse(deciding)
 
@@ -890,10 +890,10 @@ def test_the_build_makes_a_reader_that_acts_from_what_the_project_states():
     from n3 import build
     from tests.test_reader import light_node
     d, node = parse(ROBOT), light_node()
-    parts = build.reader_parts(d, "steer", [node], 7, step=0)
+    parts = build.reader_parts(d, "steer", [node], 7)
     assert parts.learning == Learning.acts(9, 128)                    # 50 s of 0.1 s ticks: 2^9; a step of 0.5
     assert parts.act == Act(-1000, 1000, 0, 200, 100)                  # 2000 a second, 200 a 0.1 s tick
     assert parts.receiver.weights.shape == (node.calibration.mean.size, 1) and not parts.receiver.weights.any()
     unstated = parse(ROBOT.replace("step = 0.5\n", ""))
     with pytest.raises(NotStated, match="step"):
-        build.reader_parts(unstated, "steer", [node], 7, step=0)
+        build.reader_parts(unstated, "steer", [node], 7)

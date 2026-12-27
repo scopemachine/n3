@@ -235,8 +235,8 @@ the RECEIVER section's.
 | Size | Field |
 | --- | --- |
 | 1 | rebase shift r, 0-16: each feature standardised by its running statistics over about 2^r ticks; 0 = not rebased; for acts 1-16, the gate's window |
-| 1 | kind: 0 = corrections, a step on each mistake (`arithmetic.md`, 16e); 1 = natural, a refit from kept statistics (16f); 2 = acts, an output that acts (16l) |
-| 2 | step (uint16): for corrections 1-256, the share of its error a correction removes, in 1/256; for acts 1-256, the share a target removes; for natural 0 |
+| 1 | kind: 0 = corrections, a step on each mistake, of a size it works out (`arithmetic.md`, 16e); 1 = natural, a refit from kept statistics (16f); 2 = acts, an output that acts (16l) |
+| 2 | step (uint16): for acts 1-256, the share of its error a target removes, in 1/256; otherwise 0 |
 | 2 | confirm step (uint16): for corrections 0-256, the share of its error a confirmation removes, in 1/256; otherwise 0 |
 | 1 | moments H *(experimental)*: how many of its last ticks it keeps for corrections that come late (`arithmetic.md`, 16e), 0-255; 0 for acts |
 | 1 | reserved = 0 |

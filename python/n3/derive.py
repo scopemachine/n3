@@ -101,8 +101,11 @@ def stuck_for_input(deployment, name, to_input):
 
 
 def reader_learning(deployment, output):
-    """How the reader of `output` learns (decision 36): natural where its device keeps bytes across nights for the
-    reader's statistics, corrections on mistakes alone where it keeps none."""
+    """How the reader of `output` learns: as outputs.learns states, or (decision 36) natural where its device keeps bytes
+    across nights for the reader's statistics and corrections on mistakes alone where it keeps none."""
+    stated = deployment.output(output).learns
+    if stated is not None:
+        return stated
     needed_for = f"how the reader of {output} learns"
     if deployment.devices is None:
         raise NotStated("devices", needed_for)

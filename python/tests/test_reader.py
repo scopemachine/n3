@@ -6,6 +6,7 @@ import pytest
 
 from n3.bundle import read_bundle
 from n3.calibration import table_of
+from n3._native import lib
 from n3.message import KIND_PORTS, SENDER_NODE, Header, build_message
 from n3.policy import ResolverPolicy
 from n3.reader import NATURAL, Learning
@@ -49,14 +50,14 @@ def run(node_parts, parts, stream, wish=None, press=lambda t: True):
 # --- the bundle -----------------------------------------------------------------------------------------------------
 
 def test_a_reader_reads_back_with_its_learning():
-    parts = reader_parts(light_node(), Learning(rebase_shift=12, step=64, confirm=32))
+    parts = reader_parts(light_node(), Learning(rebase_shift=12, confirm=32))
     back = from_bundle(to_bundle(parts))
-    assert back.learning == Learning(rebase_shift=12, step=64, confirm=32)
+    assert back.learning == Learning(rebase_shift=12, confirm=32)
     assert from_bundle(to_bundle(replace(parts, learning=None))).learning is None
 
 
-@pytest.mark.parametrize("bad", [dict(step=0), dict(step=257), dict(rebase_shift=17), dict(confirm=-1),
-                                 dict(confirm=257), dict(step=0, kind=NATURAL, confirm=1)])
+@pytest.mark.parametrize("bad", [dict(step=1), dict(step=257), dict(rebase_shift=17), dict(confirm=-1),
+                                 dict(confirm=257), dict(kind=NATURAL, confirm=1)])
 def test_a_learning_out_of_range_is_refused(bad):
     with pytest.raises(ValueError):
         Learning(**bad)
@@ -105,7 +106,7 @@ def test_a_reader_of_corrections_reads_at_most_4096_features():
 def test_a_damaged_learning_section_is_refused():
     parts = reader_parts(light_node())
     data = bytearray(to_bundle(parts))
-    data[-7] = 1                                                        # natural, with a step
+    data[-6] = 1                                                        # corrections, with a step stated
     with pytest.raises(ValueError):
         read_bundle(bytes(data))
     data = bytearray(to_bundle(parts))
@@ -187,9 +188,9 @@ def rounding_of(x):
     return (int(np.abs(x).sum()) + 64) // 2 + 1
 
 
-def test_a_full_step_makes_the_corrected_moment_read_right_at_once():
+def test_the_first_lesson_removes_the_whole_error():
     x = [64, -30, 200, 0]
-    reader = holding(x, learning=Learning(step=256))
+    reader = holding(x)
     assert reader.step([ports([0] * 4)]).decision == 0
     assert reader.correct(1) == 1
     after, rounding = logits(reader, x), rounding_of(x)
@@ -197,22 +198,90 @@ def test_a_full_step_makes_the_corrected_moment_read_right_at_once():
     assert reader.step([ports([0] * 4, 1)]).decision == 1
 
 
-def test_a_partial_step_removes_its_share_of_the_error():
-    x = [64, -30, 200, 0]
-    reader = holding(x, learning=Learning(step=64))
-    reader.step([ports([0] * 4)])
-    reader.correct(1)
-    assert abs(logits(reader, x)[1] - T // 4) <= rounding_of(x)
+def told(reader, x, right, t):
+    """One tick at input x (fed_parts of gains 16, x its codes), then its right class."""
+    reader.step([ports(x, t)])
+    return reader.correct(right)
+
+
+def test_a_lesson_weighs_as_each_of_those_before_it():
+    """16e: three lessons of one kind, then a fourth whose class is as near as can be to deciding: it moves the readout by a
+    quarter of its error, not by the whole."""
+    reader = on_runtime(fed_parts([16] * 4, [0] * 4, classes=3))
+    for t, (x, right) in enumerate((([15, 0, 0, 0], 1), ([0, 15, 0, 0], 2), ([15, 0, 0, 0], 0))):
+        assert told(reader, x, right, t) == 1
+    assert reader.lessons == 3
+    x = [0, 0, 0, 15]                                       # read by the bias alone, which the three lessons left near even
+    before = logits(reader, x)
+    right = int(np.argsort(before)[-2])
+    assert told(reader, x, right, 3) == 1
+    moved = (logits(reader, x)[right] - before[right]) / (T - before[right])
+    gap = (before.max() - before[right]) / T
+    assert moved == pytest.approx(max(1 / 4, gap / (1 + gap)), abs=0.01) and moved < 0.6
+
+
+def test_a_rebased_readers_lessons_shrink_as_the_root_of_their_number():
+    """16e: its inputs change their meaning as the running statistics move, so an older lesson weighs less than a new one: of
+    its error the n-th removes 1/sqrt(n), the 4th half and the 16th a quarter, or more where the answer needs more to turn."""
+    rng = np.random.default_rng(4)
+    reader = on_runtime(fed_parts([256] * 4, [-2048] * 4, Learning(rebase_shift=6)))
+    for t in range(40):
+        reader.step([ports(rng.integers(0, 16, 4), t)])
+        right, x = 1 - reader.decision, reader.input
+        before = logits(reader, x)
+        assert reader.correct(right) == 1
+        after = logits(reader, x)
+        removed = (after[right] - before[right]) / (T - before[right])
+        turning = (before[1 - right] - before[right]) / (T + before[1 - right] - before[right])
+        assert removed == pytest.approx(max((t + 1) ** -0.5, turning), abs=0.02)
+        assert after[right] > after[1 - right]
+    assert reader.lessons == 40
+
+
+def test_every_correction_turns_the_answer_however_many_came_before():
+    rng = np.random.default_rng(8)
+    for classes in (2, 3, 7):
+        reader = on_runtime(fed_parts([256] * 12, [-2048] * 12, classes=classes,
+                                      weights=rng.integers(-5, 6, (12, classes))))
+        for t in range(400):
+            x = rng.integers(0, 16, 12)
+            reader.step([ports(x, 2 * t)])
+            right = int(rng.integers(classes))
+            assert reader.correct(right) == (right != reader.decision)
+            assert reader.step([ports(x, 2 * t + 1)]).decision == right
+
+
+def test_the_last_press_near_a_border_does_not_undo_what_was_taught():
+    """A border at 7.5 of 15 on one feature, taught by whoever sees a wrong answer beside it, sixty times over: it stays there. A
+    step that removed the whole error each time would leave it wherever the last press was."""
+    rng = np.random.default_rng(5)
+    reader = on_runtime(fed_parts([256], [-1920]))
+    for t in range(400):
+        code = int(rng.integers(5, 11))
+        if reader.step([ports([code], t)]).decision != (code > 7):
+            reader.wrong()
+    decided = [reader.step([ports([code], 400 + code)]).decision for code in range(16)]
+    assert decided == [0] * 8 + [1] * 8 and reader.lessons < 20
+
+
+def test_the_count_of_lessons_stops_at_its_largest_and_does_not_start_again():
+    """Past 2^32 - 1 a lesson is as small as the one before it: a count back at 0 would make the next the whole error."""
+    reader = on_runtime(fed_parts([16] * 2, [0] * 2))
+    reader._state.lessons = 2 ** 32 - 1
+    x = [15, 3]
+    told(reader, x, 1, 0)
+    assert reader.lessons == 2 ** 32 - 1 and 0 < logits(reader, x)[1] < T // 50
 
 
 def test_a_confirmation_moves_the_moment_toward_the_class_it_already_reads():
     """arithmetic.md, 16e (decision 64): the confirm step in place of the step, the decision kept."""
     x = [64, -30, 200, 0]
-    reader = holding(x, learning=Learning(step=256, confirm=64))
+    reader = holding(x, learning=Learning(confirm=64))
     assert reader.step([ports([0] * 4)]).decision == 0
     assert reader.correct(0) == 1
     after = logits(reader, x)
     assert abs(after[0] - T // 4) <= rounding_of(x) and abs(after[1]) <= rounding_of(x)
+    assert reader.lessons == 0                                          # no mistake: the next one is still the first
     assert reader.step([ports([0] * 4, 1)]).decision == 0
 
 
@@ -263,8 +332,21 @@ def test_a_reset_scales_the_readout_to_weigh_one_day_of_presses():
     assert (after.weights * 2).tolist() == before.weights.tolist() and (after.bias * 2).tolist() == before.bias.tolist()
 
 
+def test_a_reset_counts_the_lessons_at_a_days_weight_and_a_forget_drops_them():
+    reader = on_runtime(fed_parts([256] * 4, [-2048] * 4))
+    rng = np.random.default_rng(2)
+    for t in range(40):
+        reader.step([ports(rng.integers(0, 16, 4), t)])
+        reader.wrong()
+    assert reader.lessons == 40
+    reader.reset(20)
+    assert reader.lessons == 2                                          # rdiv(40, 20)
+    lib.n3_reader_forget(reader._reader, reader._state)
+    assert reader.lessons == 0
+
+
 def test_a_reset_with_a_day_of_one_keeps_the_readout():
-    reader = holding([10, 20], learning=Learning(step=256))
+    reader = holding([10, 20])
     reader.step([ports([0, 0])])
     reader.wrong()
     before = reader.readout

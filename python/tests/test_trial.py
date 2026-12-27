@@ -77,7 +77,7 @@ def test_a_device_that_always_gives_one_answer_is_seen_to():
 # --- the worlds it plays ------------------------------------------------------------------------------------------
 
 def test_a_restart_forgets_on_a_device_that_keeps_nothing(lamp):
-    _change(lamp / "n3.toml", ("kept_bytes = 4096", "kept_bytes = 0"), ("rebase_s = 0 ", "step = 0.5\nrebase_s = 0 "))
+    _change(lamp / "n3.toml", ("kept_bytes = 4096", "kept_bytes = 0"))
     tried = try_project(lamp / "n3.toml", runs=1)
     run, = tried.runs
     assert run.after[0].share > run.after[0].one_answer and run.restarted == run.before

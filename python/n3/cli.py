@@ -72,7 +72,16 @@ def _learns(deployment, folder, output):
         learning = learning_of(deployment, folder, output)
     except OnlyWhenBuilt:
         return "how it learns is chosen when it is built, from its nodes (n3 inspect says it of the bundle)"
-    return f"{learning}, " + (f"rebase shift {learning.rebase_shift}" if learning.rebase_shift else "not rebased")
+    rebased = f"rebase shift {learning.rebase_shift}" if learning.rebase_shift else "not rebased"
+    return f"{learning}, {rebased}{_why(deployment, output)}"
+
+
+def _why(deployment, output):
+    """Said where nothing in the project chose how the output learns: it follows from a number about memory."""
+    if output.acts or output.learns is not None or output.reader is not None:
+        return ""
+    keeps = "bytes" if deployment.device_of(output.name).kept_bytes else "none"
+    return f" (its device keeps {keeps}; {output.name} may state learns = \"natural\" or \"corrections\")"
 
 
 def derive_command(args):

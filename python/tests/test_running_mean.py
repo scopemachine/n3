@@ -21,7 +21,7 @@ def rebased(shift):
                    for g, s in enumerate(SENDERS))
     receiver = Receiver(tables, np.zeros((FEATURES, 2), np.int8), np.zeros(2, np.int32))
     return Reader(reader_to_bundle(ReaderParts(receiver, ResolverPolicy(20, 1, 20, 20),
-                                               Learning(rebase_shift=shift, step=128))))
+                                               Learning(rebase_shift=shift))))
 
 
 def run(reader, codes_of, ticks, start=0):

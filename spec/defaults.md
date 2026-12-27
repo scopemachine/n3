@@ -95,14 +95,14 @@ the next rule to specify.
 
 **Deriving representation and learning settings (open).** Per decision 53, what follows is derived from stated needs
 plus measured quantities, not stated per behaviour. Of the formulas below only a leaky bank's memory is implemented
-(`n3/intakes/leaky_bank` told no time constants gets the capped ones); a project still states the sampler function and
-`outputs.step` explicitly, and the builder substitutes no other default (`deployment.md`, Rules). The table states the intended derivation; the job that settles it is serial-experiments 03
+(`n3/intakes/leaky_bank` told no time constants gets the capped ones); a project still states the sampler function
+explicitly, and the builder substitutes no other default (`deployment.md`, Rules). The table states the intended derivation; the job that settles it is serial-experiments 03
 stage 2 (hand vs derived vs oracle on held out real light, read by presses, time wrong and flips in steady light).
 
 | Setting | From | Proposed rule | Status |
 | --- | --- | --- | --- |
 | Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | cover the reaction window within budget without drifting past it; cap the slowest constant by the reaction window and the tick budget | settled for leaky banks (decisions 54 and 55): taught by presses, the capped bank held the two-step wish with no flips, the hand bank flipped about 80 times; other fronts open |
 | Encoding sampler | `inputs.range`, the recorded experience | score candidate encodings (for example log vs linear) on the experience by held out separation; keep what fits the budget | open |
-| Corrections step | told learning kind (`kept_bytes`), the corrections expected a day (a key that comes back with this derivation, decision 74) | natural is the default where `kept_bytes` allows; where corrections alone must be used, derive step from the expected corrections per day | open |
+| Corrections step | the mistakes corrected so far, and how far the right class is from being decided | one over their number (over its square root for a rebased reader, whose inputs change their meaning), and never less than what turns the answer at that moment (`arithmetic.md`, 16e): worked out by the device at each correction, nothing stated | settled |
 | Rebase time | whether the output decides or acts, the world rate measured on the experience | 0 where the level itself is what the output answers, the shift from `rebase_s` where the usual must be taken away, behind the gate where the output acts | open |
 | Heard set | device `bytes`, node units, relevance on the experience | all nodes by default; prune by scored relevance within the budget only where the job shows it holds | open |

@@ -72,16 +72,30 @@ def test_derive_takes_the_rebasing_from_the_reader_type_too(tmp_path, capsys):
                                   "build.features('light-slow', [0]).any()"])
 def test_derive_says_when_only_the_build_can_tell_how_a_reader_learns(asks, tmp_path, capsys):
     """Units and features come of fitting the nodes, which derive does not do; it neither guesses nor calls it a fault."""
-    assert main(["derive", _with_reader(tmp_path, f"Natural() if {asks} else Corrections(0.5)")]) == 0
+    assert main(["derive", _with_reader(tmp_path, f"Natural() if {asks} else Corrections()")]) == 0
     out = capsys.readouterr().out
     assert "output led: how it learns is chosen when it is built" in out and "natural" not in out and "corrections" not in out
 
 
-def test_derive_names_the_step_a_reader_of_corrections_lacks_as_the_build_does(tmp_path, capsys):
+@pytest.mark.parametrize("kept, how, why", [(0, "corrections", "keeps none"), (65536, "natural", "keeps bytes")])
+def test_derive_says_why_an_output_learns_as_it_does_when_nothing_chose_it(kept, how, why, tmp_path, capsys):
     toml = tmp_path / "n3.toml"
-    toml.write_text(BOUNDARY + NODE)      # its device keeps no bytes
+    text = (BOUNDARY + NODE).replace("kept_bytes = 0", f"kept_bytes = {kept}")
+    toml.write_text(text)
+    assert main(["derive", str(toml)]) == 0
+    said = capsys.readouterr().out
+    assert re.search(f"output led: learns .*{how}, not rebased .*{why}.*may state learns", said)
+    toml.write_text(text.replace('name = "led"', f'name = "led"\nlearns = "{how}"'))
+    assert main(["derive", str(toml)]) == 0
+    said = capsys.readouterr().out
+    assert how in said and "may state" not in said
+
+
+def test_derive_refuses_a_reader_type_that_learns_other_than_the_output_states(tmp_path, capsys):
+    toml = Path(_with_reader(tmp_path, "Corrections()"))
+    toml.write_text(toml.read_text().replace('name = "led"', 'name = "led"\nlearns = "natural"'))
     assert main(["derive", str(toml)]) == 1
-    assert "outputs.led.step is not stated" in capsys.readouterr().out
+    assert "outputs.led.learns states 'natural' and its reader type chose 'corrections'" in capsys.readouterr().out
 
 
 def test_derive_names_what_is_not_stated_and_fails(tmp_path, capsys):
@@ -157,7 +171,7 @@ def test_build_writes_each_devices_bundles(tmp_path, capsys):
     (tmp_path / "light.txt").write_text("\n".join(str(r) for r in range(0, 4096, 4)))
     toml = tmp_path / "n3.toml"
     toml.write_text(BOUNDARY.replace("stuck_after_s = 300", 'stuck_after_s = 300\nrecording = "light.txt"')
-                    .replace("rebase_s = 0", "rebase_s = 0\nstep = 1") + NODE)
+                    .replace("rebase_s = 0", "rebase_s = 0") + NODE)
     sys.modules.pop("lights", None)
     assert main(["build", str(toml), "--out", str(tmp_path / "out")]) == 0
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["board.n3b"]
@@ -173,7 +187,7 @@ def test_build_refuses_a_device_whose_state_exceeds_its_bytes(tmp_path, capsys):
     (tmp_path / "light.txt").write_text("\n".join(str(r) for r in range(0, 4096, 4)))
     toml = tmp_path / "n3.toml"
     toml.write_text(BOUNDARY.replace("stuck_after_s = 300", 'stuck_after_s = 300\nrecording = "light.txt"')
-                    .replace("rebase_s = 0", "rebase_s = 0\nstep = 1").replace("kept_bytes = 0", "kept_bytes = 0\nbytes = 1000")
+                    .replace("rebase_s = 0", "rebase_s = 0").replace("kept_bytes = 0", "kept_bytes = 0\nbytes = 1000")
                     + NODE)
     sys.modules.pop("lights", None)
     assert main(["build", str(toml), "--out", str(tmp_path / "out")]) == 1
@@ -186,7 +200,7 @@ def test_build_refuses_a_device_whose_local_snapshot_exceeds_the_bytes_it_keeps(
     (tmp_path / "light.txt").write_text("\n".join(str(r) for r in range(0, 4096, 4)))
     toml = tmp_path / "n3.toml"
     toml.write_text(BOUNDARY.replace("stuck_after_s = 300", 'stuck_after_s = 300\nrecording = "light.txt"')
-                    .replace("rebase_s = 0", "rebase_s = 0\nstep = 1").replace("kept_bytes = 0", "kept_bytes = 100") + NODE)
+                    .replace("rebase_s = 0", "rebase_s = 0").replace("kept_bytes = 0", "kept_bytes = 100") + NODE)
     sys.modules.pop("lights", None)
     assert main(["build", str(toml), "--out", str(tmp_path / "out")]) == 1
     out = capsys.readouterr().out

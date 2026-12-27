@@ -48,7 +48,8 @@ the results, in its bundles.
 | `outputs.safe` | whole number within `range`; required for an output that acts | the value it gives before it is taught and whenever it hears nothing usable (a turn of 0, motors stopped) | the ACT section's safe value |
 | `outputs.slew_per_s` | number > 0 | the most the value may move in a second; not stated, no limit | the ACT section's slew, ⌊slew_per_s × tick length⌋ a tick, at least 1 |
 | `outputs.rebase_s` | number ≥ 0 | about how long a level must last for the reader to take it as the new usual: slower changes are taken away, faster ones read; 0 when the level itself is what the output answers (not rebased). For an output that acts, more than 0: the gate's window, about how long the world must have moved before the reader rebases (a simulated robot: a lap) | the reader's rebase shift (`arithmetic.md`, 16e and 16l) |
-| `outputs.step` | number, 0 < step ≤ 1 | the share of the error a correction removes, for a reader that learns from corrections alone; for an output that acts, the share a target removes at once (a simulated robot: 0.5) | the reader's step, round(step × 256) in 1/256, at least 1 (`arithmetic.md`, 16e and 16l) |
+| `outputs.learns` *(experimental)* | "natural" or "corrections"; when not stated, natural where its device keeps bytes and corrections where it keeps none; for an output that decides | how it learns from presses (below, "Natural or corrections") | the kind of its reader (`arithmetic.md`, 16e and 16f) |
+| `outputs.step` | number, 0 < step ≤ 1; required for an output that acts, and refused for one that decides, whose reader sizes its steps itself (`arithmetic.md`, 16e) | the share of its error a target removes at once (a simulated robot: 0.5) | the reader's step, round(step × 256) in 1/256, at least 1 (`arithmetic.md`, 16l) |
 | `outputs.confirm_step` | number, 0 ≤ confirm_step ≤ 1; 0 when not stated | the share of the error a press removes when the decision already was the class it names, for a reader that learns from corrections alone; 0: such a press changes nothing | the reader's confirm step, round(confirm_step × 256) in 1/256, at least 1 when not 0 (`arithmetic.md`, 16e); refused on a natural reader (decision 64) |
 | `outputs.reader` | text: a type's file (below, "Naming a type"), `readers/reflexes` | the output's reader type (below, "Reader types"); n³'s standard reader when not stated | building its reader |
 | `outputs.reader_args` | table | the arguments the reader type takes, by name | building its reader |
@@ -126,12 +127,12 @@ alone, and a project may keep it in a table of its own.
 | Tick length | `board.tick_ms` | as stated; refused when `worst_tick_ms` is larger |
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
-| How an output's reader learns | `outputs.acts`, the `kept_bytes` of the device that decides it | an output that acts: a reader that acts, its rows in the kept bytes (`arithmetic.md`, 16l: a count and the sums of its rows, their gram and their products with the target), refused when they do not fit; an output that decides: natural when they are more than 0 (16f: per class a count and the sum and gram of its rows, `build.natural_bytes`), corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
+| How an output's reader learns | `outputs.acts`, `outputs.learns`, the `kept_bytes` of the device that decides it | an output that acts: a reader that acts, its rows in the kept bytes (`arithmetic.md`, 16l: a count and the sums of its rows, their gram and their products with the target), refused when they do not fit; an output that decides: as `outputs.learns` states, and when it states nothing natural when they are more than 0 (16f: per class a count and the sum and gram of its rows, `build.natural_bytes`), corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`). `n3 derive` says which, and that `outputs.learns` chooses when it was not stated |
 | An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`); for an output that acts, the gate's window |
 | How far back a press reaches | `feedback.delay_s`, the tick length | ⌈delay_s ÷ tick length⌉ ticks, refused beyond 255; its output's reader keeps the most its sources reach (`arithmetic.md`, 16e: per tick, two bytes a feature and eight more) (`derive.late_ticks`) |
 | An output that acts | `outputs.range`, `safe`, `slew_per_s`, the `side_step` of its side source or its reward, the tick length | the ACT section (`bundle.md`, 18): the range and safe value as stated, the slew a tick, the side step rounded (0 with neither); the reader starts empty and teaching (16l) |
 | A reward's critic, n³'s own | `rewards.delay_s`, `reads`, `acts`, `changes`, the tick length | the horizon, the smallest power of two at least twice the longest delay in ticks, and the own effect (`critics/reward.md`, 3; `n3.critics.reward.derive`); refused beyond 31 readings and acts together, or a horizon of 4,096 ticks |
-| A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears and the step a correction takes | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
+| A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
 | A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
 | Ids | the devices, `[[nodes]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its nodes in the order of `[[nodes]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
 | The nodes a reader hears | its device's nodes, its reader type | the nodes its type's `hears` names, one group each in that order; by default every node on its device, in ascending sender id (`project.build_project`). A type may also name nodes of the project's other devices *(experimental)*, heard by message (`arithmetic.md`, 16h) |
@@ -140,7 +141,7 @@ alone, and a project may keep it in a table of its own.
 | A node's send threshold θ | the devices; from the project: the nodes each reader type hears | 0 on a project of one device (decision 55) and for a node that a reader of another device hears (decision 88); n³'s default elsewhere (`defaults.md`); set once every reader type has said what it hears, before the alarm's rate is measured (`derive.send_theta`, `project.build_project`) |
 | Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.intakes.leaky_bank.derived_shifts`), when its instance states none; other fronts open (`defaults.md`, Deriving settings) |
 | Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the intake's `sample()` |
-| Corrections step | told learning kind (`kept_bytes`), the corrections expected a day (not stated today, decision 74) | open (decision 53): natural default; step derived only for the corrections fallback; today stated in `outputs.step` |
+| Corrections step | the mistakes corrected so far, how far the right class is from being decided | the device's own, at each correction (`arithmetic.md`, 16e) |
 | Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
 | Heard set | device `bytes`, node units, relevance on the experience | open (decision 53): all nodes by default today (`project.build_project`); pruning by scored relevance awaits the 03 stage 2 job |
 
@@ -252,8 +253,8 @@ itself is n³'s standard reader.
 | Member | What it gives | By default |
 | --- | --- | --- |
 | `hears(build)` | the names of the nodes it reads, each once, at least one: its device's, and *(experimental)* those of the project's other devices | `build.nodes`: every node on its device, in ascending sender id |
-| `learning(build)` | `Natural(rebase_s)` or `Corrections(step, rebase_s)`: refused when the output has no feedback, a natural reader whose statistics do not fit its device's `kept_bytes`, a step outside 0 < step ≤ 1 | `build.standard_learning()`: natural with kept bytes, corrections with `outputs.step` without (decision 36), rebased by `outputs.rebase_s` |
-| `readout(build)` | `(weights, bias)`: int8 features × classes and, per class, a whole number of -256 to 256, its readout before any feedback; a bias beyond that is refused, since the reader would start with it cut (`arithmetic.md`, 16e) | empty |
+| `learning(build)` | `Natural(rebase_s)` or `Corrections(rebase_s, confirm_step)`: refused when the output has no feedback, when `outputs.learns` states the other, and for a natural reader whose statistics do not fit its device's `kept_bytes` | `build.standard_learning()`: as `outputs.learns` states, or natural with kept bytes and corrections without (decision 36), rebased by `outputs.rebase_s` |
+| `readout(build)` | `(weights, bias)`: int8 features × classes and, per class, a whole number of -256 to 256, its readout before any feedback; a bias beyond that is refused, since the reader would start with it cut (`arithmetic.md`, 16e). Refused with a natural reader: its first refit, at the first press, is from its statistics alone and would drop it | empty |
 
 `build` (`n3.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `nodes` by name, the
 `other_nodes` of the project's other devices, each node's `units`, `standard_learning()`, and `features(node, readings)`:
@@ -263,6 +264,20 @@ its starting readout out from them. `n3 derive` asks a type how it learns withou
 their units or features to choose is said to choose when it is built. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
 For an output that acts, a reader type chooses only the nodes it hears (`hears`): its reader is n³'s reader that acts
 (`arithmetic.md`, 16l; decision 65), built from the output's keys.
+
+### Natural or corrections
+
+Both learn from the same presses, on mistakes alone, and either can be right for an output. What tells them apart:
+
+| | Natural (`arithmetic.md`, 16f) | Corrections (16e) |
+| --- | --- | --- |
+| What a press does | is kept with every one before it, and the readout is worked out again from all of them | moves the readout that is there, always enough to turn the answer, and by less as presses add up (more slowly so with a `rebase_s` above 0) |
+| Reads better | when few presses cover several situations, or a class appears that was never taught | when the wish changes, or a press is sometimes a slip |
+| A changed wish | is outvoted by the presses before it, until a reset (16f) | is taken up by the presses alone |
+| A starting readout | dropped at the first press, so refused | kept, and moved |
+| Needs | `kept_bytes` for its statistics (they grow with the square of the features), at most 128 features | a count, and at most 4,096 features |
+
+`n3 try` ("Trials") plays an output's own world to either.
 
 ## Critics
 
@@ -312,7 +327,7 @@ reader per output, the links, health and the membership; a project may design in
 the rest of each node, gives the parts their ids and wires them. Still to come, each with the part of n³ that uses
 it, and each key it needs entering the file with it (decision 74):
 
-- the derivation of the representation and learning settings from stated needs (decision 53): front time constants and jitter, the encoding sampler, the corrections step, the rebase time and the heard set; each formula waits on the serial-experiments 03 stage 2 job, and until then the project still states them explicitly;
+- the derivation of the representation and learning settings from stated needs (decision 53): front time constants and jitter, the encoding sampler, the rebase time and the heard set; each formula waits on the serial-experiments 03 stage 2 job, and until then the project still states them explicitly;
 - the input kinds an intake can serve, and refusing an input that no intake takes (`front.md`, 7);
 - outputs that are values given on a period by an output that does not act (an output that acts gives its value
   every tick: `outputs.acts`, decision 65);
@@ -358,7 +373,7 @@ name = "board-a"
 inputs = ["light"]
 outputs = ["led-1", "led-2"]
 bytes = 65536
-kept_bytes = 131072               # 0: the readers learn from corrections alone
+kept_bytes = 131072               # 0, or outputs.learns: the readers learn from corrections alone
 ```
 
 ## Example

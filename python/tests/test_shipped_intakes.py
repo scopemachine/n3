@@ -30,7 +30,7 @@ class Dark(LeakyBank):
 
 def node(folder, text, readings=None):
     """The one node of the project `text`, built in `folder`."""
-    (folder / "n3.toml").write_text(text.replace("rebase_s = 0", "rebase_s = 0\nstep = 1"))
+    (folder / "n3.toml").write_text(text)
     (device,) = build_project(folder / "n3.toml", recordings={"light": recording(3, 600) if readings is None else readings})
     return device.nodes[0].parts
 

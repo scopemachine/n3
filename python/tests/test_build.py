@@ -13,7 +13,7 @@ from n3.derive import alarm_for_reaction
 from n3.node import build_node
 from n3.intakes.leaky_bank import leaky_bank_front
 from n3.policy import DEFAULT_HEARTBEAT_TICKS
-from n3.reader import Learning
+from n3.reader import CORRECTIONS, NATURAL, Learning
 from n3.runtime import NO_DECISION, SENT_NOTHING, SENT_PORTS
 from n3.parts import reader_from_bundle as reader_from_bundle
 from n3.parts import reader_to_bundle as reader_to_bundle
@@ -107,13 +107,13 @@ def built_node(sender_id=4):
 
 def test_a_reader_reads_its_nodes_codes_from_an_empty_readout_and_learns_by_the_files_rule():
     node = built_node()
-    parts = reader_parts(parse(READERS), "led", [node], sender_id=21, step=128)
+    parts = reader_parts(parse(READERS), "led", [node], sender_id=21)
     table, = parts.receiver.senders
     gain, offset = table_of(read_floored(node.calibration))                   # decision 94
     assert (table.sender_id, table.group) == (4, 0) and (table.gain == gain).all() and (table.offset == offset).all()
     assert parts.receiver.weights.shape == (len(gain), 2) and not parts.receiver.weights.any()
     assert not parts.receiver.bias.any()
-    assert parts.learning == Learning(rebase_shift=8, step=128)                    # 25.6 s of 0.1 s ticks: 2^8
+    assert parts.learning == Learning(rebase_shift=8)                    # 25.6 s of 0.1 s ticks: 2^8
     policy = parts.policy
     assert (policy.sender_id, policy.task, policy.heartbeat_ticks) == (21, 1, DEFAULT_HEARTBEAT_TICKS)
     assert policy.period_tenths == round(DEFAULT_HEARTBEAT_TICKS * 0.1 * 10)
@@ -123,10 +123,10 @@ def test_a_reader_reads_its_nodes_codes_from_an_empty_readout_and_learns_by_the_
 def test_each_node_it_hears_is_a_group_of_its_own_and_its_task_is_its_outputs_place():
     first, second = built_node(4), built_node(5)
     parts = reader_parts(parse(READERS.replace('output = "led"', 'output = "fan"')), "fan", [first, second],
-                         sender_id=22, step=256)
+                         sender_id=22)
     assert [(t.sender_id, t.group) for t in parts.receiver.senders] == [(4, 0), (5, 1)]
     assert parts.receiver.weights.shape == (2 * len(table_of(first.calibration)[0]), 2)
-    assert parts.policy.task == 2 and parts.learning == Learning(rebase_shift=0, step=256)
+    assert parts.policy.task == 2 and parts.learning == Learning(rebase_shift=0)
 
 
 @pytest.mark.parametrize("change, error, message", [
@@ -135,7 +135,7 @@ def test_each_node_it_hears_is_a_group_of_its_own_and_its_task_is_its_outputs_pl
 ])
 def test_a_reader_is_refused_what_it_cannot_learn_by(change, error, message):
     with pytest.raises(error, match=message):
-        reader_parts(parse(READERS.replace(*change)), "led", [built_node()], sender_id=21, step=128)
+        reader_parts(parse(READERS.replace(*change)), "led", [built_node()], sender_id=21)
 
 
 def test_a_reader_of_more_features_than_a_reader_reads_is_refused_with_both_counts():
@@ -143,33 +143,48 @@ def test_a_reader_of_more_features_than_a_reader_reads_is_refused_with_both_coun
     units = len(table_of(node.calibration)[0])
     many = [replace(node, policy=replace(node.policy, sender_id=k)) for k in range(4, 5 + 4096 // units)]
     with pytest.raises(ValueError, match=f"{len(many) * units} features.*at most 4096"):
-        reader_parts(parse(READERS), "led", many, sender_id=3, step=128)
+        reader_parts(parse(READERS), "led", many, sender_id=3)
 
 
 def test_a_natural_reader_of_too_many_features_is_told_of_the_reader_of_corrections():
     node = built_node()
     units = len(table_of(node.calibration)[0])
     many = [replace(node, policy=replace(node.policy, sender_id=k)) for k in range(4, 5 + 128 // units)]
-    with pytest.raises(ValueError, match=f"{len(many) * units} features.*at most 128.*keep no bytes"):
-        reader_parts(parse(READERS), "led", many, sender_id=3, step=128, learning=Learning.natural(8))
+    with pytest.raises(ValueError, match=f"{len(many) * units} features.*at most 128.*learns = .corrections."):
+        reader_parts(parse(READERS), "led", many, sender_id=3, learning=Learning.natural(8))
 
 
 def test_a_natural_reader_is_refused_on_a_device_that_keeps_no_bytes():
     with pytest.raises(ValueError, match="kept_bytes is 0"):
-        reader_parts(parse(READERS), "led", [built_node()], sender_id=21, step=128, learning=Learning.natural(8))
+        reader_parts(parse(READERS), "led", [built_node()], sender_id=21, learning=Learning.natural(8))
 
 
 def test_a_device_that_keeps_bytes_gets_a_natural_reader_that_takes_no_step():
     node = built_node()
     deployment = parse(READERS.replace("kept_bytes = 0", "kept_bytes = 65536"))
-    parts = reader_parts(deployment, "led", [node], sender_id=21, step=128)
+    parts = reader_parts(deployment, "led", [node], sender_id=21)
     assert parts.learning == Learning.natural(rebase_shift=8)
     assert reader_from_bundle(reader_to_bundle(parts)).learning == parts.learning
 
 
-def test_the_step_is_the_projects_and_must_fit_the_bundle():
-    with pytest.raises(ValueError, match="step"):
-        reader_parts(parse(READERS), "led", [built_node()], sender_id=21, step=0)
+def test_an_output_that_states_how_it_learns_does_so_whatever_its_device_keeps():
+    kept = READERS.replace("kept_bytes = 0", "kept_bytes = 65536")
+    stated = lambda text, how: parse(text.replace('name = "led"', f'name = "led"\nlearns = "{how}"'))   # noqa: E731
+    assert reader_parts(stated(kept, "corrections"), "led", [built_node()], sender_id=21).learning.kind == CORRECTIONS
+    assert reader_parts(stated(kept, "natural"), "led", [built_node()], sender_id=21).learning.kind == NATURAL
+    with pytest.raises(ValueError, match="kept_bytes is 0"):
+        reader_parts(stated(READERS, "natural"), "led", [built_node()], sender_id=21)
+
+
+def test_a_natural_reader_with_a_starting_readout_is_refused_since_its_first_press_would_drop_it():
+    node = built_node()
+    kept = parse(READERS.replace("kept_bytes = 0", "kept_bytes = 65536"))
+    features = len(table_of(node.calibration)[0])
+    born = np.ones((features, 2), np.int8), np.zeros(2, np.int32)
+    with pytest.raises(ValueError, match="drop it"):
+        reader_parts(kept, "led", [node], sender_id=21, readout=born)
+    empty = np.zeros((features, 2), np.int8), np.zeros(2, np.int32)
+    assert reader_parts(kept, "led", [node], sender_id=21, readout=empty).learning.kind == NATURAL
 
 
 def test_a_born_readout_is_what_the_reader_starts_with_or_is_refused():
@@ -180,7 +195,7 @@ def test_a_born_readout_is_what_the_reader_starts_with_or_is_refused():
     weights[0] = (-128, 127)
 
     def born(*bias):
-        return on_runtime(reader_parts(parse(READERS), "led", [node], sender_id=21, step=128,
+        return on_runtime(reader_parts(parse(READERS), "led", [node], sender_id=21,
                                        readout=(weights, np.array(bias)))).readout
     most, half = born(256, -256), born(128, -128)
     assert (most.bias == 2 * half.bias).all() and (most.weights[0] * 256 == most.bias[0] * weights[0]).all()
@@ -194,7 +209,7 @@ def test_a_reader_built_so_learns_on_when_dim_from_presses_on_its_nodes_device()
     tick in ten; it follows within a few."""
     node = built_node()
     deployment = parse(READERS.replace("rebase_s = 25.6", "rebase_s = 0"))
-    reader = on_runtime(reader_parts(deployment, "led", [node], sender_id=21, step=256))
+    reader = on_runtime(reader_parts(deployment, "led", [node], sender_id=21))
     device = Device(40, nodes=[on_runtime(node)], readers=[reader])
     stream, rng, decisions, presses = light(1600, seed=21), np.random.default_rng(0), [], 0
     wish = (stream[:, 0, 0] < 120).astype(int)

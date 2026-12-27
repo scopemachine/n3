@@ -38,7 +38,6 @@ stuck_after_s = 300
 name = "led"
 classes = ["off", "on"]
 rebase_s = 0
-step = 1
 reader = "readers:Across"
 [[feedback]]
 output = "led"

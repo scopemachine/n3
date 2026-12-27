@@ -2,15 +2,17 @@
 scopes, carried by the firmware, and taken back whole on the unit it came from or on another of the same bundle."""
 import hashlib
 import struct
+from pathlib import Path
 
 import pytest
 
 from n3.cli import main
 from n3.runtime import DeviceLoop, N3Error, Reader
-from n3.snapshot import HEAD, Snapshot, check
+from n3.snapshot import HEAD, Snapshot, carry, check, copy_of, readers
 from tests.test_acting import DEVICE_V1, WHEEL, acting_device, run, wired_loop
 
 DIGEST = 32
+LABELS = Path(__file__).resolve().parents[2] / "spec" / "vectors" / "device_label_v1" / "device.n3b"  # one reader natural, one of corrections
 
 
 def taught(loop, clock):
@@ -38,7 +40,7 @@ def sections(loop):
         d, acts = f + 1, reader.acts
         readout = 4 + 16 * f + 16 if acts else 4 * (f * c + c + 2 * f) + 4
         statistics = 8 + 8 * (2 * d + d * (d + 1) // 2) if acts else (
-            4 + c * (4 + 8 * (d + d * (d + 1) // 2)) if reader.learns_naturally else 0)
+            4 + c * (4 + 8 * (d + d * (d + 1) // 2)) if reader.learns_naturally else 4)
         out.append((at, at + readout, at + readout + statistics, acts, f))
         at += readout + statistics
     return out, at
@@ -224,3 +226,42 @@ def test_the_n3_command_checks_a_snapshot_against_its_bundle(source, tmp_path, c
     bundle.write_bytes(DEVICE_V1.read_bytes())
     assert main(["snapshot", str(bundle), str(snapshot)]) == 1
     assert "another bundle" in capsys.readouterr().out
+
+
+def test_a_reader_of_corrections_goes_on_from_the_lessons_it_had():
+    """Its steps shrink as lessons add up (16e), so a restart that dropped the count would make the next press outweigh them all:
+    once it has heard the light again, the same press teaches both alike, byte for byte."""
+    bundle = LABELS.read_bytes()
+
+    def pressed(loop, ticks, now):
+        button = loop.feedback("button-1")
+        for t in ticks:
+            now["light"] = 400 + 37 * (t % 50)
+            if t % 7 == 3:
+                loop.press(button)
+            loop.tick()
+        return loop
+
+    def wired():
+        loop, now = DeviceLoop(bundle), {"light": 0}
+        for name in loop.bundle.inputs:
+            loop.input(name, lambda: now["light"])
+        return loop, now
+    first, now = wired()
+    pressed(first, range(150), now)
+    data = first.snapshot("local")
+    *_, night_light = readers(bundle, first.snapshot("copy"))
+    assert night_light.lessons > 5
+    again, its_now = wired()
+    again.load(data)
+    assert again.snapshot("copy") == first.snapshot("copy")
+    for loop, light in ((first, now), (again, its_now)):
+        light["light"] = 900
+        for _ in range(200):                # what a snapshot leaves out, the messages kept and the nodes' memory, comes level
+            loop.tick()
+        loop.press(loop.feedback("button-1"))
+        loop.tick()
+    assert readers(bundle, first.snapshot("copy"))[-1].lessons > night_light.lessons
+    copy = first.snapshot("copy")
+    assert again.snapshot("copy") == copy
+    assert copy_of(bundle, readers(bundle, copy)) == copy and carry(copy, bundle, bundle) == copy

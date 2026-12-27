@@ -283,6 +283,7 @@ class Reader:
     period_tenths = property(lambda self: self._reader.period_tenths)
     muted = property(lambda self: _bit_ids(_bytes(self._state.muted, (len(self.senders) + 7) // 8), self.senders))
     decision = property(lambda self: self._state.decision)
+    lessons = property(lambda self: self._state.lessons)
 
     def hears(self, sender_id):
         return sender_id in self.senders

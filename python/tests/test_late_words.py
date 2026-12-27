@@ -23,7 +23,7 @@ MIRROR = TOUCH[::-1]                                              # as far as TO
 OFF, ON = 0, 1
 MOMENTS = 20
 WRAP = 1 << 32
-KINDS = {"corrections": Learning(moments=MOMENTS), "natural": Learning(step=0, kind=NATURAL, moments=MOMENTS)}
+KINDS = {"corrections": Learning(moments=MOMENTS), "natural": Learning(kind=NATURAL, moments=MOMENTS)}
 
 
 def born_off(learning=KINDS["corrections"]):
@@ -160,13 +160,13 @@ def test_a_reach_beyond_what_it_keeps_is_refused_and_changes_nothing(kind):
 # --- the bundle and its memory --------------------------------------------------------------------------------------
 
 def test_a_reader_reads_back_with_its_moments_and_without_them_is_the_bytes_it_was():
-    parts = fed_parts([16], [0], Learning(step=64, moments=255))
+    parts = fed_parts([16], [0], Learning(moments=255))
     assert reader_from_bundle(reader_to_bundle(parts)).learning == parts.learning
-    without = reader_to_bundle(replace(parts, learning=Learning(step=64)))
+    without = reader_to_bundle(replace(parts, learning=Learning()))
     assert without[-2:] == b"\0\0" and len(without) == len(reader_to_bundle(parts))
 
 
-@pytest.mark.parametrize("bad", [dict(moments=-1), dict(moments=256), dict(rebase_shift=4, kind=ACTS, moments=1)])
+@pytest.mark.parametrize("bad", [dict(moments=-1), dict(moments=256), dict(rebase_shift=4, step=128, kind=ACTS, moments=1)])
 def test_moments_out_of_range_or_for_a_reader_that_acts_are_refused(bad):
     with pytest.raises(ValueError, match="moments"):
         Learning(**bad)

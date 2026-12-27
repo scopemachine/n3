@@ -19,10 +19,11 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Embedded Systems",
 ]
-requires-python = ">=3.13"
+requires-python = ">=3.11"
+# The oldest versions here are those CI runs the tests on (ci.yml, "versions"): moved together.
 dependencies = [
-    "cffi>=2.0.0",
-    "numpy>=2.5.4",
+    "cffi>=1.16.0",
+    "numpy>=1.26.4",
 ]
 
 [project.urls]
@@ -32,7 +33,7 @@ Issues = "https://github.com/scopemachine/n3/issues"
 
 [project.optional-dependencies]
 # Only n3e.receiver.fit_readout (host-side fitting, no n3 command reaches it) imports scipy, lazily.
-fit = ["scipy>=1.18.1"]
+fit = ["scipy>=1.17.1"]
 
 [project.scripts]
 n3 = "n3e.cli:main"

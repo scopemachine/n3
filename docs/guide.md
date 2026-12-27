@@ -22,7 +22,7 @@ and on your computer, with the same result bit for bit.
 
 ## Install
 
-Python 3.13 or newer.
+Python 3.11 or newer.
 
 ```sh
 pip install n3e

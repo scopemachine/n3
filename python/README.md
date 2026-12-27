@@ -18,7 +18,7 @@ to the firmware, and is enough alone, for a person or for a language model asked
 
 - **When it fits:** several sensors or outputs, a rule nobody can write down, a broken sensor that must be noticed, or the same
   behaviour on many boards. For one sensor and one threshold, a few lines of ordinary code are simpler.
-- **What it needs:** Python 3.13 or newer. On Linux with glibc (x86-64 and 64-bit ARM) nothing else; elsewhere, installing
+- **What it needs:** Python 3.11 or newer. On Linux with glibc (x86-64 and 64-bit ARM) nothing else; elsewhere, installing
   compiles n³'s C, so it needs `gcc` and `make`, and is not tested. A project with C of its own needs `gcc` everywhere.
 - **Where it stands:** unstable until 1.0. A 0.N release promises nothing to the next one, so pin the version you use.
 

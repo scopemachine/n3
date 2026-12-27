@@ -31,7 +31,7 @@ flowchart LR
 
 ## Quick start
 
-You need Python 3.13 or newer. Start a project, a lamp that learns from a button when you want it on, and try it on your
+You need Python 3.11 or newer. Start a project, a lamp that learns from a button when you want it on, and try it on your
 computer:
 
 ```

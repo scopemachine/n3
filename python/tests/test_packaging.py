@@ -46,6 +46,15 @@ def test_license_is_spdx_with_its_files_and_scipy_is_the_fit_extra():
     assert "scipy" in pyproject["project"]["optional-dependencies"]["fit"][0]
 
 
+def test_the_oldest_versions_the_package_takes_are_those_ci_tries():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    tried = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    oldest = project["requires-python"].removeprefix(">=")
+    (line,) = [line for line in tried.splitlines() if f'python: "{oldest}"' in line]
+    for required in project["dependencies"] + project["optional-dependencies"]["fit"]:
+        assert required.replace(">=", "==") in line
+
+
 def assert_places_agree(root):
     """One release in each tool's notation: the tag's is Cargo's, Python's is PEP 440's, CMake takes numbers only."""
     manifests = {path: tomllib.loads(path.read_text()) for path in sorted((root / "rust").glob("**/Cargo.toml"))}

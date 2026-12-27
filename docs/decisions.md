@@ -891,7 +891,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     yet: a vector set and a check on two boards. Tested: two devices on a perfect link decide bit for bit as the
     reference (`test_multi_device.py`), hearing and its refusals in C, Rust and the fuzz. Rests on no experiment.
     `arithmetic.md` 16h; `bundle.md` 17; `deployment.md`.
-82. **How much of the step each input takes is the firmware's, through gains** (18 Dec 2026, for beta.3,
+82. **How much of the step each input takes is the firmware's, through gains** (18 Dec 2026, in 0.4,
     experimental; held on the branch `acting-step-gains` until the maintainer takes it). A reader that acts keeps a gain
     per input, the bias's and each feature's, from 0 to 256 and 256 at the start; a target's step takes that share of
     itself on each. The firmware sets them (`n3_acting_gains`, `n3_device_gains`) and reads, after a tick, the readout
@@ -910,7 +910,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     C. Not yet: a vector set with gains; the Rust face; the rule that wins, which is then written into 16l and these
     calls stay for the next to try. Rests on no experiment yet: the job it serves is R2e of serial-experiments' series
     10 (a step that finds itself). `arithmetic.md` 16l.
-83. **A device's own readers hear every change of its nodes, whatever the send policy** (22 Dec 2026, for beta.3,
+83. **A device's own readers hear every change of its nodes, whatever the send policy** (22 Dec 2026, in 0.4,
     experimental; the maintainer took it into `next` the same day). A node whose policy withheld its
     ports message, but whose standardised message moved since the last it sent, gives the readers of its own device the
     message a send would have given (`n3_node_withheld`); the radio, the tick's frames, the node's counters, card and
@@ -928,7 +928,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     0.93 of the time in turn at theta 0; more is better). Rests on a test, and on R3's finding.
     Refines 81. `arithmetic.md` 11, 16h; `n3.h`.
 84. **A feedback call may come from any one task or interrupt** (22 Dec 2026, for beta.3; numbered after 82 and 83,
-    which wait on `next`; the maintainer's request, from an outside review). A press, reset, forget, target, side,
+    which are in 0.4; the maintainer's request, from an outside review). A press, reset, forget, target, side,
     taught or reference may come from another task or an interrupt while the device ticks, one task or interrupt for
     each kind of call and source or output. Each hands over through a count its caller writes, the value it carries,
     and the count the tick took last; the tick takes the call when the count has moved (16d). Why: `n3.h` promised a
@@ -995,7 +995,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the releases are numbered 0.1, 0.2, 0.3 and on, as Linux's were before its 1.0, and promise nothing: a format
     still changes in place (decision 19), a stable call may still change, and nothing is frozen (decision 85 starts at
     1.0). The tags `v1.0.0-beta.1` and `-beta.2` stand for 0.1 and 0.2 and are withdrawn; what decisions 79 to 81 call
-    beta.2 is 0.2, and what 84 to 86 call beta.3 is 0.3 (82 and 83 wait on `next` for the release after it). 1.0 is
+    beta.2 is 0.2, and what 84 to 86 call beta.3 is 0.3 (82 and 83 are in 0.4). 1.0 is
     cut when n³ passes a stated test, not when a feature is done: a project outside these repositories, or two of ours
     in daily use for a month, runs on a 0.N release without a change to the calls marked stable. The branches: `main`
     (the release line) and `next` (where the next release is put together) while n³ is unstable; at 1.0 `main` becomes
@@ -1010,8 +1010,8 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     what it holds). What it changes: the version is 0.3.0 wherever it is stated, and the release workflow drafts a 0.N
     tag as a pre-release and checks no frozen corpus for it. Rests on no experiment. `docs/ROADMAP.md`, "Releases and
     the stable boundary"; `AGENTS.md`, "Branches and releases".
-88. **A node that a reader of another device hears sends every change of its codes** (23 Dec 2026, for the release after
-    0.3, on `next`; the maintainer's choice of θ 0 and its bytes, after series 10's sweep). In a project of several
+88. **A node that a reader of another device hears sends every change of its codes** (23 Dec 2026, in 0.4; the
+    maintainer's choice of θ 0 and its bytes, after series 10's sweep). In a project of several
     devices a node that the reader of an output on another device hears (its reader type names it among
     `build.other_nodes`) gets θ = 0, so its policy sends every change of its standardised message; every other node
     keeps n³'s default θ, and a project of one device keeps θ = 0 (decision 55). The build asks each reader type what it
@@ -1176,8 +1176,8 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the settings carry; the Rust face. Refines 39: a critic is one more source of the device's own consequences as
     sides. Rests on stage 1g `kinds` and probe `marks_floor`, and before them stages 1e and 1f and probe `reafference`
     (series 10). `spec/critics/reward.md`; `arithmetic.md` 16h, 16l; `deployment.md`.
-91. **A node that comes back to what it last sent tells its own readers so** (25 Dec 2026, experimental, for the release
-    after 0.3; found while making the vector sets run whole again, and the maintainer had it fixed at once; replaced by
+91. **A node that comes back to what it last sent tells its own readers so** (25 Dec 2026, experimental, in 0.4; found
+    while making the vector sets run whole again, and the maintainer had it fixed at once; replaced by
     93, built the day after, so its rule and `n3_node_withheld` are no longer in the code). A withheld message goes to
     the readers of the node's own device when the node's standardised message differs from the tick before's, where
     decision 83 compared it with the last message sent. Why: the readers keep the last message given, and that may be a
@@ -1199,7 +1199,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     vector set are as before, bit for bit. Tested: `test_node.c` (a message on every tick whose codes moved and on no
     other, returns included), `test_multi_device.py` (the lamp learns, not only decides, as alone). Rests on a test.
     Refines 83. `arithmetic.md` 16h; `n3.h`.
-92. **The reader's own vector sets hear a node that sends every change** (25 Dec 2026, for the release after 0.3; the
+92. **The reader's own vector sets hear a node that sends every change** (25 Dec 2026, in 0.4; the
     maintainer's choice). The nodes of `reader_v1`, `natural_v1` and `act_v1` are built at θ = 0, as a project of one
     device builds them (decision 55), so what the device sent is all its reader heard and the replay is given the same.
     Why: since decision 83 the live reader of these sets also heard what its node withheld, while the set kept only what
@@ -1219,7 +1219,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     where always answering "off" would be right on 65 %. Every other set regenerates byte for byte, and
     `tools/make_vectors.py` runs whole. Rests on no experiment. `spec/vectors/README.md`.
 93. **A device's readers read its nodes from its memory, and a node may be larger than one radio frame** (25 Dec 2026,
-    experimental, for the release after 0.3; `next`'s item 1; the maintainer took this spec the same day, the memory
+    experimental, in 0.4; `next`'s item 1; the maintainer took this spec the same day, the memory
     read for every node). On every tick a reader reads the codes of its own device's nodes where the nodes left them,
     with the message's quantisation, instead of being handed messages; a message is only what the radio carries. A node
     may then have up to 1,024 units in any split over its ports, and one whose message no frame carries sends none.
@@ -1270,7 +1270,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     `protocol.md` 3; `deployment.md`.
 
 94. **A reader does not turn a unit quieter in the build's recordings than its node's typical unit up beyond it** (26
-    Dec 2026, for the release after 0.3, on `next`; found by serial-experiments series 12's probe `floor`, put on `next`
+    Dec 2026, in 0.4; found by serial-experiments series 12's probe `floor`, put on `next`
     by the maintainer the same day; first approved as a floor at export, revised the same day when the vectors showed
     what that costs the alarms, below, and approved as revised once series 09's robot had shown its cost). A reader derives its sender tables from its nodes' published bytes with each
     unit's spread byte raised to at least its node's median one (the lower of the two middle ones of an even count). A
@@ -1316,8 +1316,8 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     of 12 lives of 18 days lost its robot; no life without the rule was run again. Rests on series 12's probe, one
     synthetic stream and three seeds, the vector sets, and those six robots. `arithmetic.md` 7b.
 
-95. **A copy is carried, on the host, into a bundle that adds nodes** (26 Dec 2026, for the release after 0.3, on
-    `next`; found by serial-experiments series 12's probe `added`, put on `next` by the maintainer the same day:
+95. **A copy is carried, on the host, into a bundle that adds nodes** (26 Dec 2026, in 0.4; found by
+    serial-experiments series 12's probe `added`, put on `next` by the maintainer the same day:
     "Coloquemos esses 4 pontos no next para vermos já"; approved as written, readers of every kind, the same day). Today a sensor fitted to a unit after it learnt means a new
     bundle, and a snapshot loads only on its own bundle (decision 86), so the readers start again. n³'s builder takes
     a copy written by a device of the old bundle and gives one that a device of the new bundle takes, when the new
@@ -1361,7 +1361,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     arm `n3` gives `calibration`'s errors on every round of its three seeds; 789 Python tests pass. Rests on series
     12's probes, one synthetic stream and three seeds, and the demo board's identity. `arithmetic.md` 16i.
 
-96. **A reference may look at one input alone** (26 Dec 2026, for the release after 0.3, on `next`; found by
+96. **A reference may look at one input alone** (26 Dec 2026, in 0.4; found by
     serial-experiments series 12's probes `swap` and `look`, put on `next` by the maintainer the same day as item 8 of
     its plan and chosen next: "ponto 8"; approved as written the same day). A reference for one input (`n3_device_reference_input`, experimental) looks
     at that input alone, for as long as a reference looks: only the features of the groups that hear it are summed,
@@ -1476,8 +1476,8 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the copy against 45, a constant's 83; less is better). On `next` the same two: `act_v1` 200 targets and 28 sides,
     `device_act_v1` 211 and 219, their errors as before (27; 46 calm, 97 dim, 45 on the copy). `arithmetic.md` 16l.
 
-99. **A project adds to n³ by intakes and cores; plug-ins are gone** (27 Dec 2026, on `next`, for the release after
-    0.3; the maintainer's: adding a part felt neither smooth nor native, and what seems little now matters much in a
+99. **A project adds to n³ by intakes and cores; plug-ins are gone** (27 Dec 2026, in 0.4; the maintainer's: adding a
+    part felt neither smooth nor native, and what seems little now matters much in a
     bigger project). A project that reads a sensor in its own way writes an **intake**: a class of `n3.v1.Intake` that
     says what it takes, what it computes and what it grows up on. It computes with n³'s operations, or in C of the
     project's own, its **core**: a file of the same name beside it, which says at its end what it is, `N3_CORE(holds_t)
@@ -1500,7 +1500,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     project and robot) follows when its pin moves. `docs/architecture.md`, 14.2 and 14.3; `front.md`; `deployment.md`,
     "Intakes".
 
-100. **A device judges what it felt** (27 Dec 2026, on `next`, experimental, for the release after 0.3; the
+100. **A device judges what it felt** (27 Dec 2026, in 0.4, experimental; the
     maintainer's of 17 Dec, reward native in n³, in the shape 99 gave intakes). A project states its rewards beside its
     outputs (`[[rewards]]`): what the device does that it may come to feel, the readings that tell how things stand,
     how late it is felt, how far one verdict moves the output. Its firmware says only what happened, `n3_device_did`
@@ -1520,8 +1520,8 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     their results is read again; their live code follows when their pins move, 09's after `long-life`.
     `critics/reward.md`; `bundle.md`, 19; `deployment.md`, `[[rewards]]`; `arithmetic.md`, 16h and 16l.
 
-101. **A press may say how late it comes, and is then about what stood out most** (27 Dec 2026, on `next`,
-    experimental, for the release after 0.3; found by the first project whose owner teaches by hand what is brief). A
+101. **A press may say how late it comes, and is then about what stood out most** (27 Dec 2026, in 0.4, experimental;
+    found by the first project whose owner teaches by hand what is brief). A
     person speaks about a second after a touch or a clap, and a correction was about the last decision, by then about
     nothing. A press source may state the longest it comes after (`feedback.delay_s`). Its correction is then about the
     moment, among those ticks, whose input lay farthest from the usual, with the decision the readout gives there now.

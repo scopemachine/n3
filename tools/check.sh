@@ -57,6 +57,9 @@ in_image python python -m pytest -q -p no:cacheprovider python/tests
 in_image python_san tools/test_sanitised.sh
 in_image vectors python -m n3 check
 on_host rust_test rust cargo test
+in_image built python -m n3 build python/tests/outside/project/n3.toml --firmware out/built
+on_host rust_built rust env N3_BUILT="${ROOT}/out/built/board" CARGO_TARGET_DIR="${ROOT}/out/rust-built" \
+    cargo test -p n3 --test built
 on_host rust_clippy rust cargo clippy --all-targets -- -D warnings
 on_host rust_fmt rust cargo fmt --check
 if [[ "${MODE}" == all ]]; then

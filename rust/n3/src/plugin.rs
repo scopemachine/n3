@@ -32,7 +32,8 @@ impl fmt::Debug for Plugin {
 pub struct Plugins(&'static n3_plugins_t);
 
 impl Plugins {
-    /// The set n³ ships (graph).
+    /// What this build of the runtime offers: n³'s operations (graph) and, built from the folder `n3 build` wrote for a
+    /// device (N3_BUILT), the cores of the device's intakes.
     pub fn standard() -> Self {
         // SAFETY: a constant of the C runtime.
         Self(unsafe { &*addr_of!(n3_standard_plugins) })

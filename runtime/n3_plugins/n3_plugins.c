@@ -1,4 +1,4 @@
-/* The standard set: the `graph` front plug-in n³ ships (decision 51). */
+/* n³'s own set: `graph` (decision 51). `n3 build` writes a device's in its place when its intakes have cores of their own. */
 #include "n3_plugins.h"
 
 static const n3_front_plugin_t *const standard[] = {&n3_graph_plugin};

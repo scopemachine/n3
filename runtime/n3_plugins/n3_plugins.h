@@ -1,6 +1,6 @@
-/* The front plug-ins n³ ships (plugins/): `graph` alone (decision 51). A runtime offers the ones it wants when it
- * opens a node from the set it is handed; n3_standard_plugins offers them all, with the runtime's own
- * n3_graph_plugin. An operation the set cannot say stays possible as an operation plug-in against n3.h alone. */
+/* The front plug-ins a runtime offers when it opens a node or a device: `graph`, n³'s operations (decision 51), and in
+ * the folder `n3 build` writes for a firmware also the cores of the device's intakes (n3_core.h), so a firmware opens its
+ * bundle with n3_standard_plugins whatever its project brings. */
 #ifndef N3_PLUGINS_H
 #define N3_PLUGINS_H
 

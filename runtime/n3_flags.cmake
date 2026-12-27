@@ -13,10 +13,16 @@ list(REMOVE_ITEM N3_PORT_WARNINGS -std=c99)
 
 # A device's block (deployment.md, "A device's block"): with N3_PROJECT (the absolute path of a project's n3.toml) and
 # N3_DEVICE (a device's name) set, N3_DEVICE_BYTES is that device's `bytes` in its [[devices]] table; with neither set it is
-# not defined. A strict reader of `name = "..."` and `bytes = <integer>` lines: a file, a device or a bytes that is
-# missing stops the configuration.
+# not defined. In the folder `n3 build` writes for a device, that device's own (device.toml) needs neither set. A strict
+# reader of `name = "..."` and `bytes = <integer>` lines: a file, a device or a bytes that is missing stops the
+# configuration.
 function(n3_device_bytes)
     unset(N3_DEVICE_BYTES PARENT_SCOPE)
+    if(NOT N3_PROJECT AND NOT N3_DEVICE AND EXISTS "${N3_C}/device.toml")
+        set(N3_PROJECT "${N3_C}/device.toml")
+        file(STRINGS "${N3_PROJECT}" N3_DEVICE REGEX "^name = ")
+        string(REGEX REPLACE "^name = \"(.*)\"$" "\\1" N3_DEVICE "${N3_DEVICE}")
+    endif()
     if(NOT N3_PROJECT AND NOT N3_DEVICE)
         return()
     endif()

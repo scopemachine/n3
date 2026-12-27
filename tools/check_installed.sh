@@ -2,8 +2,9 @@
 # The installed package's acceptance (brief release-ci-2): build the wheel here with the host's setuptools, install
 # it into a plain folder, and run the n3 command from that folder alone, outside any checkout, in a container with
 # only the installed folder on the Python path. `n3 build` on a copy of tools/demo must write bundles byte identical
-# to the checkout's; derive, inspect, snapshot and check (every vector set) must work; and an outside plug-in must
-# build against the installed headers (n3._native.include_flags) and be offered through n3.runtime.offer.
+# to the checkout's; derive, inspect, snapshot and check (every vector set) must work; a project whose intake has a core
+# must build, and the folder written for its firmware compile and run alone; and an outside plug-in must build against
+# the installed headers (n3._native.include_flags) and be offered through n3.runtime.offer.
 #
 #   tools/check_installed.sh
 #
@@ -67,6 +68,14 @@ installed snapshot device.n3b local.bin
 echo "installed check (every vector set):"
 sets=(); for folder in "${WORK}"/vectors/*/; do sets+=("${folder}"); done
 installed check "${sets[@]}"
+echo "installed build of an intake with a core, and its firmware from the folder alone:"
+cp -r "${REPO}/python/tests/outside/project" "${WORK}/pads"
+installed build pads/n3.toml
+(cd "${WORK}/pads/out/board" && gcc -std=c99 -fno-strict-aliasing -In3/include -In3/src -In3_plugins -o "${WORK}/firmware" \
+    "${REPO}/python/tests/outside/firmware.c" n3/src/*.c n3_plugins/*.c n3_plugins/*/*.c)
+head -c 200 /dev/zero > "${WORK}/frames"; head -c 50 /dev/zero > "${WORK}/presses"
+"${WORK}/firmware" "${WORK}/pads/out/board/board.n3b" "${WORK}/frames" "${WORK}/presses" "${WORK}/decided"
+test "$(stat -c %s "${WORK}/decided")" -eq 50
 echo "installed outside plug-in (include_flags and offer):"
 PYTHONPATH="${SITE}" python3 - "${REPO}/python/tests/outside/n3_echo.c" "${WORK}" <<'PROBE'
 import subprocess

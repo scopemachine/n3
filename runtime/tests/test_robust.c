@@ -392,8 +392,8 @@ static void test_damaged_reader_bundles_are_refused_or_run_safely(const uint8_t 
                 continue;
             }
             status = reader.kind == N3_LEARN_NATURAL
-                         ? n3_natural_wrong(&reader, &reader_state, &natural, &natural_work)
-                         : n3_reader_wrong(&reader, &reader_state);
+                         ? n3_natural_wrong(&reader, &reader_state, &natural, &natural_work, reader.moments)
+                         : n3_reader_wrong(&reader, &reader_state, reader.moments);
             CHECK(status == 0 || status == 1 || is_error(status));
         }
     }

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from n3 import firmware
-from n3.bundle import DeviceReward, read_device_bundle, write_device_bundle
+from n3.bundle import DeviceFeedback, DeviceReward, read_device_bundle, write_device_bundle
 from n3.critics.reward import Critic, Settings
 from n3.deployment import NotStated, parse
 from n3.project import build_project
@@ -19,7 +19,8 @@ from tests.test_acting import ROBOT, WHEEL, acting_device, run, wired_loop
 
 OUTSIDE = Path(__file__).resolve().parent / "outside"
 LEARNED = Settings(readings=2, acts=2, horizon=1, own_effect="learned")      # it judges from its 64th tick on (reward.md, 6)
-FEEDBACK = (("button-1", 0, None, "press"), ("hand", 1, None, "target"), ("line", 1, None, "side"))
+FEEDBACK = (DeviceFeedback("button-1", 0, None, "press"), DeviceFeedback("hand", 1, None, "target"),
+            DeviceFeedback("line", 1, None, "side"))
 
 
 def bumper(settings=LEARNED, name="bumper", output=1, reads=(0, 1), acts=("near", "far"), critic="reward",

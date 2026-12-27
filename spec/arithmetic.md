@@ -523,6 +523,26 @@ the same step with the reader's confirm step (`bundle.md`, 15) in place of `step
 changes nothing. It moves every logit of the confirmed moment `confirm / 256` of the way to its target, so the
 decision stays and its margin to the other classes grows, up to the target's.
 
+**A correction that comes late** *(experimental)*. A person speaks about a second after what they speak of, when a touch
+or a clap is already over, and the last decision is then about nothing. A source may say how late it comes, L ticks
+(`bundle.md`, 17; 0: not late, the last decision, as above). Its correction is then about the moment that **stood out
+most** among the last L ticks, the last one the reader ran included. The reader keeps **moments**, its last H ticks
+(H ≥ L; `bundle.md`, 15): of each at which it decided, the input x and
+
+```
+S = Σ over j of x[j]² + X_BIAS²
+```
+
+The moment is the one of the largest S, the latest of equals, among the ticks t with t_last − L < t ≤ t_last, by the tick
+counter, so skipped ticks count as time passed. Its x is the correction's, and its decision is the one the readout gives
+at that x now, not the one it gave then: what an earlier word taught about the same moment counts, and "wrong" said twice
+goes back. With no tick at which it decided among them, the correction changes nothing.
+
+An input is how far each feature lies from its usual, so the largest S is the moment least like the usual. That is right for
+what is brief in a world that is mostly as usual. It is wrong for what lasts: just after a lamp goes out, the moment that
+stood out may be the light before, so the sources of such an output are not late. Of two things within L ticks, the word
+goes to the one that stood out more. The moments are empty at the start and in no snapshot (16i).
+
 **Bounds.** It reads at most 4,096 features (decision 78). With |x| ≤ 511 and |W| ≤ W_MAX, and a snapshot's B any int32
 (16i), every logit and every e then stays below 2^43 in magnitude, S below 2^30, step × x × e below 2^60 and the bias's
 step × X_BIAS² × e below 2^63, so every sum and product is int64. A bundle with more is refused.
@@ -568,7 +588,8 @@ scales every class's statistics by 1/m (`n`, `s` and `G` by `rdiv(·, m)`), make
 at once; from then on every moment weighs one, so a day of presses outweighs the past as kept.
 
 **A correction** naming class k, when the last decision was neither k nor 255, folds that decision's input into k's
-statistics and refits. A confirmation changes nothing: a natural reader has no confirm step (decision 64). A class at N_MAX = 2^31 − 1 rows folds no more (its statistics stay).
+statistics and refits; one that comes late, the moment's of 16e. A confirmation changes nothing: a natural reader has no
+confirm step (decision 64). A class at N_MAX = 2^31 − 1 rows folds no more (its statistics stay).
 
 ```
 n[k] += 1;  s[k][i] += u[i];  G[k][i][l] += u[i] × u[l]
@@ -762,7 +783,8 @@ takes the frame's bytes as they are, the front's input of the same shape.
    not say. A side that is not 0 is taken at once by the output's reader, as a side source's is in step 3.
 3. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, corrects its
    output's reader: it names the source's class, or, for a source that names none, says "wrong" (16e; a natural
-   reader folds and refits, 16f). Presses of one source between two ticks count once.
+   reader folds and refits, 16f), about the last decision, or, for a source that comes late, about what stood out most
+   (16e). Presses of one source between two ticks count once.
    **Forgets and resets** likewise, per source in the same order: a forget pends and takes its reader back to its
    bundle's readout (16e's forget); a reset pends with a whole-number day weight and scales its reader to one day of
    presses (16e and 16f's reset); for one source, the forget first, then the reset, then the press. Which gesture

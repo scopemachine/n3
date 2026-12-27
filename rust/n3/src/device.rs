@@ -52,8 +52,9 @@ pub struct Input(usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Output(usize);
 
-/// A feedback source of the kind its bundle gives it (bundle.md, 17): a press corrects its output's last decision, a
-/// target says what an acting output's value should be now, a side which way it erred.
+/// A feedback source of the kind its bundle gives it (bundle.md, 17): a press corrects its output's last decision, or,
+/// from a source that comes late, the one that stood out most in that time (arithmetic.md, 16e); a target says what an
+/// acting output's value should be now, a side which way it erred.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Feedback(usize);
 

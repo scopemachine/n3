@@ -94,6 +94,14 @@ void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES])
 
 /* A reader and a state it can use: N3_OK, N3_ERR_ARGUMENT for NULL, N3_ERR_STATE for a state never started. */
 int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
+/* What a correction is about (arithmetic.md, 16e): an input, and the decision there, N3_NO_DECISION when it is about
+ * nothing. `late` 0: the last decision; else what stood out most among that many of the last ticks, at most the reader's
+ * moments. */
+typedef struct {
+    const int16_t *input;
+    uint8_t decision;
+} n3_moment_t;
+n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t late);
 /* arithmetic.md, 16h: a node's codes from memory, taken into the round as n3_receiver_hear takes its message. */
 int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_node_codes_t *own);
 /* n3_reader_state_bytes and n3_reader_start for a reader handed the messages of only the senders in `heard`, a bit per

@@ -60,6 +60,7 @@ typedef struct {
     uint8_t output;
     uint8_t named; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
     uint8_t kind;  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
+    uint8_t late;  /* a press: the most ticks it comes after what it is about (16e) */
 } n3_device_feedback_t;
 
 /* An act of the device's, over the acts of every reward in the bundle's order. */

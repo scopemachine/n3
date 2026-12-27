@@ -114,6 +114,7 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
         shift = derive.rebase_shift(deployment, output_name)
         natural = derive.reader_learning(deployment, output_name) == "natural"
         learning = Learning.natural(shift) if natural else Learning(shift, step)
+    learning = replace(learning, moments=derive.moments(deployment, output_name))
     _check_features(output_name, features, learning.kind)
     if learning.kind == NATURAL:
         device = deployment.device_of(output_name)

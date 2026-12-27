@@ -563,13 +563,14 @@ typedef struct {
     uint8_t kind;                 /* N3_LEARN_CORRECTIONS or N3_LEARN_NATURAL */
     uint16_t step;                /* in 1/256 of the error a correction removes; 0 for natural */
     uint16_t confirm;             /* in 1/256 of the error a confirmation removes (decision 64); 0 for natural */
+    uint8_t moments;              /* its last ticks it keeps, for corrections that come late; 0 for acts */
     n3_act_spec_t act;            /* a reader that acts (N3_LEARN_ACTS): its ACT section */
 } n3_reader_t;
 
 /* A reader's memory between ticks, as its bundle sizes it: a shape over memory the caller gives
  * (n3_reader_state_bytes of it, 8-aligned): the muted senders' bits, each sender's last message (in a device, none for
  * its own nodes, 16h) with how long it is and when it was heard, the features, the readout, the rebasing statistics and
- * the input of its last decision (16e), the logits a decision is taken over, and a round's memory. */
+ * the input of its last decision (16e), its moments, the logits a decision is taken over, and a round's memory. */
 typedef struct {
     uint32_t mark;
     n3_counters_t counters;
@@ -582,6 +583,10 @@ typedef struct {
     int32_t *features, *weights, *bias, *mean, *deviation;
     int64_t *mean_accumulator, *deviation_accumulator; /* 16e's a and e: m and d with r more bits; NULL unless rebased */
     int16_t *input;
+    /* 16e's moments, a ring: the tick counter at each, how far it stood out (S; 0: it decided nothing), its input */
+    uint32_t *moment_at, *moment_size;
+    int16_t *moment_input;
+    uint8_t next_moment;
     int64_t *logits;
     int32_t *logits32; /* a decision over the bundle's readout, in int32 (arithmetic.md, section 7) */
     uint8_t *round; /* the rounds' heard bits and counts (n3_round_bytes of them) */
@@ -619,11 +624,13 @@ int n3_reader_step_own(const n3_reader_t *reader, n3_reader_state_t *state, cons
                        size_t n_heard, uint8_t *out, size_t out_len, size_t *written, n3_reader_report_t *report);
 int n3_reader_mute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
 int n3_reader_unmute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
-/* A correction (arithmetic.md, 16e): `right` is the class the last decision should have been. Returns 1 when it changed
- * the readout (a mistake, or a confirmation where the reader has a confirm step), 0 when not; N3_ERR_MISSING for a
- * reader that does not learn, N3_ERR_ARGUMENT for a class it does not have. n3_reader_wrong is a press saying "wrong" to an output of two classes. */
-int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right);
-int n3_reader_wrong(const n3_reader_t *reader, n3_reader_state_t *state);
+/* A correction (arithmetic.md, 16e): `right` is the class the last decision should have been; with `late` not 0, the
+ * decision at the moment that stood out most among that many of the last ticks. Returns 1 when it changed the readout (a
+ * mistake, or a confirmation where the reader has a confirm step), 0 when not; N3_ERR_MISSING for a reader that does not
+ * learn, N3_ERR_ARGUMENT for a class it does not have or a `late` beyond its moments. n3_reader_wrong is a press saying
+ * "wrong" to an output of two classes. */
+int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right, uint8_t late);
+int n3_reader_wrong(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t late);
 /* A reset (arithmetic.md, 16e): scale the readout by 1/day, so the past weighs one day of presses (decisions 45
  * and 52). Returns 1; day must be a whole number of presses per day, at least 1. A natural reader is reset with its
  * statistics: n3_natural_reset. */
@@ -676,14 +683,15 @@ int n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural, void *mem
 /* Whether statistics can be this reader's (arithmetic.md, 16i): N3_OK when they are of its shape and within what
  * folds and resets give; N3_ERR_STATE otherwise, N3_ERR_MISSING for a reader that is not natural. */
 int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural);
-/* A correction to a natural reader: folds the last decision's input into class `right` and refits at once. Returns 1
+/* A correction to a natural reader, `late` as n3_reader_correct's: folds the decision's input into class `right` and refits
+ * at once. Returns 1
  * when it changed the statistics (only a mistake does), 0 when not; N3_ERR_MISSING for a reader that is not natural,
  * N3_ERR_STATE for statistics n3_natural_start did not prepare for it, N3_ERR_ARGUMENT for a class it does not have.
  * n3_reader_correct and n3_reader_wrong refuse a natural reader (N3_ERR_MISSING): it needs its statistics. */
 int n3_natural_correct(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
-                      n3_natural_work_t *work, uint8_t right);
+                      n3_natural_work_t *work, uint8_t right, uint8_t late);
 int n3_natural_wrong(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
-                    n3_natural_work_t *work);
+                    n3_natural_work_t *work, uint8_t late);
 /* The night's refit: 1 when the readout was refitted, 0 when no class has rows or a bound did not hold (kept). */
 int n3_natural_night(const n3_reader_t *reader, n3_reader_state_t *state, const n3_natural_t *natural,
                     n3_natural_work_t *work);
@@ -1106,8 +1114,9 @@ int n3_device_gains(n3_device_t *device, const char *output, const uint16_t *gai
 /* n3_acting_input for an output that acts, after the tick: its readout and the deviation of each of its `n` features. */
 int n3_device_acting_input(const n3_device_t *device, const char *output, int64_t *readout, int16_t *deviation,
                            size_t n); /* @experimental */
-/* A press of a source: a correction of its output's last decision, naming the class the bundle gives the source, or
- * "wrong" (arithmetic.md, 16h). Taken at the next tick; presses of one source between two ticks count once. */
+/* A press of a source: a correction of its output's last decision, or, for a source that comes late, of the one that stood
+ * out most in that time (16e), naming the class the bundle gives the source, or "wrong" (arithmetic.md, 16h). Taken at the
+ * next tick; presses of one source between two ticks count once. */
 int n3_device_press(n3_device_t *device, int feedback); /* @stable */
 /* A reset: its output's reader forgets to one `day` of presses (arithmetic.md, 16h). Taken at the next tick, before
  * that source's press. day must be a whole number of presses per day, at least 1. */

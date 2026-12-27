@@ -263,12 +263,12 @@ static int checked(const n3_reader_t *reader, const n3_reader_state_t *state, co
     return N3_OK;
 }
 
-static int64_t row_entry(const n3_reader_state_t *state, uint16_t i)
+static int64_t row_entry(const int16_t *input, uint16_t i)
 {
-    return i == 0 ? X_BIAS : state->input[i - 1u];
+    return i == 0 ? X_BIAS : input[i - 1u];
 }
 
-static void fold(const n3_reader_state_t *state, n3_natural_t *natural, uint8_t k)
+static void fold(const int16_t *input, n3_natural_t *natural, uint8_t k)
 {
     const uint16_t d = natural->d;
     int64_t *sum = sum_of(natural, k), *gram = gram_of(natural, k);
@@ -278,10 +278,10 @@ static void fold(const n3_reader_state_t *state, n3_natural_t *natural, uint8_t 
     }
     natural->count[k]++;
     for (i = 0; i < d; i++) {
-        const int64_t ui = row_entry(state, i);
+        const int64_t ui = row_entry(input, i);
         sum[i] += ui;
         for (l = i; l < d; l++) {
-            gram[n3_pair(i, l, d)] += ui * row_entry(state, l);
+            gram[n3_pair(i, l, d)] += ui * row_entry(input, l);
         }
     }
 }
@@ -439,37 +439,45 @@ static int refit(const n3_reader_t *reader, n3_reader_state_t *state, const n3_n
     return 1;
 }
 
-int n3_natural_correct(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
-                      n3_natural_work_t *work, uint8_t right)
+static int fold_and_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural, n3_natural_work_t *work,
+                          n3_moment_t moment, uint8_t right)
 {
-    const int status = checked(reader, state, natural, work);
-    if (status != N3_OK) {
-        return status;
-    }
-    if (right >= reader->receiver.n_classes) {
-        return N3_ERR_ARGUMENT;
-    }
-    if (state->decision == N3_NO_DECISION || state->decision == right) {
+    if (moment.decision == N3_NO_DECISION || moment.decision == right) {
         return 0;
     }
-    fold(state, natural, right);
+    fold(moment.input, natural, right);
     (void)refit(reader, state, natural, work);
     return 1;
 }
 
-int n3_natural_wrong(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
-                    n3_natural_work_t *work)
+int n3_natural_correct(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
+                      n3_natural_work_t *work, uint8_t right, uint8_t late)
 {
     const int status = checked(reader, state, natural, work);
     if (status != N3_OK) {
         return status;
     }
-    if (reader->receiver.n_classes != 2) {
+    if (right >= reader->receiver.n_classes || late > reader->moments) {
+        return N3_ERR_ARGUMENT;
+    }
+    return fold_and_refit(reader, state, natural, work, n3_reader_moment(reader, state, late), right);
+}
+
+int n3_natural_wrong(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
+                    n3_natural_work_t *work, uint8_t late)
+{
+    const int status = checked(reader, state, natural, work);
+    n3_moment_t moment;
+    if (status != N3_OK) {
+        return status;
+    }
+    if (reader->receiver.n_classes != 2 || late > reader->moments) {
         return N3_ERR_ARGUMENT; /* "wrong" names the right class only for two classes */
     }
-    return state->decision == N3_NO_DECISION ? 0
-                                              : n3_natural_correct(reader, state, natural, work,
-                                                                  (uint8_t)(1 - state->decision));
+    moment = n3_reader_moment(reader, state, late);
+    return moment.decision == N3_NO_DECISION
+               ? 0
+               : fold_and_refit(reader, state, natural, work, moment, (uint8_t)(1 - moment.decision));
 }
 
 int n3_natural_night(const n3_reader_t *reader, n3_reader_state_t *state, const n3_natural_t *natural,

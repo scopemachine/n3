@@ -132,7 +132,7 @@ static uint32_t frame_bytes_of(const input_spec_t *spec)
     return spec->kind == N3_DEVICE_INPUT_FRAME ? (uint32_t)spec->height * spec->width * spec->channels : 0u;
 }
 
-/* What follows a feedback source's name: its output, what a press names, its kind and a reserved byte. */
+/* What follows a feedback source's name: its output, what a press names, its kind and how late it comes. */
 static const uint8_t *feedback_tail(const shape_t *s, uint8_t f)
 {
     const uint8_t *entries = n3_dev_feedback_entries(s->names, s->n_inputs, s->n_outputs);
@@ -192,7 +192,7 @@ static int read_device_section(shape_t *s, const uint8_t *bundle, size_t len)
     }
     for (k = 0; k < s->n_feedback; k++) {
         const uint8_t *tail = feedback_tail(s, k);
-        if (tail[0] >= s->n_outputs || tail[2] > N3_FEEDBACK_SIDE || tail[3] != 0) {
+        if (tail[0] >= s->n_outputs || tail[2] > N3_FEEDBACK_SIDE) {
             return N3_ERR_BUNDLE;
         }
     }
@@ -406,12 +406,16 @@ static int decider(const shape_t *s, const uint8_t *bundle, size_t len, uint8_t 
 }
 
 /* bundle.md, 17: a press for an output that decides ("wrong" among two classes, or a class its reader has); a target
- * or a side for one that acts, naming no class; a side only with a side step, and one side source an output. */
+ * or a side for one that acts, naming no class; a side only with a side step, and one side source an output; none later
+ * than its reader keeps moments for (one that acts keeps none). */
 static int feedback_fits(const shape_t *s, uint8_t f, const n3_reader_t *reader)
 {
     const uint8_t *tail = feedback_tail(s, f);
     const uint8_t named = tail[1], kind = tail[2], classes = reader->receiver.n_classes;
     uint8_t g;
+    if (tail[3] > reader->moments) {
+        return 0;
+    }
     if (!learns_as(reader, N3_LEARN_ACTS)) {
         return kind == N3_FEEDBACK_PRESS && (named == 0 ? classes == 2 : named <= classes);
     }
@@ -916,6 +920,7 @@ static void place(n3_device_t *d, const shape_t *s)
         d->feedback[k].output = tail[0];
         d->feedback[k].named = tail[1];
         d->feedback[k].kind = tail[2];
+        d->feedback[k].late = tail[3];
     }
 }
 

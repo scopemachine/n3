@@ -238,9 +238,11 @@ the RECEIVER section's.
 | 1 | kind: 0 = corrections, a step on each mistake (`arithmetic.md`, 16e); 1 = natural, a refit from kept statistics (16f); 2 = acts, an output that acts (16l) |
 | 2 | step (uint16): for corrections 1-256, the share of its error a correction removes, in 1/256; for acts 1-256, the share a target removes; for natural 0 |
 | 2 | confirm step (uint16): for corrections 0-256, the share of its error a confirmation removes, in 1/256; otherwise 0 |
-| 2 | reserved = 0 |
+| 1 | moments H *(experimental)*: how many of its last ticks it keeps for corrections that come late (`arithmetic.md`, 16e), 0-255; 0 for acts |
+| 1 | reserved = 0 |
 
-A bundle with a shift above 16, a kind above 2, a step or confirm step outside its kind's range, reserved bytes not 0,
+A bundle with a shift above 16, a kind above 2, a step or confirm step outside its kind's range, moments for a reader that
+acts, a reserved byte not 0,
 a reader of corrections of more than 4,096 features, or a natural reader of more than 128 is refused; so is a reader
 that acts with a shift of 0, without an ACT section, with other than one class or with more than 256 features, and an
 ACT section in any other bundle.
@@ -283,7 +285,7 @@ feedback by them.
 | 32 × I | the inputs' names |
 | 8 × I | per input: its kind (1: 0 a reading, 1 a frame), reserved = 0 (1), its height, width and channels (uint16 each: 1, 1, 1 for a reading) |
 | 32 × O | the outputs' names, each output decided by exactly one reader |
-| 36 × F | per feedback source: its name (32), the index of the output it corrects (1), what a press names (1: 0 for "wrong", c + 1 for the output's class c; 0 for a target or a side), its kind (1: 0 a press, 1 a target, 2 a side), reserved = 0 (1) |
+| 36 × F | per feedback source: its name (32), the index of the output it corrects (1), what a press names (1: 0 for "wrong", c + 1 for the output's class c; 0 for a target or a side), its kind (1: 0 a press, 1 a target, 2 a side), how late it comes, in ticks (1: a press 0 to its output's reader's moments, section 15; otherwise 0) |
 
 Refused: counts out of range; a mute above 2, or a mute without health; a part whose kind, input or output index is out of range; sender ids not ascending, or
 equal to the device id; a name empty, longer than 31 bytes or not padded with zeros; two inputs, outputs or feedback

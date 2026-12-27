@@ -384,16 +384,19 @@ class Reader:
                                deviation=ints(a.deviation, 2),
                                weights_fit=ints(a.weights_fit, 4), bias_fit=a.bias_fit, rows=self._rows.count)
 
-    def correct(self, right):
+    def correct(self, right, late=0):
+        """The class the last decision should have been; with `late`, the one at the moment that stood out most among that
+        many of the last ticks (arithmetic.md, 16e)."""
         if self.learns_naturally:
-            return _check(lib.n3_natural_correct(self._reader, self._state, self._natural, self._work, right),
+            return _check(lib.n3_natural_correct(self._reader, self._state, self._natural, self._work, right, late),
                           "n3_natural_correct")
-        return _check(lib.n3_reader_correct(self._reader, self._state, right), "n3_reader_correct")
+        return _check(lib.n3_reader_correct(self._reader, self._state, right, late), "n3_reader_correct")
 
-    def wrong(self):
+    def wrong(self, late=0):
         if self.learns_naturally:
-            return _check(lib.n3_natural_wrong(self._reader, self._state, self._natural, self._work), "n3_natural_wrong")
-        return _check(lib.n3_reader_wrong(self._reader, self._state), "n3_reader_wrong")
+            return _check(lib.n3_natural_wrong(self._reader, self._state, self._natural, self._work, late),
+                          "n3_natural_wrong")
+        return _check(lib.n3_reader_wrong(self._reader, self._state, late), "n3_reader_wrong")
 
     def reset(self, day):
         """A reset (arithmetic.md, 16e; decisions 45 and 52): the past weighs one day of `day` presses."""

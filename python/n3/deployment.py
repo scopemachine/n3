@@ -98,6 +98,7 @@ class Feedback(Stated):
     class_: str = None              # the class a press names; None: a press says "wrong"
     kind: str = "press"             # press, target or side (bundle.md, 17)
     side_step: float = None         # a side: how far it moves the output, in the output's unit
+    delay_s: float = 0              # a press: the longest it comes after what it is about
 
     @property
     def _prefix(self):
@@ -431,8 +432,10 @@ def _feedback(table):
         raise ValueError(f"{where}side_step is for a side source")
     if kind != "press" and "class" in table:
         raise ValueError(f"{where}class is for a press; a {kind} names no class")
+    if kind != "press" and "delay_s" in table:
+        raise ValueError(f"{where}delay_s is for a press; a {kind} is about the last tick")
     return Feedback(output=_text(table, "output", where), source=source, class_=named, kind=kind,
-                    side_step=side_step)
+                    side_step=side_step, delay_s=_number(table, "delay_s", where, zero=True) or 0)
 
 
 def _reward(table):

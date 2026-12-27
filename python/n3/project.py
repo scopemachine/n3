@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from n3 import build, derive, limits
-from n3.bundle import DeviceBundle, DevicePart, DeviceReward, Sampler, write_device_bundle
+from n3.bundle import DeviceBundle, DeviceFeedback, DevicePart, DeviceReward, Sampler, write_device_bundle
 from n3.calibration import publish, table_of
 from n3.critics import reward as n3s_critic
 from n3.deployment import NotStated, load
@@ -78,7 +78,7 @@ class DeviceBuild:
     health: object                  # HealthSettings, or None when health.commissioning_s is not stated
     tick_us: int
     day_ticks: int
-    inputs: tuple                   # the device's inputs, outputs and feedback sources (name, output index, class)
+    inputs: tuple                   # the device's inputs, outputs and feedback sources (DeviceFeedback)
     outputs: tuple
     feedback: tuple
     bytes: int = None               # devices.bytes: the memory for n³ on it, when stated
@@ -418,8 +418,10 @@ def _device(deployment, folder, device, device_id, nodes, readers, day_ticks):
     if deployment.health.commissioning_s is not None and nodes:
         health = build.health_settings(deployment, [(p.sender_id, p.input) for p in nodes], day_ticks=day)
     outputs = tuple(p.name for p in readers)
-    feedback = tuple((fb.source, outputs.index(fb.output),
-                      None if fb.class_ is None else deployment.output(fb.output).classes.index(fb.class_), fb.kind)
+    tick_s = derive.tick_s(deployment)
+    feedback = tuple(DeviceFeedback(fb.source, outputs.index(fb.output),
+                                    None if fb.class_ is None else deployment.output(fb.output).classes.index(fb.class_),
+                                    fb.kind, derive.late_ticks(fb.delay_s, tick_s))
                      for fb in deployment.feedback if fb.output in outputs)
     rewards = [_reward(deployment, folder, r, device.inputs, outputs) for r in deployment.rewards if r.output in outputs]
     kinds, shapes = [], []
@@ -427,7 +429,7 @@ def _device(deployment, folder, device, device_id, nodes, readers, day_ticks):
         found = deployment.input(name)
         kinds.append(1 if found.is_frame else 0)
         shapes.append(found.shape or (1, 1, 1))
-    return DeviceBuild(device.name, device_id, nodes, readers, health, round(derive.tick_s(deployment) * 1_000_000),
+    return DeviceBuild(device.name, device_id, nodes, readers, health, round(tick_s * 1_000_000),
                        day, tuple(device.inputs), outputs, feedback, device.bytes, device.kept_bytes, tuple(kinds),
                        tuple(shapes), tuple(reward for reward, _ in rewards), tuple(c for _, own in rewards for c in own))
 

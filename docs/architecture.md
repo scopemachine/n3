@@ -117,7 +117,7 @@ seconds, never ticks; what is not stated is absent, never defaulted; n³ reads o
 | --- | --- | --- |
 | **inputs**: kind, range, rate, rest range, placement | a photoresistor, 0-4095, 10 Hz, on board A | which samplers and encoders can serve it; the stuck rule |
 | **outputs**: each decision or action wanted, its classes or range, when it is needed, where it goes; where the health report goes | LED 1 on or off, on change, to its pin; a turn rate every tick; the report to the USB log | a reader per output, of the kind it needs (6.1); the report (7.1) |
-| **feedback**: which sources exist, for which output, of which kind (a correction, or only the side of a mistake), about how often | button 1 corrects LED 1, a few presses a day; a line sensor gives the side for the steering | how the reader learns: at night, at once, or both (section 6) |
+| **feedback**: which sources exist, for which output, of which kind (a correction, or only the side of a mistake), about how often, how late | button 1 corrects LED 1, a few presses a day; a person says "stay" a second or two after the touch it is about; a line sensor gives the side for the steering | how the reader learns: at night, at once, or both (section 6) |
 | **commissioning**: when its sensors are known to be good | the first 7 days after installation | each node's healthy baseline, against which the report measures severity (7.1) |
 | **health**: whether a dead sensor is muted, `night` or `day` | `day` | the mute at night, or within the day too (7.1); unstated, health reports and mutes nothing |
 | **timing**: reaction time, tick | confirm a change within 30 s; 100 ms ticks | alarm windows, step budgets |

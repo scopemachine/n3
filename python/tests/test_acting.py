@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.bundle import DeviceBundle, DevicePart, read_bundle, read_device_bundle, write_device_bundle
+from n3.bundle import DeviceBundle, DeviceFeedback, DevicePart, read_bundle, read_device_bundle, write_device_bundle
 from n3.parts import ReaderParts, reader_to_bundle
 from n3.policy import ResolverPolicy
 from n3.reader import ACTS, Act, Learning
@@ -63,16 +63,16 @@ def _device(feedback, act=True):
 
 
 def test_feedback_sources_carry_their_kind():
-    feedback = (("hand", 0, None, "target"), ("line", 0, None, "side"))
+    feedback = (DeviceFeedback("hand", 0, None, "target"), DeviceFeedback("line", 0, None, "side"))
     device = read_device_bundle(write_device_bundle(_device(feedback)))
     assert device.feedback == feedback
 
 
 @pytest.mark.parametrize("feedback,act", [
-    ((("button", 0, None, "press"),), True),           # a press to an output that acts
-    ((("hand", 0, None, "target"),), False),           # a target to one that decides
-    ((("hand", 0, 0, "target"),), True),               # a target that names a class
-    ((("line", 0, None, "side"), ("bump", 0, None, "side")), True),   # two sides for one output
+    ((DeviceFeedback("button", 0, None, "press"),), True),           # a press to an output that acts
+    ((DeviceFeedback("hand", 0, None, "target"),), False),           # a target to one that decides
+    ((DeviceFeedback("hand", 0, 0, "target"),), True),               # a target that names a class
+    ((DeviceFeedback("line", 0, None, "side"), DeviceFeedback("bump", 0, None, "side")), True),   # two sides for one output
 ])
 def test_a_feedback_source_of_the_wrong_kind_is_refused(feedback, act):
     with pytest.raises(ValueError):
@@ -82,7 +82,7 @@ def test_a_feedback_source_of_the_wrong_kind_is_refused(feedback, act):
 def test_a_side_needs_a_side_step():
     reader = replace(acting_parts(), act=Act(-1000, 1000, 0, 50, 0))
     device = DeviceBundle(10, 100_000, 864_000, 0, (DevicePart("reader", 20, 0, reader_to_bundle(reader)),),
-                          ("light",), ("wheel",), (("line", 0, None, "side"),))
+                          ("light",), ("wheel",), (DeviceFeedback("line", 0, None, "side"),))
     with pytest.raises(ValueError):
         read_device_bundle(write_device_bundle(device))
 
@@ -535,7 +535,8 @@ DEVICE_V1 = Path(__file__).resolve().parents[2] / "spec" / "vectors" / "device_v
 WHEEL = Act(-500, 500, 0, 60, 30)
 
 
-def acting_device(feedback=(("button-1", 0, None, "press"), ("hand", 1, None, "target"), ("line", 1, None, "side"))):
+def acting_device(feedback=(DeviceFeedback("button-1", 0, None, "press"), DeviceFeedback("hand", 1, None, "target"),
+                            DeviceFeedback("line", 1, None, "side"))):
     """device_v1 with its second output (reading-light) driven by a reader that acts on the same four nodes."""
     device = read_device_bundle(DEVICE_V1.read_bytes())
     old = _read(next(p for p in device.parts if p.kind == "reader" and p.index == 1).bundle)
@@ -614,8 +615,8 @@ LEFT, RIGHT = Act(-500, 500, -10, 60, 30), Act(-500, 500, 20, 60, 30)
 SAW = lambda t: (t % 40) * 10   # noqa: E731
 
 
-def two_acting_device(feedback=(("hand-left", 0, None, "target"), ("line-left", 0, None, "side"),
-                                ("hand-right", 1, None, "target"), ("line-right", 1, None, "side"))):
+def two_acting_device(feedback=(DeviceFeedback("hand-left", 0, None, "target"), DeviceFeedback("line-left", 0, None, "side"),
+                                DeviceFeedback("hand-right", 1, None, "target"), DeviceFeedback("line-right", 1, None, "side"))):
     device = read_device_bundle(DEVICE_V1.read_bytes())
     parts = []
     for part in device.parts:

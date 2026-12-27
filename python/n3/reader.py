@@ -1,9 +1,9 @@
 """How a reader's readout learns (spec/arithmetic.md, sections 16e, 16f and 16l): the bundle's LEARNING section
-(bundle.md, 15), the rebase shift, the kind, the step and the confirm step; and for a reader that acts, its ACT section
-(bundle.md, 18). The readout itself runs in the C runtime."""
+(bundle.md, 15), the rebase shift, the kind, the step, the confirm step and the moments; and for a reader that acts, its ACT
+section (bundle.md, 18). The readout itself runs in the C runtime."""
 from dataclasses import dataclass
 
-STEP_FULL, SHIFT_MAX = 256, 16
+STEP_FULL, SHIFT_MAX, MOMENTS_MAX = 256, 16, 255
 CORRECTIONS, NATURAL, ACTS = 0, 1, 2  # the kinds of learning
 VALUE_MAX = 32767                   # an acting output's values stay within ±VALUE_MAX (bundle.md, 18)
 ACT_FEATURES = 256                  # the most a reader that acts reads (16l)
@@ -15,6 +15,7 @@ class Learning:
     step: int = STEP_FULL           # in 1/256 of the error a correction (or, acting, a target) removes; 0 for natural
     kind: int = CORRECTIONS
     confirm: int = 0                # in 1/256 of the error a confirmation removes (decision 64); 0 for natural
+    moments: int = 0                # its last ticks it keeps, for corrections that come late; 0 for acts
 
     def __post_init__(self):
         if not 0 <= self.rebase_shift <= SHIFT_MAX:
@@ -27,6 +28,8 @@ class Learning:
             raise ValueError(f"a natural reader takes no step or confirm step (0), not {self.step}, {self.confirm}")
         if not 0 <= self.confirm <= STEP_FULL:
             raise ValueError(f"a confirm step of 0-{STEP_FULL}, not {self.confirm}")
+        if not 0 <= self.moments <= (0 if self.kind == ACTS else MOMENTS_MAX):
+            raise ValueError(f"a reader keeps 0-{MOMENTS_MAX} moments, one that acts none, not {self.moments}")
         if self.kind not in (CORRECTIONS, NATURAL, ACTS):
             raise ValueError(f"a learning kind of 0 (corrections), 1 (natural) or 2 (acts), not {self.kind}")
 

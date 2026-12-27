@@ -1247,6 +1247,18 @@ static void test_a_press_names_only_a_class_its_reader_has(void)
     CHECK(open_label(data) == N3_OK);
 }
 
+/* bundle.md, 17: no source is later than its reader keeps moments for; device_label_v1's readers keep none. */
+static void test_a_source_is_no_later_than_its_reader_keeps(void)
+{
+    static uint32_t copy[sizeof bundle_words / 4];
+    uint8_t *late = (uint8_t *)copy + named_at(bundle, bundle_len, "button-1") + 2;
+    memcpy(copy, bundle_words, sizeof copy);
+    CHECK(late[-1] == N3_FEEDBACK_PRESS && *late == 0);
+    CHECK(open_label((uint8_t *)copy) == N3_OK);
+    *late = 1;
+    CHECK(open_label((uint8_t *)copy) == N3_ERR_BUNDLE);
+}
+
 static void test_a_sampler_clamps_its_readings(void)
 {
     static const uint8_t table[4] = {10, 20, 30, 40};
@@ -1665,6 +1677,7 @@ int main(int argc, char **argv)
     replay(root, &device_time_v1, 0);
     replay(root, &device_label_v1, 0);
     test_a_press_names_only_a_class_its_reader_has();
+    test_a_source_is_no_later_than_its_reader_keeps();
     CHECK(needs_now() < need_v1); /* two nodes and no health: a smaller device */
     replay(root, &device_day_v1, 0);
     replay(root, &device_act_v1, 0);

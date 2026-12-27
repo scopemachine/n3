@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from n3.deployment import NotStated
 from n3.policy import DEFAULT_THETA
-from n3.reader import SHIFT_MAX
+from n3.reader import MOMENTS_MAX, SHIFT_MAX
 
 WINDOW_MIN, HOLD_MIN = 4, 2
 STUCK_TICKS_MAX = 65535         # the bundle's field (bundle.md, section 6)
@@ -70,6 +70,25 @@ def stuck_ticks(seconds, tick_length_s):
     if ticks > STUCK_TICKS_MAX:
         raise ValueError(f"{seconds} s is {ticks} ticks of {tick_length_s} s, more than {STUCK_TICKS_MAX}")
     return max(ticks, 1)
+
+
+def late_ticks(delay_s, tick_length_s):
+    """The whole ticks that cover the longest a press comes after what it is about (arithmetic.md, 16e)."""
+    return math.ceil(delay_s / tick_length_s - 1e-9)
+
+
+def moments(deployment, output_name):
+    """The ticks the reader of `output_name` keeps: the most any of its sources comes late."""
+    tick = tick_s(deployment)
+    kept = 0
+    for source in deployment.feedback:
+        if source.output == output_name:
+            late = late_ticks(source.delay_s, tick)
+            if late > MOMENTS_MAX:
+                raise ValueError(f"feedback.{source.source}.delay_s is {source.delay_s} s, {late} ticks of {tick} s; a reader "
+                                 f"keeps at most {MOMENTS_MAX}, {MOMENTS_MAX * tick:g} s (arithmetic.md, 16e)")
+            kept = max(kept, late)
+    return kept
 
 
 def stuck_for_input(deployment, name, to_input):

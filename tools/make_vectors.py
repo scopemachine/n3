@@ -997,7 +997,7 @@ def drive_device_act(bundles, given, steer, wish, hand, line, rng):
         return loop
 
     loop, steered, local, copy = opened(), [], None, None
-    kinds = [kind for *_, kind in loop.bundle.feedback]
+    kinds = [source.kind for source in loop.bundle.feedback]
     presses, values = given["presses"], given["values"]
     for t in range(len(given["readings"])):
         now[0] = t

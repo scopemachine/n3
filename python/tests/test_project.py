@@ -407,7 +407,7 @@ def test_a_project_with_an_output_that_acts_builds_its_reader_from_what_it_state
     assert steer.receiver.weights.shape[1] == 1 and not steer.receiver.weights.any()
     bundle = read_device_bundle(device.device_bundle())
     assert bundle.outputs == ("steer", "night-light")
-    assert [kind for *_, kind in bundle.feedback] == ["target", "side", "press"]
+    assert [source.kind for source in bundle.feedback] == ["target", "side", "press"]
 
 
 CAMERA_SIZED = """

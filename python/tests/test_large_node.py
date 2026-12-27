@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from n3.alarm import AlarmParams
-from n3.bundle import DeviceBundle, DevicePart, write_device_bundle
+from n3.bundle import DeviceBundle, DeviceFeedback, DevicePart, write_device_bundle
 from n3.calibration import Published, table_of
 from n3.message import KIND_PORTS, SENDER_NODE, SENDER_READER, Calibration, fit_port_code
 from n3.monitor import Novelty
@@ -88,7 +88,7 @@ def device_of(nodes, shape):
     parts = [DevicePart("node", n.policy.sender_id, k, node_to_bundle(n)) for k, n in enumerate(nodes)]
     parts.append(DevicePart("reader", READER, 0, reader_to_bundle(reader)))
     return write_device_bundle(DeviceBundle(DEVICE, 100_000, 10 * TICKS, 0, tuple(parts), inputs, ("side",),
-                                            (("wrong", 0, None, "press"),), 0, (1,) * len(nodes), (shape,) * len(nodes)))
+                                            (DeviceFeedback("wrong", 0, None, "press"),), 0, (1,) * len(nodes), (shape,) * len(nodes)))
 
 
 class Run:

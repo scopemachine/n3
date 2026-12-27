@@ -91,8 +91,9 @@ def _describe_device(device):
         else:
             lines.append(f"  reader {part.sender_id} decides {device.outputs[part.index]}: "
                          f"{_describe(read_bundle(part.bundle))}")
-    lines += [f"  feedback {name} corrects {device.outputs[output]}"
-              + ("" if named is None else f", naming class {named}") for name, output, named, *_ in device.feedback]
+    lines += [f"  feedback {f.name} corrects {device.outputs[f.output]}"
+              + ("" if f.names is None else f", naming class {f.names}")
+              + (f", up to {f.late} ticks late" if f.late else "") for f in device.feedback]
     lines += [f"  reward {r.name} judges {device.outputs[r.output]} by the critic {r.critic} {r.version}, from {len(r.reads)} "
               f"readings and the acts {', '.join(r.acts)}" for r in device.rewards]
     return "\n".join(lines)

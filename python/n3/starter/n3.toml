@@ -3,7 +3,8 @@
 #   n3 try       play it on this computer: does it learn, does it still know after a restart, does it say its sensor stuck
 #   n3 build     the folder its firmware compiles
 #
-# n³'s docs/guide.md builds a project like this one step by step; every key is in its spec/deployment.md.
+# https://github.com/scopemachine/n3 has the guide that builds a project like this one step by step (docs/guide.md) and
+# every key (spec/deployment.md).
 project = "starter"
 format = 0
 

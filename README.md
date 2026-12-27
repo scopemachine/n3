@@ -31,7 +31,20 @@ flowchart LR
 
 ## Quick start
 
-You need Python 3.13 or newer, `gcc` and `make`. n³'s C library builds on first use.
+You need Python 3.13 or newer. Start a project, a lamp that learns from a button when you want it on, and try it on your
+computer:
+
+```
+pip install n3-engine
+n3 new lamp                     # n3.toml, the trial it is played, a made-up recording
+n3 try lamp/n3.toml             # is it right before teaching, after, and after a restart; in how many presses
+```
+
+**[docs/guide.md](docs/guide.md) builds a whole project step by step**, from a sensor to a device that learns, survives a restart
+and says when its sensor is broken. It is the one to read first, and enough alone for a first project, for a person or for a
+language model asked to use n³.
+
+To look inside n³, from its source, with `gcc` and `make`:
 
 ```
 git clone https://github.com/scopemachine/n3 && cd n3
@@ -42,17 +55,6 @@ export PYTHONPATH=python
 python -m n3 check                        # the golden vectors, on your machine
 python -m n3 derive tools/demo/n3.toml    # what n³ derives from a project's file
 python tools/demo.py                      # a simulated board with a failing sensor
-```
-
-**[docs/guide.md](docs/guide.md) builds a whole project step by step**, from a sensor to a device that learns, survives a restart
-and says when its sensor is broken. It is the one to read first, and enough alone for a first project, for a person or for a
-language model asked to use n³.
-
-To start a project of your own, a lamp that learns from a button when you want it on, and to try it on your computer:
-
-```
-python -m n3 new lamp                     # n3.toml, the trial it is played, a made-up recording
-python -m n3 try lamp/n3.toml             # is it right before teaching, after, and after a restart; in how many presses
 ```
 
 The demo takes a few minutes and writes `out/demo/trace.js`; open `tools/viewer/demo.html` to replay it.
@@ -95,14 +97,13 @@ n3 carry   old.n3b new.n3b copy.bin --out carried.bin
                                       a copy carried into a bundle that adds nodes (a sensor fitted later)
 ```
 
-In a checkout, `n3` is `python -m n3`. Installed (`pip install` of a checkout or of a release's source archive; the
-package, `n3-engine`, is not on PyPI), the `n3` command is on PATH and every command works with no checkout, container
-or `N3_LIB_DIR` to wire up, because installing compiles the C library from `runtime/` into the package; the installing
-machine needs `gcc` and `make`, and the install says so when they are missing. The install carries n³'s C sources too,
-which `n3 build` writes into the firmware's folder. From a checkout the library is still built on first use under
-`out/`, and `N3_LIB_DIR` still names a folder holding a built library (`libn3.so`, `n3_api.h`, `n3_defines.h`) instead. Only `n3.receiver.fit_readout` needs scipy, as the `fit` extra
-(`n3-engine[fit]`). Nothing publishes the package for you: a `v*` tag drafts a release
-(`.github/workflows/release.yml`).
+Installed, the `n3` command is on PATH and works with no checkout beside it. The package has a wheel for Linux (glibc, x86-64
+and 64-bit ARM), n³'s C library compiled inside; elsewhere, installing compiles it from the source, with `gcc` and `make`, which
+is not tested. It carries n³'s C sources too, which `n3 build` writes into the firmware's folder. A project with C of its own
+needs `gcc`, and `n3.receiver.fit_readout` needs scipy (the `fit` extra).
+
+In a checkout, `n3` is `python -m n3` and the library is built on first use under `out/`. `N3_LIB_DIR` names a folder holding a
+built one (`libn3.so`, `n3_api.h`, `n3_defines.h`) instead.
 
 ## What it costs
 

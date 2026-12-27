@@ -22,12 +22,13 @@ and on your computer, with the same result bit for bit.
 
 ## Install
 
-Python 3.13 or newer, `gcc` and `make`. Installing compiles n³'s C code.
+Python 3.13 or newer.
 
 ```sh
-git clone https://github.com/scopemachine/n3
-pip install ./n3
+pip install n3-engine
 ```
+
+On Linux nothing else is needed. Elsewhere, installing compiles n³'s C, with `gcc` and `make`.
 
 Make an empty folder for the project and put the files below in it.
 

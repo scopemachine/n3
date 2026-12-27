@@ -5,15 +5,30 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "n3-engine"
 version = "0.4.0"
-description = "n3: an engine for local adaptive systems (the builder, the bundle parts and the n3 command)"
-readme = "README.md"
+description = "n³, an engine for local adaptive systems: devices that learn from a little feedback, where the sensors are"
+readme = "python/README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
+keywords = ["embedded", "microcontroller", "online learning", "sensors", "robotics"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Embedded Systems",
+]
 requires-python = ">=3.13"
 dependencies = [
     "cffi>=2.0.0",
     "numpy>=2.5.4",
 ]
+
+[project.urls]
+Guide = "https://github.com/scopemachine/n3/blob/main/docs/guide.md"
+Source = "https://github.com/scopemachine/n3"
+Issues = "https://github.com/scopemachine/n3/issues"
 
 [project.optional-dependencies]
 # Only n3.receiver.fit_readout (host-side fitting, no n3 command reaches it) imports scipy, lazily.

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# The installed package's acceptance (brief release-ci-2): build the wheel here with the host's setuptools, install
-# it into a plain folder, and run the n3 command from that folder alone, outside any checkout, in a container with
-# only the installed folder on the Python path. `n3 build` on a copy of tools/demo must write bundles byte identical
+# The installed package's acceptance: build the release's wheel here (tools/build_wheel.sh), install it into a plain
+# folder, and run the n3 command from that folder alone, outside any checkout, in a container with only the installed
+# folder on the Python path. `n3 build` on a copy of tools/demo must write bundles byte identical
 # to the checkout's; derive, inspect, snapshot, new, try and check (every vector set) must work; and a project whose intake has a core
 # must build against the installed headers, and the folder written for its firmware compile and run alone.
 #
-#   tools/check_installed.sh
+#   tools/check_installed.sh          a wheel built for it
+#   tools/check_installed.sh WHEEL    that one
 #
-# The wheel build needs setuptools>=77 and wheel's absence is fine (setuptools builds wheels itself), gcc and make
-# (setup.py builds libn3.so with runtime/Makefile). The runs need numpy and cffi: in localhost/n3-env when podman
-# has it, otherwise in the caller's Python (CI installs tools/requirements.txt there first).
+# The runs need numpy and cffi: in localhost/n3-env when podman has it, otherwise in the caller's Python (CI installs
+# tools/requirements.txt there first).
 set -euo pipefail
 
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -82,12 +82,12 @@ chmod -R a+rwX "${WORK}" 2>/dev/null || true
 echo "check_installed: all installed runs passed"
 INNER
 
-echo "building the wheel with the host setuptools (gcc and make build libn3.so)..."
-python3 -m pip wheel --no-build-isolation --no-deps --wheel-dir "${TMP}/dist" "${ROOT}" > "${TMP}/wheel.log" 2>&1 \
-    || { cat "${TMP}/wheel.log"; exit 1; }
-ls -l "${TMP}/dist"
-rm -rf "${ROOT}/build" "${ROOT}/python/n3_engine.egg-info"
-python3 -m zipfile -e "${TMP}/dist"/*.whl "${TMP}/site"
+wheel="${1:-}"
+if [[ -z "${wheel}" ]]; then
+    "${ROOT}/tools/build_wheel.sh" "${TMP}/dist"
+    wheel="$(ls "${TMP}"/dist/*.whl)"
+fi
+python3 -m zipfile -e "${wheel}" "${TMP}/site"
 test -f "${TMP}/site/n3/_lib/libn3.so" && test -f "${TMP}/site/n3/_lib/include/n3.h"
 
 if command -v podman >/dev/null && podman image exists localhost/n3-env:latest; then

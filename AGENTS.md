@@ -280,7 +280,8 @@ tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Container
              same board taught by labelled presses),
              serial_log.py, soak_report.py, viewer/; set_version.py (a release number in every place that states it,
              each in its tool's notation); freeze_formats.py (a release's formats kept for every later runtime,
-             spec/frozen/); check_installed.sh (the installed package) and release_tarball.sh
+             spec/frozen/); build_wheel.sh (a release's wheel, for the machine's processor) and
+             check_installed.sh (the package, installed), and release_tarball.sh
              with check_tarball.sh (the release's source tarball)
 out/         logs and generated files (not versioned)
 ```
@@ -301,6 +302,9 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
 - A release is cut when `next` merges into `main` and `main` is tagged; the next `next` starts from that tag. Release
   numbers follow `docs/ROADMAP.md`, "Releases and the stable boundary": 0.N until 1.0 (decision 87). A release is
   named by what it holds, so the branch is named `next`, not by a number.
+- A tag drafts the release (`release.yml`): wheels, sources, checksums. Publishing the draft starts `publish.yml`, which sends
+  the same files to PyPI once a reviewer of the environment `pypi` approves. A version sent there is never replaced: a mistake
+  is yanked, and the next number released.
 - At 1.0, `main` becomes `stable`. When a stable release is replaced, the one before keeps a branch of its own for its
   fixes, named by its number (`1.0.y`, as Linux's stable trees are), and the documents call it `oldstable`.
 - CI runs on pushes to `main` and `next`, except a push that only changes documents (`paths-ignore` in `ci.yml`), and on

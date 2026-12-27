@@ -23,6 +23,9 @@ jobs:
   esp-idf:
     uses: ./.github/workflows/esp-idf.yml
 
+  wheels:
+    uses: ./.github/workflows/wheels.yml
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -72,11 +75,6 @@ jobs:
           CC_thumbv7em_none_eabihf: arm-none-eabi-gcc
           AR_thumbv7em_none_eabihf: arm-none-eabi-ar
         run: tools/check.sh
-
-      - name: The installed package, run outside the checkout
-        env:
-          CC: gcc-14
-        run: tools/check_installed.sh
 
       - name: The source tarball, unpacked and tested
         env:

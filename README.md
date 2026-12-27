@@ -44,6 +44,10 @@ python -m n3 derive tools/demo/n3.toml    # what n³ derives from a project's fi
 python tools/demo.py                      # a simulated board with a failing sensor
 ```
 
+**[docs/guide.md](docs/guide.md) builds a whole project step by step**, from a sensor to a device that learns, survives a restart
+and says when its sensor is broken. It is the one to read first, and enough alone for a first project, for a person or for a
+language model asked to use n³.
+
 To start a project of your own, a lamp that learns from a button when you want it on, and to try it on your computer:
 
 ```
@@ -129,6 +133,7 @@ messages between devices and the calls for outputs that act are experimental, as
 
 | To | Read |
 | --- | --- |
+| build a first project | [docs/guide.md](docs/guide.md) |
 | understand the design | [docs/architecture.md](docs/architecture.md) |
 | know the exact rules | [spec/](spec) |
 | see the boards, bindings and ports | [docs/runtimes.md](docs/runtimes.md) |

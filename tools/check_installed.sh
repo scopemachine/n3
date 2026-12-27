@@ -2,7 +2,7 @@
 # The installed package's acceptance (brief release-ci-2): build the wheel here with the host's setuptools, install
 # it into a plain folder, and run the n3 command from that folder alone, outside any checkout, in a container with
 # only the installed folder on the Python path. `n3 build` on a copy of tools/demo must write bundles byte identical
-# to the checkout's; derive, inspect, snapshot and check (every vector set) must work; and a project whose intake has a core
+# to the checkout's; derive, inspect, snapshot, new, try and check (every vector set) must work; and a project whose intake has a core
 # must build against the installed headers, and the folder written for its firmware compile and run alone.
 #
 #   tools/check_installed.sh
@@ -67,6 +67,9 @@ installed snapshot device.n3b local.bin
 echo "installed check (every vector set):"
 sets=(); for folder in "${WORK}"/vectors/*/; do sets+=("${folder}"); done
 installed check "${sets[@]}"
+echo "installed new and try, the project it starts:"
+installed new lamp
+installed try lamp/n3.toml --runs 1
 echo "installed build of an intake with a core, and its firmware from the folder alone:"
 cp -r "${REPO}/python/tests/outside/project" "${WORK}/pads"
 installed build pads/n3.toml

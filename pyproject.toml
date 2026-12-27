@@ -27,4 +27,4 @@ package-dir = { "" = "python" }
 packages = ["n3", "n3.critics", "n3.intakes"]
 
 [tool.setuptools.package-data]
-n3 = ["_lib/*.so", "_lib/*.h", "_lib/include/*.h", "_lib/runtime/**/*"]
+n3 = ["starter/*", "_lib/*.so", "_lib/*.h", "_lib/include/*.h", "_lib/runtime/**/*"]

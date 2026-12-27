@@ -13,6 +13,7 @@
     ReaderBuild  what a reader type may depend on while it is built
     Critic       how a project judges a reward, in C of its own
     CriticBuild  what a critic may depend on while it is built
+    Trial        what a project meets when it is tried on a computer (n3 try)
 """
 from dataclasses import dataclass
 from math import floor, log2
@@ -285,3 +286,16 @@ class ReaderV1:
     def readout(self, build):
         """(weights, bias), int8 features x classes and int32 per class; None: empty."""
         return None
+
+
+class Trial:
+    """(@experimental) What `n3 try` plays to a project's device (spec/deployment.md, "Trials"): a world made up or recorded,
+    and what a person in it wants."""
+
+    notice_s = 2                    # for how long an answer must be wrong before the person presses
+
+    def play(self, tick_s, rng):
+        """({input: a reading or a frame per tick}, {output: per tick the class that is right, None where any will do}). Asked
+        once to teach and once to ask what was learnt, with another `rng`, a numpy Generator: what does not depend on it is
+        the same in both."""
+        raise NotImplementedError

@@ -44,6 +44,13 @@ python -m n3 derive tools/demo/n3.toml    # what n³ derives from a project's fi
 python tools/demo.py                      # a simulated board with a failing sensor
 ```
 
+To start a project of your own, a lamp that learns from a button when you want it on, and to try it on your computer:
+
+```
+python -m n3 new lamp                     # n3.toml, the trial it is played, a made-up recording
+python -m n3 try lamp/n3.toml             # is it right before teaching, after, and after a restart; in how many presses
+```
+
 The demo takes a few minutes and writes `out/demo/trace.js`; open `tools/viewer/demo.html` to replay it.
 
 ## A project
@@ -72,6 +79,8 @@ firmware compiles, n³'s and the project's; ESP-IDF, CMake and Rust each take th
 [`spec/deployment.md`](spec/deployment.md) specifies the file, the types and the folder.
 
 ```
+n3 new     folder                     a small project to start from
+n3 try     [n3.toml]                  its trial played to its device on this computer (--json, --runs, --trial)
 n3 derive  n3.toml                    what n³ derives from a project's file
 n3 build   [n3.toml]                  a folder per device in out/: its bundle and the C its firmware compiles
                                       (--firmware DIR: elsewhere; --out DIR: the bundles alone)

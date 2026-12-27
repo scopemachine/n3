@@ -690,6 +690,7 @@ part becomes spec as it is built.
 | an intake's core | a computation n³'s operations cannot say | C, one file |
 | a project's reader types | how an output's reader is set up (`ReaderV1`): what it hears, how it learns | Python, run at build time only |
 | a project's critics | what judges a reward (`Critic`), where n³'s own is not enough | Python, run at build time only, and C, one file |
+| a project's trial | what its device meets when it is tried (`Trial`; `n3 try`) | Python, on a computer only |
 | a project's `n3.toml` | the boundary (section 3) and the wiring: which node instances read which input, on which device | TOML |
 | a project's firmware | compiles the folder the build wrote (14.6); a reading per input, an action per output, a press per feedback source, what was done and felt; then n³'s device loop | the project's language |
 | n³ | the operations (`OpsV1`), everything after the units, the build, the runtime, the device loop | C, reached from other languages through bindings |

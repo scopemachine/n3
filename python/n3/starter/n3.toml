@@ -1,0 +1,44 @@
+# A lamp that learns when its person wants it on, from presses of one button. Written by `n3 new`: a place to start from.
+#
+#   n3 try       play it on this computer: does it learn, does it still know after a restart, does it say its sensor stuck
+#   n3 build     the folder its firmware compiles
+#
+# Every key is in n³'s spec/deployment.md.
+project = "starter"
+format = 0
+
+[board]
+tick_ms = 100                         # it senses and decides ten times a second
+
+[needs]
+reaction_s = 5                        # how soon it must have taken in a change that lasts
+
+[[inputs]]
+name = "light"
+kind = "photoresistor"
+range = [0, 4095]                     # what its converter gives
+rest = [0, 5]                         # in the dark it may stay at one value and be well
+stuck_after_s = 60                    # at any other, a value that long the same means it is broken
+recording = "recording.txt"           # made up. Put yours here: one reading a line, over all it will meet
+
+[[outputs]]
+name = "lamp"
+classes = ["off", "on"]
+rebase_s = 0                          # the level itself is what decides. Above 0: only what is faster than that many seconds
+
+[[feedback]]
+output = "lamp"
+from = "button"                       # a press says "wrong". With more than two answers, one source to each, by its `class`
+
+[[devices]]
+name = "board"
+inputs = ["light"]
+outputs = ["lamp"]
+bytes = 32768                         # the memory n³ may take
+kept_bytes = 4096                     # what the firmware keeps through a restart. Above 0 it learns "natural": by what each
+                                      # answer has looked like. At 0, by steps on its mistakes, and the output states `step`
+
+[[nodes]]
+name = "level"
+type = "n3/intakes/leaky_bank"        # the reading's level, and how it stands against its slower means
+input = "light"

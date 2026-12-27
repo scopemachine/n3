@@ -279,6 +279,32 @@ The class runs while the project is built, never on a device; n³ creates it wit
 `build` (`n3.v1.CriticBuild`) offers what they may depend on: `tick_s`, and what the reward states: `reads`, each reading's
 range by its name, `acts`, `delay_s` and `changes` (`None` where not stated).
 
+## Trials
+
+*(experimental)* `n3 new <folder>` writes a small project that builds and tries as it is; `n3 try [n3.toml]` plays a trial to a
+project's device on a computer, on n³'s own runtime. A trial is a Python class that inherits `n3.v1.Trial`, in a file of the
+project's, `trial.py` unless `--trial` names another. It takes no key in the project's file and nothing of it reaches a device:
+
+| Member | Required | What it gives |
+| --- | --- | --- |
+| `play(tick_s, rng)` | yes | two tables of as many ticks each: per input of the device what it senses, a reading or a frame a tick; per output the class that is right, `None` on a tick where any will do. It is asked once to teach and once to ask, with another `rng` |
+| `notice_s` | no (2) | for how long an answer is wrong before the person presses |
+
+Each run (three, or `--runs`) is a new device, in worlds of its own (`--seed`), and says of each output:
+
+- how much of the asked time it was right **before** it was taught;
+- how many **presses** taught it: a press comes when the output has been wrong for `notice_s` on end, and again after as long; it is
+  the source that names the right class, or else the one that says "wrong";
+- how much it is right **after**, in a world it has not met and with no presses, for each class and beside the best single answer
+  given always: a device no better than that has learnt nothing of its sensors, however high the figure;
+- the same after a **restart**, from its local snapshot where the device keeps bytes, and from nothing where `kept_bytes` is 0.
+
+Each input with a `stuck_after_s` is then **held** at one value outside its `rest`, and the trial says how long n³ took to say that it is
+stuck, or that it did not in twice the time stated. `--json` gives every run by itself.
+
+A trial's world does not answer the device, so an output that acts is refused: what it does changes what it senses next. A project of
+more than one device is refused too.
+
 ## Planned: the rest of the project's boundary
 
 Decision 31: a project states its boundary and n³ builds the inside: the nodes (each from its intake), a

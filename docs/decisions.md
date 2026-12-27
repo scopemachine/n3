@@ -1538,3 +1538,20 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     `test_late_words.py`, `test_device.c`, `test_resolver.c`; on a board, not yet. Vectors: none changes.
     serial-experiments: `long-life` unaffected (99); no series states the key, so no recorded result rests on it.
     `arithmetic.md` 16e, 16f and 16h; `bundle.md`, 15 and 17; `deployment.md`.
+
+102. **A project is started and tried from the command line** (27 Dec 2026, for 0.5, experimental). `n3 new` writes a
+    small project that builds and tries as it is; `n3 try` plays a trial of the project's, a class of `n3.v1.Trial`, to
+    its built device on n³'s own runtime, and says how it does before it is taught, after, in a world it has not met,
+    after a restart and with each sensor stuck. Why: a language model given 0.4.0 and no help built a plant-watering
+    device that worked, and wrote 204 lines to find out whether it did, since every document led to a device's parts
+    and none to playing its bundle. Two things a trial always says come from what misled that test: the figure of the
+    best single answer given always, beside the device's own, and each class by itself. Its device with a corrections
+    step of 1.0 looked taught (right on 99.9 % of the training) and watered always; `n3 try` gives it 67.9 % beside a
+    constant's 64.1 %, and 10 % of what should not be watered, where the step 0.5 gives 96.0 % (more is better), the
+    numbers that test's own scripts found. The project `n3 new` writes was right 89 to 99.5 % of the time on 20
+    devices, after 4 to 19 presses, beside a constant's 54 to 65 %. A world is stated beforehand and does not answer
+    the device, so an output that acts is refused, and so is a project of several devices. Considered and not taken: a
+    key in `n3.toml` for the trial, since the file states what a device is and nothing of a trial reaches one. Tested:
+    `test_trial.py`, and `tools/check_installed.sh` on the installed package. Vectors: none changes, and no rule does.
+    serial-experiments: `long-life` (series 09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own
+    image; no recorded result rests on this. `deployment.md`, "Trials".

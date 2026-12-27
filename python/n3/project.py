@@ -3,6 +3,7 @@ instances its deployment file lists, each built from its intake, a reader per ou
 hears, the critic of each reward, and the device's health; ids, wiring and each node's send threshold derived by n³.
 
     assign_ids      every device, node and reader's id, from the file's order
+    instance        a type a project names by its file, made with its arguments
     learning_of     how one output's reader learns, before any node is fitted
     sample_table    an intake's sample over its input's range, as bytes
     build_project   the deployment file -> one DeviceBuild per device
@@ -196,7 +197,7 @@ def _a_class(base):
     return f"a class inheriting n3.v1.{base.__name__}"
 
 
-def _instance(folder, reference, args, base, where):
+def instance(folder, reference, args, base, where):
     found = base if reference is None else _load_type(folder, reference, base, where)
     try:
         return found(**args)
@@ -246,15 +247,15 @@ def _recording(folder, found, recordings):
 
 def _calibrate(deployment, folder, node, sender_id, recordings):
     found = deployment.input(node.input)
-    instance = _instance(folder, node.type, node.args, Intake, f"nodes.{node.name}.type")
+    intake = instance(folder, node.type, node.args, Intake, f"nodes.{node.name}.type")
     reaction_s = None if deployment.needs is None else getattr(deployment.needs, "reaction_s", None)
     context = Build(derive.tick_s(deployment), found.name, lambda: _recording(folder, found, recordings),
                     reaction_s, folder)
-    _set_takes(instance, found)
-    _check_takes(node, instance, found)
-    sampler = None if found.is_frame else Sampler(found.range[0], sample_table(instance, found.range))
-    experience = _front_input(instance.experience(context), found, sampler, f"node {node.name}'s experience")
-    front = instance.front(context)
+    _set_takes(intake, found)
+    _check_takes(node, intake, found)
+    sampler = None if found.is_frame else Sampler(found.range[0], sample_table(intake, found.range))
+    experience = _front_input(intake.experience(context), found, sampler, f"node {node.name}'s experience")
+    front = intake.front(context)
     built = build_node(*front.made_on(experience), experience)
     to_input = int if sampler is None else (lambda r: int(sampler.table[int(r) - sampler.low]))
     return _Calibrated.of(node, sender_id, found, built, experience, to_input, sampler)
@@ -389,7 +390,7 @@ def _features(deployment, nodes, where):
 
 def _reader_type(folder, output):
     where = f"outputs.{output.name}.reader"
-    return _instance(folder, output.reader, output.reader_args or {}, ReaderV1, where), where
+    return instance(folder, output.reader, output.reader_args or {}, ReaderV1, where), where
 
 
 def _choose(deployment, folder, output, nodes, others):
@@ -440,7 +441,7 @@ def _reward(deployment, folder, reward, inputs, outputs):
             raise ValueError(f"{where}: {refused}") from refused
         own, name, version, held = (), n3s_critic.NAME, n3s_critic.VERSION, settings.blob()
     else:
-        critic = _instance(folder, reward.critic, reward.critic_args, Critic, f"{where}.critic")
+        critic = instance(folder, reward.critic, reward.critic_args, Critic, f"{where}.critic")
         made, held = critic.judging(CriticBuild(tick_s, {name: deployment.input(name).range for name in reward.reads},
                                                 reward.acts, reward.delay_s, reward.changes))
         own, name, version = (made,), made.name, made.version

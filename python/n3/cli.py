@@ -1,5 +1,8 @@
 """The n3 command (`python -m n3`, or `n3` once the package n3-engine is installed).
 
+    n3 new     <folder>                                   a small project to start from, which builds and tries as it is
+    n3 try     [<n3.toml>]                                plays a project's trial to its device on this computer: does it
+                                                         learn, does it know after a restart, does it say a sensor stuck
     n3 derive  <deployment.toml>                          what n³ derives from a project's file
     n3 inspect <bundle.n3b>                               what a bundle holds
     n3 check   [<set> ...]                                the golden vectors on the runtime (all of spec/vectors by default)
@@ -12,12 +15,42 @@ A project's intakes are classes inheriting n3.v1.Intake, whose files its deploym
 Exit status: 0 done, 1 refused or failed, 2 a usage error.
 """
 import argparse
+import json
+import shutil
 import sys
 from pathlib import Path
 
 from n3.deployment import NotStated, load
 
+STARTER = Path(__file__).resolve().parent / "starter"
 VECTORS = Path(__file__).resolve().parents[2] / "spec" / "vectors"
+
+
+def new_command(args):
+    folder = Path(args.folder)
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        print(f"nothing written: {folder} is there already, and is not an empty folder")
+        return 1
+    folder.mkdir(parents=True, exist_ok=True)
+    for file in STARTER.iterdir():
+        if file.is_file():                      # not the __pycache__ an import may have left
+            shutil.copyfile(file, folder / file.name)
+    toml = folder / "n3.toml"
+    named = f"project = {json.dumps(folder.resolve().name, ensure_ascii=False)}"
+    toml.write_text(toml.read_text(encoding="utf-8").replace('project = "starter"', named), encoding="utf-8")
+    print(f"{toml}: the project. {folder / 'trial.py'}: what it is tried on.\nn3 try {toml}")
+    return 0
+
+
+def try_command(args):
+    from n3.trial import try_project
+    try:
+        tried = try_project(args.deployment, args.trial, args.runs, args.seed)
+    except (NotStated, ValueError, OSError) as refused:
+        print(f"not tried: {refused}", file=sys.stderr)
+        return 1
+    print(json.dumps(tried.record(), indent=1) if args.json else "\n".join(tried.lines()))
+    return 0
 
 
 class _Derivation:
@@ -201,6 +234,17 @@ def carry_command(args):
 def parser():
     top = argparse.ArgumentParser(prog="n3", description="n³, an engine for local adaptive systems")
     commands = top.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("new", help="a small project to start from, in a new folder")
+    p.add_argument("folder")
+    p.set_defaults(run=new_command)
+    p = commands.add_parser("try", help="play a project's trial to its device, on this computer")
+    p.add_argument("deployment", nargs="?", default="n3.toml")
+    p.add_argument("--trial", default="trial", metavar="TYPE", help="the trial's file from the project's folder, without its "
+                                                                    ".py (default: trial)")
+    p.add_argument("--runs", type=int, default=3, help="how many devices are taught, each in its own world (default: 3)")
+    p.add_argument("--seed", type=int, default=1, help="the first run's (default: 1)")
+    p.add_argument("--json", action="store_true", help="what came of it as JSON, every run by itself")
+    p.set_defaults(run=try_command)
     p = commands.add_parser("derive", help="what n³ derives from a project's file")
     p.add_argument("deployment")
     p.set_defaults(run=derive_command)

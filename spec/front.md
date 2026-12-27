@@ -4,7 +4,7 @@ Status: draft 4 (3 Dec 2026), decisions 30, 32, 33 and 51; state between steps (
 what it senses into **units**; everything from the units on is n³'s (`arithmetic.md`, 5 onward). A front is a
 **plug-in**: anyone can write one, and a runtime runs it once it is registered, with no change to n³. n³ holds no
 front in its own rules; the front it ships is `graph` (spec/ops.md), and any other front is an **operation plug-in**,
-outside C code against `n3.h` alone, offered to the runtime through `n3.runtime.offer` (section 8). The fronts n³'s
+outside C code against `n3.h` alone, which a project brings as the core of an intake (section 8). The fronts n³'s
 projects build, conv and the leaky bank, are graphs of its operations, built by their Python packages and documented
 in `fronts/`, their rule countersigning the graph in `spec/ops.md` terms.
 
@@ -125,10 +125,42 @@ The input kinds a deployment names (`deployment.md`: which plug-ins can serve an
 within the device's `kept_bytes` when the front is the same. Additive: a declaration and a rule, no change to the
 state's layout.
 
-## 8. Operation plug-ins
+## 8. Operation plug-ins, and cores
 
-An operation the set cannot say stays possible as an **operation plug-in**: outside C code against `n3.h` alone,
-offered to the runtime through `n3.runtime.offer` (`n3_plugins_t` beside n³'s). It provides `open`, `start` and
-`step` exactly as section 3 states; n³ runs it through the same checks (section 4) and the same conformance
-(section 5). n³ ships none and keeps no C plug-in sources: a project that needs an operation builds it as an outside
-one, against `n3.h`, and offers it when it opens its nodes.
+A computation n³'s operations cannot say stays possible as an **operation plug-in**: outside C code against `n3.h`
+alone. It provides `open`, `start` and `step` exactly as section 3 states; n³ runs it through the same checks
+(section 4) and the same conformance (section 5). n³ ships none and keeps no C plug-in sources.
+
+**A project writes only the computation, a core**: one C file that includes `n3_core.h`, named by the intake that runs it,
+`core = "<name>.c"` (`deployment.md`, "Intakes"). It holds, named after the file:
+
+- **one struct**, `typedef struct { ... } <name>_t;`, of at most 32 members, whose types say what each is:
+
+| Type | What it is |
+| --- | --- |
+| `int8_t` to `uint32_t` | a setting, a number |
+| `n3_i8s_t` to `n3_u32s_t` | a setting, an array: `at`, `count` |
+| `n3_kept_i8s_t` to `n3_kept_u64s_t` | an array it keeps from one tick to the next |
+| `n3_units_t` | units it gives, whole numbers from 0 up, 0 where it writes nothing; 1 to 16 names, each with a scale of its own, 4 to a port |
+
+- **one function**, `void <name>_step(const <name>_t *, const n3_frame_t *takes)`: one tick, on the input's bytes;
+- when some settings cannot run, `const char *<name>_refuses(const <name>_t *, const n3_frame_t *takes)`, asked before the first
+  tick with every count but nothing yet in what it takes, keeps and gives: NULL, or what is wrong, in words.
+
+The core has no blob to read, no state to lay out and no identity to declare. n³ does the rest:
+
+- **It holds the two sides to each other**: a name one has and the other lacks, a value its number does not hold, a member
+  of another type, are refused by name when the project is built.
+- **It runs the core as a plug-in** of the file's name (`-` for `_`), whose version is the first two bytes of the SHA-256 of its
+  files, so that C that changed is another plug-in and no firmware runs a bundle built for other C than its own. The blob
+  holds the format, what is kept, taken, given and set, in the struct's order (`runtime/n3/src/n3_core.c`). The struct is filled
+  from it before every tick; what is kept lies in the front's state, each array on a multiple of 8 bytes. A unit past its
+  name's largest is given as the largest; a unit below 0 fails the step (section 4).
+- **On the builder's machine** it compiles the core, from its own file and the headers beside it that it includes, with that
+  machine's C compiler (`CC`, else `gcc`) under the warnings n³'s own C has (AGENTS.md, "How they are checked"), as
+  errors, so that what the build took a firmware's compiler takes too.
+- **For the firmware** it copies the files as they were compiled and lists the core beside n³'s own set (`deployment.md`,
+  "What a build writes").
+
+**A plug-in made by hand** (a blob its own code reads, a host side of its own) is compiled by whoever made it, offered
+through `n3.runtime.offer` and registered with `n3.front.register`; a firmware lists it in an `n3_plugins_t` of its own.

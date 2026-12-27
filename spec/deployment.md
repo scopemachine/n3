@@ -34,8 +34,8 @@ the results, in its bundles.
 | `needs.reaction_s` | number > 0 | how long a sustained change, or a recovery, may take to be confirmed | the alarm's window and hold (`defaults.md`, "Deriving settings") |
 | `[[inputs]]` | table per input | what the device senses | |
 | `inputs.name` | text, required, unique | the input's name | finding it |
-| `inputs.kind` | text, required | what it is (`photoresistor`, `camera`, ...) | provenance; a node type that reads it must match its kind and range |
-| `inputs.shape` | [height, width, channels], whole numbers 1 to 65,535 | a frame input: it gives that many bytes, each 0 to 255, every tick (a camera of 28 × 28 pixels in colour: [28, 28, 3]); not stated, the input gives readings (decision 71) | the DEVICE section's input table (`bundle.md`, 17); a node type that reads it states the same shape |
+| `inputs.kind` | text, required | what it is (`photoresistor`, `camera`, ...) | provenance; an intake that takes it must match its kind and range |
+| `inputs.shape` | [height, width, channels], whole numbers 1 to 65,535 | a frame input: it gives that many bytes, each 0 to 255, every tick (a camera of 28 × 28 pixels in colour: [28, 28, 3]); not stated, the input gives readings (decision 71) | the DEVICE section's input table (`bundle.md`, 17); an intake that takes it states the same shape |
 | `inputs.range` | [low, high], whole numbers; required for an input of readings, refused for a frame input | the raw readings it gives | checking the values below |
 | `inputs.rest` | [low, high] within `range`, or within 0 to 255 for a frame input | readings at which the sensor rests and may stay constant while healthy (a photoresistor in the dark) | the stuck rule (`arithmetic.md` 12b) |
 | `inputs.stuck_after_s` | number > 0 | how long a constant reading, outside `rest`, means the sensor is stuck | the stuck rule |
@@ -50,7 +50,7 @@ the results, in its bundles.
 | `outputs.rebase_s` | number ≥ 0 | about how long a level must last for the reader to take it as the new usual: slower changes are taken away, faster ones read; 0 when the level itself is what the output answers (not rebased). For an output that acts, more than 0: the gate's window, about how long the world must have moved before the reader rebases (a simulated robot: a lap) | the reader's rebase shift (`arithmetic.md`, 16e and 16l) |
 | `outputs.step` | number, 0 < step ≤ 1 | the share of the error a correction removes, for a reader that learns from corrections alone; for an output that acts, the share a target removes at once (a simulated robot: 0.5) | the reader's step, round(step × 256) in 1/256, at least 1 (`arithmetic.md`, 16e and 16l) |
 | `outputs.confirm_step` | number, 0 ≤ confirm_step ≤ 1; 0 when not stated | the share of the error a press removes when the decision already was the class it names, for a reader that learns from corrections alone; 0: such a press changes nothing | the reader's confirm step, round(confirm_step × 256) in 1/256, at least 1 when not 0 (`arithmetic.md`, 16e); refused on a natural reader (decision 64) |
-| `outputs.reader` | text: `module:Class` | the output's reader type (below, "Reader types"), found from the file's folder; n³'s standard reader when not stated | building its reader |
+| `outputs.reader` | text: a type's file (below, "Naming a type"), `readers/reflexes` | the output's reader type (below, "Reader types"); n³'s standard reader when not stated | building its reader |
 | `outputs.reader_args` | table | the arguments the reader type takes, by name | building its reader |
 | `[[feedback]]` | table per source of corrections | what corrects which output | how its reader learns |
 | `feedback.output` | text, required: a stated output | the output it corrects | |
@@ -65,11 +65,11 @@ the results, in its bundles.
 | `devices.inputs`, `devices.outputs` | lists of stated inputs and outputs | what this device senses and decides | where nodes and readers run |
 | `devices.bytes` | whole number > 0 | the block n³ gets on this device: its parts' states, statistics and scratch | refused when what the device's bundle needs is more (below, "A device's block") |
 | `devices.kept_bytes` | whole number ≥ 0 | what the firmware keeps for n³ across restarts (flash): a local snapshot (`arithmetic.md`, 16i) | how its readers learn (decision 36): natural with some, corrections alone with 0; a device whose largest local snapshot does not fit is refused; with 0 the build checks none, and what the firmware keeps (a corrections reader's readout, the days) is its own |
-| `[[nodes]]` | table per node | the nodes n³ builds, each an instance of a node type (below, "Node types") | the device's nodes |
+| `[[nodes]]` | table per node | the nodes n³ builds, each an instance of an intake (below, "Intakes") | the device's nodes |
 | `nodes.name` | text, required, unique among nodes, outputs and devices | the node's name, and its bundle's | finding it |
-| `nodes.type` | text, required: `module:Class` | the node type, a class in a module of the project, found from the file's folder | building the node |
+| `nodes.type` | text, required: a type's file (below, "Naming a type"), `intakes/light` | the node's intake | building the node |
 | `nodes.input` | text, required: a stated input | what the node reads; the node runs on that input's device | building and placing the node |
-| `nodes.args` | table | the arguments the node type takes, by name | building the node |
+| `nodes.args` | table | the arguments the intake takes, by name | building the node |
 
 **Refused**, besides a key stated with the wrong type or out of range: a name stated twice among inputs, outputs or
 devices; an output while no input is stated (nothing could serve it); feedback for an output that is not stated, or
@@ -81,9 +81,16 @@ on a device that keeps no bytes for its rows (16l keeps them, decision 65); a
 device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
 none. A node whose front needs a plug-in the runtime does not offer is refused when its bundle is opened
 (`front.md`, 4). A node's name stated twice, or also an output's or a device's; a node on an input that is not
-stated; a type that is not
-`module:Class`. When a project is built (`n3.project`): a type that is not a node type, an instance whose type does
-not read its input's kind and range, a sample outside 0 to 255.
+stated; a type that names no file. When a project is built (`n3.project`): a file that is not there, or holds no
+intake (no reader type), or several and no class named; an instance whose intake does not take its input's kind and
+range; a sample outside 0 to 255.
+
+## Naming a type
+
+A type is named by its file: the path from the deployment file's folder, with `/` between the names and no `.py`
+(`intakes/light`). The file holds one class of the kind; when it holds several, the class follows (`intakes/light:Quick`);
+one whose name starts with `_` does not count. `module:Class` (`intakes.light:Quick`) is read as well. Which folders a
+project has, and what they are called, is the project's choice.
 
 ## Moved out
 
@@ -111,11 +118,11 @@ alone, and a project may keep it in a table of its own.
 | A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
 | Ids | the devices, `[[nodes]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its nodes in the order of `[[nodes]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
 | The nodes a reader hears | its device's nodes, its reader type | the nodes its type's `hears` names, one group each in that order; by default every node on its device, in ascending sender id (`project.build_project`). A type may also name nodes of the project's other devices *(experimental)*, heard by message (`arithmetic.md`, 16h) |
-| A node's input bytes | the node type's `sample`, `inputs.range`, `inputs.shape` | for readings, the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`); for a frame, its bytes as they are, with no table |
+| A node's input bytes | the intake's `sample`, `inputs.range`, `inputs.shape` | for readings, the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`); for a frame, its bytes as they are, with no table |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); the readers decide (`build.node_parts`) |
 | A node's send threshold θ | the devices; from the project: the nodes each reader type hears | 0 on a project of one device (decision 55) and for a node that a reader of another device hears (decision 88); n³'s default elsewhere (`defaults.md`); set once every reader type has said what it hears, before the alarm's rate is measured (`derive.send_theta`, `project.build_project`) |
-| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.plugins.leaky_bank.derived_taus`), when the node type states none; other fronts open (`defaults.md`, Deriving settings) |
-| Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the node type `sample()` |
+| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.plugins.leaky_bank.derived_taus`), when the intake states none; other fronts open (`defaults.md`, Deriving settings) |
+| Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the intake's `sample()` |
 | Corrections step | told learning kind (`kept_bytes`), the corrections expected a day (not stated today, decision 74) | open (decision 53): natural default; step derived only for the corrections fallback; today stated in `outputs.step` |
 | Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
 | Heard set | device `bytes`, node units, relevance on the experience | open (decision 53): all nodes by default today (`project.build_project`); pruning by scored relevance awaits the 03 stage 2 job |
@@ -136,8 +143,9 @@ firmware's compiler. Nothing is allocated after the device opens.
 **The block's length** is the one number a firmware needs when it compiles. `n3_device_needs` gives what a bundle
 needs, and `n3 build` reports it and refuses a device whose needs exceed its `devices.bytes`. A firmware declares the block with `N3_DEVICE_BLOCK(name, bytes)` (aligned to 8), or sets memory
 aside at start; n³'s build integrations read `devices.bytes` from the project, so a firmware states nothing of its
-own: ESP-IDF's component and n³'s CMake library define `N3_DEVICE_BYTES` from the project's file, and the Rust
-binding's build script does the same. A block too small for the bundle is refused when the device opens
+own: ESP-IDF's component, n³'s CMake library and the Rust binding's build script define `N3_DEVICE_BYTES` from the
+`device.toml` of the folder a build wrote (below), or, when they compile n³ from a checkout, from the project's file and
+device that `N3_PROJECT` and `N3_DEVICE` name. A block too small for the bundle is refused when the device opens
 (`N3_ERR_BUFFER`), with nothing written; one larger than needed leaves the rest unused, so one firmware runs any
 bundle its block holds.
 
@@ -151,29 +159,67 @@ health's (on a device that has it, a node of at most 255 units whose mates and r
 and the readers' (4,096 features for a reader of corrections, 128 for a natural reader, 256 for one that acts). A device
 beyond them does not open: `N3_ERR_BUNDLE`, or `N3_ERR_UNSUPPORTED` for a node of more units than it takes.
 
-## Node types
+## What a build writes
 
-A node type is a Python class (decision 47; `docs/architecture.md`, 14.3) that inherits `n3.v1.NodeV1`, in any module
-of the project. It runs while the project is built, never on a device. n³ creates one object per instance, with the
-instance's `args`, and reads:
+`n3 build` writes one folder per device, `out/<device>/` beside the project's file, or `<DIR>/<device>/` with
+`--firmware DIR`. **It holds all of n³ that the device's firmware compiles**, so a firmware names this folder and nothing
+else of n³'s:
+
+| In the folder | What it is |
+| --- | --- |
+| `n3/`, `n3_plugins/`, `n3_reward/`, `ports/`, `n3_flags.cmake` | n³'s C as the runtime's own tree lays it out: ESP-IDF finds its components there, CMake its library, the Rust binding its sources |
+| `n3_plugins/<name>/` | the core of an intake the device runs (`front.md`, 8), `<name>.c`, with the headers of the project's that it includes, in a folder for each. Under the core's own C the build writes what runs it on n³ |
+| `n3_plugins/n3_plugins.c` | `n3_standard_plugins`, the list the firmware opens its bundle with: n³'s operations, and the cores above |
+| `<device>.n3b` | the device's bundle |
+| `device.toml` | the device's name and `bytes`, for `N3_DEVICE_BYTES`; not written when the project states no `bytes` |
+| `LICENSE`, `NOTICE` | n³'s |
+| `written-by-n3.txt` | the files n³ wrote here |
+
+- **A build is whole or not at all**: a project one of whose devices cannot be written has none written.
+- **The folder is n³'s to rewrite, and only what n³ wrote in it.** A build replaces the files its list names, writes only
+  those that changed (a firmware compiles again only what is newer) and removes those no longer needed. A file of the project's
+  in there stays; where one stands in the place of a file to be written, the build is refused.
+- **ESP-IDF** compiles it with the folder and its `ports` in `EXTRA_COMPONENT_DIRS`; any other CMake build with
+  `add_subdirectory(<folder>/n3_plugins)`, which brings `n3`; the Rust binding when the environment variable
+  `N3_BUILT` holds the folder's absolute path.
+- **`--out DIR` writes the bundles alone**, `DIR/<device>.n3b`, for a firmware that has n³'s C by other means. A node whose
+  C was offered by hand (`front.md`, 8) can only be built so, since n³ does not know where its C is.
+
+## Intakes
+
+**An intake is how a project takes in what a sensor says**: what it takes, what it computes of it, and what it grows up on.
+It is a Python class (decision 47; `docs/architecture.md`, 14.3) that inherits `n3.v1.Intake`, and all a project adds to n³
+for a new kind of node. It runs while the project is built, never on a device. n³ creates one object per instance, with
+the instance's `args`, and reads:
 
 | Member | Required | What it gives |
 | --- | --- | --- |
-| `reads` | yes, a class attribute | the input it accepts: `Reading(kind, range)`, equal to its instance's input's `kind` and `range`, or `Frame(kind, shape)`, equal to its `kind` and `shape` (decision 71) |
-| `sample(reading)` | for a `Reading`, yes; none for a `Frame` | the front's input byte for one reading, a whole number 0 to 255 |
-| `front(build)` | yes | a `FrontV1`: the front and its parameters |
+| `takes` | yes | the input it accepts: `Reading(kind, range)`, equal to its instance's input's `kind` and `range`, or `Frame(kind, shape)`, equal to its `kind` and `shape` (decision 71) |
+| `sample(reading)` | for a `Reading`, yes; none for a `Frame` | the byte it computes on for one reading, a whole number 0 to 255 |
+| `runs(self, x, build)` | yes, or `core` | its computation from n³'s operations (`ops.md`), composed on `x`, the input's bytes: the values it gives, by name, one port each in that order |
+| `core` | yes, or `runs` | its computation in C of the project's own: the name of the C file beside the class (`front.md`, 8) |
+| `gives` | with a `core` | `{name: how many units}`, for each name the core gives. The units of a name share a scale, which runs to the most any of them gave on the experience; past it they read the same highest. A name whose units stay at 0 throughout is refused |
+| `settings` | when the core has some | `{name: a whole number, or an array of them}`: what it is told once |
+| `keeps` | when the core has some | what it keeps from one tick to the next: `{name: how many}`, each from 0, or `{name: an array}`, from its values |
 | `experience(build)` | no | what it is fitted on: readings, a sequence of whole numbers within the range, or frames, an array of the input's shape per frame (uint8); by default the input's recording (`build.recording()`) |
 
-`build` (`n3.v1.Build`) offers what a type may depend on: `tick_s`, the instance's `input` and `recording()`. A front
-is a `FrontV1`: a graph of n³'s operations, traced by `FrontV1.make` (`spec/ops.md`); the leaky bank's is
-`n3.plugins.leaky_bank.LeakyBank(time_constants_s, jitter_s, tick_s)`. There is no list of fronts to offer
-(decision 52 removed the `plugins` key): a node type's front is the front, and a front a type makes by a plug-in of
-its own (`FrontV1.make`) needs a runtime that offers it, refused at bundle open.
+`takes`, `core`, `gives`, `settings` and `keeps` are attributes, of the class or set by its `__init__`; the last three may be
+methods of `build` instead. An intake that states both `runs` and `core`, or neither, is refused.
+
+`build` (`n3.v1.Build`) offers what an intake may depend on: `tick_s`, the instance's `input` and `recording()`. For a
+project's own tests, `try_on(inputs, tick_s)` gives what the intake answers, by name, on readings or frames run in order
+from the start.
+
+An intake may compute with one n³ ships, the leaky bank: `runs` returns
+`n3.plugins.leaky_bank.LeakyBank(time_constants_s, jitter_s, tick_s).build(x)`. There is no list of fronts to offer
+(decision 52 removed the `plugins` key): what an intake computes is the node's front, and a runtime that lacks its core
+refuses the bundle when it is opened. `n3.v1.NodeV1` is an intake in an earlier form, with `reads` for `takes` and a
+`front(build)` that returns a `FrontV1`; it is built as before.
 
 ## Reader types
 
-A reader type is a Python class (decision 48; `docs/architecture.md`, 14.3b) that inherits `n3.v1.ReaderV1`, in any
-module of the project, named by an output's `reader`. It runs while the project is built, never on a device, and
+A reader type is a Python class (decision 48; `docs/architecture.md`, 14.3b) that inherits `n3.v1.ReaderV1`, in a
+file of the project that an output's `reader` names. It runs while the project is built, never on a device, and
 configures a reader whose rule the runtimes have (`arithmetic.md`, 16e and 16f). Every member is optional; `ReaderV1`
 itself is n³'s standard reader.
 
@@ -181,22 +227,25 @@ itself is n³'s standard reader.
 | --- | --- | --- |
 | `hears(build)` | the names of the nodes it reads, each once, at least one: its device's, and *(experimental)* those of the project's other devices | `build.nodes`: every node on its device, in ascending sender id |
 | `learning(build)` | `Natural(rebase_s)` or `Corrections(step, rebase_s)`: refused when the output has no feedback, a natural reader whose statistics do not fit its device's `kept_bytes`, a step outside 0 < step ≤ 1 | `build.standard_learning()`: natural with kept bytes, corrections with `outputs.step` without (decision 36), rebased by `outputs.rebase_s` |
-| `readout(build)` | `(weights, bias)`: int8 features × classes and int32 per class, its readout before any feedback | empty |
+| `readout(build)` | `(weights, bias)`: int8 features × classes and, per class, a whole number of -256 to 256, its readout before any feedback; a bias beyond that is refused, since the reader would start with it cut (`arithmetic.md`, 16e) | empty |
 
 `build` (`n3.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `nodes` by name, the
-`other_nodes` of the project's other devices, each node's `units`, and `standard_learning()`. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
+`other_nodes` of the project's other devices, each node's `units`, `standard_learning()`, and `features(node, readings)`:
+what a reader hears of a node over readings (or frames) of the node's input, run in order from a fresh state, one row per
+reading and one number per unit, in 1/64 of the unit's usual spread, before any rebasing (`arithmetic.md`, 7b). A type works
+its starting readout out from them. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
 For an output that acts, a reader type chooses only the nodes it hears (`hears`): its reader is n³'s reader that acts
 (`arithmetic.md`, 16l; decision 65), built from the output's keys.
 
 ## Planned: the rest of the project's boundary
 
-Decision 31: a project states its boundary and n³ builds the inside: the nodes (fronts from their node types), a
-reader per output, the links, health and the membership; a project may design node types (above), and n³ derives
+Decision 31: a project states its boundary and n³ builds the inside: the nodes (each from its intake), a
+reader per output, the links, health and the membership; a project may design intakes (above), and n³ derives
 the rest of each node, gives the parts their ids and wires them. Still to come, each with the part of n³ that uses
 it, and each key it needs entering the file with it (decision 74):
 
 - the derivation of the representation and learning settings from stated needs (decision 53): front time constants and jitter, the encoding sampler, the corrections step, the rebase time and the heard set; each formula waits on the serial-experiments 03 stage 2 job, and until then the project still states them explicitly;
-- the input kinds a plug-in can serve, and refusing an input that no node type reads (`front.md`, 7);
+- the input kinds a plug-in can serve, and refusing an input that no intake takes (`front.md`, 7);
 - outputs that are values given on a period by an output that does not act (an output that acts gives its value
   every tick: `outputs.acts`, decision 65);
 - feedback sources of a third kind, a reset: "forget what I taught you about this output"; the reset itself is

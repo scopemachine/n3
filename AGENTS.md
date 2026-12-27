@@ -41,20 +41,23 @@ Each kind of knowledge has one home.
 
 ## Open to parts from outside
 
-Someone must be able to write their own part (a front plug-in today, others later) and use it with n³ without
-changing n³'s source. This is decision 30's split: a front is a plug-in, and n³ starts at the units.
+Someone must be able to write their own part and use it with n³ without changing n³'s source. This is decision 30's
+split: a front is a plug-in, and n³ starts at the units. **What a project adds is an intake: a class, and beside it, when
+n³'s operations are not enough, a core in C of the same name** (`docs/architecture.md`, 14.2 and 14.3). What else a part
+would need by hand (packing its settings, laying out its state, compiling, registering, listing it in the firmware) is
+`n3 build`'s work.
 
 - Before adding code to base n³ (`python/n3/`, `runtime/n3/` or `spec/`), ask whether it names one plug-in. If it
   does, it belongs in that plug-in's own folder or in the project that uses it. Example: conv's trunk export and its
   activation scales live in `n3.plugins.conv`, not in `n3.node`.
-- An outside plug-in's folder holds its rule (`<name>.md`), its C file and header against `n3.h` alone (the rule's
-  one implementation), a Python package that registers its Python part (`n3.front.register`: its blob read and
-  written, and any host-side export), and a `CMakeLists.txt` that makes it an ESP-IDF component or a static library,
-  all named `n3_<name>`. Its C is a library of its own, offered to the runtime through `n3.runtime.offer`.
-  `runtime/n3_plugins` is the set n³ ships, which offers `graph`.
+- A project's own source never names a file that the build has yet to write, nor states a thing twice where n³ can read it
+  once. `python/tests/outside/project` is a project as one outside n³ would be.
+- A plug-in with a host side of its own (a blob it reads back, an export) can still be registered and offered by hand
+  (`n3.front.register`, `n3.runtime.offer`). `runtime/n3_plugins` is the set n³ ships, which offers `graph`.
 - The fronts n³ ships are graphs, not plug-ins (decisions 51 and 57): their rule lives in `spec/fronts/<name>.md` and
   their single builder module at `python/n3/plugins/<name>.py`, imported as `n3.plugins.<name>`.
 - Base n³ offers only general interfaces, such as:
+  - an intake (`n3.v1.Intake`), of n³'s operations or with a core in C (`n3_core.h`);
   - registration at run time (Python `n3.front.register`);
   - a plug-in set handed over when a node opens (C `n3_plugins_t`);
   - `build_node(front, segments, experience)`;
@@ -64,8 +67,9 @@ changing n³'s source. This is decision 30's split: a front is a plug-in, and n�
 - The plug-ins n³ ships are written the way an outside one would be, against n³'s public interfaces only (in C,
   `n3.h` alone).
 - A new interface is tested with a plug-in defined in the test itself, built as an outside one would be
-  (`python/tests/outside/`, built and offered by `test_front.py`). That test shows an outside plug-in gets through
-  registration, export, bundles and vectors unchanged.
+  (`python/tests/outside/`: `n3_echo.c`, built and offered by hand in `test_front.py`; `project/`, a project whose
+  intake has a core, in `test_core.py`, `test_firmware.py` and `rust/n3/tests/built.rs`). Those tests show an outside
+  part gets through the build, the bundle and the firmware's folder, and answers there as the builder said.
 - Vector sets are found by their folder. Python checks every set in `spec/vectors`; in C, `test_plugins <vectors root>
   <set>` runs any plug-in's own vectors, `test_node <vectors root> <set>` any node set and `test_reward <vectors root>
   <set>` any set of the reward critic's.
@@ -165,6 +169,7 @@ bundles it did not build.
 | --- | --- |
 | Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, the runtime's limits (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**, so that no int32 sum can overflow (`arithmetic.md`, sections 7 and 12); a node of at most 1,024 units, for the same reason, and one no radio frame carries (section 11) without peers |
 | Fronts (`n3_front_open`, `n3_front_run`, `n3.front`) | A plug-in the runtime offers (`N3_ERR_UNSUPPORTED` otherwise: one whose record's sizes are not the runtime's is not offered, `front.md`, 3), a well-formed name, the blob's SHA-256, a header equal to what the plug-in declares for the blob, declarations within the contract (including state bytes). At every step, each unit must lie within its port's declared range. A plug-in that breaks this fails the step (`N3_ERR_FRONT`), never the runtime. The node's card then flags the front until the node changes front (`front.md`, 4) |
+| A core and its intake (`n3.core`, `n3_core.c`, `n3.firmware`) | A struct whose every member is of a type n³ fills, and a `step`; the same names in the class and the struct, each value one its number holds; settings the core does not refuse; it compiles from its own file and headers under n³'s warnings. In C: a blob read within its length, sizes a device has, no unit below 0. The folder for a firmware: every device's whole before any is written, no file the build did not write overwritten, nothing outside the folder removed whatever its list says |
 | Messages (`n3_message_check`, `n3_receiver_hear`, `n3_calibration_read`) | Length, kind, port sections, unit counts against the sender's table. Anything malformed is `N3_ERR_MESSAGE`, anything unusable `N3_ERR_IGNORED`. Functions that walk a message check it first themselves |
 | The tick (`n3_node_step`, or `n3_node_sense`, `_listen` and `_finish`; `NodeRuntime`) | Arguments before anything changes; buffer sizes; the state's start mark; the three calls in their order, a tick opened once and finished once (`N3_ERR_STATE`); NULL slots in the heard list are skipped; the frame's shape and type (Python) |
 | Maintenance (`mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
@@ -189,6 +194,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | Golden vectors | `make -C runtime test`, `pytest python/tests` (the C runtime, directly and through the binding) | Any difference from the vectors, bit for bit |
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a plug-in set that differs through the binding |
+| The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
 | Feedback from other tasks | `make -C runtime test` runs `runtime/tests/test_handoff.c` a third time under ThreadSanitizer: a thread gives every kind of feedback call at random moments while `device_act_v1` ticks, and the handoff alone takes 200,000 calls given as fast as they come | A race on what a feedback call hands over; a call lost or taken twice, or a value taken with another call's count (16d) |
@@ -262,14 +268,15 @@ accepts a longer path, but the board cannot read it, so `test_conformance.py` ch
 spec/        arithmetic.md, protocol.md, bundle.md, front.md (the plug-in contract), ops.md, deployment.md, defaults.md,
              fronts/ (the rules of the fronts n³ ships as graphs: conv, leaky-bank), critics/ (the rules of the
              critics n³ ships: reward), vectors/ (the golden vectors every runtime reproduces)
-runtime/     the C runtime: n3/ (include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what
+runtime/     the C runtime: n3/ (include/n3.h, include/n3_core.h for a project's cores, src/, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what
              every OS's port shares; n3_freertos), n3_plugins/ (the plug-in set n³ ships: graph), n3_reward/ (the
              reward critic's C, a component a firmware links when it wants the critic), tests/, Makefile,
              n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
-python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project built from its files, its device bundles),
+python/n3/   the builder: v1 (Intake, ReaderV1, FrontV1), project (a project built from its files, its device bundles),
              plugins/ (the fronts n³ ships as graphs: conv, leaky_bank, imported as n3.plugins.<name>; their rules in
              spec/fronts/; and reward, the reward critic's face, its rule in spec/critics/),
-             deployment, derive, build, node, bundle, quant, layout, front, message, calibration;
+             deployment, derive, build, node, bundle, quant, layout, front, message, calibration; core (an intake's
+             core: read, compiled, run), firmware (the folder a build writes for a device);
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
              the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3); the harness: conformance;
              host tools: recorder

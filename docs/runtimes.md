@@ -39,7 +39,7 @@ static, PSRAM, the stack) and hands in. A device is laid out at run time in one 
   by calls alone.
 - A project's `devices.bytes` is the block's length: `n3 build` refuses a device that needs more, and the CMake library
   and ESP-IDF component (`N3_PROJECT`, `N3_DEVICE`) and `n3-sys`'s build script (the same environment variables) define
-  `N3_DEVICE_BYTES` from it.
+  `N3_DEVICE_BYTES` from it, or from the folder `n3 build` wrote, with none of these set.
 - The shapes that hold statistics, rows, a refit's work area and health are structs over memory the caller gives, each
   with a `*_bytes` function. The sources build with `-fno-strict-aliasing`, since they lay these over a block.
 - The sanitised build adds `N3_DEVICE_GUARDS`: 64 guard bytes between the device's regions and after the last, looked
@@ -73,7 +73,8 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 
 **A plug-in** is a record of functions (`n3_front_plugin_t`: open, start, step) that the runtime is offered in a set
 (`n3_plugins_t`). An outside plug-in is compiled against `n3.h` alone and offered beside n³'s set, with no change to
-n³ (`front.md`, 3).
+n³ (`front.md`, 3). A project's cores (`n3_core.h`; `front.md`, 8) are made into plug-ins by `n3 build`, and the folder it
+writes for a firmware lists them (`deployment.md`, "What a build writes").
 
 **Sizes are checked at the boundary,** after Linux's sized structs:
 - `n3_device_open` takes the block's length, and a block shorter than `n3_device_needs` says is refused before
@@ -114,7 +115,9 @@ and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
 
 **Rust** (`n3` over `n3-sys`):
 - `n3-sys`'s build script compiles the runtime, the plug-in set and `n3_port` with the `cc` crate. bindgen then generates the bindings from
-  `n3.h`. With `N3_PROJECT` and `N3_DEVICE` set it also exposes the device's `bytes` as `N3_DEVICE_BYTES`.
+  `n3.h`. With `N3_PROJECT` and `N3_DEVICE` set it also exposes the device's `bytes` as `N3_DEVICE_BYTES`. With
+  `N3_BUILT` naming the folder `n3 build` wrote, it compiles that folder instead: n³'s C, the cores of the device's
+  intakes and the block's bytes, so `Plugins::standard()` holds those cores.
 - It also generates a layout probe per struct, so a test (or a board's firmware) checks that the C compiler and
   bindgen agree on every size and offset.
 - `n3` is the safe face, `no_std` and without allocation, so a board's firmware and a host tool write the same code:

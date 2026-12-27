@@ -3,11 +3,13 @@ import numpy as np
 import pytest
 
 from n3.front import run_front
-from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE, export_node
+from n3.intakes.conv import PORT_COLUMNAR, PORT_WIDE, export_node
 from n3.message import KIND_PORTS, SENDER_NODE, Header, parse_message
-from n3.node import build_node, node_codes, node_messages, real_values
-from n3.plugins import leaky_bank
-from tests.test_plugin_conv import random_trunk, smooth_images
+from n3.node import assemble_node, build_node, node_codes, node_messages, real_values
+from n3.intakes.leaky_bank import leaky_bank_front
+from n3 import ops
+from tests.helpers import PROBE_BANK, light, on_runtime
+from tests.test_conv import random_trunk, smooth_images
 
 
 def test_a_node_is_calibrated_on_its_own_integer_port_values():
@@ -39,13 +41,9 @@ def test_messages_carry_the_codes_in_138_bytes_with_running_sequence_numbers():
         assert np.array_equal(np.concatenate([ports[PORT_COLUMNAR], ports[PORT_WIDE]]), codes[k])
 
 
-def leaky_bank_front():
-    return leaky_bank.LeakyBank.of(leaky_bank.probe_bank(0.1)).make()
-
-
 def test_any_front_exports_as_a_node_from_its_segments():
     """A leaky bank, which keeps a state, calibrated on a stream it runs in order: codes for every port."""
-    bank, segments = leaky_bank_front()
+    bank, segments = leaky_bank_front(*PROBE_BANK)
     stream = (128 + 60 * np.sin(np.arange(2000) / 50)).astype(np.uint8).reshape(-1, 1, 1, 1)
     node = build_node(bank, segments, stream)
     assert [p.port_id for p in node.ports] == [1, 2, 3] and [p.count for p in node.ports] == [1, 14, 2]
@@ -54,6 +52,25 @@ def test_any_front_exports_as_a_node_from_its_segments():
 
 
 def test_segments_must_cover_every_port():
-    bank, segments = leaky_bank_front()
+    bank, segments = leaky_bank_front(*PROBE_BANK)
     with pytest.raises(ValueError, match="segments"):
         build_node(bank, segments[:2], np.zeros((10, 1, 1, 1), np.uint8))
+
+
+def scales(count, units=1):
+    """A node whose one input is told in `count` real scales of its own, over `units` units each."""
+    experience = np.repeat(light(400, seed=2).reshape(-1, 1, 1, 1), units, axis=2)
+    front = ops.front(lambda x: {"all": ops.concat([ops.scale(x, k) for k in range(count)])}, (1, units, 1))
+    return on_runtime(assemble_node(build_node(*front, experience), experience, 4, SENDER_NODE))
+
+
+def test_a_port_of_more_scales_than_a_node_carries_is_refused_where_it_is_built():
+    assert len(scales(4).code) == 4
+    with pytest.raises(ValueError, match="port 1 .*5 scales.*at most 4"):
+        scales(5)
+
+
+def test_a_node_of_more_units_than_a_node_carries_is_refused_where_it_is_built():
+    assert len(scales(2, units=512).code) == 1024
+    with pytest.raises(ValueError, match="1026 units.*at most 1024"):
+        scales(2, units=513)

@@ -8,14 +8,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import n3.plugins  # noqa: F401  (registers the standard plug-ins, the graph among them)
 from n3 import ops
 from n3.front import Unsupported, _runtime_front, make_front, open_front, run_front, start_front, step_front
 from n3.graph import GRAPH, read as read_graph
-from n3.v1 import FrontV1
-from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, port_segments as conv_segments, quantise
-from n3.plugins.leaky_bank import LEVEL_TOP, LeakyBank, LeakyBankParams
-from tests.test_plugin_conv import random_trunk, smooth_images, tiny_params
+from n3.intakes.conv import ConvLayer, ConvParams, conv_front, port_segments as conv_segments, quantise
+from n3.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
+from tests.helpers import PROBE_BANK
+from tests.test_conv import random_trunk, smooth_images, tiny_params
 
 VECTORS = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 
@@ -40,7 +39,7 @@ def case_blob(name, case):
 @pytest.mark.parametrize("name, blob, count, inputs, units", list(cases("leaky_bank_v1")))
 def test_the_leaky_bank_graph_gives_its_vectors(name, blob, count, inputs, units):
     front = graph_front(blob)
-    assert front.plugin is GRAPH
+    assert front.runs is GRAPH
     got = np.hstack(run_front(front, inputs.reshape(count, 1, 1, 1)))
     assert np.array_equal(got.ravel(), units)
 
@@ -51,26 +50,26 @@ INPUT_SHAPES = {"imagery": (14, 14, 1), "sound": (14, 14, 1), "three-layers": (9
 @pytest.mark.parametrize("name, blob, count, inputs, units", list(cases("conv_v1")))
 def test_conv_as_a_graph_gives_its_vectors(name, blob, count, inputs, units):
     front = graph_front(blob)
-    assert front.plugin is GRAPH
+    assert front.runs is GRAPH
     got = np.hstack(run_front(front, inputs.reshape((count,) + INPUT_SHAPES[name])))
     assert np.array_equal(got.ravel(), units)
 
 
-@pytest.mark.parametrize("params, units, state", [
-    (LeakyBankParams((1, 4, 6, 8, 10, 12, 14, 15), (6, 10)), (1, 14, 2), 44),  # the probe bank
-    (LeakyBankParams((1, 4, 6), (3,)), (1, 4, 1), 20),                          # bank_demo's bank
-    (LeakyBankParams((2, 5, 7), (4,)), (1, 4, 1), 20),                          # a slower one (test_device)
-    (LeakyBankParams((1, 3, 5, 7), (4,)), (1, 6, 1), 24),                       # node_state_v1's bank
-    (LeakyBankParams((2, 4, 6, 8), (5,)), (1, 6, 1), 24),                       # a slower one (health_v1)
-    (LeakyBankParams((0, 0, 0), (3,)), (1, 4, 1), 20),                          # means that never lag
-    (LeakyBankParams((1, 4), (4,)), (1, 2, 1), 16),                            # the project's probe
-    (LeakyBankParams((0, 15), (0, 15)), (1, 2, 2), 20),                         # the harshest stream's bank
-    (LeakyBankParams((0, 3), ()), (1, 2), 12),                                  # no jitter: no jitter port
+@pytest.mark.parametrize("shifts, units, state", [
+    (PROBE_BANK, (1, 14, 2), 44),                                # the probe bank
+    (((1, 4, 6), (3,)), (1, 4, 1), 20),                          # bank_demo's bank
+    (((2, 5, 7), (4,)), (1, 4, 1), 20),                          # a slower one (test_device)
+    (((1, 3, 5, 7), (4,)), (1, 6, 1), 24),                       # node_state_v1's bank
+    (((2, 4, 6, 8), (5,)), (1, 6, 1), 24),                       # a slower one (health_v1)
+    (((0, 0, 0), (3,)), (1, 4, 1), 20),                          # means that never lag
+    (((1, 4), (4,)), (1, 2, 1), 16),                            # the project's probe
+    (((0, 15), (0, 15)), (1, 2, 2), 20),                         # the harshest stream's bank
+    (((0, 3), ()), (1, 2), 12),                                  # no jitter: no jitter port
 ])
-def test_every_converted_leaky_bank_build_runs_its_ports(params, units, state):
-    """Every bank the builders and the tests made from the old plug-in, built from `.make()` instead (decision 51)."""
-    front, segments = LeakyBank.of(params).make()
-    assert front.plugin is GRAPH
+def test_every_converted_leaky_bank_build_runs_its_ports(shifts, units, state):
+    """Every bank the builders and the tests made (decision 51), as a graph."""
+    front, segments = leaky_bank_front(*shifts)
+    assert front.runs is GRAPH
     assert tuple(p.units for p in front.declared.ports) == units
     assert front.declared.state_bytes == state
     expected = tuple(((n, 1 / 256, LEVEL_TOP),) for n in units)
@@ -93,27 +92,26 @@ def three_layer_params():
 
 
 def test_every_converted_conv_build_runs_its_ports():
-    """Every conv shape the builders and the tests made from the old plug-in, built from `ConvGraph` (decision 51)."""
+    """Every conv shape the builders and the tests made (decision 51), as a graph."""
     tiny = tiny_params()
-    front, _ = ConvGraph(tiny, (1.0, 1.0)).make()
-    assert front.plugin is GRAPH
+    front, _ = conv_front(tiny, (1.0, 1.0))
+    assert front.runs is GRAPH
     assert tuple(p.units for p in front.declared.ports) == (3, 5)
-    three = ConvGraph(three_layer_params(), (1.0, 1.0, 1.0)).make()[0]
+    three = conv_front(three_layer_params(), (1.0, 1.0, 1.0))[0]
     assert tuple(p.units for p in three.declared.ports) == (4, 11)
     params, scales = quantise(random_trunk(), smooth_images(50))
-    exported = ConvGraph(params, scales).make()[0]
+    exported = conv_front(params, scales)[0]
     assert tuple(p.units for p in exported.declared.ports) == (216, 36)
 
 
 def test_a_conv_graph_declares_what_the_export_computes():
     params, scales = quantise(random_trunk(), smooth_images(50))
-    graph, segments = ConvGraph(params, scales).make()
+    graph, segments = conv_front(params, scales)
     assert segments == tuple(tuple(s) for s in conv_segments(params, scales).values())
 
 
 def test_a_leaky_bank_graph_declares_what_its_rule_says():
-    params = LeakyBankParams((1, 4, 6, 8, 10, 12, 14, 15), (6, 10))
-    _, segments = LeakyBank.of(params).make()
+    _, segments = leaky_bank_front(*PROBE_BANK)
     assert segments == (((1, 1 / 256, LEVEL_TOP),), ((14, 1 / 256, LEVEL_TOP),), ((2, 1 / 256, LEVEL_TOP),))
 
 
@@ -152,12 +150,12 @@ def test_a_conv_with_an_even_kernel_or_lost_channels_is_refused():
                      bias=np.zeros(2, np.int32), multiplier=np.full(2, 2 ** 30, np.int32),
                      shift=np.zeros(2, np.int8), pool=False)
     with pytest.raises(ValueError, match="odd"):
-        ConvGraph(ConvParams((6, 6, 2), (even,)), (1.0,)).make()
+        conv_front(ConvParams((6, 6, 2), (even,)), (1.0,))
     narrow = ConvLayer(weights=rng.integers(-127, 128, (2, 3, 3, 2)).astype(np.int8),
                        bias=np.zeros(2, np.int32), multiplier=np.full(2, 2 ** 30, np.int32),
                        shift=np.zeros(2, np.int8), pool=False)
     with pytest.raises(ValueError, match="channels"):
-        ConvGraph(ConvParams((6, 6, 1), (narrow,)), (1.0,)).make()
+        conv_front(ConvParams((6, 6, 1), (narrow,)), (1.0,))
 
 
 def test_a_conv_whose_accumulator_could_overflow_is_refused():
@@ -165,10 +163,10 @@ def test_a_conv_whose_accumulator_could_overflow_is_refused():
     refusing = ConvLayer(weights=np.full((1, 3, 3, 1), 127, np.int8), bias=np.array([-edge - 1], np.int32),
                          multiplier=np.full(1, 2 ** 30, np.int32), shift=np.zeros(1, np.int8), pool=False)
     with pytest.raises(ValueError, match="int32"):
-        ConvGraph(ConvParams((6, 6, 1), (refusing,)), (1.0,)).make()
+        conv_front(ConvParams((6, 6, 1), (refusing,)), (1.0,))
     inside = ConvLayer(weights=np.full((1, 3, 3, 1), 127, np.int8), bias=np.array([-edge], np.int32),
                        multiplier=np.full(1, 2 ** 30, np.int32), shift=np.zeros(1, np.int8), pool=False)
-    ConvGraph(ConvParams((6, 6, 1), (inside,)), (1.0,)).make()
+    conv_front(ConvParams((6, 6, 1), (inside,)), (1.0,))
 
 
 def test_the_runtime_refuses_a_conv_whose_weight_count_wraps_32_bits():
@@ -267,19 +265,14 @@ def test_values_live_at_once_may_not_share_bytes():
         open_front("graph", 2, bytes(blob))
 
 
-class Halves(FrontV1):
-    """A front of two operations: the input's top half above a threshold, as an example of a front class."""
-    shape = (1, 1, 1)
-
-    def build(self, x):
-        return {"above": ops.positive(ops.sub(x, ops.scale(ops.positive(ops.sub(x, x)), 0)))}
-
-
-def test_a_front_class_with_build_is_traced_into_a_graph_front():
-    front, segments = Halves().make()
-    assert front.plugin is GRAPH and [p.port_id for p in front.declared.ports] == [1]
-    assert segments == (((1, 1.0, 255),),)
-    assert front == make_front(GRAPH, ops.trace(Halves().build, (1, 1, 1)).graph)
+def test_operations_composed_on_an_input_are_a_graph_front():
+    def gained(x):
+        return {"gained": ops.positive(ops.sub(x, ops.delay(x)))}
+    front, segments = ops.front(gained)
+    assert front.runs is GRAPH and [p.port_id for p in front.declared.ports] == [1]
+    assert segments == (((1, 1.0, 255),),) and front == make_front(GRAPH, ops.trace(gained, (1, 1, 1)).graph)
+    (units,) = run_front(front, np.array([[[5]], [[9]], [[2]]], np.uint8))
+    assert units.ravel().tolist() == [0, 4, 0]                       # nothing before the first step to have gained on
 
 
 def _resample_value(graph, a):

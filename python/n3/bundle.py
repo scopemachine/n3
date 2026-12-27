@@ -2,6 +2,7 @@
 import hashlib
 import struct
 from dataclasses import dataclass, fields
+from typing import NamedTuple
 
 import numpy as np
 
@@ -23,7 +24,7 @@ _LISTENER, _SENDER = struct.Struct("<BBBx"), struct.Struct("<BBH")
 _POLICY, _SELF = struct.Struct("<BBBBIH2xHBB"), struct.Struct("<H2x")
 _NOVELTY, _COUNT, _PROJECTION = struct.Struct("<BxH"), struct.Struct("<B3x"), struct.Struct("<BbHi")
 _ALARM, _LEVEL = struct.Struct("<BBBBHBx"), struct.Struct("<II")
-_RESOLVER, _LEARNING, _ACT = struct.Struct("<BBBB"), struct.Struct("<BBHHH"), struct.Struct("<iiiII")
+_RESOLVER, _LEARNING, _ACT = struct.Struct("<BBBB"), struct.Struct("<BBHHBB"), struct.Struct("<iiiII")
 
 
 @dataclass(frozen=True)
@@ -80,14 +81,14 @@ class _Reader(Cursor):
 # --- front, ports ---------------------------------------------------------------------------------------------
 
 def _write_front(front):
-    d, name = front.declared, front.plugin.name.encode("ascii")
-    out = _FRONT.pack(front.plugin.version, len(name), 0, name, front.digest, *d.input_shape, len(d.ports), 0,
+    d, name = front.declared, front.runs.name.encode("ascii")
+    out = _FRONT.pack(front.runs.version, len(name), 0, name, front.digest, *d.input_shape, len(d.ports), 0,
                       d.scratch_bytes, d.cost, d.state_bytes, len(front.blob))
     return out + b"".join(_FRONT_PORT.pack(p.port_id, 0, p.units, p.largest) for p in d.ports) + front.blob
 
 
 def _read_front(r):
-    """bundle.md, 2; front.md, 4: a well-formed header, the blob's digest, a registered plug-in that opens the blob,
+    """bundle.md, 2; front.md, 4: a well-formed header, the blob's digest, what it runs here and opening the blob,
     and declarations equal to the header's."""
     (version, name_length, reserved, name, digest, h, w, c, n_ports, reserved2, scratch, cost, state,
      blob_length) = r.take(_FRONT)
@@ -235,14 +236,14 @@ def _read_resolver(r):
 
 
 def _write_learning(learning):
-    return _LEARNING.pack(learning.rebase_shift, learning.kind, learning.step, learning.confirm, 0)
+    return _LEARNING.pack(learning.rebase_shift, learning.kind, learning.step, learning.confirm, learning.moments, 0)
 
 
 def _read_learning(r):
-    shift, kind, step, confirm, reserved = r.take(_LEARNING)
+    shift, kind, step, confirm, moments, reserved = r.take(_LEARNING)
     if reserved:
-        raise ValueError(f"LEARNING's reserved bytes are 0, not {reserved}")
-    return Learning(shift, step, kind, confirm)
+        raise ValueError(f"LEARNING's reserved byte is 0, not {reserved}")
+    return Learning(shift, step, kind, confirm, moments)
 
 
 _SAMPLER = struct.Struct("<iI")
@@ -317,7 +318,7 @@ def _payloads(data):
 
 def read_bundle(data):
     """bytes -> Bundle. Raises ValueError for a damaged bundle; sections with unknown tags are skipped."""
-    import n3.plugins  # noqa: F401  (registers the plug-ins n3 ships, whose fronts a bundle may hold)
+    import n3.graph  # noqa: F401  (registers n³'s operations, which a bundle's front may run on)
     parts = {}
     for tag, payload in sorted(_payloads(data).items()):
         if tag in _BY_TAG:
@@ -347,10 +348,11 @@ def _check_acting(parts):
 
 # --- a device bundle (bundle.md, 17) ---------------------------------------------------------------------------------
 
-DEVICE_TAG, PART_TAG = 16, 32
+DEVICE_TAG, REWARDS_TAG, PART_TAG = 16, 18, 32
 NAME_BYTES, MAX_PARTS, MAX_NAMES = 32, 253, 255
 DEVICE = 16
-_DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBBBBII"), struct.Struct("<BBBx"), struct.Struct("<BBBx")
+_DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBBBBII"), struct.Struct("<BBBx"), struct.Struct("<BBBB")
+_REWARDS, _REWARD = struct.Struct("<B3x"), struct.Struct("<HBBB3xI")      # the count; what follows a reward's two names
 _INPUT = struct.Struct("<BBHHH")                       # an input's kind, reserved, its height, width, channels (bundle.md, 17)
 FEEDBACK_KINDS = ("press", "target", "side")            # bundle.md, 17: what a feedback source gives
 _KINDS = {"node": 1, "reader": 2}
@@ -365,6 +367,15 @@ class DevicePart:
     bundle: bytes
 
 
+class DeviceFeedback(NamedTuple):
+    """A feedback source of a device (bundle.md, 17)."""
+    name: str
+    output: int                     # the output it corrects, as an index into the device's
+    names: int = None               # the class a press names; None: it says "wrong", or gives a target or a side
+    kind: str = "press"
+    late: int = 0                   # the most ticks a press comes after what it is about
+
+
 @dataclass(frozen=True)
 class DeviceBundle:
     device_id: int
@@ -374,10 +385,23 @@ class DeviceBundle:
     parts: tuple                    # DevicePart, in ascending sender id
     inputs: tuple                   # names
     outputs: tuple
-    feedback: tuple                 # (name, the output it corrects, the class a press names or None, its kind)
+    feedback: tuple                 # DeviceFeedback
     mute: int = 0                   # 0 none, 1 at night, 2 within the day too (bundle.md, 17)
     inputs_kinds: tuple = ()        # per input: 0 a reading, 1 a frame (empty: every input a reading)
     inputs_shapes: tuple = ()       # per input: (height, width, channels), 1, 1, 1 for a reading
+    rewards: tuple = ()             # DeviceReward
+
+
+@dataclass(frozen=True)
+class DeviceReward:
+    """One reward of a device, and the critic that judges it (bundle.md, 19)."""
+    name: str
+    output: int                     # the output it judges, as an index into the device's
+    reads: tuple                    # the readings its critic is told, as indices into the device's inputs
+    acts: tuple                     # names
+    critic: str                     # n³'s own (critics/reward.md), "reward", or a project's
+    version: int
+    settings: bytes                 # the critic's
 
 
 def _name(text):
@@ -398,14 +422,53 @@ def write_device_bundle(device):
                + b"".join(_name(n) for n in device.inputs)
                + b"".join(_INPUT.pack(kind, 0, *shape) for kind, shape in zip(kinds, shapes))
                + b"".join(_name(n) for n in device.outputs)
-               + b"".join(_name(n) + _FEEDBACK.pack(output, 0 if named is None else named + 1,
-                                                    FEEDBACK_KINDS.index(kind))
-                          for n, output, named, kind in device.feedback))
-    sections = [(DEVICE_TAG, payload)] + [(PART_TAG + k, p.bundle) for k, p in enumerate(device.parts)]
+               + b"".join(_name(f.name) + _FEEDBACK.pack(f.output, 0 if f.names is None else f.names + 1,
+                                                         FEEDBACK_KINDS.index(f.kind), f.late)
+                          for f in device.feedback))
+    sections = [(DEVICE_TAG, payload)] + ([(REWARDS_TAG, _write_rewards(device.rewards))] if device.rewards else [])
+    sections += [(PART_TAG + k, p.bundle) for k, p in enumerate(device.parts)]
     out = _CONTAINER.pack(MAGIC, FORMAT_VERSION, len(sections))
     for tag, data in sections:
         out += _SECTION.pack(tag, 0, len(data)) + pad(data)
     return out
+
+
+def _write_rewards(rewards):
+    return _REWARDS.pack(len(rewards)) + b"".join(
+        _name(r.name) + _name(r.critic) + _REWARD.pack(r.version, r.output, len(r.reads), len(r.acts), len(r.settings))
+        + pad(bytes(r.reads)) + b"".join(_name(act) for act in r.acts) + r.settings for r in rewards)
+
+
+def _read_rewards(data):
+    r = Cursor(data)
+    rewards = tuple(_read_reward(r) for _ in range(*r.take(_REWARDS)))
+    if not rewards or r.at != len(r.data):
+        raise ValueError("device bundle: a REWARDS section of another length than its count, or of none")
+    return rewards
+
+
+def _read_reward(r):
+    name, critic = _read_name(r), _read_name(r)
+    version, output, n_reads, n_acts, length = r.take(_REWARD)
+    reads = bytes(r.take(struct.Struct(f"{len(pad(bytes(n_reads)))}s"))[0])[:n_reads]
+    acts = tuple(_read_name(r) for _ in range(n_acts))
+    return DeviceReward(name, output, tuple(reads), acts, critic, version, bytes(r.take(struct.Struct(f"{length}s"))[0]))
+
+
+def _check_rewards(rewards, inputs_kinds, side_steps):
+    """`side_steps`: per output that acts, by its index, how far a side moves it."""
+    _distinct([r.name for r in rewards], "reward")
+    _distinct([act for r in rewards for act in r.acts], "act")
+    judged = [r.output for r in rewards]
+    for r in rewards:
+        if r.output not in side_steps or judged.count(r.output) > 1:
+            raise ValueError(f"device bundle: reward {r.name!r} judges output {r.output}: an output that acts, one reward each")
+        if side_steps[r.output] == 0:
+            raise ValueError(f"device bundle: reward {r.name!r} for an output whose ACT section has no side step")
+        if len(set(r.reads)) != len(r.reads) or any(k >= len(inputs_kinds) or inputs_kinds[k] != READING for k in r.reads):
+            raise ValueError(f"device bundle: reward {r.name!r} reads inputs {list(r.reads)}: inputs of readings, each once")
+        if not r.acts:
+            raise ValueError(f"device bundle: reward {r.name!r} has no act to judge")
 
 
 def _read_name(r):
@@ -448,7 +511,7 @@ def read_device_bundle(data):
     names = tuple(r.take(_INPUT) for _ in range(n_inputs))
     inputs_kinds, inputs_shapes = _input_table(names)
     outputs = tuple(_read_name(r) for _ in range(n_outputs))
-    feedback = tuple((_read_name(r), *_named(r.take(_FEEDBACK))) for _ in range(n_feedback))
+    feedback = tuple(_feedback(_read_name(r), *r.take(_FEEDBACK)) for _ in range(n_feedback))
     if r.at != len(r.data):
         raise ValueError("device bundle: a DEVICE section of another length than its counts")
     _distinct(list(inputs), "input")
@@ -475,13 +538,17 @@ def read_device_bundle(data):
     readers = {p.index: read_bundle(p.bundle) for p in parts if p.kind == "reader"}
     classes = {o: len(b.receiver.bias) for o, b in readers.items()}
     acting = {o: b.act for o, b in readers.items() if b.act is not None}
-    for name, output, named, kind in feedback:
+    moments = {o: b.learning.moments if b.learning else 0 for o, b in readers.items()}
+    for name, output, named, kind, late in feedback:
+        if late > moments[output]:
+            raise ValueError(f"device bundle: feedback {name!r} comes up to {late} ticks late, and its output's reader "
+                             f"keeps {moments[output]}")
         if (kind == "press") == (output in acting) or (kind != "press" and named is not None):
             raise ValueError(f"device bundle: feedback {name!r} gives a {kind}: a press corrects an output that "
                              "decides, a target or a side one that acts, and only a press names a class")
         if kind == "side" and acting[output].side_step == 0:
             raise ValueError(f"device bundle: side {name!r} for an output whose ACT section has no side step")
-        if kind == "side" and sum(1 for _, o, _, k in feedback if o == output and k == "side") > 1:
+        if kind == "side" and sum(f.output == output and f.kind == "side" for f in feedback) > 1:
             raise ValueError(f"device bundle: output {output} has more than one side source")
         if kind != "press":
             continue
@@ -490,8 +557,10 @@ def read_device_bundle(data):
                              f"{classes[output]} classes")
         if named is not None and named >= classes[output]:
             raise ValueError(f"device bundle: feedback {name!r} names class {named}, of {classes[output]}")
+    rewards = _read_rewards(payloads[REWARDS_TAG]) if REWARDS_TAG in payloads else ()
+    _check_rewards(rewards, inputs_kinds, {o: act.side_step for o, act in acting.items()})
     return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback, mute,
-                        inputs_kinds, inputs_shapes)
+                        inputs_kinds, inputs_shapes, rewards)
 
 
 def _input_table(names):
@@ -513,12 +582,11 @@ def _input_table(names):
     return tuple(inputs_kinds), tuple(inputs_shapes)
 
 
-def _named(entry):
-    """A feedback entry's output, the class its press names (None for "wrong", 0; c for c + 1) and its kind."""
-    output, named, kind = entry
+def _feedback(name, output, named, kind, late):
+    """`named`: 0 for "wrong", c + 1 for class c."""
     if kind >= len(FEEDBACK_KINDS):
         raise ValueError(f"device bundle: a feedback source's kind is 0 to 2, not {kind}")
-    return output, None if named == 0 else named - 1, FEEDBACK_KINDS[kind]
+    return DeviceFeedback(name, output, None if named == 0 else named - 1, FEEDBACK_KINDS[kind], late)
 
 
 def _check_part(part, inputs_kinds, inputs_shapes, inputs):

@@ -1475,3 +1475,66 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     targets and 69 sides, its errors as before; `device_act_v1` 212 and 225, its errors calm and dim as before, 46 on
     the copy against 45, a constant's 83; less is better). On `next` the same two: `act_v1` 200 targets and 28 sides,
     `device_act_v1` 211 and 219, their errors as before (27; 46 calm, 97 dim, 45 on the copy). `arithmetic.md` 16l.
+
+99. **A project adds to n³ by intakes and cores; plug-ins are gone** (27 Dec 2026, on `next`, for the release after
+    0.3; the maintainer's: adding a part felt neither smooth nor native, and what seems little now matters much in a
+    bigger project). A project that reads a sensor in its own way writes an **intake**: a class of `n3.v1.Intake` that
+    says what it takes, what it computes and what it grows up on. It computes with n³'s operations, or in C of the
+    project's own, its **core**: a file of the same name beside it, which says at its end what it is, `N3_CORE(holds_t)
+    holds_core = {.step = holds_step, .refusal = holds_refuses};`, with names its author chooses. `n3.toml` names both
+    by their file (`intakes/holds`). `n3 build` reads the struct, holds its names to the class's, writes what runs it,
+    compiles it, and leaves one folder, `out/<device>/`, that ESP-IDF, CMake and the Rust binding each compile as it
+    is. n³'s own leaky bank and conv are intakes of the same shape. Refines 30, whose split stays (how a sensor is read
+    is the project's, n³ starts at the units), and 33; replaces the ways in that 32, 51 and 57 gave: the plug-in record
+    and set, registering and offering by hand, `n3_plugins`, `NodeV1` and `FrontV1`. No old name is kept (87: n³ is
+    unstable until 1.0, and the projects that use it are updated). Why: a project wrote the same thing in three places
+    (its Python, its C, and the list its firmware offered), and the C's layout was checked by nobody until it ran. C
+    that changed is another version of the core, so no firmware runs a bundle built for other C. Considered and not
+    taken: a folder a part with an `__init__.py`; a header the build writes and the source includes, which names a file
+    that does not exist yet; function names n³ imposes; the old way kept beside the new. Tested: `test_core.py`,
+    `test_firmware.py` and `rust/n3/tests/built.rs` on a project as one outside n³ would be
+    (`python/tests/outside/project`); not yet on a board. Vectors: none changes, and 35 demo bundles are byte for byte
+    the same; a node takes 216 bytes less of its device's block. serial-experiments: `long-life` (series 09, on the
+    server, pinned to `38bf7c7`) unaffected, it runs from its own image; every other job runs from a pinned copy of n³
+    and no rule changed, so no recorded result is read again; its live code (`lab/onboard_views.py`, series 09's
+    project and robot) follows when its pin moves. `docs/architecture.md`, 14.2 and 14.3; `front.md`; `deployment.md`,
+    "Intakes".
+
+100. **A device judges what it felt** (27 Dec 2026, on `next`, experimental, for the release after 0.3; the
+    maintainer's of 17 Dec, reward native in n³, in the shape 99 gave intakes). A project states its rewards beside its
+    outputs (`[[rewards]]`): what the device does that it may come to feel, the readings that tell how things stand,
+    how late it is felt, how far one verdict moves the output. Its firmware says only what happened, `n3_device_did`
+    and `n3_device_reward`; at the start of each tick the device tells the critic, and the output's reader takes the
+    side it gives. What judges is n³'s critic, `reward`, or one of the project's own, a class of `n3.v1.Critic` and a C
+    file that ends in `N3_CRITIC`. Changes 90 in who calls: there the firmware ran the critic and handed its verdict
+    through the side door, and n³ knew of no reward. What 90 found stays: the critic's rule, its evidence from series
+    10, one side of ±1 a tick, and that a critic reads nothing of n³'s inside. Why: with the critic outside, every
+    firmware had to carry its state, its order in the tick and the bearing of each act, in the one place no check of
+    n³'s reaches. An output has one reward; it may have a side source too, and on a tick where a verdict moved it the
+    source's side does not count. Nothing of a critic is kept across restarts, and mutes do not reach it. Considered
+    and not taken: a fourth kind of `feedback`, since a reward is no correction (it says neither which act nor which
+    way). Tested: `test_rewards.py`, with a critic from outside (`python/tests/outside/driver`), and
+    `test_device_reward.c`; on a board, not yet. Vectors: none changes, `reward_v1` remade the same; the bundle gains
+    the REWARDS section (tag 18), and a device without rewards has the bundle it had. serial-experiments: `long-life`
+    unaffected (99); series 09 and 10 call the critic from pinned copies of n³ and its rule did not change, so none of
+    their results is read again; their live code follows when their pins move, 09's after `long-life`.
+    `critics/reward.md`; `bundle.md`, 19; `deployment.md`, `[[rewards]]`; `arithmetic.md`, 16h and 16l.
+
+101. **A press may say how late it comes, and is then about what stood out most** (27 Dec 2026, on `next`,
+    experimental, for the release after 0.3; found by the first project whose owner teaches by hand what is brief). A
+    person speaks about a second after a touch or a clap, and a correction was about the last decision, by then about
+    nothing. A press source may state the longest it comes after (`feedback.delay_s`). Its correction is then about the
+    moment, among those ticks, whose input lay farthest from the usual, with the decision the readout gives there now.
+    With no `delay_s` a correction is bit for bit what it was. Evidence: probe `late_word` of `raised-by-you` (a
+    creature with a worm's touch reflexes, taught by three words), the rule of 16e written out in simulation, 20 lives
+    of 80 touches a case, each word 1 to 1.8 s late: 65 to 68 % of the last 20 touches answered right after 28 to 54
+    words as it was, 96 to 100 % after 1 to 7 words with the rule, the same as said on time (more right and fewer words
+    are better). It is right for what is brief in a world mostly as usual and wrong for what lasts, as a lamp that has
+    just gone out, so a project states it for the one and leaves it out for the other. Of two things within the time,
+    the one that stood out more gets the word: on n³ itself, of two touches half a second apart the first got it in 4
+    of 6 pairs, and of two a second apart the later in 6 of 6. Considered and not taken: the decision given at the time
+    in place of today's, since "wrong" said twice would then go nowhere new. It costs two bytes a feature and eight
+    more for each tick kept, up to 255 ticks, and only where it is stated. Moments are in no snapshot. Tested:
+    `test_late_words.py`, `test_device.c`, `test_resolver.c`; on a board, not yet. Vectors: none changes.
+    serial-experiments: `long-life` unaffected (99); no series states the key, so no recorded result rests on it.
+    `arithmetic.md` 16e, 16f and 16h; `bundle.md`, 15 and 17; `deployment.md`.

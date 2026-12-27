@@ -1,12 +1,12 @@
 """spec/fronts/conv.md as a graph (decision 51): conv layers with fused ReLU, each optionally followed by 2 x 2
-max pooling, built by ConvGraph and run on the `graph` plug-in; quantised from a float trunk against float."""
+max pooling, n³'s operations; quantised from a float trunk against float."""
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from n3.front import run_front
-from n3.plugins.conv import (PORT_COLUMNAR, PORT_WIDE, ConvGraph, ConvLayer, ConvParams, float_ports, load_trunk,
+from n3.intakes.conv import (PORT_COLUMNAR, PORT_WIDE, ConvLayer, ConvParams, conv_front, float_ports, load_trunk,
                      port_segments, quantise, real_ports, save_trunk)
 
 
@@ -37,14 +37,14 @@ def tiny_params(seed=0):
 
 def tiny_front(seed=0):
     params = tiny_params(seed)
-    return ConvGraph(params, (1.0,) * len(params.layers)).make()[0]
+    return conv_front(params, (1.0,) * len(params.layers))[0]
 
 
 # --- the front ---------------------------------------------------------------------------------------------------
 
 def test_a_graph_front_runs_its_two_ports():
     front = tiny_front()
-    assert (front.plugin.name, front.plugin.version) == ("graph", 2)
+    assert (front.runs.name, front.runs.version) == ("graph", 2)
     columnar, wide = run_front(front, np.random.default_rng(1).integers(0, 256, (3, 6, 6)).astype(np.uint8))
     assert columnar.shape == (3, 3) and wide.shape == (3, 5)         # 3 x 3 x 2 pooled twice, then 2 + 3 wide sums
     assert columnar.any() and (columnar < 255).any()      # neither dead nor saturated
@@ -52,7 +52,7 @@ def test_a_graph_front_runs_its_two_ports():
 
 def test_the_imagery_template_has_216_columnar_and_36_wide_units():
     params, scales = quantise(random_trunk(), smooth_images(50))
-    front = ConvGraph(params, scales).make()[0]
+    front = conv_front(params, scales)[0]
     columnar, wide = run_front(front, smooth_images(4, seed=1))
     assert columnar.shape == (4, 216) and wide.shape == (4, 36)
     assert columnar.min() >= 0 and columnar.max() <= 255 and wide.min() >= 0 and wide.max() <= 196 * 255
@@ -60,13 +60,13 @@ def test_the_imagery_template_has_216_columnar_and_36_wide_units():
 
 def test_a_non_square_kernel_keeps_the_input_size():
     params, scales = quantise(random_trunk(kernel=(3, 5)), smooth_images(20))
-    front = ConvGraph(params, scales).make()[0]
+    front = conv_front(params, scales)[0]
     assert run_front(front, smooth_images(2))[0].shape == (2, 216)
 
 
 def test_the_template_declares_its_two_ports():
     params, scales = quantise(random_trunk(), smooth_images(50))
-    d = ConvGraph(params, scales).make()[0].declared
+    d = conv_front(params, scales)[0].declared
     assert d.input_shape == (14, 14, 1)
     assert [(p.port_id, p.units, p.largest) for p in d.ports] == [(PORT_COLUMNAR, 216, 255),
                                                                  (PORT_WIDE, 36, 196 * 255)]
@@ -77,7 +77,7 @@ def test_the_template_declares_its_two_ports():
 def test_quantised_ports_follow_the_float_front():
     trunk, cal, test = random_trunk(), smooth_images(300), smooth_images(100, seed=2)
     params, scales = quantise(trunk, cal)
-    front = ConvGraph(params, scales).make()[0]
+    front = conv_front(params, scales)[0]
     f_col, f_wide = float_ports(trunk, test / 255.0)
     q_col, q_wide = real_ports(params, scales, *run_front(front, test))
     assert np.corrcoef(f_col.ravel(), q_col.ravel())[0, 1] > 0.995
@@ -96,10 +96,10 @@ def test_weights_are_quantised_per_output_channel_into_127():
 
 def test_an_adapted_front_keeps_the_scales_it_is_given():
     params, scales = quantise(random_trunk(), smooth_images(50))
-    front = ConvGraph(params, scales).make()[0]
+    front = conv_front(params, scales)[0]
     adapted_params, kept = quantise(random_trunk(seed=1), smooth_images(1), act_scales=scales)
     assert kept == scales
-    assert ConvGraph(adapted_params, kept).make()[0].declared == front.declared
+    assert conv_front(adapted_params, kept)[0].declared == front.declared
 
 
 def test_port_segments_describe_units_and_their_largest_values():

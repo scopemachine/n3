@@ -1,8 +1,9 @@
-//! The plug-in sets n³ ships, through n3, case by case as test_plugins runs them (front.md, 5 and 6).
+//! The front sets n³ keeps, through n3, case by case as test_ops runs them (front.md, 5 and 6).
+use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 
-use n3::{Bundle, Front, Plugins, Room};
-use n3_check::{plugin_case, Failure, Timing};
+use n3::{Bundle, Front, Room};
+use n3_check::{front_case, Failure, Timing};
 
 const SHIPPED: [&str; 3] = ["conv_v1", "leaky_bank_v1", "graph_v2"];
 
@@ -24,7 +25,7 @@ impl Case {
     }
 }
 
-fn cases(set: &Path) -> (String, u16, Vec<(String, Case)>) {
+fn cases(set: &Path) -> (CString, u16, Vec<(String, Case)>) {
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(set.join("manifest.json")).unwrap()).unwrap();
     let read = |case: &serde_json::Value, key: &str| std::fs::read(set.join(case[key].as_str().unwrap())).unwrap();
@@ -40,18 +41,17 @@ fn cases(set: &Path) -> (String, u16, Vec<(String, Case)>) {
             (c["name"].as_str().unwrap().to_owned(), case)
         })
         .collect();
-    let plugin = &manifest["plugin"];
-    (plugin["name"].as_str().unwrap().to_owned(), plugin["version"].as_u64().unwrap() as u16, cases)
+    let runs = &manifest["runs"];
+    (CString::new(runs["name"].as_str().unwrap()).unwrap(), runs["version"].as_u64().unwrap() as u16, cases)
 }
 
-fn run(name: &str, version: u16, case: &Case, now: impl FnMut() -> u32) -> Result<Timing, Failure> {
-    let plugin = Plugins::standard().find(name, version).expect("the runtime offers the set's plug-in");
-    let front = Front::open(plugin, case.blob()).map_err(Failure::Open)?;
-    plugin_case(&front, &mut Room::new(), &case.inputs, &case.units, now)
+fn run(name: &CStr, version: u16, case: &Case, now: impl FnMut() -> u32) -> Result<Timing, Failure> {
+    let front = Front::open(name, version, case.blob()).map_err(Failure::Open)?;
+    front_case(&front, &mut Room::new(), &case.inputs, &case.units, now)
 }
 
 #[test]
-fn every_shipped_plugin_set_holds_through_the_runtime() {
+fn every_front_set_holds_through_the_runtime() {
     for set in SHIPPED {
         let (name, version, cases) = cases(&vectors().join(set));
         assert!(!cases.is_empty(), "{set} has no case");

@@ -15,7 +15,7 @@ runtime that reproduces the files has matched it at every step.
 A set's settings may list `empty` outputs: the harness still computes them, but the set stores none of their rows, to
 keep a long set within the board's partition, and checking skips them.
 
-A plug-in's own set (front.md, 5) goes through the same check_vectors, case by case.
+A front's own set (front.md, 5) goes through the same check_vectors, case by case.
 
 The harness replays a set on the C runtime, reached through n3.runtime; `runtime` is that binding's RUNTIME, which
 offers front, slice, node, reader, device_loop, Device, Health and Liveness.
@@ -31,8 +31,8 @@ from n3.bundle import read_device_bundle
 from n3.runtime import RUNTIME
 from n3.front import vector_file
 from n3.message import KIND_CALIBRATION, KIND_PORTS, SENDER_NODE, Header
-import n3.plugins  # noqa: F401  (the standard front plug-ins the vectors use)
-from n3.plugins.reward import OWN_EFFECTS, Critic, Settings
+import n3.graph  # noqa: F401  (the operations the vectors' fronts run on)
+from n3.critics.reward import OWN_EFFECTS, Critic, Settings
 
 MANIFEST = "manifest.json"
 SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
@@ -290,7 +290,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     device = read_device_bundle(bundles["device.n3b"])
     ticks, now, acted = len(given["readings"]), [0], []
     inputs, outputs = device.inputs, device.outputs
-    feedback, kinds = [name for name, *_ in device.feedback], [kind for *_, kind in device.feedback]
+    feedback, kinds = [f.name for f in device.feedback], [f.kind for f in device.feedback]
     never = np.zeros(ticks, np.uint32)
     saves, restarts, skipped = (given.get(name, never) for name in ("saves", "restarts", "skipped"))
     values, calls = given.get("values"), given.get("calls")
@@ -406,12 +406,12 @@ def write_vectors(folder, kind, given, settings=None, bundles=None, provenance=N
 
 
 def check_vectors(folder, runtime=RUNTIME):
-    """Names of the files that are damaged or that `runtime` does not reproduce ([] = all good); for a plug-in's own
+    """Names of the files that are damaged or that `runtime` does not reproduce ([] = all good); for a front's own
     set, the names of the cases."""
     folder = Path(folder)
     manifest = json.loads((folder / MANIFEST).read_text())
-    if "plugin" in manifest:
-        return _check_plugin_set(folder, manifest, runtime)
+    if "runs" in manifest:
+        return _check_front_set(folder, manifest, runtime)
     if manifest["kind"] == "reward":
         return _check_reward_set(folder, manifest)
     run, given_types, output_types = KINDS[manifest["kind"]]
@@ -438,9 +438,9 @@ def _stored(folder, manifest):
     return stored, wrong
 
 
-def _check_plugin_set(folder, manifest, runtime):
-    """front.md, 5: each case's blob opened by its plug-in, its inputs run in order from a fresh state."""
-    name, version = manifest["plugin"]["name"], manifest["plugin"]["version"]
+def _check_front_set(folder, manifest, runtime):
+    """front.md, 5: each case's blob opened, its inputs run in order from a fresh state."""
+    name, version = manifest["runs"]["name"], manifest["runs"]["version"]
     wrong = []
     for case in manifest["cases"]:
         front = runtime.front(name, version, vector_file(folder, case["blob"]))

@@ -1,13 +1,12 @@
 """Private: the C runtime loaded from Python, through cffi in ABI mode.
 
-`make -C runtime lib` builds the runtime, the plug-ins and the reward critic n3 ships as one shared library, with
-n3.h as the compiler reads it; this module declares that header to cffi and loads it. It is the one place that knows C is
+`make -C runtime lib` builds the runtime as one shared library, with n3.h as the compiler reads it; this module declares that header to cffi and loads it. It is the one place that knows C is
 underneath: n3.runtime builds the public classes on it, and another language's binding would replace this
 module, not n3.runtime's API.
 
     DEFINES, C   the header's N3_* constants (C is a namespace over them)
     ffi, lib     the cffi interface and the loaded library
-    offer        offer an outside plug-in's shared library beside n3's
+    add_core     C of a project's own, compiled here, among what this process's runtime has; cores: all of it
     N3Error      a call the runtime refused; .code is its N3_ERR_*
 
 The library is found in this order: N3_LIB_DIR names a folder with a built library and its declarations; a
@@ -103,40 +102,46 @@ except (OSError, subprocess.CalledProcessError) as refused:
         f"gcc and make): {refused}") from refused
 globals().update(DEFINES)
 C = SimpleNamespace(**DEFINES)
-STANDARD = ffi.addressof(lib, "n3_standard_plugins")
-_outside = {"libraries": [], "list": [STANDARD.list[k] for k in range(STANDARD.count)], "set": STANDARD}
+_cores = {"loaded": [], "n3_core_t": [], "n3_critic_t": [], "listed": ffi.addressof(lib, "n3_cores")}
 
 
-def offer(library, *symbols):
-    """Front plug-ins from outside n³ (spec/front.md): a shared library built against n3.h and the names of its
-    n3_front_plugin_t, offered from now on beside n³'s wherever a plug-in set is not handed over."""
-    for symbol in symbols:
-        if not re.fullmatch(r"[A-Za-z_]\w*", symbol):
-            raise ValueError(f"a plug-in is named by a C identifier, not {symbol!r}")
-        ffi.cdef(f"extern n3_front_plugin_t {symbol};", override=True)    # cffi takes no const globals
+def add_core(library, symbol, kind="n3_core_t"):
+    """A core, or a critic (n3_critic_t), compiled into `library` (n3_core.h), its record by its C name: from now on one of
+    those this process's runtime has. Refused when it has other C under that name and version."""
+    ffi.cdef(f"extern {kind} {symbol};", override=True)                  # cffi takes no const globals
     loaded = ffi.dlopen(str(library))
-    _outside["libraries"].append(loaded)
-    taken = {(ffi.string(p.name).decode(), p.version) for p in _outside["list"]}
-    for symbol in symbols:
-        plugin = ffi.addressof(loaded, symbol)
-        key = (ffi.string(plugin.name).decode(), plugin.version)
-        if key not in taken:
-            _outside["list"].append(plugin)
-            taken.add(key)
-    pointers = ffi.new("const n3_front_plugin_t *[]", _outside["list"])
-    _outside["set"] = ffi.new("n3_plugins_t *", {"plugins_bytes": ffi.sizeof("n3_plugins_t"), "list": pointers, "count": len(_outside["list"])})
-    _outside["pointers"] = pointers
+    core = ffi.addressof(loaded, symbol)
+    name, version = ffi.string(core.name).decode(), core.version
+    if any((ffi.string(held.name).decode(), held.version) == (name, version) for held in _cores[kind]):
+        raise ValueError(f"this process already has other C as {name} {version}")
+    _cores["loaded"].append(loaded)
+    _cores[kind].append(core)
+    _cores["pointers"] = [ffi.new(f"const {k} *[]", _cores[k]) for k in ("n3_core_t", "n3_critic_t")]
+    lists = dict(zip(("list", "critics"), _cores["pointers"]))
+    _cores["listed"] = ffi.new("n3_cores_t *", {**lists, "count": len(_cores["n3_core_t"]),
+                                                "n_critics": len(_cores["n3_critic_t"])})
+    return core
 
 
-def offered():
-    """The plug-ins this runtime offers: n³'s, and those offered from outside."""
-    return _outside["set"]
+def cores():
+    """The cores and the critics a bundle opened in this process may name (n3_cores_t)."""
+    return _cores["listed"]
+
+
+def runtime_sources():
+    """The folder of n³'s C, the checkout's runtime/ or the copy the install put in the package."""
+    if PACKAGE.parent.name == "python" and (ROOT / "runtime" / "Makefile").is_file():
+        return ROOT / "runtime"
+    return PACKAGE / "_lib" / "runtime"
+
+
 _ERRORS = {value: name for name, value in DEFINES.items() if name.startswith("N3_ERR_")}
 
 
 _WHERE = {DEFINES[name]: words for name, words in {    # what a call checked when it refused (arithmetic.md, 16h, 16i)
     "N3_AT_CALL": "the call", "N3_AT_HEAD": "the bundle's head", "N3_AT_DEVICE": "its DEVICE section",
-    "N3_AT_PART": "part {part}", "N3_AT_WIRING": "the reader an output or a feedback source names",
+    "N3_AT_PART": "part {part}", "N3_AT_WIRING": "the reader an output, a feedback source or a reward names",
+    "N3_AT_REWARD": "reward {part}, or the critic that judges it",
     "N3_AT_HEALTH": "health's settings", "N3_AT_MEMORY": "the memory laid out",
     "N3_AT_SEAL": "its seal: it did not arrive whole", "N3_AT_VERSION": "its version",
     "N3_AT_FINGERPRINT": "its fingerprint: another bundle's", "N3_AT_SHAPE": "its scope, length, readers or nodes",
@@ -187,12 +192,11 @@ def layout_value(type_name, field):
 
 
 def include_flags():
-    """What a C compiler needs to read n3.h as the library was built: its folders, and no strict aliasing (n3 lays
-    its state over memory it is given). From a checkout, the checkout's headers; installed, the copies the install
-    built into the package (`n3/_lib/include`: n3.h, n3_plugins.h, n3_reward.h and n3_port.h), so a project's own
-    C plug-in builds against an installed n3 with no checkout. With neither, the folder the library was loaded from."""
+    """What a C compiler needs to read n3's headers as the library was built: their folders, and no strict aliasing (n3 lays
+    its state over memory it is given). From a checkout, the checkout's; installed, the copies the install built into the
+    package (`n3/_lib/include`), so a core compiles with no checkout. With neither, the folder the library was loaded from."""
     if PACKAGE.parent.name == "python" and (ROOT / "runtime" / "Makefile").is_file():
-        folders = [ROOT / "runtime" / name for name in ("n3/include", "n3_plugins", "n3_reward")]
+        folders = [ROOT / "runtime" / "n3" / "include"]
     elif (PACKAGE / "_lib" / "include").is_dir():
         folders = [PACKAGE / "_lib" / "include"]
     else:

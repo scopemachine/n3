@@ -14,7 +14,7 @@ if(N3_APP STREQUAL "bench" OR N3_APP STREQUAL "soak")
     list(APPEND sources "golden.c")
 endif()
 idf_component_register(SRCS ${sources}
-                       PRIV_REQUIRES n3 n3_plugins n3_freertos n3_tests pthread spiffs esp_partition esp_timer esp_adc
+                       PRIV_REQUIRES n3 n3_freertos n3_tests pthread spiffs esp_partition esp_timer esp_adc
                                      esp_driver_tsens)
 # The golden sets the board's tests read (conformance.c), copied as they are into their own flash partition (mounted
 # at /v); the rest of spec/vectors does not fit the flash. test_conformance.py checks this list against the tests.

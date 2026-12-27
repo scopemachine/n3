@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import n3.plugins  # noqa: F401  (registers the graph front)
+import n3.graph  # noqa: F401  (the operations every front here runs on)
 from n3 import ops
 from n3.bundle import is_device_bundle, read_bundle, read_device_bundle
 from n3.calibration import Published, table_of

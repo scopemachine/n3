@@ -1,7 +1,7 @@
-/* n3_reward: spec/critics/reward.md, sections 4 to 9. Every product's bound is section 8's. */
-#include "n3_reward.h"
-
+/* The reward critic n3 ships: spec/critics/reward.md, sections 4 to 9. Every product's bound is section 8's. */
 #include <string.h>
+
+#include "n3_internal.h"
 
 #define STATE_MARK 0x6E33EE01u
 #define UNIT 64
@@ -87,11 +87,6 @@ static int usable(const n3_reward_t *c)
 static int64_t rsh(int64_t x, unsigned n)
 {
     return (x + (1ll << (n - 1u))) >> n;
-}
-
-static int64_t rdiv(int64_t n, int64_t d)
-{
-    return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
 }
 
 static int64_t clamp(int64_t x, int64_t lo, int64_t hi)
@@ -236,7 +231,7 @@ static void see(n3_reward_t *c, const layout_t *l, const int64_t *phi)
         dot += phi[j] * w[j];
         last[j] = (int32_t)phi[j];
     }
-    c->step = rdiv(1ll << (45u - c->horizon), sum);
+    c->step = n3_rdiv(1ll << (45u - c->horizon), sum);
     c->value = clamp(rsh(dot, 20), -V_MAX, V_MAX);
 }
 
@@ -297,7 +292,7 @@ static void learn_own_effect(n3_reward_t *c, const layout_t *l, const uint8_t *a
     count[which] += count[which] < UINT32_MAX;
     for (i = 0; i < c->readings; i++) {
         int32_t *m = &means[which * c->readings + i];
-        *m = (int32_t)(*m + rdiv(phi[i] - last[i] - *m, (int64_t)count[which]));
+        *m = (int32_t)(*m + n3_rdiv(phi[i] - last[i] - *m, (int64_t)count[which]));
     }
 }
 
@@ -305,7 +300,7 @@ static void learn_own_effect(n3_reward_t *c, const layout_t *l, const uint8_t *a
 static void learn_value(n3_reward_t *c, const layout_t *l, int64_t delta, int64_t ahead)
 {
     const unsigned d = (unsigned)c->readings + c->acts + 1u, s = c->horizon;
-    const int64_t keep = (1ll << s) - 1, decay = rdiv(keep * keep * 65536, 1ll << (2u * s));
+    const int64_t keep = (1ll << s) - 1, decay = n3_rdiv(keep * keep * 65536, 1ll << (2u * s));
     const int64_t moved = c->value - c->value_before;
     int64_t *w = (int64_t *)(void *)at(c, l->weight);
     int32_t *e = (int32_t *)(void *)at(c, l->trace);

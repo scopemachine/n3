@@ -1,5 +1,5 @@
 {
-  "plugin": {
+  "runs": {
     "name": "graph",
     "version": 2
   },

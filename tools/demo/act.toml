@@ -69,24 +69,24 @@ kept_bytes = 131072                   # the natural reader's statistics and the 
 
 [[nodes]]
 name = "left-quick"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-left"
 args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
 [[nodes]]
 name = "left-slow"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-left"
 args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }
 
 [[nodes]]
 name = "right-quick"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-right"
 args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
 [[nodes]]
 name = "right-slow"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-right"
 args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }

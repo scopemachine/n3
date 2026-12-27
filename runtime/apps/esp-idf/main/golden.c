@@ -53,7 +53,7 @@ void golden_restart(const n3_node_t *node, golden_runner_t *r)
 {
     (void)n3_node_start(node, &r->state, r->state_memory, sizeof r->state_memory);
     (void)n3_rhythm_start(&r->rhythm, DEVICE, node->heartbeat_ticks, node->period_tenths, &node->sender_id,
-                          &node->node_type, 1, 0);
+                          &node->node_type, 1, 0, r->rhythm_memory, sizeof r->rhythm_memory);
 }
 
 void golden_feed(golden_runner_t *r, const golden_t *g, int t)
@@ -97,7 +97,7 @@ int golden_tick(const n3_node_t *node, golden_runner_t *r, const golden_t *g, in
         (void)n3_rhythm_transmitted(&r->rhythm, node->sender_id);
     }
     if (n3_rhythm_end_tick(&r->rhythm) == 1) {
-        (void)n3_rhythm_heartbeat(&r->rhythm, report.card, r->out, sizeof r->out, &written);
+        (void)n3_rhythm_heartbeat(&r->rhythm, report.card, 0, r->out, sizeof r->out, &written);
     }
     return rc == N3_OK && written == expected[0] && memcmp(r->out, expected + 1, written) == 0;
 }

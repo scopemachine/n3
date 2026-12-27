@@ -14,8 +14,8 @@ same integers for the same bundle and input. `spec/vectors/` holds the golden ve
 Conventions: integers are two's complement; `>>` on a signed value is an arithmetic shift (rounds toward −∞);
 `clamp(x, lo, hi)` limits x to [lo, hi]; all multi-byte values in bundles and messages are little-endian.
 
-A node's **front** turns its input into port units by its plug-in's rule (`front.md`), which is the plug-in's own
-document, not this one: n³'s rules start at the units. No float appears on a device anywhere in this document; floats
+A node's **front** turns its input into port units by a rule of its own (`front.md`), a graph's (`ops.md`) or a core's,
+which is not in this document: n³'s rules start at the units. No float appears on a device anywhere in this document; floats
 exist only in the host-side export (section 8).
 
 ## 1. The front's input
@@ -47,15 +47,14 @@ away from zero). Example: with the factor 0.5 (m = 2³⁰, s = 0), −1 gives 0 
 
 ## 3. The front's rule
 
-The plug-in's own: its document says, bit for bit, how its parameters turn input bytes into units, and its vectors
-check it (`front.md`, 3 and 5). The fronts n³'s projects build have their rules under `fronts/` (conv: `fronts/conv.md`). No rule below
-depends on which plug-in a node runs.
+The front's own (`front.md`, 1 and 3): a graph's operations (`ops.md`, 7), or a core's C. The fronts n³ ships have their
+rules, as graphs, under `fronts/`. No rule below depends on what a node's front runs.
 
 ## 4. The front's units at the boundary
 
 At every step n³ checks that each unit u lies in [0, largest] for its port (section 5). A step whose front breaks it
 fails: the node's step returns an error and leaves the node's state as the tick found it (section 16), the front's
-own state included (`front.md`, 6). A conforming plug-in never breaks it.
+own state included (`front.md`, 6). A graph, whose ranges are checked when it opens, never breaks it.
 
 ## 5. Ports
 
@@ -66,7 +65,7 @@ PORTS section lists the front's ports, with the same ids and units.
 
 ## 6. From a port value to its v0 code
 
-A port is cut into segments of units that share one real scale; the front's plug-in says which (for conv,
+A port is cut into segments of units that share one real scale; the front says which (for conv,
 `fronts/conv.md`, 4). Each segment carries `mult` (uint16) and `shift` (1–31):
 
 ```
@@ -135,8 +134,8 @@ bytes, so its alarms hear a unit that seldom moves as loudly as its spread says.
 These produce the integers above from float models. They are normative for the Python exporter (the bundle is the
 contract with devices, but two exports of the same model must agree too).
 
-- **The front's blob:** its plug-in's export (for conv, `fronts/conv.md`, 7), which also gives the real value of one
-  unit per segment.
+- **The front's blob:** its graph (`ops.md`, 9; for conv, from the trained layers, `fronts/conv.md`, 5) or its core's data
+  (`front.md`, 8), with the real value of one unit per segment.
 - **Multiplier and shift** for a real factor r (for `mbqm`, section 2): `(f, e) = frexp(r)`,
   `m = floor(f × 2^31 + 0.5)`; if m = 2³¹ then m = 2³⁰ and e = e + 1; `shift = e`.
 - **Port code** for a segment with real unit `scale_u` and clipping scale `port_scale`: the real factor is
@@ -451,7 +450,8 @@ the state mutably; a state may move between threads but not be shared); in C it 
 may check (the owner task recorded, compared at each call, in debug builds).
 
 **Feedback from other tasks** (decision 84). One part of a device's state is handed over rather than owned: what its
-feedback calls give. A press, a reset or a forget of a source, a target or a side of a source, and a taught or a
+feedback calls give. A press, a reset or a forget of a source, a target or a side of a source, what was done of an act and
+what was felt of a reward *(experimental)*, and a taught or a
 reference of an output may come from any task or interrupt while the device ticks in another, provided each kind of
 call for one source or output comes from one task or interrupt at a time (a button's presses from its interrupt and
 the same source's resets from a task are two). Each kind of call for a source or output hands over through three
@@ -460,7 +460,9 @@ which the tick alone writes. A press, a forget and a taught carry no value: the 
 release, and the tick reads it with an acquire and takes the call when it is not the count it last took. A reset (its
 day), a target, a side and a reference (the input its look is at, 0 for every input) carry one: the caller makes the count odd, writes the value with a release and
 makes the count even with a release; the tick reads the count and the value, each with an acquire, then the count
-again, and takes the call only when both counts are equal, even and not the one it last took. So a call is taken by
+again, and takes the call only when both counts are equal, even and not the one it last took. What was done and felt adds up
+in one word instead, so that none of it is lost: the caller adds to it with a release, the tick takes the difference to
+what it took last, modulo 2^32, and an act done 255 times since that take is counted no further. So a call is taken by
 the next tick to read its count, or by the one after when a call with a value lands while that tick reads it; none is
 lost or taken twice, and a value is taken with the count its call gave. What 16h says of calls that pend still holds:
 presses of one source between two ticks count once, and the last reset day, target, side and reference count. Every other call
@@ -521,6 +523,26 @@ the same step with the reader's confirm step (`bundle.md`, 15) in place of `step
 changes nothing. It moves every logit of the confirmed moment `confirm / 256` of the way to its target, so the
 decision stays and its margin to the other classes grows, up to the target's.
 
+**A correction that comes late** *(experimental)*. A person speaks about a second after what they speak of, when a touch
+or a clap is already over, and the last decision is then about nothing. A source may say how late it comes, L ticks
+(`bundle.md`, 17; 0: not late, the last decision, as above). Its correction is then about the moment that **stood out
+most** among the last L ticks, the last one the reader ran included. The reader keeps **moments**, its last H ticks
+(H ≥ L; `bundle.md`, 15): of each at which it decided, the input x and
+
+```
+S = Σ over j of x[j]² + X_BIAS²
+```
+
+The moment is the one of the largest S, the latest of equals, among the ticks t with t_last − L < t ≤ t_last, by the tick
+counter, so skipped ticks count as time passed. Its x is the correction's, and its decision is the one the readout gives
+at that x now, not the one it gave then: what an earlier word taught about the same moment counts, and "wrong" said twice
+goes back. With no tick at which it decided among them, the correction changes nothing.
+
+An input is how far each feature lies from its usual, so the largest S is the moment least like the usual. That is right for
+what is brief in a world that is mostly as usual. It is wrong for what lasts: just after a lamp goes out, the moment that
+stood out may be the light before, so the sources of such an output are not late. Of two things within L ticks, the word
+goes to the one that stood out more. The moments are empty at the start and in no snapshot (16i).
+
 **Bounds.** It reads at most 4,096 features (decision 78). With |x| ≤ 511 and |W| ≤ W_MAX, and a snapshot's B any int32
 (16i), every logit and every e then stays below 2^43 in magnitude, S below 2^30, step × x × e below 2^60 and the bias's
 step × X_BIAS² × e below 2^63, so every sum and product is int64. A bundle with more is refused.
@@ -566,7 +588,8 @@ scales every class's statistics by 1/m (`n`, `s` and `G` by `rdiv(·, m)`), make
 at once; from then on every moment weighs one, so a day of presses outweighs the past as kept.
 
 **A correction** naming class k, when the last decision was neither k nor 255, folds that decision's input into k's
-statistics and refits. A confirmation changes nothing: a natural reader has no confirm step (decision 64). A class at N_MAX = 2^31 − 1 rows folds no more (its statistics stay).
+statistics and refits; one that comes late, the moment's of 16e. A confirmation changes nothing: a natural reader has no
+confirm step (decision 64). A class at N_MAX = 2^31 − 1 rows folds no more (its statistics stay).
 
 ```
 n[k] += 1;  s[k][i] += u[i];  G[k][i][l] += u[i] × u[l]
@@ -742,7 +765,8 @@ What a device does with its device bundle (`bundle.md`, 17), so that a firmware 
 whole number) or a **frame** (bytes of the input's shape, as a camera's picture; decision 71), an **action** per output
 (its decision, on a change; for an output that acts, its value every tick), and per feedback source a **press** ("the
 last decision was wrong", or names a class), a **target** ("the value should be this now") or a **side** ("it erred
-high", "it erred low"), as the DEVICE section says. The device keeps its tick counter t, from 0, and per output the
+high", "it erred low"), as the DEVICE section says. With rewards *(experimental; `bundle.md`, 19)*, it also says what the
+device **did** and what it **felt**. The device keeps its tick counter t, from 0, and per output the
 decision last acted on.
 
 **Sampling.** A node of a reading's input takes one byte, its SAMPLER table's entry for the reading, the reading
@@ -751,9 +775,16 @@ takes the frame's bytes as they are, the front's input of the same shape.
 
 **A tick**, in this order:
 
-1. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, corrects its
+1. **The readings.** Every input is read once: a frame filled once, the same bytes for each of its nodes.
+2. **The rewards** *(experimental)*, in the REWARDS section's order. Each reward's critic (`critics/reward.md`) is told this
+   tick's readings that it reads, in its order, each limited to ±(2^21 − 1); and, for each of its acts, how many times it
+   was done since the last tick, at most 255, and the sign of the sum of the directions given with them; and the sum of
+   what was felt since the last tick, limited to ±255. It judges: +1, its output erred high, −1, it erred low, 0, it does
+   not say. A side that is not 0 is taken at once by the output's reader, as a side source's is in step 3.
+3. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, corrects its
    output's reader: it names the source's class, or, for a source that names none, says "wrong" (16e; a natural
-   reader folds and refits, 16f). Presses of one source between two ticks count once.
+   reader folds and refits, 16f), about the last decision, or, for a source that comes late, about what stood out most
+   (16e). Presses of one source between two ticks count once.
    **Forgets and resets** likewise, per source in the same order: a forget pends and takes its reader back to its
    bundle's readout (16e's forget); a reset pends with a whole-number day weight and scales its reader to one day of
    presses (16e and 16f's reset); for one source, the forget first, then the reset, then the press. Which gesture
@@ -761,21 +792,26 @@ takes the frame's bytes as they are, the front's input of the same shape.
    changed the readout (a mistake, or a confirmation with a confirm step, 16e), and which forgets and resets were
    taken.
    **Targets and sides** likewise, per source in the same order, to an output that acts (16l): the last target given
-   since the last tick, and the last side. Then, per output that acts, a pending **taught** (it ends the teaching)
+   since the last tick, and the last side; but the side of an output that a reward has just moved in step 2 is not taken,
+   and goes. Then, per output that acts, a pending **taught** (it ends the teaching)
    and a pending **reference** (a copy's unit takes its own, 16l), each refused with nothing changed when
    16l refuses it. A forget or a reset for an output that acts is refused when it is called.
-2. **The night,** when the tick's now says it is due (16j), so a night that skipped ticks passed over runs at the
+4. **The night,** when the tick's now says it is due (16j), so a night that skipped ticks passed over runs at the
    next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
    those senders (a reader that acts takes a change up at once, 16l), then every natural reader's nightly refit
    (16f).
-3. **The parts,** as 16c: the Rhythm Machine's tick; every input read once (a frame filled once, the same bytes for
-   each of its nodes); every node, in ascending sender id, on its
+5. **The parts,** as 16c: the Rhythm Machine's tick; every node, in ascending sender id, on its
    sampled reading; health observes each node's code (16g); every reader on what the device sent the tick before
    (other than itself) and its nodes' codes (below); the transmissions; the heartbeat when one is due.
-4. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
+6. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
    differs from the one last acted on is acted on; each output that acts is acted on with its value, every tick.
    The action gets an `int32`: a class or a value.
-5. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick.
+7. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick, and so does
+   what was done and felt, which adds up. A critic's time is the ticks it was run, and it starts again with the device: no
+   snapshot keeps it.
+
+A critic is told what the sensors read, whatever health mutes: a mute says which nodes a reader hears, and a critic hears
+none.
 
 **What a device's own readers read of its nodes** *(experimental; decision 93)*. A reader reads the nodes of its own
 device from the device's memory, on every tick: for each such node its table names, the node's codes as the node's last
@@ -807,15 +843,15 @@ tick; per feedback source, what it gave is a byte of bits. A caller gives the re
 report's at 1.0 is refused (`N3_ERR_ARGUMENT`, nothing changed, no tick taken); a size from that up to this runtime's
 gets the fields it covers, since a later release adds fields only at the end; a larger one gets every field this
 runtime knows and zeros beyond. The per-part reports are frozen: the caller walks arrays of them, so a new fact
-about a part goes in an array of the report's own, at its end. The plug-in list
-(`n3_plugins_t`) is sized likewise, its first field the size as compiled (`front.md`, 3): a size below the list's at
-1.0 is refused with nothing changed, and a longer list with a field this runtime does not know set is refused
-(`N3_ERR_UNSUPPORTED`).
+about a part goes in an array of the report's own, at its end. The list of
+cores (`n3_cores_t`) is not sized: it is compiled with the runtime, from the same folder.
 
 **Experimental reads of the last tick**, valid until the next tick, through calls of their own: the last night's
 health report (16g), zero when no night ran at that tick or the device has no health; whether a window closed at
-that tick and, if so, its report (16g), zero when none did; and the acting bits, a byte per feedback source (target,
-side) and per output (acts, taught, referenced), with each acting output's report (16l), zero for outputs that decide. The device keeps the last
+that tick and, if so, its report (16g), zero when none did; the acting bits, a byte per feedback source (target,
+side) and per output (acts, taught, referenced, judged: a reward's verdict moved it), with each acting output's report
+(16l), zero for outputs that decide; and what each reward's critic said, all of it for n³'s own and for a project's its side.
+The device keeps the last
 tick's experimental parts in its block until the next tick.
 
 **Messages from other devices** *(experimental; decision 81)*. A reader's table, or a node's peer table, may name a
@@ -836,14 +872,16 @@ sender is of: devices that hear each other are built from one project file and f
 two sets of one project within radio reach are told apart by the firmware's transport, not by n³.
 
 **Where a bundle is refused** (decision 86). `n3_device_needs` and `n3_device_open` say where they stopped when they
-refuse a bundle, in a refusal record the caller may give (or NULL), sized as the plug-in list is (its first field the
+refuse a bundle, in a refusal record the caller may give (or NULL), sized as the tick report is (its first field the
 size as compiled; a size below the record's at 1.0 is refused, `N3_ERR_ARGUMENT`, with nothing done): what was being
-checked, in the order checked: the call's own arguments (a NULL, the plug-in list, a block too short or not aligned to
-8), the bundle's head and its table of sections, the DEVICE section, a part (its row and its PART section), the reader
-each output and each feedback source names, health's settings for the device's nodes, and the memory the parts need,
-laid out; the part, by its row in the DEVICE section, while a part was checked; and the byte of the bundle where what
+checked, in the order checked: the call's own arguments (a NULL, the list of cores, a block too short or not aligned to
+8), the bundle's head and its table of sections, the DEVICE section, a part (its row and its PART section), a reward (its
+entry and its critic), the reader each output, each feedback source and each reward names, health's settings for the device's nodes, and the memory the parts need,
+laid out; the part, by its row in the DEVICE section, while a part was checked, or the reward, by its place in the REWARDS
+section; and the byte of the bundle where what
 was checked starts: 0 for the call and the head, the DEVICE section's payload for that section, the wiring, health and
-the memory, and for a part its PART section's payload, or its row's byte when that section is missing. A call that
+the memory, for a part its PART section's payload, or its row's byte when that section is missing, and for a reward its
+entry. A call that
 does not refuse writes "nothing" and no part. Both calls give the same record for the same bundle, since
 `n3_device_open` checks what `n3_device_needs` checks first. So a firmware that cannot open a bundle can report which
 part to look at, and the host's `n3 inspect` and `n3 check` say why in words; the field a check reads is not named.

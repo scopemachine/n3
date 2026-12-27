@@ -1,4 +1,4 @@
-"""The reward critic through n3.plugins.reward: the horizon derived (spec/critics/reward.md, 3), the calls and refusals
+"""The reward critic through n3.critics.reward: the horizon derived (spec/critics/reward.md, 3), the calls and refusals
 (9), a tick by hand (6), and its vector sets (the kind `reward`, checked by check_vectors). Its structs are checked
 against the compiler with every other (test_binding), its committed set with every other (test_conformance)."""
 import json
@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from n3.conformance import _sha, check_vectors, write_reward_vectors
-from n3.plugins.reward import Critic, Settings, derive
+from n3.critics.reward import Critic, Settings, derive
 from n3.runtime import C, N3Error
 
 SERIES = Settings(4, 2, 7, "declared", ((0, 1, 2, 3), (0, 1, 2, 3)))     # series 10's creature

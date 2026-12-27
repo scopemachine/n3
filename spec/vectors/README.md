@@ -93,27 +93,27 @@ Given: `events.bin`. Settings: `links`.
 
 ## conv_v1
 
-The conv plug-in's own vectors (`front.md`, 5; `plugins/conv.md`): blobs, inputs and the units they give, with no
-bundle around them, for any runtime that offers the plug-in. A runtime runs each blob through the plug-in alone and
-compares every unit. Unlike the sets above, the manifest is the plug-in vectors' own (`front.md`, 5).
+Conv's own vectors (`front.md`, 5; `fronts/conv.md`): blobs, inputs and the units they give, with no bundle around
+them. A runtime runs each blob as a front alone and compares every unit. Unlike the sets above, the manifest is that of
+a front's vectors (`front.md`, 5).
 
 | Case | Inputs | What it covers |
 | --- | --- | --- |
 | `imagery` | 20 × 14 × 14 × 1: 12 MNIST test digits and the 8 edge inputs of slice_v1 | node_v1's front (the developed imagery trunk) |
 | `sound` | 8 × 14 × 14 × 1: FSDD clips | the fixtures' sound trunk |
-| `three-layers` | 8 × 9 × 7 × 3: random bytes | random parameters: three input channels, 3 × 1 and 1 × 1 kernels, a third layer (the scratch's other side) |
+| `three-layers` | 8 × 9 × 7 × 3: random bytes | random parameters: three input channels, 3 × 1 and 1 × 1 kernels, a third layer |
 
 Per case: `<case>.blob`; `<case>.inputs.bin`, uint8, n × height × width × channels; `<case>.units.bin`, int32, n × the
 units of every port, ports in declared order.
 
 ## leaky_bank_v1
 
-The leaky bank's own vectors (`front.md`, 5; `plugins/leaky-bank.md`), as conv_v1 is conv's. Each case's inputs run
+The leaky bank's own vectors (`front.md`, 5; `fronts/leaky-bank.md`), as conv_v1 is conv's. Each case's inputs run
 in order from one fresh state, so its units also check the state carried from step to step.
 
 | Case | Inputs | What it covers |
 | --- | --- | --- |
-| `probe` | 800 × 1 × 1 × 1: a procedural light (levels switched on or changed slowly, some flickering, noise) | the probe's bank at 0.1 s (`plugins/leaky-bank.md`, 5): 8 means up to shift 16 and 2 jitters, 17 units |
+| `probe` | 800 × 1 × 1 × 1: a procedural light (levels switched on or changed slowly, some flickering, noise) | the probe's bank at 0.1 s (`fronts/leaky-bank.md`, 3): 8 means up to shift 16 and 2 jitters, 17 units |
 | `two-means` | 64: 255, 0, 255, 0 and 128, held 8, 24, 16, 4 and 12 steps | the smallest bank, shifts 0 and 16, no jitter: a mean that follows at once, one that can only fall, the largest value 65,280 |
 | `widest` | 300 random bytes | the largest bank: 16 means and 4 jitters at random shifts, 84 bytes of state |
 
@@ -121,7 +121,7 @@ Per case, the files of conv_v1.
 
 ## graph_v2
 
-The graph front's own vectors (`ops.md`; plug-in `graph`, version 2). The conv and leaky-bank cases are kept under
+The operations' own vectors (`ops.md`; `graph`, version 2). The conv and leaky-bank cases are kept under
 their graph names, giving the same units as conv_v1 and leaky_bank_v1, plus a graph of every operation over signed
 values and every storage, and a camera node's views.
 

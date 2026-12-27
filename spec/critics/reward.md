@@ -1,21 +1,22 @@
-# n3_reward: a reward critic for an output that acts
+# Rewards: a critic for an output that acts
 
-Status: draft 1 (25 Dec 2026), the rule of the reward critic n³ ships, `n3_reward` (decision 90).
+Status: draft 2 (27 Dec 2026): how a device is told what it did and felt, and the rule of the critic n³ ships, `reward`
+(decisions 90 and 100).
 **Maturity**: experimental.
 The rule changes in place while n³ is pre-alpha (decision 19), and its vectors are regenerated with it. It rests on
-one device call, `n3_device_side`, which is itself experimental (`arithmetic.md`, the Maturity paragraph before 16b).
+an output that acts and its sides, themselves experimental (`arithmetic.md`, the Maturity paragraph before 16b).
 
 **In plain words.** A device that acts can be told how things went: a good or a bad, often late, and never about
 what. n³'s reader that acts already learns from one lesson that needs no person, a side: "it erred high" or "it erred
 low" (`arithmetic.md`, 16l). This critic turns a late, unlabelled good or bad into that lesson.
 
-- It keeps a guess of how well things are about to go, learned from readings the firmware chooses and from a mark that
+- It keeps a guess of how well things are about to go, learned from readings the project chooses and from a mark that
   each of the device's own acts leaves. The mouth marks what it ate, never whether it was good.
 - On the first tick an act's mark is seen, the guess's jump says whether that act was good or bad. The jump is read
   from what was felt and from the marks, less the guess's usual level, and less what the act itself changed in the
   readings.
-- The firmware knows where the act's object lay with respect to the output. That turns the verdict into a side, handed
-  to n³ through `n3_device_side`.
+- The firmware knows where the act's object lay with respect to the output. That turns the verdict into a side, which the
+  output's reader takes.
 
 A teacher who says "well done" a minute late praises whatever the student is doing by then. A guess that jumps at the
 moment of the act praises the act. This is the shape series 10 of serial-experiments confirmed in floats (decision 90
@@ -23,47 +24,57 @@ gives its numbers). Here it is in integers, so that every runtime gives the same
 
 ## 1. Where it sits
 
-The critic is not a front and is not offered to the runtime: no node or reader calls it, and `n3_plugins_t` holds
-front plug-ins only (`front.md`). It is a library the firmware calls once a tick, before `n3_device_tick`, written
-against `n3.h` alone. It hands its verdict through the side door n³ already has: a project states a side source on its
-output that acts (`feedback.kind = "side"` with its `side_step`, `deployment.md`), and the firmware gives the critic's
-side to that source. n³ derives no critic and reads nothing of this one; the critic reads nothing of n³'s inside and
-needs none of its units (decision 90, probe `marks_floor`).
+A project states a reward beside its output that acts (`deployment.md`, `[[rewards]]`): what the device does that it may
+come to feel, the readings that tell how things stand, how late it is felt. The firmware says what the device did and felt,
+as it happens. n³ does the rest: at the start of each tick the device tells the critic what was sensed on it and what was
+done and felt since the last, and the output's reader takes the critic's side (`arithmetic.md`, 16h and 16l).
 
 ```mermaid
 flowchart LR
-    H["the firmware<br/>readings, the reward felt,<br/>its acts and where<br/>their objects lay"]
-    C["n3_reward<br/>a value, the marks,<br/>a verdict per tick"]
-    H --> C
-    C -- "a side, -1, 0 or +1" --> S["n3_device_side<br/>on the output's<br/>side source"]
-    S --> D["n3_device_tick<br/>the reader that acts<br/>takes the side (16l)"]
+    F["the firmware<br/>what the device did, and where<br/>its object lay; what it felt"]
+    I["the inputs<br/>the readings the reward reads"]
+    subgraph D["the device's tick"]
+        C["the critic<br/>a value, the marks,<br/>a verdict per tick"]
+        R["the reader that acts<br/>takes the side (16l)"]
+        C -- "a side, -1, 0 or +1" --> R
+    end
+    F -- "n3_device_did<br/>n3_device_reward" --> C
+    I --> C
 ```
 
-The output's one side source belongs to the critic: n³ refuses two side sources on one output (`deployment.md`), and a
-person's corrections go through a target source beside it.
+An output has one reward. It may have a side source of its own as well, as a robot has its line: both move it by the same
+step, and on a tick where a verdict moved it the source's side does not count. A person's corrections go through a target
+source beside them.
 
-n³ ships it in n³'s folders, as it ships its fronts: this rule in `spec/critics/`; its C in
-`runtime/n3_reward/` (`n3_reward.c` and `n3_reward.h`), a component of its own that a firmware links only when it
-wants the critic; its tests in `runtime/tests/test_reward.c` and `python/tests/test_reward.py`; its vectors in
-`spec/vectors/reward_v1`; and its Python face, `n3.plugins.reward`, which reaches the C through `n3._native` as every
-call of n³'s does (the host library, `libn3.so`, holds it beside the runtime and the plug-ins). It is written as an
-outside critic would be: against `n3.h` alone, with no call into n³'s inside, so another critic needs nothing of n³'s
-that this one has.
+**What judges is the project's choice**: the critic this document gives, which n³ ships and uses when a reward names none,
+or one of the project's own (section 11). Neither reads anything of n³'s inside, nor any node's units (decision 90, probe
+`marks_floor`).
 
-## 2. What the firmware gives each tick
+The C of n³'s critic is `runtime/n3/src/n3_reward.c`, its tests `runtime/tests/test_reward.c` and
+`python/tests/test_reward.py`, its vectors `spec/vectors/reward_v1`. It can be run by itself, outside a device: in C by its
+own calls (section 9), in Python by `n3.critics.reward`.
 
-One call a tick, for the device's tick t, before `n3_device_tick` of that tick:
+## 2. What a critic is told each tick
 
-| Given | Type | Bound | What it is |
+The firmware says what happened, when it happens, from any one task or interrupt (`arithmetic.md`, 16d):
+
+- `n3_device_did(device, act, toward)`: the device did the act once. `toward` says where its object lay with respect to the
+  output: +1 when a higher value would have done more of it, −1 a lower one, 0 not known.
+- `n3_device_reward(device, reward, felt)`: it felt something good (above 0) or bad (below 0).
+
+`n3_device_act_index` and `n3_device_reward_index` give their handles, by the names in the project's file. What comes
+between two ticks adds up. At the start of the device's tick t its critic is told, in the order the project states them:
+
+| Told | Type | Bound | What it is |
 | --- | --- | --- | --- |
-| the readings x[i], i < R | int32 | \|x\| ≤ 2^21 − 1 | the raw readings the firmware chooses, as the device reads them at tick t, in a fixed order |
-| the reward r | int32 | \|r\| ≤ 255 | the good (above 0) or bad (below 0) felt since the last call, in the firmware's unit; 0 when nothing was felt. With no promise of when it comes, nor which act it is about. ±1 for a good or a bad is enough |
-| the counts c[k], k < K | uint8 | 0 to 255 | how many times each act was done since the last call: an act is one of the device's own doings with its object ("ate a kind-a food") |
-| the directions s[k], k < K | int8 | −1, 0 or +1 | for an act done, where its object lay with respect to the output: +1 when a higher value would have done more of it, −1 lower, 0 not known. Read where c[k] > 0; elsewhere it must still be −1, 0 or +1 |
+| the readings x[i], i < R | int32 | \|x\| ≤ 2^21 − 1, limited to it | the raw readings the reward reads, as the device reads them at tick t |
+| the reward r | int32 | \|r\| ≤ 255, limited to it | the good (above 0) or bad (below 0) felt since the last tick, in the firmware's unit; 0 when nothing was felt. With no promise of when it comes, nor which act it is about. ±1 for a good or a bad is enough |
+| the counts c[k], k < K | uint8 | 0 to 255, counted no further | how many times each act was done since the last tick: an act is one of the device's own doings with its object ("ate a kind-a food") |
+| the directions s[k], k < K | int8 | −1, 0 or +1 | for an act done, where its object lay: the sign of the sum of the directions given with it, so one done on both sides at once has none. 0 where c[k] = 0 |
 
-What reaches the critic at tick t is what tick t − 1 did: its acts, and the reward felt since. The critic is called on
+What reaches the critic at tick t is what tick t − 1 did: its acts, and the reward felt since. The critic is run on
 every tick, also on ticks with no act and nothing felt, since its value learns on every tick. A tick the device skips is
-skipped by the critic too: its time is the calls it was given.
+skipped by the critic too: its time is the ticks it was run.
 
 The direction is the firmware's knowledge of its own body (a food smelt more strongly on the left), and only it can
 give it. The critic gives the sign of a verdict; the direction says which way that sign moves the output.
@@ -71,8 +82,8 @@ give it. The critic gives the sign of a verdict; the direction says which way th
 ## 3. Settings, and what each derives from
 
 A setting either follows from what the project states, through a rule, or is a constant carried from an experiment.
-The table says which, for each one. A project states the reward's longest delay, in seconds. The tick is the project's
-(`board.tick_ms`). An unstated delay is refused, never defaulted (decision 21).
+The table says which, for each one. A project states the reward's longest delay, in seconds (`rewards.delay_s`). The tick is
+the project's (`board.tick_ms`). An unstated delay is refused, never defaulted (decision 21).
 
 | Setting | Value | Derived from | How it stands |
 | --- | --- | --- | --- |
@@ -83,8 +94,8 @@ The table says which, for each one. A project states the reward's longest delay,
 | a mark's decay | 230/256 a tick | 16l's side trace (`TRACE` = 230) | series 10 took its 0.9 from that trace, and never varied it |
 | a mark's step | (256 − 230) × 255 = 6,630, in 1/256 of a byte | so that a mark kept up by one act every tick holds at 255 bytes | a scale only: the critic centres and scales every input |
 | the floors | a reading: one count; a mark: one byte, 1/255 of its range | the readings' own step; the marks' own scale | probe `marks_floor` moved the marks' floor from 1 to 0.1 and 0.01 bytes, and no net the bars read changed on 12 seeds. The readings' floor held a smell up on 0.0003 to 0.0005 of ticks, a life's first ticks only (stage 1g) |
-| the own effect | a declared list per act, or learned; the project states which, and an unstated one is refused | the project's knowledge of what each act changes, or nothing (the learned means step 1/n) | stages 1f and 1g: the two tie; declared is cheaper by 10 words of memory |
-| the side's step | n³'s `feedback.side_step` | the project, in the output's unit | n³'s key, not the critic's. Series 10 ran 40 on a range of ±100 |
+| the own effect | a declared list per act (`rewards.changes`), or learned when the project states none | the project's knowledge of what each act changes, or nothing (the learned means step 1/n) | stages 1f and 1g: the two tie; declared is cheaper by 10 words of memory |
+| the side's step | `rewards.side_step` | the project, in the output's unit | the output's, not the critic's. Series 10 ran 40 on a range of ±100 |
 
 In short: the horizon follows from what the project states. The step and the centring follow from the horizon by a
 constant one probe measured. The habit and the warm-up are a preset given the horizon's scale. The mark's decay is n³'s
@@ -261,14 +272,12 @@ see(φ)
 The report of the tick gives the side, whether a verdict was taken, how many lessons there were, the verdict, δ and V,
 for a firmware's log.
 
-## 7. One side a tick, through `n3_device_side`
+## 7. One side a tick
 
-When the side is not 0, the firmware gives it with `n3_device_side(device, source, side)` before `n3_device_tick` of
-the same tick. The reader that acts takes it at that tick's start, on its trace up to the tick before (16h, 16l), and
-the trace holds the inputs that led to the act. A side is ±1 at the source's declared step; the critic gives no size.
+The reader that acts takes the side at the tick's start, on its trace up to the tick before (16h, 16l), and
+the trace holds the inputs that led to the act. A side is ±1 at the reward's stated step; the critic gives no size.
 
-**A second lesson on a tick** does not go as a second side. n³ keeps only the last side before a tick (16h), so the
-critic hands at most one, the sign of the sum of the tick's lessons. Two that agree go as one side, and two that clash
+**A second lesson on a tick** does not go as a second side: the critic gives at most one, the sign of the sum of the tick's lessons. Two that agree go as one side, and two that clash
 go as none. Nothing waits for a later tick. In series 10's world two lessons fell on one tick 0.15 to 0.28 times a
 1,000 ticks, and dropping the clashes cost nothing that could be measured. A queue that sent each a tick late could not
 tell on the first bar (stage 1g; decision 90). Two acts on one tick share the one verdict's sign. Their lessons clash
@@ -293,9 +302,9 @@ product is int64. A firmware cannot reach past them: the call refuses an input o
 The clamps on V, ahead, f, a trace and a weight act only on a value gone far past its use: with |r| ≤ 255, a value
 that predicts its reward stays within ±255 of the reward's units, and a trace within 2^19 in its units.
 
-## 9. Calls and refusals
+## 9. Its own calls and refusals
 
-Every call checks its arguments before it computes anything, and a refused call changes nothing (`AGENTS.md`,
+What runs the critic, for the device's tick and for a host that studies it by itself. Every call checks its arguments before it computes anything, and a refused call changes nothing (`AGENTS.md`,
 "Robustness").
 
 - `n3_reward_bytes(settings, &bytes)`: the state's bytes for these settings. It is refused for a NULL argument
@@ -329,8 +338,43 @@ by `runtime/tests/test_reward`, and in Python by `check_vectors`, as every set t
 - **A second body**, to say whether the settings of section 3 carry.
 - **A size for a side, or more than one a tick**: series 10 found neither needed (decision 90).
 
-**In plain words, at the end.** The firmware tells the critic what it reads, what it felt, what it did and where its
-object lay. The critic keeps a guess of what is coming and its acts' fading marks. At the first tick it sees an act's
-mark, it judges the act by the guess's jump, leaving out what the act did to its own readings, and it hands n³ one
-push a tick, or none. n³ moves its output on what it was doing just before. Nothing inside n³ changes: the push goes
-through the side source a project already states.
+## 11. A project's own critic
+
+A critic of a project's own is written as an intake with a core is (`deployment.md`, "Critics"; `front.md`, 8): a Python
+class that inherits `n3.v1.Critic` and says what its C is told once (`settings`) and keeps (`keeps`), and beside it the C,
+one struct with those names, a function, and at the end the line that says it is a critic:
+
+```c
+#include "n3_core.h"
+
+typedef struct {
+    int32_t waits;                   /* a setting: the ticks after which what was near is forgotten */
+    n3_kept_i8s_t near;              /* kept: which way the last thing near lay */
+    n3_kept_u16s_t since;
+} bumps_t;
+
+static int bumps_judge(const bumps_t *bumps, const n3_told_t *told)
+{
+    if (told->done[0] > 0) {
+        bumps->near.at[0] = told->toward[0];
+        bumps->since.at[0] = 0;
+    } else if (bumps->near.at[0] != 0 && ++bumps->since.at[0] > bumps->waits) {
+        bumps->near.at[0] = 0;
+    }
+    return told->felt < 0 ? bumps->near.at[0] : 0;
+}
+
+N3_CRITIC(bumps_t) bumps_critic = {
+    .judge = bumps_judge,            /* and .refusal, when some settings cannot run */
+};
+```
+
+`n3_told_t` is section 2's table: `reads`, `done`, `toward`, `felt`, and how many there are, `n_reads` and `n_acts`. What
+the function gives says which way the output erred: above 0 it was too high, below 0 too low, 0 it cannot say; the output
+moves the other way, by the reward's `side_step`. It is run on every tick, starts from what the class states, and keeps
+nothing across a restart. The numbers and arrays a struct may hold, and how they are filled, are a core's (`front.md`, 8).
+
+**In plain words, at the end.** The firmware tells the device what it did, where its object lay and what it felt. The
+critic keeps a guess of what is coming and its acts' fading marks. At the first tick it sees an act's mark, it judges the act
+by the guess's jump, leaving out what the act did to its own readings, and it gives one push a tick, or none. n³ moves its
+output on what it was doing just before.

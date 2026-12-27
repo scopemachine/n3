@@ -35,3 +35,11 @@ jobs:
           idf.py -B /tmp/n3-esp-build -DSDKCONFIG=/tmp/n3-esp-build/sdkconfig size --format json2 \
             --output-file /tmp/n3-esp-build/size.json
           python ../../../tools/check_esp_ram.py /tmp/n3-esp-build/size.json
+      - name: The other two firmwares compile
+        working-directory: runtime/apps/esp-idf
+        shell: bash
+        run: |
+          . "${IDF_PATH}/export.sh"
+          for app in bench soak; do
+            idf.py -B /tmp/n3-esp-build -DSDKCONFIG=/tmp/n3-esp-build/sdkconfig -DN3_APP=$app build
+          done

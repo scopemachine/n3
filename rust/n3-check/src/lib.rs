@@ -1,4 +1,4 @@
-//! Vector cases through n3, with no allocation, so a board runs them as the host does. A plug-in's case (front.md, 5
+//! Vector cases through n3, with no allocation, so a board runs them as the host does. A front's case (front.md, 5
 //! and 6): its inputs, run in order from one fresh state, give its units bit for bit.
 #![no_std]
 
@@ -8,7 +8,7 @@ use n3::{Error, Front, Room, Run};
 #[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Failure {
-    /// Refused before its first step: its plug-in, its blob or the room to run it.
+    /// Refused before its first step: what it runs, its blob or the room to run it.
     Open(Error),
     /// The inputs or the units are not whole steps of what the front declared.
     Shape,
@@ -31,7 +31,7 @@ pub struct Timing {
 
 /// Runs a case's inputs through its front and compares every unit; `units` holds every step's units as
 /// little-endian int32, stepped in `room`. `now` is a clock that may wrap (a board's cycle counter), or `|| 0` when time does not matter.
-pub fn plugin_case(
+pub fn front_case(
     front: &Front,
     room: &mut Room,
     inputs: &[u8],

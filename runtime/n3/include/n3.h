@@ -73,6 +73,7 @@ extern "C" {
 #define N3_TAG_SAMPLER 15
 #define N3_TAG_DEVICE 16
 #define N3_TAG_ACT 17
+#define N3_TAG_REWARDS 18
 #define N3_TAG_PART 32 /* PART k of a device bundle is N3_TAG_PART + k (bundle.md, 17) */
 
 /* --- bundle --------------------------------------------------------------------------------------------- */
@@ -84,7 +85,27 @@ int n3_bundle_section(const uint8_t *bundle, size_t len, uint16_t tag, const uin
 
 #define N3_FRONT_NAME_MAX 24
 #define N3_DIGEST_BYTES 32 /* SHA-256 */
-#define N3_FRONT_PARAMS_BYTES 256 /* room for a plug-in's opened parameters; most point into the blob */
+#define N3_FRONT_PARAMS_BYTES 40 /* what n3 keeps of an opened front beside its blob, on any target */
+
+/* What a front runs (front.md, 1): n3's operations, a graph of them (spec/ops.md), which every runtime runs, or a core. */
+#define N3_GRAPH "graph"
+#define N3_GRAPH_VERSION 2
+#define N3_OPS_VERSION 2 /* graphs that need operation sets up to this one run */
+
+/* A core, the computation of an intake as C of a project's own, and a critic, what judges a reward, as C of its own too
+ * (n3_core.h); and the lists of those a device has: the only ones its bundle may name. */
+typedef struct n3_core n3_core_t;
+typedef struct n3_critic n3_critic_t;
+typedef struct {
+    const n3_core_t *const *list;
+    uint8_t count;
+    const n3_critic_t *const *critics;
+    uint8_t n_critics;
+} n3_cores_t;
+
+/* The cores and critics compiled with this runtime (n3/cores): in the folder `n3 build` writes for a device, those it runs;
+ * in n3's own, none. */
+extern const n3_cores_t n3_cores;
 
 typedef struct {
     uint8_t port_id;
@@ -92,7 +113,7 @@ typedef struct {
     uint32_t largest; /* the largest value a unit can take */
 } n3_front_port_t;
 
-/* What a plug-in declares for a blob (front.md, section 2). */
+/* What a front declares, which follows from its blob (front.md, 2). */
 typedef struct {
     uint16_t in_h, in_w, in_c;
     uint8_t n_ports;
@@ -101,58 +122,23 @@ typedef struct {
     uint32_t state_bytes; /* kept between steps; 0 = none (front.md, 6) */
 } n3_front_declared_t;
 
-/* A front plug-in (front.md, section 3). `open` reads a blob into `params` (params_len bytes, aligned for any type; it
- * may point into the blob, which outlives the front, never into params: a front may be moved) and declares for it: N3_ERR_BUNDLE for a malformed blob,
- * N3_ERR_UNSUPPORTED for one beyond this target or its parameters' room. `start` writes a fresh state of state_bytes
- * into `state`; NULL for a plug-in whose fronts keep none. `step` turns in_h x in_w x in_c input bytes into the units of
- * every port, in declared order, reading the state `before` and writing the state `after` (state_bytes each, NULL when
- * the front keeps none; byte arrays with no alignment); it writes only `scratch` (scratch_bytes), `after` and `units`,
- * and allocates nothing. `plugin_bytes` and `declared_bytes`, first and always first, are the sizes of this record
- * and of n3_front_declared_t as the plug-in was compiled, which N3_FRONT_PLUGIN_SIZES sets: a runtime offers only a
- * plug-in whose sizes are its own (front.md, 3). Set the rest by name, so a field added later leaves its source valid.
- */
 typedef struct {
-    uint16_t plugin_bytes, declared_bytes;
-    const char *name; /* 1-24 ASCII letters, digits or '-' */
-    uint16_t version;
-    int (*open)(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
-    void (*start)(const void *params, uint8_t *state);
-    int (*step)(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
-                int32_t *units);
-} n3_front_plugin_t;
-
-#define N3_FRONT_PLUGIN_SIZES .plugin_bytes = sizeof(n3_front_plugin_t), .declared_bytes = sizeof(n3_front_declared_t)
-
-/* The front plug-in `graph`, version 2 (spec/ops.md): a front as a list of n³'s operations, its blob the graph. Every
- * runtime offers it; it runs graphs that need operation sets up to N3_OPS_VERSION. */
-#define N3_OPS_VERSION 2
-extern const n3_front_plugin_t n3_graph_plugin;
-
-/* The plug-ins a runtime offers: the only ones its bundles may name. `plugins_bytes`, first and always first, is
- * the size of this record as the caller was compiled, which N3_PLUGINS_SIZES sets (front.md, 3): a size below the
- * 1.0 size is refused (N3_ERR_ARGUMENT, nothing changed); a larger one's known fields stand at these offsets, and a
- * non-zero field this runtime does not know is N3_ERR_UNSUPPORTED (as openat2's E2BIG). Set
- * the rest by name, so a field added later leaves its source valid. */
-typedef struct {
-    uint16_t plugins_bytes;
-    const n3_front_plugin_t *const *list;
-    uint8_t count;
-} n3_plugins_t;
-
-#define N3_PLUGINS_SIZES .plugins_bytes = sizeof(n3_plugins_t)
-
-typedef struct {
-    const n3_front_plugin_t *plugin;
-    uint8_t digest[N3_DIGEST_BYTES]; /* of its blob: with the plug-in's name and version, its identity (front.md, 1) */
+    const n3_core_t *core; /* what it runs; NULL: n3's operations */
+    uint8_t digest[N3_DIGEST_BYTES]; /* of its blob: with the name and version of what it runs, its identity (front.md, 1) */
     n3_front_declared_t declared;
     uint16_t units; /* of all ports together */
     uint64_t params[N3_FRONT_PARAMS_BYTES / 8];
 } n3_front_t;
 
-/* Opens the FRONT section (front.md, section 4): N3_ERR_UNSUPPORTED unless `plugins` offers its plug-in
- * (with a `start` if it keeps a state) and its ports and state fit this runtime; N3_ERR_BUNDLE unless the blob has its
- * digest, opens, and declares what the header says. */
-int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len);
+/* Opens the FRONT section (front.md, 4): N3_ERR_UNSUPPORTED unless it runs n3's operations or one of `cores`, and its
+ * ports and state fit this runtime; N3_ERR_BUNDLE unless the blob has its digest, opens, and declares what the header
+ * says. The front points into the bundle, which outlives it. `declared` holds what the blob declares, also when the front
+ * is refused for more units than this runtime holds. */
+int n3_front_open(n3_front_t *front, const uint8_t *bundle, size_t len, const n3_cores_t *cores);
+
+/* The same from a blob alone, 4-byte aligned, as a front's vectors hold it (front.md, 5): it runs `name`, `version`. */
+int n3_front_from_blob(n3_front_t *front, const char *name, uint16_t version, const uint8_t *blob, size_t len,
+                       const n3_cores_t *cores);
 
 /* A fresh state (front.md, 6) into `state` (state_len bytes, at least the declared state bytes); nothing for a front
  * that keeps none. */
@@ -499,7 +485,7 @@ typedef struct {
 
 /* Every function checks its arguments: a NULL pointer it needs gives N3_ERR_ARGUMENT (or nothing, for those that return
  * nothing), and a state that n3_node_start did not prepare gives N3_ERR_STATE. A refused call changes nothing. */
-int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins);
+int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_cores_t *cores);
 
 /* The memory a node's state needs, at its units, listened senders and front's state; 0 for NULL, SIZE_MAX when it
  * does not fit size_t. It is the arrays the state points into, not the state struct beside it. n3_node_start starts
@@ -577,13 +563,14 @@ typedef struct {
     uint8_t kind;                 /* N3_LEARN_CORRECTIONS or N3_LEARN_NATURAL */
     uint16_t step;                /* in 1/256 of the error a correction removes; 0 for natural */
     uint16_t confirm;             /* in 1/256 of the error a confirmation removes (decision 64); 0 for natural */
+    uint8_t moments;              /* its last ticks it keeps, for corrections that come late; 0 for acts */
     n3_act_spec_t act;            /* a reader that acts (N3_LEARN_ACTS): its ACT section */
 } n3_reader_t;
 
 /* A reader's memory between ticks, as its bundle sizes it: a shape over memory the caller gives
  * (n3_reader_state_bytes of it, 8-aligned): the muted senders' bits, each sender's last message (in a device, none for
  * its own nodes, 16h) with how long it is and when it was heard, the features, the readout, the rebasing statistics and
- * the input of its last decision (16e), the logits a decision is taken over, and a round's memory. */
+ * the input of its last decision (16e), its moments, the logits a decision is taken over, and a round's memory. */
 typedef struct {
     uint32_t mark;
     n3_counters_t counters;
@@ -596,6 +583,10 @@ typedef struct {
     int32_t *features, *weights, *bias, *mean, *deviation;
     int64_t *mean_accumulator, *deviation_accumulator; /* 16e's a and e: m and d with r more bits; NULL unless rebased */
     int16_t *input;
+    /* 16e's moments, a ring: the tick counter at each, how far it stood out (S; 0: it decided nothing), its input */
+    uint32_t *moment_at, *moment_size;
+    int16_t *moment_input;
+    uint8_t next_moment;
     int64_t *logits;
     int32_t *logits32; /* a decision over the bundle's readout, in int32 (arithmetic.md, section 7) */
     uint8_t *round; /* the rounds' heard bits and counts (n3_round_bytes of them) */
@@ -633,11 +624,13 @@ int n3_reader_step_own(const n3_reader_t *reader, n3_reader_state_t *state, cons
                        size_t n_heard, uint8_t *out, size_t out_len, size_t *written, n3_reader_report_t *report);
 int n3_reader_mute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
 int n3_reader_unmute(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t sender_id);
-/* A correction (arithmetic.md, 16e): `right` is the class the last decision should have been. Returns 1 when it changed
- * the readout (a mistake, or a confirmation where the reader has a confirm step), 0 when not; N3_ERR_MISSING for a
- * reader that does not learn, N3_ERR_ARGUMENT for a class it does not have. n3_reader_wrong is a press saying "wrong" to an output of two classes. */
-int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right);
-int n3_reader_wrong(const n3_reader_t *reader, n3_reader_state_t *state);
+/* A correction (arithmetic.md, 16e): `right` is the class the last decision should have been; with `late` not 0, the
+ * decision at the moment that stood out most among that many of the last ticks. Returns 1 when it changed the readout (a
+ * mistake, or a confirmation where the reader has a confirm step), 0 when not; N3_ERR_MISSING for a reader that does not
+ * learn, N3_ERR_ARGUMENT for a class it does not have or a `late` beyond its moments. n3_reader_wrong is a press saying
+ * "wrong" to an output of two classes. */
+int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right, uint8_t late);
+int n3_reader_wrong(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t late);
 /* A reset (arithmetic.md, 16e): scale the readout by 1/day, so the past weighs one day of presses (decisions 45
  * and 52). Returns 1; day must be a whole number of presses per day, at least 1. A natural reader is reset with its
  * statistics: n3_natural_reset. */
@@ -690,14 +683,15 @@ int n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural, void *mem
 /* Whether statistics can be this reader's (arithmetic.md, 16i): N3_OK when they are of its shape and within what
  * folds and resets give; N3_ERR_STATE otherwise, N3_ERR_MISSING for a reader that is not natural. */
 int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural);
-/* A correction to a natural reader: folds the last decision's input into class `right` and refits at once. Returns 1
+/* A correction to a natural reader, `late` as n3_reader_correct's: folds the decision's input into class `right` and refits
+ * at once. Returns 1
  * when it changed the statistics (only a mistake does), 0 when not; N3_ERR_MISSING for a reader that is not natural,
  * N3_ERR_STATE for statistics n3_natural_start did not prepare for it, N3_ERR_ARGUMENT for a class it does not have.
  * n3_reader_correct and n3_reader_wrong refuse a natural reader (N3_ERR_MISSING): it needs its statistics. */
 int n3_natural_correct(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
-                      n3_natural_work_t *work, uint8_t right);
+                      n3_natural_work_t *work, uint8_t right, uint8_t late);
 int n3_natural_wrong(const n3_reader_t *reader, n3_reader_state_t *state, n3_natural_t *natural,
-                    n3_natural_work_t *work);
+                    n3_natural_work_t *work, uint8_t late);
 /* The night's refit: 1 when the readout was refitted, 0 when no class has rows or a bound did not hold (kept). */
 int n3_natural_night(const n3_reader_t *reader, n3_reader_state_t *state, const n3_natural_t *natural,
                     n3_natural_work_t *work);
@@ -932,6 +926,42 @@ int n3_sampler_open(n3_sampler_t *sampler, const uint8_t *bundle, size_t len);
 /* The front's input byte for a reading, the reading clamped to the table's range; 0 for NULL. */
 uint8_t n3_sample(const n3_sampler_t *sampler, int32_t reading);
 
+/* --- the reward critic n3 ships (critics/reward.md): @experimental, all of it ------------------------------------ */
+
+#define N3_REWARD "reward" /* its name and version in a bundle (bundle.md, 19), where a project's critic has its own */
+#define N3_REWARD_VERSION 1
+#define N3_REWARD_MAX_INPUTS 31   /* readings and acts together (reward.md, 4) */
+#define N3_REWARD_MAX_HORIZON 12  /* S: a horizon of at most 4,096 ticks */
+#define N3_REWARD_READING_MAX 2097151 /* |x| <= 2^21 - 1 */
+#define N3_REWARD_REWARD_MAX 255
+#define N3_REWARD_DECLARED 1      /* own effects (reward.md, 3): 0 is unstated, and refused */
+#define N3_REWARD_LEARNED 2
+
+typedef struct {
+    uint8_t readings;   /* R */
+    uint8_t acts;       /* K, at least 1 */
+    uint8_t horizon;    /* S: a horizon of 2^S ticks */
+    uint8_t own_effect; /* N3_REWARD_DECLARED or N3_REWARD_LEARNED */
+    uint32_t declared[N3_REWARD_MAX_INPUTS]; /* declared only: per act, bit i set if it changes reading i; else 0 */
+} n3_reward_settings_t;
+
+typedef struct {
+    int64_t verdict;  /* Q20 of the reward's unit; 0 on a tick without one */
+    int64_t surprise; /* delta, Q20 */
+    int64_t value;    /* V after the tick, Q20 */
+    int8_t side;      /* +1 the output erred high, -1 low, 0 no lesson */
+    uint8_t judged;   /* 1 if a verdict was taken */
+    uint8_t lessons;  /* acts that gave a lesson */
+} n3_reward_report_t;
+
+typedef struct n3_reward n3_reward_t;
+
+int n3_reward_bytes(const n3_reward_settings_t *settings, size_t *bytes);
+int n3_reward_start(void *memory, size_t bytes, const n3_reward_settings_t *settings, n3_reward_t **critic);
+/* One tick (reward.md, 6): x[readings], the reward felt since the last call, c[acts] and s[acts]. */
+int n3_reward_step(n3_reward_t *critic, const int32_t *x, int32_t reward, const uint8_t *c, const int8_t *s,
+                   n3_reward_report_t *report);
+
 /* --- the device loop (bundle.md, 17; arithmetic.md, 16h) --------------------------------------------------------- */
 
 /* What the format counts, not a project's limits: 255 inputs, outputs and feedback sources each (bundle.md, 17). */
@@ -953,8 +983,8 @@ typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decis
 
 /* A device and its loop's state, laid out by n3_device_open in the block its firmware gives it: opaque, so that no
  * layout of n3's reaches a firmware (deployment.md, "A device's block"). Its calls are the ticking task's, but for
- * the feedback calls (_press, _reset, _forget, _target, _side) and an acting output's _taught and _reference: each
- * kind of them, for one source or output, may come from any one task or interrupt while the device ticks in another,
+ * the feedback calls (_press, _reset, _forget, _target, _side), _did and _reward, and an acting output's _taught and
+ * _reference: each kind of them, for one source, act, reward or output, may come from any one task or interrupt while the device ticks in another,
  * and is taken at the next tick or the one after, never lost or taken twice (arithmetic.md, 16d). */
 typedef struct n3_device n3_device_t;
 
@@ -969,7 +999,7 @@ typedef struct n3_device n3_device_t;
 
 /* What one tick of the loop did: stable fields only (16h, decision 75). Its arrays lie in the device's block, at the
  * bundle's sizes, and hold until the next tick. The experimental parts of the tick are read after it, through
- * n3_device_health, n3_device_window and n3_device_acting. */
+ * n3_device_health, n3_device_window, n3_device_acting and n3_device_rewards. */
 typedef struct {
     uint8_t night; /* 1 when a night ran before the tick */
     uint8_t n_nodes, n_readers, n_inputs, n_outputs, n_feedback;
@@ -991,22 +1021,22 @@ typedef struct {
 
 /* Where a call refused a bundle or a snapshot (arithmetic.md, 16h and 16i), for a firmware to report. A caller gives
  * NULL, or a record whose `refusal_bytes`, first and always first, is its size as the caller was compiled
- * (N3_REFUSAL_SIZES), as n3_plugins_t's: a size below the 1.0 size is refused (N3_ERR_ARGUMENT, nothing done). The
+ * (N3_REFUSAL_SIZES), a size below the 1.0 size is refused (N3_ERR_ARGUMENT, nothing done). The
  * call writes the rest, refused or not, and zeros beyond the fields this runtime knows. @stable */
 typedef struct {
     uint16_t refusal_bytes;
     uint8_t at;      /* what was checked when the call refused: N3_AT_*, N3_AT_NONE when it did not */
-    uint8_t part;    /* the part checked, by its row in the DEVICE section, or N3_NO_PART */
+    uint8_t part;    /* the part checked, by its row in the DEVICE section, or the reward, by its place; or N3_NO_PART */
     uint32_t offset; /* the byte of the bundle or the snapshot where what was checked starts */
 } n3_refusal_t;
 #define N3_REFUSAL_SIZES .refusal_bytes = sizeof(n3_refusal_t)
 #define N3_NO_PART 255
 #define N3_AT_NONE 0         /* nothing refused */
-#define N3_AT_CALL 1         /* the call: a NULL, a block short or not aligned, a device not open, the plug-ins */
+#define N3_AT_CALL 1         /* the call: a NULL, a block short or not aligned, a device not open, the cores */
 #define N3_AT_HEAD 2         /* a bundle's head and its table of sections */
 #define N3_AT_DEVICE 3       /* its DEVICE section */
 #define N3_AT_PART 4         /* a part: its row and its PART section */
-#define N3_AT_WIRING 5       /* the reader each output and each feedback source names */
+#define N3_AT_WIRING 5       /* the reader each output, feedback source and reward names */
 #define N3_AT_HEALTH 6       /* health's settings for the device's nodes */
 #define N3_AT_MEMORY 7       /* the memory the parts need, laid out */
 #define N3_AT_SEAL 8         /* a snapshot that did not arrive whole: its magic, its length, its digest */
@@ -1015,12 +1045,13 @@ typedef struct {
 #define N3_AT_SHAPE 11       /* the rest of a snapshot's head: its scope and length, its readers, health's nodes */
 #define N3_AT_READER 12      /* a reader's readout or statistics */
 #define N3_AT_DAYS 13        /* a local snapshot's days or own references */
+#define N3_AT_REWARD 14      /* a reward: its entry, and the critic that judges it */
 
-/* The block a device bundle (bundle.md, 17) needs, in bytes, with the plug-ins its nodes may name: every check
+/* The block a device bundle (bundle.md, 17) needs, in bytes, with the cores its nodes may name: every check
  * n3_device_open makes, and nothing written. N3_ERR_BUNDLE for a bundle that cannot run, N3_ERR_UNSUPPORTED beyond what
  * n3 supports for one part or the formats (255 nights, health's sizes: bundle.md, 17), N3_ERR_ARGUMENT for a NULL
  * argument; and in `refusal`, when given, where it stopped (arithmetic.md, 16h). */
-int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugins, size_t *bytes,
+int n3_device_needs(const uint8_t *bundle, size_t len, const n3_cores_t *cores, size_t *bytes,
                     n3_refusal_t *refusal); /* @stable */
 /* Opens a device bundle in `block`, `block_bytes` long and aligned to 8 (N3_DEVICE_BLOCK): lays the device out in it,
  * each region at the bundle's own size, every reader as its bundle gives it and its statistics empty, and gives the
@@ -1028,7 +1059,7 @@ int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugi
  * n3_device_needs for the bundle, N3_ERR_BUFFER for a block shorter than it says, N3_ERR_ARGUMENT for a NULL argument
  * or a block not aligned to 8; and in `refusal`, when given, where it stopped. A longer block leaves the rest
  * unused. */
-int n3_device_open(void *block, size_t block_bytes, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
+int n3_device_open(void *block, size_t block_bytes, const uint8_t *bundle, size_t len, const n3_cores_t *cores,
                    n3_device_t **device, n3_refusal_t *refusal); /* @stable */
 /* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have, N3_ERR_ARGUMENT
  * when a reading's callback is wired to a frame input, or a frame's to a reading input. */
@@ -1056,6 +1087,16 @@ int n3_device_feedback(n3_device_t *device, const char *name); /* @stable */
 int n3_device_target(n3_device_t *device, int feedback, int32_t value); /* @experimental */
 /* A side source's side: +1 its output erred high, -1 low; the last before a tick counts. */
 int n3_device_side(n3_device_t *device, int feedback, int side); /* @experimental */
+/* What the device did and what it felt, for the critic of a reward (critics/reward.md): an act's handle and a reward's, by
+ * name, N3_ERR_MISSING for one the device does not have. */
+int n3_device_act_index(const n3_device_t *device, const char *name);    /* @experimental */
+int n3_device_reward_index(const n3_device_t *device, const char *name); /* @experimental */
+/* The device did the act once, and its object lay where a higher value of the output would have done more of it (+1), or a
+ * lower one (-1), or the firmware does not know (0). Every call before a tick counts, the first 255 of an act. */
+int n3_device_did(n3_device_t *device, int act, int toward); /* @experimental */
+/* The device felt something good (above 0) or bad (below 0), -255 to 255 a call and a tick, whatever it is about. What is
+ * felt before a tick adds up. */
+int n3_device_reward(n3_device_t *device, int reward, int32_t felt); /* @experimental */
 /* Ends an acting output's teaching at the next tick (16l, taught). N3_ERR_MISSING for a name it does not have,
  * N3_ERR_ARGUMENT for an output that does not act. */
 int n3_device_taught(n3_device_t *device, const char *output); /* @experimental */
@@ -1073,8 +1114,9 @@ int n3_device_gains(n3_device_t *device, const char *output, const uint16_t *gai
 /* n3_acting_input for an output that acts, after the tick: its readout and the deviation of each of its `n` features. */
 int n3_device_acting_input(const n3_device_t *device, const char *output, int64_t *readout, int16_t *deviation,
                            size_t n); /* @experimental */
-/* A press of a source: a correction of its output's last decision, naming the class the bundle gives the source, or
- * "wrong" (arithmetic.md, 16h). Taken at the next tick; presses of one source between two ticks count once. */
+/* A press of a source: a correction of its output's last decision, or, for a source that comes late, of the one that stood
+ * out most in that time (16e), naming the class the bundle gives the source, or "wrong" (arithmetic.md, 16h). Taken at the
+ * next tick; presses of one source between two ticks count once. */
 int n3_device_press(n3_device_t *device, int feedback); /* @stable */
 /* A reset: its output's reader forgets to one `day` of presses (arithmetic.md, 16h). Taken at the next tick, before
  * that source's press. day must be a whole number of presses per day, at least 1. */
@@ -1114,15 +1156,21 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
 #define N3_OUTPUT_ACTS 1
 #define N3_OUTPUT_TAUGHT 2 /* its teaching ended before the tick */
 #define N3_OUTPUT_REFERENCED 4
+#define N3_OUTPUT_JUDGED 8 /* a reward's verdict moved its readout */
 typedef struct {
     const uint8_t *feedback;          /* per feedback source: N3_TOOK_TARGET, N3_TOOK_SIDE */
     const uint8_t *outputs;           /* per output: N3_OUTPUT_* */
     const n3_acting_report_t *acting; /* per output, zero for the outputs that decide */
 } n3_device_acting_report_t;
+typedef struct {
+    uint8_t n_rewards;
+    const n3_reward_report_t *rewards; /* in the bundle's order; of a project's critic, its side and whether it gave one */
+} n3_device_rewards_t;
 
 int n3_device_health(const n3_device_t *device, n3_health_report_t *health);                   /* @experimental */
 int n3_device_window(const n3_device_t *device, n3_health_window_t *window);                   /* @experimental */
 int n3_device_acting(const n3_device_t *device, n3_device_acting_report_t *acting);            /* @experimental */
+int n3_device_rewards(const n3_device_t *device, n3_device_rewards_t *rewards);                /* @experimental */
 /* n ticks were skipped (16d): 1 when a heartbeat is due at the next tick, else 0. */
 int n3_device_missed(n3_device_t *device, uint32_t n); /* @stable */
 

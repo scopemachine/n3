@@ -25,7 +25,7 @@ stuck_after_s = 300
 [[outputs]]"""
 MIDDLE_NODE = """[[nodes]]
 name = "middle-quick"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-middle"
 args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 

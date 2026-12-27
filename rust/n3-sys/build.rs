@@ -1,6 +1,7 @@
-//! n³'s C runtime and the plug-ins it ships, compiled for the target with n³'s warnings, and the bindings generated
+//! n³'s C runtime, compiled for the target with n³'s warnings, and the bindings generated
 //! from the same headers; and N3_DEVICE_BYTES, the block of the device N3_DEVICE names in the project N3_PROJECT
-//! (deployment.md, "A device's block"), when both are set.
+//! (deployment.md, "A device's block"), when both are set. With N3_BUILT, the absolute path of the folder `n3 build` wrote
+//! for a device, all of it comes from there: the C runtime, the cores of the device's intakes and the block.
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,14 +18,17 @@ const WARNINGS: [&str; 10] = [
     "-Werror",
     "-fno-strict-aliasing",
 ];
-const INCLUDES: [&str; 4] = ["n3/include", "n3/src", "n3_plugins", "ports/n3_port"];
-const SOURCES: [&str; 3] = ["n3/src", "n3_plugins", "ports/n3_port"];
-const HEADERS: [&str; 3] = ["n3/include/n3.h", "n3_plugins/n3_plugins.h", "ports/n3_port/n3_port.h"];
+const INCLUDES: [&str; 3] = ["n3/include", "n3/src", "ports/n3_port"];
+const SOURCES: [&str; 3] = ["n3/src", "n3/cores", "ports/n3_port"];
+const HEADERS: [&str; 2] = ["n3/include/n3.h", "ports/n3_port/n3_port.h"];
 
 fn main() {
-    let runtime = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../runtime").canonicalize().unwrap();
+    let built = built_folder();
+    let runtime = built.clone().unwrap_or_else(|| {
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../runtime").canonicalize().unwrap()
+    });
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    device_bytes();
+    device_bytes(built.as_deref());
 
     let structs = public_structs(&runtime);
     fs::write(out.join("layout.c"), layout_c(&structs)).unwrap();
@@ -50,14 +54,30 @@ fn main() {
     SOURCES.iter().chain(&HEADERS).for_each(|p| println!("cargo:rerun-if-changed={}", runtime.join(p).display()));
 }
 
+/// The folder N3_BUILT names, one `n3 build` wrote.
+fn built_folder() -> Option<PathBuf> {
+    println!("cargo:rerun-if-env-changed=N3_BUILT");
+    let named = env::var("N3_BUILT").ok().filter(|path| !path.is_empty()).map(PathBuf::from)?;
+    assert!(named.is_absolute(), "N3_BUILT must be the absolute path of a folder n3 build wrote, not {named:?}");
+    assert!(named.join("written-by-n3.txt").is_file(), "N3_BUILT {named:?} is not a folder n3 build wrote");
+    Some(named)
+}
+
 /// `pub const N3_DEVICE_BYTES` for the device N3_DEVICE names in the project file N3_PROJECT: its `bytes` in its
-/// `[[devices]]` table, read strictly (`name = "..."` and `bytes = <integer>` lines). Both unset: 0; a file, a
-/// device or a `bytes` that is missing is refused.
-fn device_bytes() {
+/// `[[devices]]` table, read strictly (`name = "..."` and `bytes = <integer>` lines). Both unset: that of the one device
+/// a `built` folder is for, when its project states it, else 0; a file, a device or a `bytes` that is missing is refused.
+fn device_bytes(built: Option<&Path>) {
     println!("cargo:rerun-if-env-changed=N3_PROJECT");
     println!("cargo:rerun-if-env-changed=N3_DEVICE");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("device_bytes.rs");
-    let (project, device) = (env::var("N3_PROJECT").unwrap_or_default(), env::var("N3_DEVICE").unwrap_or_default());
+    let (mut project, mut device) =
+        (env::var("N3_PROJECT").unwrap_or_default(), env::var("N3_DEVICE").unwrap_or_default());
+    let own = built.map(|folder| folder.join("device.toml")).filter(|file| file.is_file());
+    if let (true, Some(own)) = (project.is_empty() && device.is_empty(), own) {
+        let text = fs::read_to_string(&own).unwrap();
+        let name = text.lines().find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'));
+        (project, device) = (own.display().to_string(), name.expect("device.toml names its device").to_owned());
+    }
     if project.is_empty() && device.is_empty() {
         fs::write(
             out,
@@ -105,10 +125,15 @@ fn device_bytes_in(text: &str, device: &str) -> Result<u64, String> {
     value.parse().map_err(|_| format!("device {device:?}: bytes = {value} is not an integer"))
 }
 
+/// The runtime's C, and the cores of a device's intakes, a folder each in `n3/cores`.
 fn c_files(runtime: &Path) -> Vec<PathBuf> {
+    let listed = |dir: PathBuf| fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+    let cores = listed(runtime.join("n3/cores")).filter(|p| p.is_dir());
     let mut files: Vec<PathBuf> = SOURCES
         .iter()
-        .flat_map(|dir| fs::read_dir(runtime.join(dir)).unwrap().map(|e| e.unwrap().path()))
+        .map(|dir| runtime.join(dir))
+        .chain(cores)
+        .flat_map(listed)
         .filter(|p| p.extension().is_some_and(|x| x == "c"))
         .collect();
     files.sort();
@@ -127,8 +152,7 @@ fn public_structs(runtime: &Path) -> Vec<String> {
 
 /// Each struct's [size, alignment] as the C compiler lays it out (C99 has no alignof: a char before it).
 fn layout_c(structs: &[String]) -> String {
-    let mut c =
-        String::from("#include <stddef.h>\n#include \"n3.h\"\n#include \"n3_plugins.h\"\n#include \"n3_port.h\"\n");
+    let mut c = String::from("#include <stddef.h>\n#include \"n3.h\"\n#include \"n3_port.h\"\n");
     structs
         .iter()
         .enumerate()

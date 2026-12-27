@@ -4,7 +4,7 @@
  *   test_reward <vectors root> [set ...]      (with no set named, reward_v1)
  */
 #include "check.h"
-#include "n3_reward.h"
+#include "n3.h"
 
 #define STATE_BYTES 2048
 static uint64_t memory_a[STATE_BYTES / 8], memory_b[STATE_BYTES / 8];

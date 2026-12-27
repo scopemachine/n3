@@ -38,7 +38,7 @@ def test_a_reader_opens_from_parts():
 def test_the_public_face_names_the_runtime_parts():
     from n3 import runtime
     for name in ("Node", "Reader", "Device", "DeviceLoop", "Health", "Liveness", "Rhythm", "Front",
-                 "offer", "N3Error", "NodeReport", "ReaderReport", "DeviceTick", "LoopTick"):
+                 "N3Error", "NodeReport", "ReaderReport", "DeviceTick", "LoopTick"):
         assert hasattr(runtime, name), name
 
 

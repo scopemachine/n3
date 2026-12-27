@@ -240,7 +240,7 @@ static void test_a_reader_that_acts_refuses_misuse(void)
     }
     CHECK(n3_rows_check(&natural, &rows) == N3_ERR_MISSING);
 
-    CHECK(n3_reader_correct(&reader, &state, 0) == N3_ERR_MISSING);
+    CHECK(n3_reader_correct(&reader, &state, 0, 0) == N3_ERR_MISSING);
     CHECK(n3_reader_reset(&reader, &state, 3) == N3_ERR_MISSING);
     CHECK(n3_reader_forget(&reader, &state) == N3_ERR_MISSING);
 }

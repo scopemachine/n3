@@ -1,4 +1,4 @@
-/* A project's core run as a front plug-in (spec/front.md, 8). The blob, written by n3.core: the format, what the core keeps,
+/* A project's core, run (spec/front.md, 8). The blob, written by n3.core: the format, what the core keeps,
  * what it takes, what it gives, its settings, each in the order of the core's struct, on 4 bytes throughout. The core's
  * struct is filled from it on every tick, so nothing is kept but the state. */
 #include "n3_core.h"
@@ -12,7 +12,6 @@
 #define MEMBER_ROOM 16u /* what a member takes in the struct at most, on any target: a pointer, a count and their padding */
 
 typedef struct {
-    const n3_core_t *core;
     const uint8_t *blob;
     size_t len;
 } opened_t;
@@ -165,21 +164,17 @@ const char *n3_core_refusal(const n3_core_t *core, const uint8_t *blob, size_t l
     return core->refusal(filled, &sizes.takes);
 }
 
-int n3_core_open(const n3_core_t *core, void *params, size_t params_len, const uint8_t *blob, size_t len,
-                 n3_front_declared_t *declared)
+int n3_core_open(const n3_core_t *core, void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
 {
     uint64_t filled[N3_CORE_MEMBERS * MEMBER_ROOM / 8];
     opened_t opened;
     sizes_t sizes;
     uint32_t k;
-    if (params_len < sizeof opened) {
-        return N3_ERR_UNSUPPORTED;
-    }
     if (n3_core_refusal(core, blob, len) != NULL) {
         return N3_ERR_BUNDLE;
     }
     (void)fill(core, blob, len, NULL, NULL, (uint8_t *)filled, &sizes);
-    opened.core = core, opened.blob = blob, opened.len = len;
+    opened.blob = blob, opened.len = len;
     memcpy(params, &opened, sizeof opened);
     memset(declared, 0, sizeof *declared);
     declared->in_h = (uint16_t)sizes.takes.height;
@@ -197,10 +192,10 @@ int n3_core_open(const n3_core_t *core, void *params, size_t params_len, const u
     return N3_OK;
 }
 
-void n3_core_start(const void *params, uint8_t *state)
+void n3_core_start(const n3_core_t *core, const void *params, uint8_t *state)
 {
     const opened_t *opened = (const opened_t *)params;
-    const n3_core_member_t *member = opened->core->keeps;
+    const n3_core_member_t *member = core->keeps;
     place_t at;
     at.next = opened->blob, at.left = opened->len, at.broken = 0;
     (void)word(&at);
@@ -216,11 +211,10 @@ void n3_core_start(const void *params, uint8_t *state)
     }
 }
 
-int n3_core_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
-                 int32_t *units)
+int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before,
+                 uint8_t *after, int32_t *units)
 {
     const opened_t *opened = (const opened_t *)params;
-    const n3_core_t *core = opened->core;
     uint8_t *filled = scratch + ((0u - (uintptr_t)scratch) & 7u); /* neither the scratch nor the states are aligned */
     uint8_t *state = filled + members(core) * MEMBER_ROOM;
     sizes_t sizes;

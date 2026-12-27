@@ -1,11 +1,12 @@
 """The core of an intake: its computation as C of the project's own, one file named beside the class (spec/deployment.md,
 "Intakes"; front.md, 8). Its struct says by name, and by the type of each member, what it is told, keeps and gives
 (n3_core.h); the class says how many and which. n³ reads the struct, holds the two to each other, writes under the C what
-runs it, compiles that here under the warnings a firmware's build has, offers it to this process's runtime, and hands the
-same files to the firmware (n3.firmware).
+runs it, compiles that here under the warnings a firmware's build has, for this process's runtime, and hands the same files to
+the firmware (n3.firmware).
 
   Stated                    what an intake states: the shape it takes, and gives, keeps and settings by name
   core_at(path)             the core in that file, compiled: its name and version, its members, and its files
+  compiled(name, version)   the one a bundle's front names, when this process compiled it
   opened(path, stated)      its front, telling its units as they are
   fitted(path, stated, x)   its front and segments, each name's scale running to the most it gave on the experience x
 """
@@ -23,7 +24,7 @@ import numpy as np
 
 from n3 import _native
 from n3._native import C, ffi, lib
-from n3.front import check_name, make_front, register, run_front
+from n3.front import check_name, make_front, run_front
 from n3.graph import GRAPH
 
 WARNINGS = ("-std=c99", "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wstrict-prototypes", "-Wcast-qual",
@@ -44,7 +45,7 @@ _INCLUDE = re.compile(rb'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)
 _COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
 _DECLARED = re.compile(r"\bN3_CORE\s*\(\s*(\w+)\s*\)\s*(\w+)\s*=")
 _MEMBER = re.compile(r"(\w+)\s+(\w+(?:\s*,\s*\w+)*)")
-_ready = {}                             # the files' digest -> the Core this process compiled and offers
+_ready = {}                             # the files' digest -> the Core this process compiled
 
 
 @dataclass(frozen=True)
@@ -84,23 +85,23 @@ class Member:
 
 
 class Core:
-    """To n3.front it is a plug-in whose parameters are the bytes _blob gives."""
+    """To n3.front, what a front runs, whose parameters are the bytes _blob gives."""
 
     write = read = staticmethod(bytes)
 
     def __init__(self, path, version, files):
         self.stem, self.name, self.version = path.stem, path.stem.replace("_", "-"), version
-        self.symbol, self.plugin = f"n3_{path.stem}_core", f"n3_{path.stem}_plugin"
+        self.symbol = f"n3_{path.stem}_core"
         members, struct_ = _read(path, files[path.name].decode(errors="replace"))
         self.settings, self.keeps, self.gives = ([m for m in members if m.part == part] for part in PARTS)
         self.files = {**files, path.name: files[path.name] + self._under(struct_).encode()}      # as compiled: a firmware gets these
         self._record = None
 
-    def offer(self, library):
-        self._record = _native.offer_core(library, self.symbol, self.plugin)
+    def load(self, library):
+        self._record = _native.add_core(library, self.symbol)
 
     def _under(self, struct_):
-        """What runs the core as a front plug-in, written under its own C so that one compiler sees both."""
+        """What runs the core, written under its own C so that one compiler sees both."""
         core, own = f"{self.stem}_core", f"n3_{self.stem}"
         lists = "\n".join(f"static const n3_core_member_t {own}_{part}[] = {{{self._listed(struct_, getattr(self, part))}}};"
                           for part in PARTS)
@@ -122,10 +123,8 @@ static const char *{own}_refusal(const void *core, const n3_frame_t *takes)
 
 {lists}
 extern const n3_core_t {self.symbol};
-extern const n3_front_plugin_t {self.plugin};
 const n3_core_t {self.symbol} = {{
-    sizeof({struct_}), {own}_step, {own}_refusal, {", ".join(f"{own}_{part}" for part in PARTS)}}};
-N3_CORE_PLUGIN({self.plugin}, {self.symbol}, "{self.name}", {self.version});
+    "{self.name}", {self.version}, sizeof({struct_}), {own}_step, {own}_refusal, {", ".join(f"{own}_{part}" for part in PARTS)}}};
 """
 
     @staticmethod
@@ -187,7 +186,7 @@ def opened(path, stated, largest=None):
 def fitted(path, stated, experience):
     """Past the most a unit gave on the experience its code is at its highest already, so it is cut there."""
     growing = opened(path, stated)
-    names = [member.name for member in growing.plugin.gives]
+    names = [member.name for member in growing.runs.gives]
     counts = [stated.gives[name] for name in names]
     units = np.hstack(run_front(growing, experience))
     ends = np.cumsum(counts)
@@ -260,10 +259,13 @@ def core_at(path):
     digest = _digest(files)
     if digest not in _ready:
         core = Core(path, int.from_bytes(digest[:2], "little"), files)
-        _compile_and_offer(path, core)
+        _compile(path, core)
         _ready[digest] = core
-    register(_ready[digest])
     return _ready[digest]
+
+
+def compiled(name, version):
+    return next((core for core in _ready.values() if (core.name, core.version) == (name, version)), None)
 
 
 def _check_name(path):
@@ -303,7 +305,7 @@ def _digest(files):
     return whole.digest()
 
 
-def _compile_and_offer(path, core):
+def _compile(path, core):
     """Compiled from its own files alone, as a firmware's build has them."""
     with tempfile.TemporaryDirectory() as folder:                        # the library stays mapped once it is loaded
         for name, data in core.files.items():
@@ -318,4 +320,4 @@ def _compile_and_offer(path, core):
             raise ValueError(f"{path} is C, which this machine compiles with {compiler[0]}: {refused}") from refused
         if ran.returncode:
             raise ValueError(f"{path} does not compile:\n{ran.stderr.strip()}")
-        core.offer(library)
+        core.load(library)

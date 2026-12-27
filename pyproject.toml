@@ -24,7 +24,7 @@ n3 = "n3.cli:main"
 
 [tool.setuptools]
 package-dir = { "" = "python" }
-packages = ["n3", "n3.plugins"]
+packages = ["n3", "n3.critics", "n3.intakes"]
 
 [tool.setuptools.package-data]
 n3 = ["_lib/*.so", "_lib/*.h", "_lib/include/*.h", "_lib/runtime/**/*"]

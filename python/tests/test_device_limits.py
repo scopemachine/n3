@@ -1,16 +1,12 @@
 """A device holds what its project's memory does, not what one radio frame carries (deployment.md, "What still fixes a
 limit"): many parts, more than sixteen names, and a heartbeat in as many frames as it needs."""
-import shutil
 from functools import lru_cache
-from pathlib import Path
-
 
 from n3.project import build_project
 from n3.rhythm import parse_heartbeat
 from n3.runtime import DeviceLoop
 from tests.test_project import recording
 
-DEMO = Path(__file__).resolve().parents[2] / "tools" / "demo"
 BANKS = ((0.2, 0.8), (1.6, 3.2), (6.4, 12.8), (25.6, 51.2))
 SENSORS = 2
 TICKS = 400
@@ -37,14 +33,14 @@ def project_text(inputs, nodes, outputs, health):
     text += (f'[[devices]]\nname = "board"\ninputs = [{listed}]\n'
              f'outputs = [{", ".join(f"{chr(34)}{n}{chr(34)}" for n in outputs)}]\nkept_bytes = 16000000\n')
     for k, (at, bank) in enumerate(nodes):
-        text += (f'[[nodes]]\nname = "node-{k}"\ntype = "nodes.light:LightLevel"\ninput = "{sensor(at)}"\n'
+        text += (f'[[nodes]]\nname = "node-{k}"\ntype = "n3/intakes/leaky_bank"\ninput = "{sensor(at)}"\n'
                  f'args = {{ time_constants_s = {list(BANKS[bank])} }}\n')
     return text
 
 
 @lru_cache(maxsize=None)
 def bundle(folder, inputs, nodes, outputs, health=False):
-    shutil.copytree(DEMO / "nodes", folder / "nodes", dirs_exist_ok=True)
+    folder.mkdir(exist_ok=True)
     path = folder / "n3.toml"
     path.write_text(project_text(inputs, nodes, outputs, health))
     recordings = {sensor(k): recording(k + 1) for k in range(inputs)}

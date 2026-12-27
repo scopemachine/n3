@@ -62,7 +62,7 @@ typedef struct { int32_t *at; uint32_t count; } n3_units_t;
         const char *(*refusal)(const type *core, const n3_frame_t *takes); \
     }
 
-/* --- n³'s side: a core as a front plug-in (front.md, 3). `n3 build` writes these records under the core's own C. ---------- */
+/* --- n³'s side: a core of any struct. `n3 build` writes this record under the core's own C. ------------------------------ */
 
 #define N3_CORE_NUMBER 0 /* what a member is: a setting alone, an array of settings, an array kept, units */
 #define N3_CORE_ARRAY 1
@@ -85,32 +85,17 @@ typedef struct {
     uint8_t form, kind;
 } n3_core_member_t;
 
-/* A core of any struct; each list ends at a member without a name. */
-typedef struct {
-    uint16_t struct_bytes;
+/* `version` is of its C as it stood when it was built (front.md, 1); each list ends at a member without a name. */
+struct n3_core {
+    const char *name;
+    uint16_t version, struct_bytes;
     void (*step)(const void *core, const n3_frame_t *takes);
     const char *(*refusal)(const void *core, const n3_frame_t *takes);
     const n3_core_member_t *settings, *keeps, *gives;
-} n3_core_t;
+};
 
 /* What is wrong with a blob for this core, in words, or NULL. */
 const char *n3_core_refusal(const n3_core_t *core, const uint8_t *blob, size_t len);
-
-/* n3_front_plugin_t's open, for `core`, and its start and step, for any. */
-int n3_core_open(const n3_core_t *core, void *params, size_t params_len, const uint8_t *blob, size_t len,
-                 n3_front_declared_t *declared);
-void n3_core_start(const void *params, uint8_t *state);
-int n3_core_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
-                 int32_t *units);
-
-/* Defines `plugin`, the front plug-in that runs `core`. */
-#define N3_CORE_PLUGIN(plugin, core, core_name, core_version) \
-    static int plugin##_open(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared) \
-    { \
-        return n3_core_open(&(core), params, params_len, blob, len, declared); \
-    } \
-    const n3_front_plugin_t plugin = {N3_FRONT_PLUGIN_SIZES, .name = core_name, .version = core_version, \
-                                      .open = plugin##_open, .start = n3_core_start, .step = n3_core_step}
 
 #ifdef __cplusplus
 }

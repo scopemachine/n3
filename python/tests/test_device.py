@@ -16,10 +16,10 @@ from n3.parts import ReaderParts
 from n3.runtime import NO_DECISION
 from n3.rhythm import NodeCard, parse_heartbeat
 from n3.parts import VALID_PEER
-from n3.plugins.leaky_bank import LeakyBank, LeakyBankParams
+from n3.intakes.leaky_bank import leaky_bank_front
 from n3.runtime import SENT_NOTHING, SENT_PORTS
 from tests.helpers import PEERS, SENDER, bank_demo, demo, light, on_runtime, same_kind
-from tests.test_plugin_conv import smooth_images
+from tests.test_conv import smooth_images
 from tests.test_resolver import codes_of, reader_parts
 
 DEVICE = 50
@@ -121,7 +121,7 @@ LEFT, RIGHT, READER = (4, 5), (6, 7), 21
 def light_pair(senders):
     """Two leaky-bank light nodes on one sensor: bank_demo's bank and a slower one."""
     quick = bank_demo()[0]
-    slow = replace(quick, front=LeakyBank.of(LeakyBankParams((2, 5, 7), (4,))).make()[0])
+    slow = replace(quick, front=leaky_bank_front((2, 5, 7), (4,))[0])
     return [replace(p, policy=replace(p.policy, sender_id=s)) for p, s in zip((quick, slow), senders)]
 
 

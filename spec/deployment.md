@@ -79,7 +79,7 @@ acts without `range`, `safe` or a `rebase_s` above 0, or with `classes` or `conf
 side without `side_step`, two sides for one output, or `class` on a target or a side; an output that acts
 on a device that keeps no bytes for its rows (16l keeps them, decision 65); a
 device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
-none. A node whose front needs a plug-in the runtime does not offer is refused when its bundle is opened
+none. A node whose front runs a core the runtime was not built with is refused when its bundle is opened
 (`front.md`, 4). A node's name stated twice, or also an output's or a device's; a node on an input that is not
 stated; a type that names no file. When a project is built (`n3.project`): a file that is not there, or holds no
 intake (no reader type), or several and no class named; an instance whose intake does not take its input's kind and
@@ -90,7 +90,8 @@ range; a sample outside 0 to 255.
 A type is named by its file: the path from the deployment file's folder, with `/` between the names and no `.py`
 (`intakes/light`). The file holds one class of the kind; when it holds several, the class follows (`intakes/light:Quick`);
 one whose name starts with `_` does not count. `module:Class` (`intakes.light:Quick`) is read as well. Which folders a
-project has, and what they are called, is the project's choice.
+project has, and what they are called, is the project's choice. A place that starts with `n3/` is n³'s own
+(`n3/intakes/leaky_bank`), whatever the project's folder holds.
 
 ## Moved out
 
@@ -121,7 +122,7 @@ alone, and a project may keep it in a table of its own.
 | A node's input bytes | the intake's `sample`, `inputs.range`, `inputs.shape` | for readings, the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`); for a frame, its bytes as they are, with no table |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); the readers decide (`build.node_parts`) |
 | A node's send threshold θ | the devices; from the project: the nodes each reader type hears | 0 on a project of one device (decision 55) and for a node that a reader of another device hears (decision 88); n³'s default elsewhere (`defaults.md`); set once every reader type has said what it hears, before the alarm's rate is measured (`derive.send_theta`, `project.build_project`) |
-| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.plugins.leaky_bank.derived_taus`), when the intake states none; other fronts open (`defaults.md`, Deriving settings) |
+| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.intakes.leaky_bank.derived_shifts`), when its instance states none; other fronts open (`defaults.md`, Deriving settings) |
 | Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the intake's `sample()` |
 | Corrections step | told learning kind (`kept_bytes`), the corrections expected a day (not stated today, decision 74) | open (decision 53): natural default; step derived only for the corrections fallback; today stated in `outputs.step` |
 | Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
@@ -167,9 +168,9 @@ else of n³'s:
 
 | In the folder | What it is |
 | --- | --- |
-| `n3/`, `n3_plugins/`, `n3_reward/`, `ports/`, `n3_flags.cmake` | n³'s C as the runtime's own tree lays it out: ESP-IDF finds its components there, CMake its library, the Rust binding its sources |
-| `n3_plugins/<name>/` | the core of an intake the device runs (`front.md`, 8), `<name>.c`, with the headers of the project's that it includes, in a folder for each. Under the core's own C the build writes what runs it on n³ |
-| `n3_plugins/n3_plugins.c` | `n3_standard_plugins`, the list the firmware opens its bundle with: n³'s operations, and the cores above |
+| `n3/`, `n3_reward/`, `ports/`, `n3_flags.cmake` | n³'s C as the runtime's own tree lays it out: ESP-IDF finds its components there, CMake its library, the Rust binding its sources |
+| `n3/cores/<name>/` | the core of an intake the device runs (`front.md`, 8), `<name>.c`, with the headers of the project's that it includes, in a folder for each. Under the core's own C the build writes what runs it on n³ |
+| `n3/cores/cores.c` | `n3_cores`, the list of the cores above, which the firmware opens its bundle with (`&n3_cores`); empty when its intakes run n³'s operations alone |
 | `<device>.n3b` | the device's bundle |
 | `device.toml` | the device's name and `bytes`, for `N3_DEVICE_BYTES`; not written when the project states no `bytes` |
 | `LICENSE`, `NOTICE` | n³'s |
@@ -180,10 +181,9 @@ else of n³'s:
   those that changed (a firmware compiles again only what is newer) and removes those no longer needed. A file of the project's
   in there stays; where one stands in the place of a file to be written, the build is refused.
 - **ESP-IDF** compiles it with the folder and its `ports` in `EXTRA_COMPONENT_DIRS`; any other CMake build with
-  `add_subdirectory(<folder>/n3_plugins)`, which brings `n3`; the Rust binding when the environment variable
+  `add_subdirectory(<folder>/n3)`; the Rust binding when the environment variable
   `N3_BUILT` holds the folder's absolute path.
-- **`--out DIR` writes the bundles alone**, `DIR/<device>.n3b`, for a firmware that has n³'s C by other means. A node whose
-  C was offered by hand (`front.md`, 8) can only be built so, since n³ does not know where its C is.
+- **`--out DIR` writes the bundles alone**, `DIR/<device>.n3b`, for a firmware that has n³'s C by other means.
 
 ## Intakes
 
@@ -194,7 +194,7 @@ the instance's `args`, and reads:
 
 | Member | Required | What it gives |
 | --- | --- | --- |
-| `takes` | yes | the input it accepts: `Reading(kind, range)`, equal to its instance's input's `kind` and `range`, or `Frame(kind, shape)`, equal to its `kind` and `shape` (decision 71) |
+| `takes` | yes | the input it accepts: `Reading(kind, range)`, equal to its instance's input's `kind` and `range`, or `Frame(kind, shape)`, equal to its `kind` and `shape` (decision 71). `Reading` or `Frame` alone: any its input gives, which n³ then sets, so `self.takes.range` or `self.takes.shape` is the input's |
 | `sample(reading)` | for a `Reading`, yes; none for a `Frame` | the byte it computes on for one reading, a whole number 0 to 255 |
 | `runs(self, x, build)` | yes, or `core` | its computation from n³'s operations (`ops.md`), composed on `x`, the input's bytes: the values it gives, by name, one port each in that order |
 | `core` | yes, or `runs` | its computation in C of the project's own: the name of the C file beside the class (`front.md`, 8) |
@@ -206,15 +206,25 @@ the instance's `args`, and reads:
 `takes`, `core`, `gives`, `settings` and `keeps` are attributes, of the class or set by its `__init__`; the last three may be
 methods of `build` instead. An intake that states both `runs` and `core`, or neither, is refused.
 
-`build` (`n3.v1.Build`) offers what an intake may depend on: `tick_s`, the instance's `input` and `recording()`. For a
-project's own tests, `try_on(inputs, tick_s)` gives what the intake answers, by name, on readings or frames run in order
-from the start.
+`build` (`n3.v1.Build`) offers what an intake may depend on: `tick_s`, `reaction_s` (`needs.reaction_s`, `None` when not
+stated), the instance's `input` and `recording()`; `shift_for(seconds)`, the `shift` of `ops.leaky` whose memory is nearest
+to that time; and `file(name)`, a file its arguments name, from the project's folder. For a project's own tests,
+`try_on(inputs, tick_s)` gives what the intake answers, by name, on readings or frames run in order from the start.
 
-An intake may compute with one n³ ships, the leaky bank: `runs` returns
-`n3.plugins.leaky_bank.LeakyBank(time_constants_s, jitter_s, tick_s).build(x)`. There is no list of fronts to offer
-(decision 52 removed the `plugins` key): what an intake computes is the node's front, and a runtime that lacks its core
-refuses the bundle when it is opened. `n3.v1.NodeV1` is an intake in an earlier form, with `reads` for `takes` and a
-`front(build)` that returns a `FrontV1`; it is built as before.
+What an intake computes is the node's front (`front.md`). A core is found by the intake that names it: a project lists and
+registers nothing.
+
+### The intakes n³ ships
+
+Named from `nodes.type` as a project's own are, with their arguments in `nodes.args`; a project that uses one writes no
+Python for it.
+
+| `type` | Takes | Arguments | What it computes |
+| --- | --- | --- | --- |
+| `n3/intakes/leaky_bank` | any reading, on a linear scale of its range | `time_constants_s`, seconds, fastest first; when not stated, derived from `needs.reaction_s` (below, "Derived settings"), refused without it. `jitter_s`, seconds; none when not stated | the level, how far it stands above and below its slower means, its jitter (`fronts/leaky-bank.md`) |
+| `n3/intakes/conv` | any frame of one channel | `trunk`, required: the file of the trained layers (`n3.intakes.conv.save_trunk`). `pools`, a 2 × 2 max pool after each layer or not, `[true, true]` when not stated. `act_percentile`, 100 when not stated (`fronts/conv.md`, 5) | the last layer's map and each layer's sums (`fronts/conv.md`) |
+
+One that is nearly what a project needs is inherited: `class Dark(LeakyBank)` with a `sample` of its own keeps the rest.
 
 ## Reader types
 
@@ -245,7 +255,7 @@ the rest of each node, gives the parts their ids and wires them. Still to come, 
 it, and each key it needs entering the file with it (decision 74):
 
 - the derivation of the representation and learning settings from stated needs (decision 53): front time constants and jitter, the encoding sampler, the corrections step, the rebase time and the heard set; each formula waits on the serial-experiments 03 stage 2 job, and until then the project still states them explicitly;
-- the input kinds a plug-in can serve, and refusing an input that no intake takes (`front.md`, 7);
+- the input kinds an intake can serve, and refusing an input that no intake takes (`front.md`, 7);
 - outputs that are values given on a period by an output that does not act (an output that acts gives its value
   every tick: `outputs.acts`, decision 65);
 - feedback sources of a third kind, a reset: "forget what I taught you about this output"; the reset itself is

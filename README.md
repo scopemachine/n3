@@ -61,6 +61,9 @@ class Holds(Intake):                                # intakes/holds.py, which n3
     core = "holds.c"                                # one struct with these names, and a function that does a tick
 ```
 
+n³ ships two, which a project names in the same way and with no Python of its own: `n3/intakes/leaky_bank`, for a sensor's
+readings, and `n3/intakes/conv`, for frames through layers trained elsewhere.
+
 An output may also name a reader type, inheriting `n3.v1.ReaderV1`. `n3 build` fits each node on its experience
 (`inputs.recording`, or what the intake gives) and writes one folder per device with the device's bundle and all the C its
 firmware compiles, n³'s and the project's; ESP-IDF, CMake and Rust each take that folder as it is.
@@ -108,7 +111,7 @@ that act are experimental, as marked in [`n3.h`](runtime/n3/include/n3.h). Nothi
 | Part | What it is |
 | --- | --- |
 | `spec/` | the rules every runtime follows, and the golden vectors in `spec/vectors/` |
-| `runtime/` | the C runtime (`n3/`, with `n3.h`), its plug-in set, its ports, tests and ESP firmware |
+| `runtime/` | the C runtime (`n3/`, with `n3.h`), its ports, tests and ESP firmware |
 | `python/` | the builder, the `n3` command and the Python binding (`n3.runtime`) |
 | `rust/` | the Rust binding, safe and `no_std`, and the micro:bit firmware |
 | `tools/` | the demo and its viewer, vector generation, the checks |

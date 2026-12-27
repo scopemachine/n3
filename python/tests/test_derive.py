@@ -157,10 +157,6 @@ def test_the_rebase_shift_needs_the_stated_time_and_the_tick():
                      "led-1")
 
 
-def test_the_deployment_names_no_plug_ins():
-    assert not hasattr(parse(BOUNDARY), "plugins")
-
-
 # --- health (arithmetic.md, 16g) ------------------------------------------------------------------------------------
 
 def test_a_devices_day_is_a_day_of_its_ticks():

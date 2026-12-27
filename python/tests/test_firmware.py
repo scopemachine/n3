@@ -1,5 +1,5 @@
 """What `n3 build` writes for a firmware (spec/deployment.md, "What a build writes"): one folder per device with n³'s C,
-the cores of its intakes, the list of both and the bundle, which compiles with nothing else at hand."""
+the cores of its intakes and the bundle, which compiles with nothing else at hand."""
 
 import shutil
 import subprocess
@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import firmware, front
+from n3 import core, firmware
 from n3.cli import main
 from n3.core import WARNINGS
 from n3.project import build_project
@@ -19,20 +19,15 @@ from n3.runtime import NO_DECISION, DeviceLoop
 OUTSIDE = Path(__file__).resolve().parent / "outside"
 
 
-@pytest.fixture(autouse=True)
-def fresh(monkeypatch):
-    monkeypatch.setattr(front, "_registry", dict(front._registry))
-
-
 @pytest.fixture
 def project(tmp_path):
     return Path(shutil.copytree(OUTSIDE / "project", tmp_path / "project"))
 
 
 def compiled(folder, out):
-    sources = [str(p) for part in ("n3/src/*.c", "n3_plugins/*.c", "n3_plugins/*/*.c") for p in folder.glob(part)]
+    sources = [str(p) for part in ("n3/src/*.c", "n3/cores/*.c", "n3/cores/*/*.c") for p in folder.glob(part)]
     subprocess.run(["gcc", *WARNINGS, "-fno-strict-aliasing", "-O1", f"-I{folder}/n3/include", f"-I{folder}/n3/src",
-                    f"-I{folder}/n3_plugins", "-o", str(out), *sources], check=True)
+                    "-o", str(out), *sources], check=True)
     return out
 
 
@@ -99,7 +94,7 @@ class Holds(Intake):
         return np.full((50, 1, 4, 1), 9, np.uint8)
 """)
     firmware.write([(folder, built(project))])                            # its C is no longer used, and goes
-    assert not list(folder.rglob("holds*")) and "holds" not in (folder / "n3_plugins" / "n3_plugins.c").read_text()
+    assert not list(folder.rglob("holds*")) and "holds" not in (folder / "n3" / "cores" / "cores.c").read_text()
     assert (folder / "notes.txt").read_text() == "mine"
 
 
@@ -109,7 +104,7 @@ def test_the_firmware_gets_the_c_the_build_compiled_though_the_file_has_changed_
     compiled_from, device = source.read_text(), built(project)
     source.write_text("being edited")
     firmware.write([(tmp_path / "board", device)])
-    given = (tmp_path / "board" / "n3_plugins" / "holds" / "holds.c").read_text()
+    given = (tmp_path / "board" / "n3" / "cores" / "holds" / "holds.c").read_text()
     assert given.startswith(compiled_from) and "being edited" not in given
 
 
@@ -149,55 +144,9 @@ def test_the_folder_says_the_block_its_device_was_given(project, tmp_path):
     assert not (tmp_path / "board" / "device.toml").exists()          # nothing stated, nothing made up
 
 
-def test_a_front_offered_by_hand_is_not_left_out_in_silence(project, tmp_path, capsys):
-    """Its C is a library n³ was handed, whose source it cannot copy; the bundle alone is still written."""
-    shutil.copy(OUTSIDE / "n3_echo.c", project / "intakes")
-    (project / "intakes" / "holds.py").write_text("""
-import subprocess, tempfile
-import numpy as np
-from pathlib import Path
-from n3 import _native, runtime
-from n3.front import make_front, register
-from n3.v1 import Frame, FrontV1, NodeV1
-
-class Echo:
-    name, version = "echo", 1
-    read = write = staticmethod(bytes)
-
-ECHO = Echo()
-library = Path(tempfile.mkdtemp()) / "echo.so"
-subprocess.run(["gcc", "-shared", "-fPIC", *_native.include_flags(), "-o", str(library),
-                str(Path(__file__).with_name("n3_echo.c"))], check=True)
-runtime.offer(library, "n3_echo_plugin")
-register(ECHO)
-
-class Front(FrontV1):
-    def make(self):
-        return make_front(ECHO, bytes([1, 4, 255])), [[(4, 1.0, 255)]]
-
-class Holds(NodeV1):
-    reads = Frame("touch", (1, 4, 1))
-
-    def __init__(self, longest_s):
-        pass
-
-    def front(self, build):
-        return Front()
-
-    def experience(self, build):
-        return np.full((50, 1, 4, 1), 9, np.uint8)
-""")
-    assert main(["build", str(project / "n3.toml")]) == 1
-    said = capsys.readouterr().out
-    assert "nothing written" in said and "echo 1" in said and "core" in said and "--out" in said
-    assert not (project / "out").exists()
-    assert main(["build", str(project / "n3.toml"), "--out", str(tmp_path / "bundles")]) == 0
-    assert [p.name for p in (tmp_path / "bundles").iterdir()] == ["board.n3b"]
-
-
 def test_inspect_says_a_bundles_c_is_not_here_rather_than_damaged(project, tmp_path, monkeypatch, capsys):
     assert main(["build", str(project / "n3.toml"), "--firmware", str(tmp_path)]) == 0
-    monkeypatch.setattr(front, "_registry", {k: v for k, v in front._registry.items() if k[0] != "holds"})
+    monkeypatch.setattr(core, "_ready", {})                            # as in a process that never built the project
     capsys.readouterr()
     assert main(["inspect", str(tmp_path / "board" / "board.n3b")]) == 1
     said = capsys.readouterr().out

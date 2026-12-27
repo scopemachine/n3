@@ -5,14 +5,14 @@ from functools import lru_cache
 
 import numpy as np
 
-import n3.plugins  # noqa: F401  (the standard plug-ins, registered)
+import n3.graph  # noqa: F401  (the operations every front here runs on)
 from n3.alarm import AlarmParams
 from n3.message import SENDER_NODE
 from n3.node import assemble_node, build_node, node_messages
 from n3.parts import PEER_GROUP
-from n3.plugins import leaky_bank
-from n3.plugins.conv import export_node
-from tests.test_plugin_conv import random_trunk, smooth_images
+from n3.intakes.leaky_bank import leaky_bank_front
+from n3.intakes.conv import export_node
+from tests.test_conv import random_trunk, smooth_images
 
 SENDER, PEERS, PARTNER = 1, (2, 3), 9
 ALARM = AlarmParams(window=8, hold=4, k_sd=3, calibrate=30)
@@ -49,6 +49,7 @@ def heard_for(scenes, seed=0, peers=PEERS):
 
 
 BANK_SHIFTS = ((1, 4, 6), (3,))
+PROBE_BANK = ((1, 4, 6, 8, 10, 12, 14, 15), (6, 10))      # the board's light (spec/fronts/leaky-bank.md, 3)
 
 
 def light(n, seed=0):
@@ -60,7 +61,7 @@ def light(n, seed=0):
 @lru_cache(maxsize=None)
 def bank_demo():
     """(parts, experience): a leaky-bank node on a light that switches between dim and bright."""
-    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*BANK_SHIFTS)).make()
+    bank, segments = leaky_bank_front(*BANK_SHIFTS)
     experience = light(800)
     node = build_node(bank, segments, experience)
     return assemble_node(node, experience, SENDER, SENDER_NODE, alarm=ALARM, front_version=2), experience

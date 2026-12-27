@@ -6,8 +6,8 @@
 One board in a room: two light sensors (by the window, by the lamp), each read by two leaky-bank nodes (a quicker and
 a slower bank), and two LEDs, a night light (on when the room is dark) and a reading light (on when it is too dim to
 read), each decided by a natural reader of all four nodes and corrected by a button. n³ builds the nodes, the readers
-and the device's health from the project's files: tools/demo/n3.toml names the four nodes, and tools/demo/nodes/light.py
-is their intake (spec/deployment.md, "Intakes"); the demo hands the build its recording.
+and the device's health from the project's files: tools/demo/n3.toml names the four nodes, each an instance of
+n³'s own leaky bank (spec/deployment.md, "The intakes n³ ships"); the demo hands the build its recording.
 
 Days are compressed: DAY ticks of the board's 100 ms stand for one day, with dawn, clouds, dusk and a lamp switched on
 in the evening. Someone presses an LED's button when it has been wrong for NOTICE ticks (a light that lags a switch by

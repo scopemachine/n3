@@ -56,24 +56,24 @@ kept_bytes = 65536                    # the readers keep their statistics across
 # Time constants in seconds of the compressed day; the slowest under a tenth of it, as the probe bank's is of a real one.
 [[nodes]]
 name = "window-quick"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-window"
 args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
 [[nodes]]
 name = "window-slow"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-window"
 args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }
 
 [[nodes]]
 name = "lamp-quick"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-lamp"
 args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
 [[nodes]]
 name = "lamp-slow"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-lamp"
 args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }

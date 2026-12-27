@@ -10,7 +10,6 @@
 #include "n3.h"
 #include "n3_device.h"
 #include "n3_internal.h"
-#include "n3_plugins.h"
 
 #define SET "node_v1"
 #define STATE_SET "node_state_v1" /* a node whose front keeps a state: the graph's parser and step */
@@ -106,9 +105,9 @@ static void test_null_arguments_are_refused_not_followed(void)
     n3_header_t header;
     uint8_t card[N3_CARD_BYTES];
 
-    CHECK(n3_node_open(NULL, bundle, bundle_len, &n3_standard_plugins) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_open(&node, NULL, bundle_len, &n3_standard_plugins) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_node_open(NULL, bundle, bundle_len, &n3_cores) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_open(&node, NULL, bundle_len, &n3_cores) == N3_ERR_ARGUMENT);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
     CHECK(n3_node_start(&node, NULL, NULL, 0) == N3_ERR_ARGUMENT);
     CHECK(n3_node_start(NULL, &state, state_memory, sizeof state_memory) == N3_ERR_ARGUMENT);
     CHECK(n3_node_start(&node, &state, NULL, sizeof state_memory) == N3_ERR_ARGUMENT);
@@ -149,7 +148,7 @@ static void test_a_state_that_was_never_started_is_refused(void)
     n3_report_t report;
     size_t written = 0;
     memset(&blank, 0, sizeof blank);
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
     CHECK(n3_node_step(&node, &blank, NEXT(&blank), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_STATE);
     CHECK(n3_node_mute(&node, &blank, 2) == N3_ERR_STATE);
@@ -208,15 +207,15 @@ static void test_a_version_this_runtime_does_not_read_is_unsupported(void)
     size_t needed = 0, slot = 0;
     memcpy(mutated, bundle, bundle_len);
     mutated[4] = 2;
-    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_standard_plugins) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_cores) == N3_ERR_UNSUPPORTED);
     mutated[4] = 0;
-    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_standard_plugins) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_cores) == N3_ERR_UNSUPPORTED);
     mutated[4] = 1;
     mutated[2] = 'C'; /* the magic: damaged */
-    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_standard_plugins) == N3_ERR_BUNDLE);
+    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_cores) == N3_ERR_BUNDLE);
     memcpy(mutated, device_words, device_len);
     mutated[4] = 2;
-    CHECK(n3_device_needs(mutated, device_len, &n3_standard_plugins, &needed, NULL) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_device_needs(mutated, device_len, &n3_cores, &needed, NULL) == N3_ERR_UNSUPPORTED);
     while (slot + 1 < SLOTS && heard[0][slot][0] == 0) {
         slot++;
     }
@@ -237,7 +236,7 @@ static void test_damaged_bundles_are_refused_or_run_safely(const uint8_t *origin
         if (next() % 4 == 0) {
             len = next() % original_len; /* cut short */
         }
-        status = n3_node_open(&node, mutated, len, &n3_standard_plugins);
+        status = n3_node_open(&node, mutated, len, &n3_cores);
         CHECK(status == N3_OK || is_error(status));
         if (status != N3_OK) {
             refused++;
@@ -268,7 +267,7 @@ static int reader_step(const uint8_t *const *messages, const size_t *lengths, si
     return n3_reader_step(&reader, &reader_state, NEXT(&reader_state), messages, lengths, n, out, sizeof out, &written, &report);
 }
 
-/* A forged front: its blob changed and its digest recomputed, as anyone can, so the plug-in's own parser and kernels
+/* A forged front: its blob changed and its digest recomputed, as anyone can, so the graph's own parser and kernels
  * meet it (a digest tells damage apart, not intent; spec/front.md, 1). */
 static void forge_front(uint8_t *bytes, size_t len)
 {
@@ -294,7 +293,7 @@ static void test_forged_fronts_are_refused_or_run_safely(const uint8_t *original
         int status;
         memcpy(mutated, original, original_len);
         forge_front(mutated, original_len);
-        status = n3_node_open(&node, mutated, original_len, &n3_standard_plugins);
+        status = n3_node_open(&node, mutated, original_len, &n3_cores);
         CHECK(status == N3_OK || is_error(status));
         if (status != N3_OK) {
             refused++;
@@ -309,7 +308,7 @@ static void test_forged_fronts_are_refused_or_run_safely(const uint8_t *original
             CHECK(status == N3_OK || is_error(status));
         }
     }
-    CHECK(opened > 0 && refused > 0); /* both the plug-in's refusals and its kernels were reached */
+    CHECK(opened > 0 && refused > 0); /* both the graph's refusals and its kernels were reached */
 }
 
 /* A reader that acts (16l): its tick, a target and a side after each tick, taught after the second, then a mute's
@@ -435,7 +434,7 @@ static void test_any_message_is_heard_safely(void)
     size_t count;
     int k, status;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
     CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_reader_open(&reader, resolver_set_bundle, resolver_set_len) == N3_OK);
     CHECK(n3_reader_start(&reader, &reader_state, reader_memory, sizeof reader_memory) == N3_OK);
@@ -553,27 +552,27 @@ static int open_damaged(const uint8_t *data, size_t len)
 {
     n3_refusal_t needs = {N3_REFUSAL_SIZES}, opens = {N3_REFUSAL_SIZES};
     size_t need = 0, span;
-    const int wanted = n3_device_needs(data, len, &n3_standard_plugins, &need, &needs);
+    const int wanted = n3_device_needs(data, len, &n3_cores, &need, &needs);
     int status;
     memset(&device_report, 0, sizeof device_report); /* its frames are another device's */
     CHECK(wanted == N3_OK || is_error(wanted));
     CHECK(explains(&needs, wanted, len));
     if (wanted != N3_OK) {
         memset(block, FILL, MARGIN);
-        status = n3_device_open(block, sizeof block, data, len, &n3_standard_plugins, &device, &opens);
+        status = n3_device_open(block, sizeof block, data, len, &n3_cores, &device, &opens);
         CHECK(status == wanted && block_filled(MARGIN)); /* the same refusal, and nothing written */
         CHECK(memcmp(&needs, &opens, sizeof needs) == 0);
         return status;
     }
     if (need > sizeof block) {
-        CHECK(n3_device_open(block, sizeof block, data, len, &n3_standard_plugins, &device, NULL) == N3_ERR_BUFFER);
+        CHECK(n3_device_open(block, sizeof block, data, len, &n3_cores, &device, NULL) == N3_ERR_BUFFER);
         return N3_ERR_BUFFER;
     }
     span = need + MARGIN < sizeof block ? need + MARGIN : sizeof block;
     memset(block, FILL, span);
-    CHECK(n3_device_open(block, need - 1, data, len, &n3_standard_plugins, &device, NULL) == N3_ERR_BUFFER);
+    CHECK(n3_device_open(block, need - 1, data, len, &n3_cores, &device, NULL) == N3_ERR_BUFFER);
     CHECK(block_filled(span)); /* a block one byte short: refused, nothing written */
-    status = n3_device_open(block, need, data, len, &n3_standard_plugins, &device, NULL);
+    status = n3_device_open(block, need, data, len, &n3_cores, &device, NULL);
     CHECK(status == N3_OK);
     if (span > need) {
         size_t k;
@@ -629,7 +628,7 @@ static void open_taught(const fuzzed_device_t *d)
 {
     int t;
     memset(&device_report, 0, sizeof device_report);
-    CHECK(n3_device_open(block, sizeof block, d->bundle, d->len, &n3_standard_plugins, &device, NULL) == N3_OK);
+    CHECK(n3_device_open(block, sizeof block, d->bundle, d->len, &n3_cores, &device, NULL) == N3_OK);
     CHECK(n3_device_input(device, d->inputs[0], read_constant, NULL) == N3_OK);
     CHECK(n3_device_input(device, d->inputs[1], read_constant, NULL) == N3_OK);
     for (t = 0; t < 8; t++) {
@@ -658,7 +657,7 @@ static void test_damaged_snapshots_are_refused_or_taken_safely(const fuzzed_devi
 
     TEST_TAKE(before, TEST_DEVICE_BYTES);
     open_taught(d);
-    CHECK(n3_device_needs(d->bundle, d->len, &n3_standard_plugins, &need, NULL) == N3_OK && need <= sizeof block);
+    CHECK(n3_device_needs(d->bundle, d->len, &n3_cores, &need, NULL) == N3_OK && need <= sizeof block);
     for (scope = N3_SNAPSHOT_COPY; scope <= N3_SNAPSHOT_LOCAL; scope++) {
         CHECK(n3_device_snapshot(device, scope, snapshot[scope], sizeof snapshot[scope], &len[scope]) == N3_OK);
     }
@@ -719,7 +718,7 @@ static void test_statistics_within_their_bounds_refit_safely(void)
     size_t len = 0;
     int k, t, taken = 0;
     TEST_TAKE(source_block, TEST_DEVICE_BYTES / 8);
-    CHECK(n3_device_open(source_block, TEST_DEVICE_BYTES, device_bundle, device_len, &n3_standard_plugins,
+    CHECK(n3_device_open(source_block, TEST_DEVICE_BYTES, device_bundle, device_len, &n3_cores,
                          &source, NULL) == N3_OK);
     for (k = 0; k < BUNDLE_MUTATIONS / 10; k++) {
         uint8_t r;
@@ -746,7 +745,7 @@ static void test_statistics_within_their_bounds_refit_safely(void)
         }
         CHECK(n3_device_snapshot(source, k & 1 ? N3_SNAPSHOT_LOCAL : N3_SNAPSHOT_COPY, snapshot, sizeof snapshot,
                                  &len) == N3_OK);
-        CHECK(n3_device_open(block, sizeof block, device_bundle, device_len, &n3_standard_plugins, &device, NULL) == N3_OK);
+        CHECK(n3_device_open(block, sizeof block, device_bundle, device_len, &n3_cores, &device, NULL) == N3_OK);
         taken += n3_device_load(device, snapshot, len, NULL) == N3_OK;
         (void)n3_device_input(device, names[0], read_constant, NULL);
         (void)n3_device_input(device, names[1], read_constant, NULL);

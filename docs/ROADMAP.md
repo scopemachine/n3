@@ -45,7 +45,7 @@ one unit learnt; bodies and messages between devices; and health shaped by what 
 - **Derived settings** (decision 53): front time constants and jitter, the encoding sampler, the corrections step, the
   rebase time and the heard set, from the needs a project states. Until then a project states them.
 - **Standard parts:** random features and the standard samplers, with `propose`; a sampler for frames; the input kinds
-  a plug-in can serve (`front.md`, 7).
+  an intake can serve (`front.md`, 7).
 - **Readers:** newcomers taken up on their first night (decision 35); a deployment setting for when a press folds its
   moment (decision 56).
 - **Relations** (`docs/architecture.md`, 8.2): one primitive for peer deviation, the cross-modal distance and the self
@@ -97,7 +97,7 @@ they are critical.
 | Integrity of the bundle at rest: its signature verified at every start | Damage to a front's blob is caught at open by its digest (decision 32); damage elsewhere in the bundle, and any tampering, only if the structural checks notice it. Messages carry no CRC (E2c); integrity against tampering comes from the security design (signed bundles, authenticated messages) | With the security step; before anything travels over the air |
 | A watchdog and the worst-case time of a tick on each board | Firm real-time: a tick that misses its deadline is dropped, a hung one must reset the node | Hardware milestone |
 | Authenticated messages and signed bundles | A forged message or bundle is well-formed by construction; only keys tell it apart | Security step |
-| What a bundle's signature covers | The whole bundle: the calibration, policy and alarms guard a front too; the front's digest is its identity inside it. Fronts a device proposes itself (`propose`) have no host to sign them, so the design covers them too, for example by the plug-in's identity and the seed, since `propose` is deterministic | Hardening phase, with the security step |
+| What a bundle's signature covers | The whole bundle: the calibration, policy and alarms guard a front too; the front's digest is its identity inside it. Fronts a device proposes itself (`propose`) have no host to sign them, so the design covers them too, for example by the identity of what proposes and the seed, since `propose` is deterministic | Hardening phase, with the security step |
 | Coverage of the C runtime (`gcov`, part of GCC) | To see which error paths the tests never reach | When convenient |
 | A MISRA C subset, or similar | A recognised rule set for embedded C, if a customer needs it | When a deployment asks for it |
 | Fuzzing guided by coverage (libFuzzer or AFL) | Finds deeper paths than random mutation | Needs a toolchain approval |

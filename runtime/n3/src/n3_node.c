@@ -213,18 +213,15 @@ static int scratch_for(n3_node_t *node)
     return N3_OK;
 }
 
-int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins)
+int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_cores_t *cores)
 {
     int status;
 
-    if (node == NULL || bundle == NULL || !n3_plugins_sized(plugins)) {
+    if (node == NULL || bundle == NULL || cores == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    if (n3_plugins_ask_more(plugins)) {
-        return N3_ERR_UNSUPPORTED;
-    }
     memset(node, 0, sizeof *node);
-    if ((status = n3_front_open(&node->front, plugins, bundle, len)) != N3_OK ||
+    if ((status = n3_front_open(&node->front, bundle, len, cores)) != N3_OK ||
         (status = n3_ports_open(&node->ports, bundle, len)) != N3_OK ||
         (status = open_policy(node, bundle, len)) != N3_OK ||
         (status = n3_calibration_open(&node->calibration, bundle, len)) != N3_OK ||

@@ -84,7 +84,24 @@ int n3_bundle_section(const uint8_t *bundle, size_t len, uint16_t tag, const uin
 
 #define N3_FRONT_NAME_MAX 24
 #define N3_DIGEST_BYTES 32 /* SHA-256 */
-#define N3_FRONT_PARAMS_BYTES 256 /* room for a plug-in's opened parameters; most point into the blob */
+#define N3_FRONT_PARAMS_BYTES 40 /* what n3 keeps of an opened front beside its blob, on any target */
+
+/* What a front runs (front.md, 1): n3's operations, a graph of them (spec/ops.md), which every runtime runs, or a core. */
+#define N3_GRAPH "graph"
+#define N3_GRAPH_VERSION 2
+#define N3_OPS_VERSION 2 /* graphs that need operation sets up to this one run */
+
+/* A core, the computation of an intake as C of a project's own (n3_core.h), and the list of those a device has: the only
+ * ones its bundle may name. */
+typedef struct n3_core n3_core_t;
+typedef struct {
+    const n3_core_t *const *list;
+    uint8_t count;
+} n3_cores_t;
+
+/* The cores compiled with this runtime (n3/cores): in the folder `n3 build` writes for a device, those its intakes run;
+ * in n3's own, none. */
+extern const n3_cores_t n3_cores;
 
 typedef struct {
     uint8_t port_id;
@@ -92,7 +109,7 @@ typedef struct {
     uint32_t largest; /* the largest value a unit can take */
 } n3_front_port_t;
 
-/* What a plug-in declares for a blob (front.md, section 2). */
+/* What a front declares, which follows from its blob (front.md, 2). */
 typedef struct {
     uint16_t in_h, in_w, in_c;
     uint8_t n_ports;
@@ -101,58 +118,23 @@ typedef struct {
     uint32_t state_bytes; /* kept between steps; 0 = none (front.md, 6) */
 } n3_front_declared_t;
 
-/* A front plug-in (front.md, section 3). `open` reads a blob into `params` (params_len bytes, aligned for any type; it
- * may point into the blob, which outlives the front, never into params: a front may be moved) and declares for it: N3_ERR_BUNDLE for a malformed blob,
- * N3_ERR_UNSUPPORTED for one beyond this target or its parameters' room. `start` writes a fresh state of state_bytes
- * into `state`; NULL for a plug-in whose fronts keep none. `step` turns in_h x in_w x in_c input bytes into the units of
- * every port, in declared order, reading the state `before` and writing the state `after` (state_bytes each, NULL when
- * the front keeps none; byte arrays with no alignment); it writes only `scratch` (scratch_bytes), `after` and `units`,
- * and allocates nothing. `plugin_bytes` and `declared_bytes`, first and always first, are the sizes of this record
- * and of n3_front_declared_t as the plug-in was compiled, which N3_FRONT_PLUGIN_SIZES sets: a runtime offers only a
- * plug-in whose sizes are its own (front.md, 3). Set the rest by name, so a field added later leaves its source valid.
- */
 typedef struct {
-    uint16_t plugin_bytes, declared_bytes;
-    const char *name; /* 1-24 ASCII letters, digits or '-' */
-    uint16_t version;
-    int (*open)(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
-    void (*start)(const void *params, uint8_t *state);
-    int (*step)(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
-                int32_t *units);
-} n3_front_plugin_t;
-
-#define N3_FRONT_PLUGIN_SIZES .plugin_bytes = sizeof(n3_front_plugin_t), .declared_bytes = sizeof(n3_front_declared_t)
-
-/* The front plug-in `graph`, version 2 (spec/ops.md): a front as a list of n³'s operations, its blob the graph. Every
- * runtime offers it; it runs graphs that need operation sets up to N3_OPS_VERSION. */
-#define N3_OPS_VERSION 2
-extern const n3_front_plugin_t n3_graph_plugin;
-
-/* The plug-ins a runtime offers: the only ones its bundles may name. `plugins_bytes`, first and always first, is
- * the size of this record as the caller was compiled, which N3_PLUGINS_SIZES sets (front.md, 3): a size below the
- * 1.0 size is refused (N3_ERR_ARGUMENT, nothing changed); a larger one's known fields stand at these offsets, and a
- * non-zero field this runtime does not know is N3_ERR_UNSUPPORTED (as openat2's E2BIG). Set
- * the rest by name, so a field added later leaves its source valid. */
-typedef struct {
-    uint16_t plugins_bytes;
-    const n3_front_plugin_t *const *list;
-    uint8_t count;
-} n3_plugins_t;
-
-#define N3_PLUGINS_SIZES .plugins_bytes = sizeof(n3_plugins_t)
-
-typedef struct {
-    const n3_front_plugin_t *plugin;
-    uint8_t digest[N3_DIGEST_BYTES]; /* of its blob: with the plug-in's name and version, its identity (front.md, 1) */
+    const n3_core_t *core; /* what it runs; NULL: n3's operations */
+    uint8_t digest[N3_DIGEST_BYTES]; /* of its blob: with the name and version of what it runs, its identity (front.md, 1) */
     n3_front_declared_t declared;
     uint16_t units; /* of all ports together */
     uint64_t params[N3_FRONT_PARAMS_BYTES / 8];
 } n3_front_t;
 
-/* Opens the FRONT section (front.md, section 4): N3_ERR_UNSUPPORTED unless `plugins` offers its plug-in
- * (with a `start` if it keeps a state) and its ports and state fit this runtime; N3_ERR_BUNDLE unless the blob has its
- * digest, opens, and declares what the header says. */
-int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len);
+/* Opens the FRONT section (front.md, 4): N3_ERR_UNSUPPORTED unless it runs n3's operations or one of `cores`, and its
+ * ports and state fit this runtime; N3_ERR_BUNDLE unless the blob has its digest, opens, and declares what the header
+ * says. The front points into the bundle, which outlives it. `declared` holds what the blob declares, also when the front
+ * is refused for more units than this runtime holds. */
+int n3_front_open(n3_front_t *front, const uint8_t *bundle, size_t len, const n3_cores_t *cores);
+
+/* The same from a blob alone, 4-byte aligned, as a front's vectors hold it (front.md, 5): it runs `name`, `version`. */
+int n3_front_from_blob(n3_front_t *front, const char *name, uint16_t version, const uint8_t *blob, size_t len,
+                       const n3_cores_t *cores);
 
 /* A fresh state (front.md, 6) into `state` (state_len bytes, at least the declared state bytes); nothing for a front
  * that keeps none. */
@@ -499,7 +481,7 @@ typedef struct {
 
 /* Every function checks its arguments: a NULL pointer it needs gives N3_ERR_ARGUMENT (or nothing, for those that return
  * nothing), and a state that n3_node_start did not prepare gives N3_ERR_STATE. A refused call changes nothing. */
-int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins);
+int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_cores_t *cores);
 
 /* The memory a node's state needs, at its units, listened senders and front's state; 0 for NULL, SIZE_MAX when it
  * does not fit size_t. It is the arrays the state points into, not the state struct beside it. n3_node_start starts
@@ -991,7 +973,7 @@ typedef struct {
 
 /* Where a call refused a bundle or a snapshot (arithmetic.md, 16h and 16i), for a firmware to report. A caller gives
  * NULL, or a record whose `refusal_bytes`, first and always first, is its size as the caller was compiled
- * (N3_REFUSAL_SIZES), as n3_plugins_t's: a size below the 1.0 size is refused (N3_ERR_ARGUMENT, nothing done). The
+ * (N3_REFUSAL_SIZES), a size below the 1.0 size is refused (N3_ERR_ARGUMENT, nothing done). The
  * call writes the rest, refused or not, and zeros beyond the fields this runtime knows. @stable */
 typedef struct {
     uint16_t refusal_bytes;
@@ -1002,7 +984,7 @@ typedef struct {
 #define N3_REFUSAL_SIZES .refusal_bytes = sizeof(n3_refusal_t)
 #define N3_NO_PART 255
 #define N3_AT_NONE 0         /* nothing refused */
-#define N3_AT_CALL 1         /* the call: a NULL, a block short or not aligned, a device not open, the plug-ins */
+#define N3_AT_CALL 1         /* the call: a NULL, a block short or not aligned, a device not open, the cores */
 #define N3_AT_HEAD 2         /* a bundle's head and its table of sections */
 #define N3_AT_DEVICE 3       /* its DEVICE section */
 #define N3_AT_PART 4         /* a part: its row and its PART section */
@@ -1016,11 +998,11 @@ typedef struct {
 #define N3_AT_READER 12      /* a reader's readout or statistics */
 #define N3_AT_DAYS 13        /* a local snapshot's days or own references */
 
-/* The block a device bundle (bundle.md, 17) needs, in bytes, with the plug-ins its nodes may name: every check
+/* The block a device bundle (bundle.md, 17) needs, in bytes, with the cores its nodes may name: every check
  * n3_device_open makes, and nothing written. N3_ERR_BUNDLE for a bundle that cannot run, N3_ERR_UNSUPPORTED beyond what
  * n3 supports for one part or the formats (255 nights, health's sizes: bundle.md, 17), N3_ERR_ARGUMENT for a NULL
  * argument; and in `refusal`, when given, where it stopped (arithmetic.md, 16h). */
-int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugins, size_t *bytes,
+int n3_device_needs(const uint8_t *bundle, size_t len, const n3_cores_t *cores, size_t *bytes,
                     n3_refusal_t *refusal); /* @stable */
 /* Opens a device bundle in `block`, `block_bytes` long and aligned to 8 (N3_DEVICE_BLOCK): lays the device out in it,
  * each region at the bundle's own size, every reader as its bundle gives it and its statistics empty, and gives the
@@ -1028,7 +1010,7 @@ int n3_device_needs(const uint8_t *bundle, size_t len, const n3_plugins_t *plugi
  * n3_device_needs for the bundle, N3_ERR_BUFFER for a block shorter than it says, N3_ERR_ARGUMENT for a NULL argument
  * or a block not aligned to 8; and in `refusal`, when given, where it stopped. A longer block leaves the rest
  * unused. */
-int n3_device_open(void *block, size_t block_bytes, const uint8_t *bundle, size_t len, const n3_plugins_t *plugins,
+int n3_device_open(void *block, size_t block_bytes, const uint8_t *bundle, size_t len, const n3_cores_t *cores,
                    n3_device_t **device, n3_refusal_t *refusal); /* @stable */
 /* The wiring, by the names in the bundle: N3_ERR_MISSING for a name the device does not have, N3_ERR_ARGUMENT
  * when a reading's callback is wired to a frame input, or a frame's to a reading input. */

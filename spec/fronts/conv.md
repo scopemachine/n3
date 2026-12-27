@@ -1,9 +1,9 @@
 # `conv`, version 1, as a graph
 
-A front n³'s projects build (decision 51): conv layers with fused ReLU, each optionally followed by 2 × 2 max
-pooling, written as a graph of n³'s operations (`spec/ops.md`) by `ConvGraph` and run on the `graph` plug-in. It came
-from `k-winners-taking-all`, where it did well on images and sound; it is frozen as it is. Its rule is this
-document's; n³'s rules start at its units (`spec/arithmetic.md`, 5).
+A front n³ ships: conv layers with fused ReLU, each optionally followed by 2 × 2 max pooling, composed of n³'s
+operations (`spec/ops.md`). A project names it as `n3/intakes/conv` (`spec/deployment.md`, "The intakes n³ ships"). It came from `k-winners-taking-all`, where
+it did well on images and sound; it is frozen as it is. Its rule is this document's; n³'s rules start at its units
+(`spec/arithmetic.md`, 5).
 
 It follows the TensorFlow Lite (LiteRT) int8 scheme, so ESP-NN and CMSIS-NN kernels could replace the portable ones;
 that both reproduce sections 2-3 bit for bit at these shapes is still to verify on the boards. Its requantisation is
@@ -54,45 +54,7 @@ and zero point: `out = max of the four int8 values`.
 
 For codes (`spec/arithmetic.md`, 6) the columnar port is one segment and the wide-field port one segment per layer.
 
-## 5. Its declarations
-
-Input shape: the blob's. Cost: Σ over layers of height × width × co × kh × kw × ci multiply-accumulates.
-
-Scratch bytes: layers write their output in turn at the bottom (layers 1 and 3) and at the top (layers 2 and 4) of the
-scratch, each beside its input, and pool in place. With out(i) = layer i's output before pooling (height × width × co
-bytes) and in(i) = its input (height × width × ci bytes), the scratch is the largest of out(1), out(i) + in(i) for
-layers 2 and 4, and out(i) + out(i − 1) for layer 3. node_v1: 14 × 14 × 12 = 2,352.
-
-No `propose`: a trained front can offer only variants it shipped with.
-
-## 6. Its blob
-
-| Size | Field |
-| --- | --- |
-| 1 | number of layers L (1-4) |
-| 1 | input height |
-| 1 | input width |
-| 1 | input channels |
-| 1 | input zero point (int8) |
-| 3 | reserved = 0 |
-
-Then per layer, in order:
-
-| Size | Field |
-| --- | --- |
-| 1 | kernel height kh |
-| 1 | kernel width kw |
-| 1 | input channels ci |
-| 1 | output channels co |
-| 1 | pool: 1 = a 2 × 2 max pool follows, 0 = none |
-| 1 | output zero point (int8) |
-| 2 | reserved = 0 |
-| 4 × co | multiplier (int32 each) |
-| 4 × co | bias (int32 each) |
-| co, padded to 4 | shift (int8 each) |
-| co × kh × kw × ci, padded to 4 | weights (int8), channel c first: index = ((c × kh + i) × kw + j) × ci + k |
-
-## 7. Export (host side)
+## 5. Export (host side)
 
 How the integers above come from a float model; normative for its Python exporter.
 

@@ -1,17 +1,18 @@
-"""Conv as a graph of n³'s operations (spec/fronts/conv.md, decision 51): conv layers with fused ReLU, each optionally followed
-by 2 × 2 max pooling; ports columnar and wide-field.
+"""Conv (spec/fronts/conv.md, decision 51): layers trained elsewhere, with fused ReLU, each optionally followed by 2 × 2 max
+pooling; ports columnar and wide-field. Named from n3.toml with its trunk's file.
 
-  ConvGraph        the front as n³'s operations (spec/ops.md), on the `graph` plug-in
+  Conv             the intake: frames of one channel, through a float trunk made integer on what the node grows up on
+  conv             its rule as n³'s operations (spec/ops.md), from its integer parameters
+  conv_front       the front of that rule, and its ports' segments
   quantise         float trunk + calibration inputs -> (its ConvParams, the activation scale per layer)
   float_ports      the float front the experiments ran (the reference for accuracy)
   port_segments    per port, its segments: units, the real value of one unit, the largest unit value
   real_ports       port units as real values
-  export_node      float trunk + unlabelled experience -> an exported node (n3.node), its activation scales kept
+  export_node      float trunk + unlabelled experience -> an exported node (n3.node)
 
 A float trunk is a list of {"w": (kh, kw, ci, co), "b": (co,)} per conv layer, as the experiments saved it.
 """
-import struct
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 from n3.node import build_node
 from n3.quant import quantize_multiplier, round_half_away
-from n3.v1 import FrontV1, ops
+from n3.v1 import Frame, Intake, ops
 
 PORT_COLUMNAR, PORT_WIDE = 1, 2                 # conv's port ids (spec/fronts/conv.md)
 
@@ -72,23 +73,37 @@ def _map_sizes(params):
     return sizes, h * w
 
 
-# --- the front, as a graph (decision 51) --------------------------------------------------------------------------------
+# --- the intake, and its graph (decision 51) ------------------------------------------------------------------------------
 
-class ConvGraph(FrontV1):
-    """Conv's front as a graph: per layer conv2d, its wide-field sums, then a 2 x 2 max pool where it has one. The
-    input bytes are already values minus their zero point (section 1). `scales`: each layer's activation scale, the
-    real value of one unit (section 7)."""
+class Conv(Intake):
+    """The trunk saved in the file `trunk` (save_trunk), named from the project's folder. Each layer's activations are scaled
+    by their `act_percentile`-th percentile over the node's experience."""
+    takes = Frame
 
-    def __init__(self, params, scales):
-        self.params, self.scales, self.shape = params, tuple(scales), tuple(params.input_shape)
+    def __init__(self, trunk, pools=(True, True), act_percentile=100.0):
+        self.trunk, self.pools, self.act_percentile = trunk, tuple(pools), act_percentile
 
-    def build(self, x):
-        wide = []
-        for layer, scale in zip(self.params.layers, self.scales):
-            x = ops.conv2d(x, layer.weights, layer.bias, layer.multiplier, layer.shift, unit=scale)
-            wide.append(ops.sum_space(x))
-            x = ops.maxpool2(x) if layer.pool else x
-        return {"columnar": x, "wide": wide[0] if len(wide) == 1 else ops.concat(wide)}
+    def runs(self, x, build):
+        channels = self.takes.shape[2]
+        if channels != 1:
+            raise ValueError(f"Conv takes frames of one channel, not {channels}")
+        frames = np.asarray(self.experience(build))[..., 0]
+        return conv(x, *quantise(load_trunk(build.file(self.trunk)), frames, self.pools, self.act_percentile))
+
+
+def conv(x, params, scales):
+    """Per layer conv2d, its wide-field sums, then a 2 x 2 max pool where it has one. The input bytes are already values minus
+    their zero point (section 1). `scales`: each layer's activation scale, the real value of one unit (section 7)."""
+    wide = []
+    for layer, scale in zip(params.layers, scales):
+        x = ops.conv2d(x, layer.weights, layer.bias, layer.multiplier, layer.shift, unit=scale)
+        wide.append(ops.sum_space(x))
+        x = ops.maxpool2(x) if layer.pool else x
+    return {"columnar": x, "wide": wide[0] if len(wide) == 1 else ops.concat(wide)}
+
+
+def conv_front(params, scales):
+    return ops.front(lambda x: conv(x, params, scales), params.input_shape)
 
 
 # --- the float front ------------------------------------------------------------------------------------------------
@@ -182,10 +197,6 @@ def real_ports(params, scales, columnar, wide):
 # --- a node on a conv front (host side) ---------------------------------------------------------------------------
 
 def export_node(trunk, experience_u8, pools=(True, True), act_percentile=100.0, clip_percentile=99.9):
-    """Quantise a float trunk and calibrate its ports on `experience_u8` (n, h, w) unsigned bytes; the front is a
-    graph (ConvGraph), and the activation scales stay with the node as its plug-in data (the real value of its
-    units, arithmetic.md, section 14)."""
+    """Quantise a float trunk and calibrate its ports on `experience_u8`, (n, h, w) unsigned bytes."""
     params, scales = quantise(trunk, experience_u8, pools, act_percentile)
-    front, segments = ConvGraph(params, scales).make()
-    node = build_node(front, segments, experience_u8, clip_percentile)
-    return replace(node, plugin_data=scales)
+    return build_node(*conv_front(params, scales), experience_u8, clip_percentile)

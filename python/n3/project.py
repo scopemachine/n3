@@ -22,12 +22,11 @@ from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
 from n3.reader import Learning
 from n3.receiver import SenderTable, standardise
-from n3.v1 import Build, Corrections, Frame, FrontV1, Intake, Natural, NodeV1, Reading, ReaderBuild, ReaderV1
+from n3.v1 import Build, Corrections, Frame, Intake, Natural, Reading, ReaderBuild, ReaderV1
 
 ID_MAX = 254
 STEP_ONE = 256                      # a reader's step, in 1/256 of the error a correction removes (arithmetic.md, 16e)
 SAMPLES_MAX = 1 << 16               # the readings a scalar input's table covers
-INTAKES, READERS = (Intake, NodeV1), (ReaderV1,)
 
 
 @dataclass(frozen=True)
@@ -145,43 +144,56 @@ def _forget_if_elsewhere(top, folder):
             del sys.modules[name]
 
 
-def _load_type(folder, reference, bases, where):
-    """The class `reference` names, imported with the project's folder first on the path: the one of its file that inherits
-    one of `bases`, or the one it says."""
+def _load_type(folder, reference, base, where):
+    """The class `reference` names by its place, a file of the project's folder without its .py: the one there that inherits
+    `base`, or the one it says after a colon. A place in n3/ is n³'s own, whatever the project's folder holds."""
     place, _, class_name = reference.partition(":")
-    module_name, file = place.replace("/", "."), Path(folder) / f"{place}.py"
-    if not class_name and not file.is_file():
-        raise ValueError(f"{where} {reference!r}: {file} is not there")
-    _forget_if_elsewhere(module_name.split(".")[0], Path(folder).resolve())
-    sys.path.insert(0, str(folder))
-    try:
-        module = importlib.import_module(module_name)
-    finally:
-        sys.path.remove(str(folder))
+    module = _shipped(place, reference, where) if place.startswith("n3/") else _projects(folder, place, reference, where)
     if not class_name:
-        return _the_one(module, reference, bases, where)
+        return _the_one(module, reference, base, where)
     found = getattr(module, class_name, None)
-    if not (isinstance(found, type) and issubclass(found, bases)):
-        raise ValueError(f"{where} {reference!r} is not {_a_class(bases)}")
+    if not (isinstance(found, type) and issubclass(found, base)):
+        raise ValueError(f"{where} {reference!r} is not {_a_class(base)}")
     return found
 
 
-def _the_one(module, reference, bases, where):
-    held = [name for name, found in vars(module).items() if isinstance(found, type) and issubclass(found, bases)
+def _projects(folder, place, reference, where):
+    file = Path(folder) / f"{place}.py"
+    if not file.is_file():
+        raise ValueError(f"{where} {reference!r}: {file} is not there")
+    _forget_if_elsewhere(place.split("/")[0], Path(folder).resolve())
+    sys.path.insert(0, str(folder))
+    try:
+        return importlib.import_module(place.replace("/", "."))
+    finally:
+        sys.path.remove(str(folder))
+
+
+def _shipped(place, reference, where):
+    shelf, _, name = place.rpartition("/")
+    own = Path(__file__).resolve().parent.joinpath(*shelf.split("/")[1:])
+    if not (own / f"{name}.py").is_file():
+        there = ", ".join(sorted(f"{shelf}/{file.stem}" for file in own.glob("[!_]*.py")))
+        raise ValueError(f"{where} {reference!r}: n³ ships none of that name{f'; it has {there}' if there else ''}")
+    return importlib.import_module(place.replace("/", "."))
+
+
+def _the_one(module, reference, base, where):
+    held = [name for name, found in vars(module).items() if isinstance(found, type) and issubclass(found, base)
             and found.__module__ == module.__name__ and not name.startswith("_")]
     if not held:
-        raise ValueError(f"{where} {reference!r}: the file holds no {_a_class(bases).removeprefix('a ')}")
+        raise ValueError(f"{where} {reference!r}: the file holds no {_a_class(base).removeprefix('a ')}")
     if len(held) > 1:
         raise ValueError(f"{where} {reference!r}: the file holds {', '.join(held)}; say which, as {reference + ':' + held[0]!r}")
     return getattr(module, held[0])
 
 
-def _a_class(bases):
-    return "a class inheriting " + " or ".join(f"n3.v1.{base.__name__}" for base in bases)
+def _a_class(base):
+    return f"a class inheriting n3.v1.{base.__name__}"
 
 
-def _instance(folder, reference, args, bases, where):
-    found = bases[0] if reference is None else _load_type(folder, reference, bases, where)
+def _instance(folder, reference, args, base, where):
+    found = base if reference is None else _load_type(folder, reference, base, where)
     try:
         return found(**args)
     except TypeError as refused:
@@ -230,23 +242,32 @@ def _recording(folder, found, recordings):
 
 def _calibrate(deployment, folder, node, sender_id, recordings):
     found = deployment.input(node.input)
-    instance = _instance(folder, node.type, node.args, INTAKES, f"nodes.{node.name}.type")
+    instance = _instance(folder, node.type, node.args, Intake, f"nodes.{node.name}.type")
     reaction_s = None if deployment.needs is None else getattr(deployment.needs, "reaction_s", None)
     context = Build(derive.tick_s(deployment), found.name, lambda: _recording(folder, found, recordings),
-                    reaction_s)
+                    reaction_s, folder)
+    _set_takes(instance, found)
     _check_takes(node, instance, found)
     sampler = None if found.is_frame else Sampler(found.range[0], sample_table(instance, found.range))
     experience = _front_input(instance.experience(context), found, sampler, f"node {node.name}'s experience")
     front = instance.front(context)
-    if not isinstance(front, FrontV1):
-        raise ValueError(f"node {node.name}: its type's front is a {type(front).__name__}, not a FrontV1")
     built = build_node(*front.made_on(experience), experience)
     to_input = int if sampler is None else (lambda r: int(sampler.table[int(r) - sampler.low]))
     return _Calibrated.of(node, sender_id, found, built, experience, to_input, sampler)
 
 
+def _set_takes(instance, found):
+    """An intake that takes any reading, or any frame, takes its input's."""
+    given = Frame(found.kind, found.shape) if found.is_frame else Reading(found.kind, found.range)
+    if instance.takes is type(given):
+        instance.takes = given
+
+
 def _check_takes(node, instance, found):
     takes = instance.takes
+    if takes in (Reading, Frame):
+        raise ValueError(f"node {node.name}: {type(instance).__name__} takes any {takes.__name__.lower()}, but input {found.name} "
+                         f"gives {'frames' if found.is_frame else 'readings'}")
     if not isinstance(takes, (Reading, Frame)):
         raise ValueError(f"node {node.name}: {type(instance).__name__} states what it takes: takes = Reading(kind, range) or "
                          f"Frame(kind, shape)")
@@ -254,6 +275,9 @@ def _check_takes(node, instance, found):
         if takes != Reading(found.kind, found.range):
             raise ValueError(f"node {node.name}: its type reads {takes.kind} {_extent(takes)}, but input {found.name} is "
                              f"{found.kind} {list(found.range)}")
+        if not instance.has_sample():
+            raise ValueError(f"node {node.name}: {type(instance).__name__} takes readings and has no sample(reading), the byte "
+                             f"it computes on for one (deployment.md, \"Intakes\")")
         return
     if not isinstance(takes, Frame):
         raise ValueError(f"node {node.name}: its type reads {takes.kind}, but input {found.name} gives frames of shape "
@@ -261,7 +285,7 @@ def _check_takes(node, instance, found):
     if takes != Frame(found.kind, found.shape):
         raise ValueError(f"node {node.name}: its type reads {takes.kind} shape {_extent(takes)}, but input {found.name} is "
                          f"{found.kind} shape {list(found.shape)}")
-    if instance.has_sample(instance):
+    if instance.has_sample():
         raise ValueError(f"node {node.name}: its type reads a frame and takes no sample (deployment.md, \"Intakes\")")
 
 
@@ -333,7 +357,7 @@ def _choose(deployment, folder, output, nodes, others):
     """`nodes`: those of the output's device; `others`: the other devices', heard only when the reader type names
     them. The type is asked once, before any node's send threshold is set."""
     where = f"outputs.{output.name}.reader"
-    reader = _instance(folder, output.reader, output.reader_args or {}, READERS, where)
+    reader = _instance(folder, output.reader, output.reader_args or {}, ReaderV1, where)
     context = ReaderBuild(derive.tick_s(deployment), output.name, output.classes, _units(nodes),
                           lambda: _standard_learning(deployment, output), _units(others),
                           _features(deployment, (*nodes, *others), where))

@@ -54,15 +54,14 @@ payload; the layouts below include the padding that ensures it.
 
 ## 2. FRONT (tag 1)
 
-The node's front (`front.md`): a header that n³ reads, then the plug-in's parameters (the blob), which only the
-plug-in reads.
+The node's front (`front.md`): what it runs and what it declares, then its parameters (the blob).
 
 | Size | Field |
 | --- | --- |
-| 2 | plug-in version (uint16) |
+| 2 | version of what it runs (uint16) |
 | 1 | name length, 1-24 |
 | 1 | reserved = 0 |
-| 24 | plug-in name (ASCII letters, digits and `-`), then zero bytes |
+| 24 | name of what it runs (ASCII letters, digits and `-`), then zero bytes: `graph` for n³'s operations, or a core's |
 | 32 | SHA-256 of the blob (`front.md`, 1) |
 | 2 | input height (uint16, 1 or more) |
 | 2 | input width (uint16, 1 or more) |
@@ -83,9 +82,9 @@ Then per port, in ascending port id:
 | 2 | units (uint16) |
 | 4 | the largest value a unit can take (uint32, at most 2³¹ − 1) |
 
-Then the blob, which ends the payload. A runtime refuses a bundle whose plug-in (name and version) it has not
-registered as unsupported, and one whose blob does not have its digest, or whose header differs from what the plug-in declares
-for the blob, as damaged. n³ ships one plug-in, `graph`, whose blob is a graph (`ops.md`); the fronts its projects build are graphs (`fronts/`).
+Then the blob, which ends the payload: a graph's (`ops.md`, 4) or a core's (`front.md`, 8). A runtime refuses as
+unsupported a bundle whose front runs neither n³'s operations, at the version it has, nor a core it was built with; and
+as damaged one whose blob does not have its digest, or whose header differs from what the blob declares.
 
 ## 3. PORTS (tag 2)
 

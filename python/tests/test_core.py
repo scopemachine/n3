@@ -20,12 +20,6 @@ HOLDS_C = (PROJECT / "intakes" / "holds.c").read_text()
 AT = Build(0.1, "pads", None)
 
 
-@pytest.fixture(autouse=True)
-def fresh(monkeypatch):
-    """Each test registers for itself; the C the runtime was offered stays, as in any process."""
-    monkeypatch.setattr(front, "_registry", dict(front._registry))
-
-
 def intake(folder, source, name="held", **stated):
     """An intake whose class stands in `folder` with its core, `source`, beside it."""
     folder.mkdir(exist_ok=True)
@@ -53,7 +47,7 @@ PRESSED[:30] = 200
 def test_a_project_brings_its_own_c_with_nothing_but_its_name():
     (device,) = build_project(PROJECT / "n3.toml")
     computation = device.nodes[0].parts.front
-    assert computation.plugin.name == "holds"
+    assert computation.runs.name == "holds"
     pressed = np.zeros((12, 1, 4, 1), np.uint8)
     pressed[2:, 0, 1] = 80
     (units,) = run_front(computation, pressed)
@@ -161,7 +155,7 @@ def test_two_of_an_intake_differ_in_size_and_share_their_c(tmp_path):
     four = made.front(AT).make()[0]
     vars(made).update(takes=Frame("touch", (1, 2, 1)), gives={"pressure": 2, "held": 2}, keeps={"ticks": 2})
     two = made.front(AT).make()[0]
-    assert two.plugin is four.plugin and (two.declared.ports[0].units, four.declared.ports[0].units) == (4, 8)
+    assert two.runs is four.runs and (two.declared.ports[0].units, four.declared.ports[0].units) == (4, 8)
     assert run_front(two, np.full((3, 1, 2, 1), 7, np.uint8))[0][-1].tolist() == [7, 7, 3, 3]
 
 
@@ -269,7 +263,7 @@ def test_a_core_takes_the_headers_it_includes_and_no_neighbours(tmp_path):
     (tmp_path / "size.h").write_text("#define SIZE 1\n")
     (tmp_path / "neighbour.h").write_text("#define SIZE 2\n")
     made = intake(tmp_path, HELD_C.replace("#include", '#include "step.h"\n#include', 1), **HELD).front(AT).make()[0]
-    assert sorted(made.plugin.files) == ["held.c", "size.h", "step.h"]
+    assert sorted(made.runs.files) == ["held.c", "size.h", "step.h"]
 
 
 def test_a_core_that_leans_on_a_file_elsewhere_is_refused_here_and_not_by_the_firmwares_compiler(tmp_path):
@@ -288,7 +282,7 @@ def test_c_that_changed_is_another_version_and_both_run_as_written(tmp_path):
     before = intake(tmp_path, HELD_C, **HELD)
     first = before.front(AT).make()[0]
     after = intake(tmp_path, HELD_C.replace("= takes->at[k];", "= 255 - takes->at[k];"), **HELD).front(AT).make()[0]
-    assert first.plugin.name == after.plugin.name and first.plugin.version != after.plugin.version
+    assert first.runs.name == after.runs.name and first.runs.version != after.runs.version
     assert [run_front(f, PRESSED)[0][0, 0] for f in (first, after)] == [200, 55]
 
 
@@ -296,7 +290,7 @@ def test_a_blob_cut_or_padded_anywhere_is_refused_by_the_c_side(tmp_path):
     made = every_kind(tmp_path).front(AT).make()[0]
     for blob in (*(made.blob[:n] for n in range(len(made.blob))), made.blob + b"\0", made.blob + bytes(4)):
         with pytest.raises(ValueError):
-            open_front(made.plugin.name, made.plugin.version, blob)
+            open_front(made.runs.name, made.runs.version, blob)
 
 
 def test_a_forged_blob_never_reads_past_its_end(tmp_path):
@@ -307,7 +301,7 @@ def test_a_forged_blob_never_reads_past_its_end(tmp_path):
         for word in (0, 1, 3, 5, 1025, 65536, 2 ** 31, 2 ** 32 - 1):
             forged = made.blob[:at] + word.to_bytes(4, "little") + made.blob[at + 4:]
             try:
-                other = open_front(made.plugin.name, made.plugin.version, forged)
+                other = open_front(made.runs.name, made.runs.version, forged)
             except ValueError:
                 continue
             opened += 1
@@ -337,7 +331,7 @@ class Slow(Intake):
 
 def test_an_intake_runs_n3s_operations_and_needs_no_c():
     made, segments = Slow().front(AT).make()
-    assert made.plugin.name == "graph" and segments == (((1, 1 / 256, 255 * 256),),)
+    assert made.runs.name == "graph" and segments == (((1, 1 / 256, 255 * 256),),)
     assert Slow().try_on([1600] * 200, tick_s=0.1)["level"][-1].tolist() == [100 * 256]     # a steady input is its own mean
 
 

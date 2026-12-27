@@ -1,4 +1,4 @@
-//! The memory map on the linker's path, and the vector sets N3_SETS names (n³'s plug-in sets when unset) embedded in
+//! The memory map on the linker's path, and the vector sets N3_SETS names (n³'s front sets when unset) embedded in
 //! flash case by case, each blob at a 4-byte aligned address since n³ reads it in place.
 use std::env;
 use std::fs;
@@ -23,8 +23,8 @@ fn main() {
         println!("cargo:rerun-if-changed={}", folder.display());
         let manifest: serde_json::Value = serde_json::from_slice(&fs::read(folder.join("manifest.json")).unwrap())
             .unwrap_or_else(|e| panic!("{set}: its manifest does not read: {e}"));
-        let plugin = &manifest["plugin"];
-        let (name, version) = (plugin["name"].as_str().expect("a plug-in set"), plugin["version"].as_u64().unwrap());
+        let runs = &manifest["runs"];
+        let (name, version) = (runs["name"].as_str().expect("a front set"), runs["version"].as_u64().unwrap());
         for case in manifest["cases"].as_array().unwrap() {
             let file = |key: &str| folder.join(case[key].as_str().unwrap());
             let blob = file("blob");
@@ -35,7 +35,7 @@ fn main() {
                 path(&blob)
             );
             cases.push(format!(
-                "Case {{ set: {set:?}, name: {:?}, plugin: {name:?}, version: {version}, blob: n3::Bundle::from_aligned(&BLOB_{i}), \
+                "Case {{ set: {set:?}, name: {:?}, runs: c{name:?}, version: {version}, blob: n3::Bundle::from_aligned(&BLOB_{i}), \
                  inputs: include_bytes!({:?}), units: include_bytes!({:?}) }},\n",
                 case["name"].as_str().unwrap(),
                 path(&file("inputs")),
@@ -44,7 +44,7 @@ fn main() {
         }
     }
     let code = format!(
-        "pub struct Case {{\n    pub set: &'static str,\n    pub name: &'static str,\n    pub plugin: &'static str,\n    \
+        "pub struct Case {{\n    pub set: &'static str,\n    pub name: &'static str,\n    pub runs: &'static core::ffi::CStr,\n    \
          pub version: u16,\n    pub blob: n3::Bundle<'static>,\n    pub inputs: &'static [u8],\n    pub units: &'static [u8],\n}}\n\n\
          {statics}\npub static CASES: [Case; {}] = [\n{}];\n",
         cases.len(),

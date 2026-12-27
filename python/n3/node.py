@@ -1,6 +1,6 @@
-"""A node as it is exported: any front (a plug-in, spec/front.md), its port codes and the calibration it publishes,
+"""A node as it is exported: any front (spec/front.md), its port codes and the calibration it publishes,
 all fitted on the node's own unlabelled experience running through the integer pipeline (arithmetic.md, 8). How a
-front is made (a conv quantised from a float trunk, a leaky bank from its time constants) is its plug-in's."""
+front is made (a conv quantised from a float trunk, a leaky bank from its time constants) is its intake's."""
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -24,15 +24,14 @@ class Node:
     ports: tuple            # PortCode per port, in message order
     calibrations: tuple     # the published Calibration per port, same order
     segments: tuple         # host-side, per port: [(units, real value of one unit, largest unit value)]
-    plugin_data: object = None      # host-side, what the plug-in's export keeps for itself; n³ never reads it
 
 
 def build_node(front, segments, experience_u8, clip_percentile=99.9):
     """Calibrate any front's ports on its own unlabelled experience, run in order from a fresh state: `segments` per
-    declared port, as its plug-in's export gives them. Refused past what the runtime opens (bundle.md, 3)."""
+    declared port, as n3.ops.front and n3.core give them. Refused past what the runtime opens (bundle.md, 3)."""
     if len(segments) != len(front.declared.ports):
         raise ValueError(f"segments for {len(segments)} ports, but the front declares {len(front.declared.ports)}")
-    _check_ports(front.declared.ports, segments)
+    _check_scales(front.declared.ports, segments)
     values = [of_port * unit_scales(per_port) for of_port, per_port in zip(run_front(front, experience_u8), segments)]
     calibrations = tuple(fit_calibration(v, clip_percentile) for v in values)
     ports = tuple(fit_port_code(port.port_id, per_port, cal.scale)
@@ -40,14 +39,11 @@ def build_node(front, segments, experience_u8, clip_percentile=99.9):
     return Node(front, ports, calibrations, tuple(tuple(per_port) for per_port in segments))
 
 
-def _check_ports(ports, segments):
+def _check_scales(ports, segments):
     for port, per_port in zip(ports, segments):
         if len(per_port) > C.N3_MAX_SEGMENTS:
             raise ValueError(f"port {port.port_id} is told in {len(per_port)} scales (its segments); a port holds at most "
                              f"{C.N3_MAX_SEGMENTS}: units of a like size may share one")
-    units = sum(port.units for port in ports)
-    if units > C.N3_MAX_UNITS:
-        raise ValueError(f"the front gives {units} units; a node holds at most {C.N3_MAX_UNITS}, over all its ports")
 
 
 def unit_scales(segments):

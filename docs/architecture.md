@@ -42,12 +42,12 @@ What would be new, as far as the literature checked shows (section 13):
   labels and no model of the sensor, and the device acting on it;
 - **a declaration instead of a training pipeline**: the project states its boundary, n³ builds the inside;
 - **degeneracy as the design rule** for perception: many views that differ, chosen once;
-- **an open front**: any encoder, by anyone, under one contract, checked at its boundary.
+- **an open front**: any encoding, by anyone, composed of n³'s operations or in C, checked at its boundary.
 
 ## 2. Three layers
 
-n³ draws one line and holds it: **it starts at the units.** How a node turns what it senses into units is a plug-in's
-business; everything from the units on is n³'s, in three layers.
+n³ draws one line and holds it: **it starts at the units.** How a node turns what it senses into units is the
+project's business, its intake's; everything from the units on is n³'s, in three layers.
 
 **Figure 1. The whole.** Read left to right: what the project states enters at the left, the three layers are n³'s,
 and what comes out (the outputs the project asked for, and the report) leaves at the right. Dotted arrows carry no data:
@@ -63,7 +63,7 @@ flowchart LR
     end
     subgraph L1["1. Perceive: fixed, different views"]
         direction TB
-        F["fronts, plug-ins<br/>sampler and encoder"]
+        F["fronts, from intakes<br/>sampler and encoder"]
         C["codes<br/>a published contract"]
         F --> C
     end
@@ -103,7 +103,7 @@ flowchart LR
 | Party | Owns | Through | n³ checks |
 | --- | --- | --- | --- |
 | **n³** | the three layers, the guard, the protocol, the clock | its spec, its runtimes (Python, C), its golden vectors | itself, bit for bit across runtimes |
-| **A plug-in author** | how bytes become a view (a sampler) or units (an encoder): a leaky bank, random features, prototypes, conv, anything | the **front contract** (5.2), registered without changing n³ | its behaviour at the boundary: declared ports and ranges, budget, determinism, its own vectors |
+| **An intake's author** | how bytes become a view (a sampler) or units (an encoder): a leaky bank, random features, prototypes, conv, anything | an **intake** (14.3) under the front contract (5.2), without changing n³ | its behaviour at the boundary: declared ports and ranges, budget, determinism, its own vectors |
 | **A project** | what is sensed, decided or done, what feedback exists, how fast, within what budget, on which devices | the **deployment file** (section 3) | the file: stated, in range, within the boards' limits |
 
 The clock and the protocol run under all three (section 9); the guard joins them with growth (7.3).
@@ -123,7 +123,6 @@ seconds, never ticks; what is not stated is absent, never defaulted; n³ reads o
 | **timing**: reaction time, tick | confirm a change within 30 s; 100 ms ticks | alarm windows, step budgets |
 | **budget**, per device: bytes, operations per tick (later energy), bytes kept across nights | 64 KB, 20 ms of 100, 128 KB of flash | how many nodes, which candidates fit; natural or corrections alone; the mute within the day (8.1) |
 | **devices**: which board has which inputs, outputs and feedback | board A: light, LED 1, LED 2, two buttons | where nodes and readers run |
-| **plug-ins** offered | `leaky-bank`, `random-features` | the fronts n³ may build and grow from |
 
 A project may design intakes (section 14): what a node takes in, its sampler and what it computes. n³
 derives everything after the units, gives the parts their ids and wires them. The keys not built yet are listed in `spec/deployment.md`, "Planned".
@@ -153,7 +152,7 @@ out to build it; the runs led there.
 ### 5.1 A node is a fixed view
 
 A node is **a front and its code, scored as one**: a sampler (how bytes become a view: a crop, one colour channel, a
-time constant) and an encoder (how a view becomes units), both plug-ins, with the calibration that turns units into
+time constant) and an encoder (how a view becomes units), both the intake's, with the calibration that turns units into
 codes. It is published once and keeps its meaning: its code is a contract its readers rely on, which holds because the
 front does not change on the device (decision 42).
 
@@ -189,36 +188,32 @@ flowchart LR
 
 ### 5.2 The front contract
 
-A node's front is a sampler and an encoder, both plug-ins under one contract (decisions 30 and 32, `spec/front.md`);
-n³ ships one front plug-in under that contract, `graph` (decision 51, section 14.4), and holds no kind in its own
-source.
+A node's front is what turns bytes into units, under one contract (decisions 30 and 32, `spec/front.md`). It runs one of
+two things: a **graph** of n³'s operations, which every runtime runs (14.4), or a **core**, C of a project's own compiled
+with the runtime (14.3). A project writes neither as such: it writes an intake, and n³ makes the front.
 
-**A plug-in declares:** its identity (a name, a version, and the hash of its parameters: a published front is a
-contract, same identity, same behaviour); what it takes (an input kind, such as a scalar stream, a vector, an image or
-sound, and its shape); what it gives (a sampler, bytes of a declared shape; an encoder, its **ports**: units per port,
-the largest value of each); its sizes (parameter and state bytes, fixed); its cost (operations per step, worst case).
+**A front declares:** its identity (the name and version of what it runs, and the hash of its parameters: a published
+front is a contract, same identity, same behaviour); the shape of what it takes; what it gives, its **ports** (units per
+port, the largest value of each); its sizes (scratch and state bytes, fixed); its cost (operations per step, worst case).
+All of it follows from its parameters, so nobody writes it.
 
-**A plug-in provides:** `open(parameters)`; `step(input, state) → output`, deterministic, integer at its output,
-within the declared ranges, using only the buffers n³ hands it, no allocation; optionally `propose(seed) →
-parameters`, a new candidate of its kind for growth (7.2: a leaky bank's time constants, random features'
-projections; a trained conv only the variants it shipped with); its own golden vectors. `learn` (a front moving
-towards a target) is **parked** (section 10).
+**A front guarantees** a step that is deterministic, integer at its output and within the declared ranges, uses only the
+buffers n³ hands it and allocates nothing. `propose(seed) → parameters`, a new candidate of its kind for growth (7.2: a
+leaky bank's time constants, random features' projections; a trained conv only the variants it shipped with), waits for
+membership. `learn` (a front moving towards a target) is **parked** (section 10).
 
-**n³ checks**, at the boundary: a conformance harness runs the plug-in on its vectors in every runtime it claims, bit
-for bit; at run time an output outside its declared range is an error, never a crash, and the node's card flags the
-front until it changes front (decision 33); the worst tick is measured with the plug-ins in place; parameters and
-state are **opaque**: n³ versions, signs, stores and rolls them back without reading them.
+**n³ checks**, at the boundary: a conformance harness runs a front on its vectors in every runtime, bit for bit; at run
+time an output outside its declared range is an error, never a crash, and the node's card flags the front until it
+changes front (decision 33); the worst tick is measured with the front in place; parameters and state are **opaque** to
+the rest of n³, which versions, signs, stores and rolls them back without reading them.
 
-In the bundle a front is a generic header (identity, ports, sizes, cost) and an opaque blob; a runtime that lacks the
-plug-in refuses the bundle, naming it. Section 14 turns this into a graph of n³'s operations, which every runtime
-runs, with outside C kept as an operation plug-in for operations outside the set (decision 51). In C an operation
-plug-in is a table of functions against `n3.h` alone, offered to the runtime beside n³'s set when it opens a node
-(`n3_plugins_t`); a project's intake names its core and the build does the rest (14.4). No plug-in needs a change to n³.
+In the bundle a front is a generic header (what it runs, ports, sizes, cost) and an opaque blob; a runtime built without
+its core refuses the bundle.
 
 **The standard fronts** (all settled as worth having, none as best everywhere: `genomes`, `scaling`), each a graph
-of the operations (14.4) rather than a C plug-in since decision 51:
+of the operations (14.4):
 
-| Plug-in | Front | Trained | `propose` |
+| Name | Front | Trained | `propose` |
 | --- | --- | --- | --- |
 | leaky bank | integrators `m += (x − m) >> s` at several time constants, and jitter | none | time constants from a seed |
 | random features | fixed int8 random projections with ReLU | none | projections from a seed |
@@ -229,9 +224,9 @@ of the operations (14.4) rather than a C plug-in since decision 51:
 A probe on the board's light (21 Nov 2026) ran a leaky bank of 40 bytes with no training that caught every switch and
 covering; light-habit now reads its light through two such nodes.
 
-**What the split costs.** n³ promises bit-exact runtimes and robustness for its own side, and for a plug-in only what
-the boundary enforces: declared ranges, n³'s buffers, a measured budget, the plug-in's own vectors. A careless plug-in
-can still overrun a tick; the watchdog and the measured worst tick catch it, nothing prevents it outright. Nor does
+**What the split costs.** n³ promises bit-exact runtimes and robustness for its own side, and for a core only what
+the boundary enforces: declared ranges, n³'s buffers, a measured budget. A careless core can still overrun a tick; the
+watchdog and the measured worst tick catch it, nothing prevents it outright. Nor does
 the boundary see whether a front describes what matters: on people's wearables, fronts of raw-waveform statistics gave
 the readers nothing that held to the next day, while the heart and breathing rates went unused (`reports`). Fronts
 derived from what a project states (decision 53) are the remedy. That is the price of an open front, and the reason
@@ -445,7 +440,7 @@ flowchart LR
 
 The colony's slow time scale, and what is left of membership: a node is added when a view or a sensor the colony lacks
 scores above the grow bar and the device has room, one step a night (`sweep`, `adapt`), through the guard (7.3), from
-candidates the project's plug-ins `propose` within the device's budget. No swaps of healthy members, no turnover, no
+candidates the project's intakes `propose` within the device's budget. No swaps of healthy members, no turnover, no
 stand-ins: replacing a healthy member with a slightly better candidate cost 4 to 16 points in calm under every reader a
 device can have, half of it newcomers the reader did not know, half the churn itself (`diagnosis`, `newcomers`,
 `succession`; decision 34).
@@ -465,7 +460,7 @@ new bundle. The guard comes with growth (7.2): every change to what a node sends
 keeps the old one as its shadow, stays within the drift of canaries that record codes and publishes a calibration
 update, or it is rolled back (decisions 5 and 27). A front installed in place of another keeps its unit scales, so
 rollback restores the node exactly; a front's parameters and state are opaque blobs, so the machinery is the same for
-every plug-in. **Settled:** canaries bound how far a change moves what a node sends; telling a harmful change from a
+every front. **Settled:** canaries bound how far a change moves what a node sends; telling a harmful change from a
 useful one is a separate question (`diagnosis`).
 
 ### 7.4 Open
@@ -596,7 +591,7 @@ flowchart LR
     T["every tick<br/>sense, code, send on change<br/>decide or act<br/>an action's correction at once"]
     DY["through the day<br/>rebase decisions<br/>a decision's corrections kept<br/>a dead sensor muted"]
     NI["each night<br/>refit readers, natural<br/>take-ups, health and the report<br/>growth for coverage"]
-    IS["at an install<br/>a new front or plug-in,<br/>through the guard"]
+    IS["at an install<br/>a new front,<br/>through the guard"]
     T --> DY --> NI --> IS
 ```
 
@@ -605,7 +600,7 @@ flowchart LR
 | tick | nothing lasting, except a reader's refit or step on a correction, or a reset | the protocol as it is; decisions 39, 44 and 45 |
 | day | the readers' rebasing; corrections kept; a dead sensor muted within the day, where the project asks | settled (`meaning`, `transfer`, `reroute`) |
 | night | readers refitted and take-ups; health, the report, mutes and reinstatements; growth for coverage | settled except growth (open) |
-| install | a front, a plug-in or a calibration, through the guard | settled machinery (7.3) |
+| install | a front or a calibration, through the guard | settled machinery (7.3) |
 
 **The protocol** carries codes on change, surprise, calibration updates, decisions and heartbeats, and later bundles
 (signed, once the security design exists); never gradients, never a front's insides. The report needs a place on the
@@ -643,7 +638,7 @@ joins it.
 | Rebasing's window in a world that changes within a day | decisions under fast-changing light | a reader job |
 | Time: prediction over sequences, not one frame back | events in order, sub-rhythms | serial-experiments native time (05, planned) |
 | Whether the standard samplers and encoders give enough views on real streams | perception without a trained front | light-habit's board; `long-life` |
-| How a plug-in states its worst case so n³ can budget before measuring; a growth step's operations per tick, flash wear | budgets stated before the board | with the first plug-ins beside conv; measured on the board |
+| How a core states its worst case so n³ can budget before measuring; a growth step's operations per tick, flash wear | budgets stated before the board | with the first cores; measured on the board |
 
 ## 12. Order of work
 
@@ -734,7 +729,6 @@ An intake says what it takes, computes in one of two ways, and says what it grow
 
 ```python
 from math import log2
-from n3.plugins.leaky_bank import shift_for
 from n3.v1 import Intake, Reading, ops
 
 class LightLevel(Intake):
@@ -750,7 +744,7 @@ class LightLevel(Intake):
 
     def runs(self, x, build):
         level = ops.scale(x, 8)                                    # fixed point, 8 fractional bits
-        before = ops.leaky(level, shift=shift_for(self.over_s, build.tick_s), start="input")
+        before = ops.leaky(level, shift=build.shift_for(self.over_s), start="input")
         return {"level": level, "change": ops.concat([ops.positive(ops.sub(level, before)),
                                                       ops.positive(ops.sub(before, level))])}
 ```
@@ -808,11 +802,9 @@ N3_CORE(holds_t) holds_core = {
 | --- | --- | --- |
 | `takes` | yes | the input it accepts: a kind and a range, or a kind and a shape; `n3 build` refuses an instance on any other input |
 | `sample(reading)` | yes, for a scalar input | the byte it computes on for one reading; n³ tabulates it over the whole range into a table sampler, so any Python function can be a node's encoding and the device runs one integer lookup |
-| `sampler(build)` | instead of `sample`, for frames | a `SamplerV1` (a crop, a channel, a frame difference) |
 | `runs(x, build)` | yes, or `core` | its computation, composed of n³'s operations |
 | `core`, with `gives`, `settings` and `keeps` | yes, or `runs` | its computation in C, and by name what the C gives, is told and keeps |
 | `experience(build)` | no | what the node is fitted on; by default the recordings of its input, sampled |
-| `train(build)` | no | for a front trained on the host (conv): returns the trained front |
 
 The sampler belongs to the node: the node's codes and calibration are fitted on sampled readings, so a node is built
 from one kind of data, and the bundle describes it from the reading on. What varies from one project or sensor to
@@ -853,39 +845,43 @@ whose rule the runtime has (`spec/arithmetic.md`, 16e and 16f). A new way of rea
 runs it (the demo); once an experiment shows it pays, its rule enters the spec in integers and the
 runtimes, and reader types can name it.
 
-### 14.4 Fronts and samplers: `FrontV1`, `SamplerV1`, and the operations
+### 14.4 The operations
 
 What an intake `runs` (14.3) is traced by `n3 build` into a graph of n³'s operations, and the graph, with its constants,
 goes into the bundle as data. The C runtime implements each operation once and runs any graph; a new front needs no C.
-A computation that several intakes share is a class of its own, whose `build` composes the operations the same way:
+The ports are the returned names, in order.
 
-```python
-from n3.v1 import FrontV1, ops
+**What n³ ships has the same shape.** Its leaky bank and its conv are intakes in `n3/intakes/`, named from `n3.toml` as a
+project's own are (`spec/deployment.md`, "The intakes n³ ships"), so a light read by a bank takes no Python at all:
 
-class LeakyBank(FrontV1):
-    name, version = "leaky-bank", 1
-
-    def __init__(self, time_constants_s, jitter_s=(), tick_s=0.1):
-        self.shifts = [shift_for(t, tick_s) for t in time_constants_s]
-        self.jitter_shifts = [shift_for(t, tick_s) for t in jitter_s]
-
-    def build(self, x):
-        x = ops.scale(x, 8)                                        # fixed point, 8 fractional bits
-        means = [ops.leaky(x, shift=s, start="input") for s in self.shifts]
-        d = ops.absdiff(x, means[0])
-        jitter = [ops.leaky(d, shift=t, start="zero") for t in self.jitter_shifts]
-        change = [ops.positive(ops.sub(means[0], m)) for m in means[1:]] + \
-                 [ops.positive(ops.sub(m, means[0])) for m in means[1:]]
-        ports = {"level": means[0], "change": ops.concat(change)}
-        return ports | ({"jitter": ops.concat(jitter)} if jitter else {})
+```toml
+[[nodes]]
+name = "window"
+type = "n3/intakes/leaky_bank"
+input = "light-window"
 ```
 
-The ports are the returned names, in order. The front's identity is its name, its version and the SHA-256 of its graph
-and constants (decision 32 unchanged in substance).
+It takes any reading its input gives, on a linear scale of its range, and remembers as far back as the project must react
+within. A project that needs a part of it otherwise inherits the rest:
+
+```python
+from math import log2
+from n3.intakes.leaky_bank import LeakyBank
+
+class Dark(LeakyBank):
+    """n³'s bank on a scale with detail in the dark."""
+
+    def sample(self, reading):
+        low, high = self.takes.range
+        return round(255 * log2(1 + reading - low) / log2(1 + high - low))
+```
+
+A computation that several intakes share is a function of `x` that composes the operations, as `runs` does, and returns
+its values. The front's identity is the SHA-256 of its graph and constants (`spec/front.md`, 1).
 
 **`OpsV1`, the operation set.** Each operation is an integer rule in `spec/arithmetic.md`, with its range rule (the
 range of its output from its inputs' ranges), its state and scratch bytes, its cost and its own vectors. A first set,
-from what the standard plug-ins need:
+from what the standard fronts need:
 
 | Operation | Rule | State |
 | --- | --- | --- |
@@ -895,7 +891,7 @@ from what the standard plug-ins need:
 | `conv2d` | conv's rule (`spec/fronts/conv.md`, 2): int8 weights per channel, int32 accumulator, `mbqm`, fused ReLU | none |
 | `maxpool2`, `centre`, `sum_space`, `flatten` | 2 × 2 max pool; `q − zero_point`; a channel summed over space; row-major flattening | none |
 
-Because a graph is made of known operations, n³ derives what a plug-in declares today (input shape, ports and their
+Because a graph is made of known operations, n³ derives what a front declares (input shape, ports and their
 largest values, scratch, state, cost) and checks every accumulator's bound from the ranges, instead of trusting the
 declarations and checking the outputs. The test of the set: conv and the leaky bank, written as graphs, reproduce
 `conv_v1` and `leaky_bank_v1` bit for bit.
@@ -905,11 +901,10 @@ as ONNX's operator sets are apart from its model format: a set only grows (a new
 operation), a graph names the set version it needs, and a runtime states the highest it runs and refuses a graph that
 needs more. `OpsV1` is the first set; an intake keeps its meaning whichever set its graph uses.
 
-**The escape hatch.** An operation outside the set is an **operation plug-in** (decision 51): outside C code against
-`n3.h` alone, under the plug-in contract of `spec/front.md` (8), which a runtime that lacks it refuses. A project writes
-only the computation, the core of an intake (14.3): one struct, a function for a tick, and the line that names them. The build makes the plug-in of it, runs
-it on the builder's machine and puts it in the firmware's folder (14.6), so a project packs no bytes, registers nothing and
-lists nothing. A new kind of computation needs C once; a new front never does.
+**The escape hatch.** A computation outside the set is the core of an intake (14.3; `spec/front.md`, 8): one struct, a
+function for a tick, and the line that names them. The build runs it on the builder's machine and puts it in the
+firmware's folder (14.6), so a project packs no bytes, registers nothing and lists nothing. A new kind of computation needs
+C once; a new front never does.
 
 ### 14.5 `n3.toml`
 
@@ -937,7 +932,7 @@ source's name and the parts they reach, health's day and commissioning). One fil
 place. `n3 inspect` shows it, and `n3 check` replays a project's own recordings through it on any runtime.
 
 **The firmware takes one folder.** Beside the bundle the build writes everything of n³'s that the device's firmware
-compiles: n³'s C, the cores of its intakes, the list of both, the bytes its block has (`spec/deployment.md`, "What a build
+compiles: n³'s C, the cores of its intakes and their list, the bytes its block has (`spec/deployment.md`, "What a build
 writes"). ESP-IDF, CMake and the Rust binding each take that folder as it is, so a new intake changes nothing in the
 firmware's build, and what was built and what is compiled cannot come from two versions of n³.
 
@@ -951,7 +946,7 @@ caller's:
 N3_DEVICE_BLOCK(block, N3_DEVICE_BYTES);            /* the device's block: devices.bytes, from the project's file */
 n3_device_t *board;
 n3_refusal_t refusal = {N3_REFUSAL_SIZES};          /* where a refusal stopped, for the firmware's log (16h, 16i) */
-n3_device_open(block, sizeof block, board_n3b, board_n3b_len, &n3_standard_plugins, &board, &refusal);
+n3_device_open(block, sizeof block, board_n3b, board_n3b_len, &n3_cores, &board, &refusal);
 n3_device_load(board, kept, kept_len, &refusal);    /* the last local snapshot: readouts, statistics, its days */
 n3_device_input(board, "light-window", read_window, NULL);      /* int32_t read(void *context) */
 n3_device_output(board, "night-light", show_night_light, NULL); /* void act(void *context, int32_t value) */
@@ -1000,9 +995,9 @@ other language's binding.
 
 ### 14.8 The demo board, as a project
 
-The demo (`tools/demo.py`) is the worked example: `tools/demo/n3.toml` (the boundary and four instances: each light
-sensor read by a quick and a slow `LightLevel`) and `tools/demo/nodes/light.py` (its intake, a linear sample and a
-leaky bank). Its bundles equal those it once built by hand, byte for byte with the same ids.
+The demo (`tools/demo.py`) is the worked example: `tools/demo/n3.toml`, the boundary and four instances, each light sensor
+read by a quick and a slow leaky bank of n³'s own (`n3/intakes/leaky_bank`), with no Python of the board's. Its bundles equal
+those it once built by hand, byte for byte with the same ids. `frame.toml` beside it adds a camera, with intakes of its own.
 
 A firmware on the device loop holds no n³ logic: it wires its inputs, outputs and feedback by name and calls n³ for
 every learning step. How a person reaches the device (light-habit's presses and holds, its LEDs' blinks), where what

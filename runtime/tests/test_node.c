@@ -5,7 +5,7 @@
  */
 #include "check.h"
 #include "n3.h"
-#include "n3_plugins.h"
+#include "probe_core.h"
 
 #define SET "node_v1" /* the tests after the replays use its bundle and inputs */
 #define STATE_SET "node_state_v1"
@@ -94,7 +94,7 @@ static void test_the_node_reproduces_a_golden_stream(const char *root, const cha
     device = manifest_number(manifest, "device");
     CHECK(muted >= 0 && muted <= 255 && device >= 0 && device <= 255);
     replay_len = load_bundle(root, set, "node.n3b", replay_words, sizeof replay_words);
-    CHECK(n3_node_open(&node, replay, replay_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_node_open(&node, replay, replay_len, &n3_cores) == N3_OK);
     CHECK(node.scratch_bytes <= sizeof scratch);
     input_bytes = (size_t)node.front.declared.in_h * node.front.declared.in_w * node.front.declared.in_c;
     ticks = load_bundle(root, set, "ops.bin", ops, sizeof ops);
@@ -148,7 +148,7 @@ static void test_a_nodes_codes_are_read_where_its_last_good_tick_left_them(const
     n3_node_state_t unstarted;
     n3_report_t report;
 
-    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &n3_standard_plugins) == N3_OK && node.change_threshold > 0);
+    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &n3_cores) == N3_OK && node.change_threshold > 0);
     CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     memset(&unstarted, 0, sizeof unstarted);
     memset(&codes, 0xA5, sizeof codes);
@@ -188,7 +188,7 @@ static void test_a_tick_in_three_calls_is_refused_out_of_order(void)
     n3_report_t report;
     uint32_t ticks;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
     CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_node_listen(&node, &state, NULL, NULL, 0, &report) == N3_ERR_STATE);
     CHECK(n3_node_finish(&node, &state, &report) == N3_ERR_STATE);
@@ -259,7 +259,7 @@ static void test_the_node_publishes_its_calibration(void)
     uint16_t sequence;
     uint8_t k;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
     CHECK(node.units == 252 && node.scratch_bytes == 2964 && node.has_peers);
     CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_node_mute(&node, &state, 77) == N3_ERR_MISSING);
@@ -414,7 +414,7 @@ static void test_a_bundle_without_a_nodes_parts_is_not_a_node(const char *root)
     static uint32_t words[1024];
     n3_node_t other;
     const size_t len = load_bundle(root, "slice_v1", "node.n3b", words, sizeof words); /* a front and ports only */
-    CHECK(n3_node_open(&other, (const uint8_t *)words, len, &n3_standard_plugins) == N3_ERR_MISSING);
+    CHECK(n3_node_open(&other, (const uint8_t *)words, len, &n3_cores) == N3_ERR_MISSING);
 }
 
 /* Steps the node `ticks` times on one constant frame of `value` (one byte of it `odd`) from a fresh state; returns
@@ -442,7 +442,7 @@ static uint32_t stuck_flags(uint8_t value, uint8_t odd, int ticks)
 
 static void test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone(void)
 {
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
     CHECK(node.stuck_ticks == 0 && node.rest_low > node.rest_high); /* node_v1: n3's default rule */
     node.stuck_ticks = 5;
     CHECK(stuck_flags(200, 200, 7) == 0x60); /* stuck from the sixth identical tick */
@@ -490,30 +490,6 @@ static void test_the_rhythm_hands_every_tick_its_now(void)
 
 /* --- a graph front that keeps a state (front.md, 6) -------------------------------------------------------------- */
 
-static int brittle; /* while set, the brittle bank's level leaves its range */
-
-static int bank_open(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
-{
-    return n3_graph_plugin.open(params, params_len, blob, len, declared);
-}
-
-static void bank_start(const void *params, uint8_t *fresh)
-{
-    n3_graph_plugin.start(params, fresh);
-}
-
-static int brittle_step(const void *params, const uint8_t *input, uint8_t *work, const uint8_t *before, uint8_t *after,
-                        int32_t *out)
-{
-    const int status = n3_graph_plugin.step(params, input, work, before, after, out);
-    if (brittle) {
-        out[0] = 65281;
-    }
-    return status;
-}
-
-static const n3_front_plugin_t brittle_bank = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 2, .open = bank_open,
-                                               .start = bank_start, .step = brittle_step};
 static n3_node_t twin;
 static n3_node_state_t twin_state;
 static const uint8_t light[12] = {40, 41, 39, 200, 202, 199, 201, 60, 58, 61, 120, 121};
@@ -526,35 +502,42 @@ static int light_tick(const n3_node_t *n, n3_node_state_t *s, uint8_t value, n3_
     return n3_node_step(n, s, NEXT(s), &value, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
 }
 
+static int probe_tick(const n3_node_t *n, n3_node_state_t *s, int t, n3_report_t *report)
+{
+    static uint8_t scratch[4096], out[SLOT];
+    size_t written;
+    memset(report, 0, sizeof *report);
+    return n3_node_step(n, s, NEXT(s), inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
+}
+
+/* Two nodes run the core that counts its ticks; one of them has a tick that fails, which it must not count. */
 static void test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass(void)
 {
-    static const n3_front_plugin_t *const set[] = {&brittle_bank};
-    const n3_plugins_t offered = {N3_PLUGINS_SIZES, set, 1};
-    uint8_t kept[4096];
+    uint8_t *probed;
+    size_t len;
     n3_report_t report, twin_report;
     int t, same = 1;
 
-    brittle = 0;
-    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &offered) == N3_OK);
-    CHECK(n3_node_open(&twin, state_bundle, state_bundle_len, &n3_standard_plugins) == N3_OK);
-    CHECK(node.scratch_bytes == 24 + 48); /* the state after the step, then the front's own */
+    TEST_TAKE(probed, bundle_len + 1024);
+    len = probe_node(probed, bundle, bundle_len);
+    probe_adds = 0;
+    CHECK(n3_node_open(&node, probed, len, &probe_cores) == N3_OK && n3_node_open(&twin, probed, len, &probe_cores) == N3_OK);
+    CHECK(node.scratch_bytes == PROBE_STATE + node.front.declared.scratch_bytes); /* the state after the step, then its own */
     CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_node_start(&twin, &twin_state, twin_memory, sizeof twin_memory) == N3_OK);
     for (t = 0; t < 6; t++) {
-        CHECK(light_tick(&node, &state, light[t], &report) == N3_OK &&
-              light_tick(&twin, &twin_state, light[t], &twin_report) == N3_OK);
+        CHECK(probe_tick(&node, &state, t, &report) == N3_OK && probe_tick(&twin, &twin_state, t, &twin_report) == N3_OK);
     }
-    memcpy(kept, state.front_state, sizeof kept);
-    brittle = 1;
-    CHECK(light_tick(&node, &state, 90, &report) == N3_ERR_FRONT);
-    CHECK(memcmp(kept, state.front_state, sizeof kept) == 0); /* the state after a failed step is not kept */
-    brittle = 0;
+    CHECK(n3_rd32(state.front_state) == 6);
+    probe_adds = -256;
+    CHECK(probe_tick(&node, &state, 6, &report) == N3_ERR_FRONT);
+    CHECK(n3_rd32(state.front_state) == 6); /* the state after a failed step is not kept */
+    probe_adds = 0;
     for (t = 6; t < 12; t++) {
-        CHECK(light_tick(&node, &state, light[t], &report) == N3_OK &&
-              light_tick(&twin, &twin_state, light[t], &twin_report) == N3_OK);
+        CHECK(probe_tick(&node, &state, t, &report) == N3_OK && probe_tick(&twin, &twin_state, t, &twin_report) == N3_OK);
         same &= report.sent == twin_report.sent && report.novelty == twin_report.novelty;
     }
-    CHECK(same && memcmp(state.front_state, twin_state.front_state, node.front.declared.state_bytes) == 0);
+    CHECK(same && n3_rd32(state.front_state) == 12 && n3_rd32(twin_state.front_state) == 12);
 }
 
 static void test_a_front_starts_fresh_when_the_node_starts(void)
@@ -563,7 +546,7 @@ static void test_a_front_starts_fresh_when_the_node_starts(void)
     n3_report_t report;
     int t;
 
-    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &n3_cores) == N3_OK);
     CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_front_start(&node.front, fresh, sizeof fresh) == N3_OK);
     CHECK(memcmp(state.front_state, fresh, 24) == 0);
@@ -583,7 +566,7 @@ static void test_a_nodes_reserved_bytes_are_0(void)
     n3_report_t report;
     int t, zero = 1;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_standard_plugins) == N3_OK);
+    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
     CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
     for (t = 0; t < 40; t++) {
         CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,

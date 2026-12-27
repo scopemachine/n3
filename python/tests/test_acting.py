@@ -527,7 +527,7 @@ def test_a_looks_end_restarts_the_trace():
 
 from pathlib import Path   # noqa: E402
 
-import n3.plugins   # noqa: E402,F401  (the fronts device_v1's nodes run)
+import n3.graph   # noqa: E402,F401  (the fronts device_v1's nodes run)
 from n3.bundle import read_bundle as _read   # noqa: E402
 from n3.runtime import DeviceLoop   # noqa: E402
 

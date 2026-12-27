@@ -14,7 +14,6 @@
 #include "check.h"
 #include "n3.h"
 #include "n3_handoff.h"
-#include "n3_plugins.h"
 
 #define CALLS 200000u
 #define SET "device_act_v1"
@@ -229,9 +228,9 @@ static void open_act_device(const char *root)
     const size_t len = load_bundle(root, SET, "device.n3b", bundle_words, BUNDLE_WORDS * sizeof *bundle_words);
     size_t bytes = 0, k;
     uint64_t *block;
-    CHECK(n3_device_needs((const uint8_t *)bundle_words, len, &n3_standard_plugins, &bytes, NULL) == N3_OK);
+    CHECK(n3_device_needs((const uint8_t *)bundle_words, len, &n3_cores, &bytes, NULL) == N3_OK);
     TEST_TAKE(block, (bytes + 7u) / 8u);
-    CHECK(n3_device_open(block, bytes, (const uint8_t *)bundle_words, len, &n3_standard_plugins, &device, NULL) == N3_OK);
+    CHECK(n3_device_open(block, bytes, (const uint8_t *)bundle_words, len, &n3_cores, &device, NULL) == N3_OK);
     for (k = 0; k < INPUTS; k++) {
         CHECK(n3_device_input(device, k == 0 ? "light-left" : "light-right", read_light, (void *)k) == N3_OK);
     }

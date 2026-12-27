@@ -11,13 +11,13 @@ from n3.calibration import read_floored, table_of
 from n3.deployment import NotStated, parse
 from n3.derive import alarm_for_reaction
 from n3.node import build_node
-from n3.plugins import leaky_bank
+from n3.intakes.leaky_bank import leaky_bank_front
 from n3.policy import DEFAULT_HEARTBEAT_TICKS
 from n3.reader import Learning
 from n3.runtime import NO_DECISION, SENT_NOTHING, SENT_PORTS
 from n3.parts import reader_from_bundle as reader_from_bundle
 from n3.parts import reader_to_bundle as reader_to_bundle
-from tests.helpers import light, on_runtime
+from tests.helpers import PROBE_BANK, light, on_runtime
 
 DEPLOYMENT = """
 project = "example"
@@ -41,7 +41,7 @@ def to_input(reading):
 
 
 def light_node():
-    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.probe_bank(0.1)).make()
+    bank, segments = leaky_bank_front(*PROBE_BANK)
     experience = light(1500, seed=11)
     return build_node(bank, segments, experience), experience
 

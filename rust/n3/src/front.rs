@@ -1,8 +1,10 @@
+use core::ffi::CStr;
 use core::marker::PhantomData;
+use core::ptr::addr_of;
 
 use n3_sys::*;
 
-use crate::{Bundle, Error, Plugin, Result};
+use crate::{Bundle, Error, Result};
 
 const MAX_PORTS: usize = N3_MAX_PORTS as usize;
 /* The room's state buffers: a front whose state is larger than this is refused when it opens. The C runtime
@@ -22,8 +24,13 @@ pub struct Port {
     pub largest: u32,
 }
 
-/// A plug-in's front opened from its blob alone (front.md, 5): its declarations as the plug-in gives them. It borrows
-/// the blob, which its parameters point into.
+/// The cores this build of the runtime has, which its bundles may name beside n³'s operations: built from the folder
+/// `n3 build` wrote for a device (N3_BUILT), those of its intakes; else none.
+pub(crate) fn cores() -> *const n3_cores_t {
+    addr_of!(n3_cores)
+}
+
+/// A front opened from its blob alone (front.md, 5) and what it declares. It borrows the blob, which it points into.
 pub struct Front<'a> {
     raw: n3_front_t,
     ports: [Port; MAX_PORTS],
@@ -31,42 +38,26 @@ pub struct Front<'a> {
 }
 
 impl<'a> Front<'a> {
-    /// `Error::Unsupported` for a front that keeps a state its plug-in cannot start, or that keeps a state larger
-    /// than this room holds; the plug-in's own refusal otherwise (`Error::Bundle` for a malformed blob).
-    pub fn open(plugin: Plugin, blob: Bundle<'a>) -> Result<Self> {
-        let open = plugin.0.open.ok_or(Error::Unsupported)?;
+    /// `name` and `version` are of what it runs: `c"graph"`, 2 for n³'s operations, or a core of this build's.
+    /// `Error::Unsupported` for another, or for a front whose state or units are more than a `Room` holds;
+    /// `Error::Bundle` for a malformed blob.
+    pub fn open(name: &CStr, version: u16, blob: Bundle<'a>) -> Result<Self> {
         // SAFETY: plain C data whose all-zero value is valid: integers, arrays and NULL pointers.
         let mut raw: n3_front_t = unsafe { core::mem::zeroed() };
         let bytes = blob.bytes();
-        // SAFETY: params and declared are the front's own, of the sizes given; the blob outlives the front ('a).
-        let code = unsafe {
-            open(
-                raw.params.as_mut_ptr().cast(),
-                size_of_val(&raw.params),
-                bytes.as_ptr(),
-                bytes.len(),
-                &mut raw.declared,
-            )
-        };
+        // SAFETY: the name ends in a zero byte; the blob is aligned (Bundle) and outlives the front ('a).
+        let code =
+            unsafe { n3_front_from_blob(&mut raw, name.as_ptr(), version, bytes.as_ptr(), bytes.len(), cores()) };
         Error::check(code)?;
         let declared = &raw.declared;
         let n_ports = declared.n_ports as usize;
-        if n_ports > MAX_PORTS || declared.state_bytes as usize > MAX_STATE {
-            return Err(Error::Unsupported);
-        }
-        if declared.state_bytes != 0 && plugin.0.start.is_none() {
+        if n_ports > MAX_PORTS || declared.state_bytes as usize > MAX_STATE || raw.units as usize > MAX_UNITS {
             return Err(Error::Unsupported);
         }
         let mut ports = [Port::default(); MAX_PORTS];
         for (port, d) in ports.iter_mut().zip(&declared.ports[..n_ports]) {
             *port = Port { id: d.port_id, units: d.units, largest: d.largest };
         }
-        let units: usize = ports.iter().map(|p| p.units as usize).sum();
-        if units > MAX_UNITS {
-            return Err(Error::Unsupported);
-        }
-        raw.plugin = plugin.0;
-        raw.units = units as u16;
         Ok(Self { raw, ports, _blob: PhantomData })
     }
 

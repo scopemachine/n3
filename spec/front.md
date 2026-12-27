@@ -1,98 +1,72 @@
 # n³ front contract (v0, draft)
 
-Status: draft 4 (3 Dec 2026), decisions 30, 32, 33 and 51; state between steps (section 6). A node's **front** turns
-what it senses into **units**; everything from the units on is n³'s (`arithmetic.md`, 5 onward). A front is a
-**plug-in**: anyone can write one, and a runtime runs it once it is registered, with no change to n³. n³ holds no
-front in its own rules; the front it ships is `graph` (spec/ops.md), and any other front is an **operation plug-in**,
-outside C code against `n3.h` alone, which a project brings as the core of an intake (section 8). The fronts n³'s
-projects build, conv and the leaky bank, are graphs of its operations, built by their Python packages and documented
-in `fronts/`, their rule countersigning the graph in `spec/ops.md` terms.
+Status: draft 5 (27 Dec 2026), after decisions 30, 32, 33 and 51. A node's **front** turns what it senses into
+**units**; everything from the units on is n³'s (`arithmetic.md`, 5 onward). A front runs one of two things:
 
-A front is a **sampler** and then an **encoder**: the sampler turns the sensor's bytes into the view the node sees (a
-crop, one colour channel, a frame difference), the encoder turns the view into units, and the two are chosen
-separately. This draft specifies the encoder; until samplers are specified (section 6), a front is its encoder and
-reads the sensor's bytes as they come.
+- **n³'s operations**: a graph of them (`ops.md`), which every runtime runs. The fronts n³ ships, conv and the leaky
+  bank, are graphs, and so is what an intake's `runs` composes.
+- **a core**: one C file of a project's own, for a computation the operations cannot say (section 8). It is compiled
+  with the runtime, so a runtime runs the cores it was built with and no others.
 
-This document says what a plug-in must declare, provide and guarantee, and what n³ checks. It is normative for every
-runtime and every plug-in.
+A project writes an intake (`deployment.md`, "Intakes") and n³ makes the front of it. Neither way changes n³.
 
-## 1. What a plug-in is
+This document says what a front declares, what its step guarantees, and what n³ checks. It is normative for every
+runtime and every core.
 
-A plug-in is identified by its **name** (ASCII letters, digits and `-`, 1 to 24 characters) and its **version** (a
-uint16). Two plug-ins with the same name and version are the same rule: a plug-in that changes what any parameters
-give takes a new version.
+## 1. What a front is
 
-A node's front is one plug-in with its **parameters**: a byte string (the blob) whose meaning is the plug-in's alone.
-n³ stores, versions and hashes the blob without reading it. A front's identity is its plug-in's name and
-version and the SHA-256 (FIPS 180-4) of its blob: same identity, same behaviour. The digest also tells a damaged blob
-apart (section 4); it is not a signature, which the bundle's security will add.
+A front is **what it runs**, by a **name** (ASCII letters, digits and `-`, 1 to 24 characters) and a **version** (a
+uint16), with its **parameters**: a byte string, the blob. For a graph the name is `graph`, the version its blob's
+layout's (`ops.md`, 3 and 8), and the blob the graph and its constants. For a core the name is its file's, the version
+follows from its C, and the blob holds its settings (section 8).
 
-## 2. What a plug-in declares, for given parameters
+A front's **identity** is that name and version and the SHA-256 (FIPS 180-4) of its blob: same identity, same
+behaviour. The digest also tells a damaged blob apart (section 4); it is not a signature, which the bundle's security
+will add.
+
+## 2. What a front declares
 
 | Declaration | Meaning |
 | --- | --- |
 | input shape | height, width and channels of the unsigned bytes it takes per step (a scalar stream's window, an image), each 1 to 65,535 |
 | ports | for each port, in ascending port id from 1 to 254 (`protocol.md`, 2): its units (1 or more) and the largest value a unit can take (1 to 2³¹ − 1) |
 | scratch bytes | the working memory a step needs, which the runtime provides |
-| cost | the worst-case operations of one step, as the plug-in counts them; 0 = not stated (the measured worst tick decides) |
+| cost | the worst-case operations of one step; 0 = not stated (the measured worst tick decides) |
 | state bytes | the memory the front keeps from one step to the next, which the runtime holds for it (section 6); 0 for a front that keeps none |
 
-The declarations follow from the parameters alone: the same blob always declares the same.
+The declarations follow from the blob alone: nobody writes them, and the same blob always declares the same. For a
+graph `ops.md`, 3 derives them; for a core, n³ does from the names and sizes in its blob.
 
-## 3. What a plug-in provides
+## 3. What a step guarantees
 
-- **open(blob) → parameters and declarations.** Reads the blob, refuses one that is malformed or that could break the
-  guarantees below (for example an accumulator that could overflow), and gives the declarations of section 2. A
-  runtime that holds parameters in a fixed room (C) tells open its size, and open refuses parameters beyond it. The
-  parameters may point into the blob, which outlives the front, but never into themselves: a runtime may move an
-  opened front (Rust does).
-- **start(parameters, state)** (a front with state bytes): writes a fresh state (section 6).
-- **step(parameters, input, scratch, state before, state after) → units.** For input bytes of the declared shape,
-  the units of every port, in declared order, and, for a front with state bytes, the state after the step. It must
-  be:
-  - **deterministic:** the same parameters, state and input give the same units and state, in every runtime it
-    claims;
-  - **integer at its output:** each unit an integer u with 0 ≤ u ≤ its port's largest value;
-  - **bounded:** it writes only to the scratch, the state after and the units it is handed, allocates nothing, and
-    keeps nothing between steps but the state it declares.
-- **propose(seed) → blob** (optional): parameters for a new candidate front of this plug-in, from a 32-bit seed, for
-  membership to try (`docs/architecture.md`, 7.2). Not specified further until membership is.
-- **learn(target, ...)** (optional): reserved; not specified until a run shows that changing a published front pays
-  on a device.
-- **vectors:** blobs, inputs and the units they must give, in the layout of section 5.
-- **the plug-in list's size** (C): `n3_plugins_t` starts with its size as compiled (`N3_PLUGINS_SIZES`, the same
-  precedent as the record's sizes below), and a runtime refuses a list whose size is below the list's at 1.0
-  with `N3_ERR_ARGUMENT`, changing nothing; a larger list's known fields are read at their offsets when the rest
-  is zero, and refused with `N3_ERR_UNSUPPORTED` otherwise, since it asks for what this runtime cannot honour (as
-  `openat2` refuses with `E2BIG`).
-- **its record's sizes** (C): a plug-in is compiled apart from the runtime, against an `n3.h` that may be older or
-  newer. Its record starts with the size of the record and of the declarations as it was compiled
-  (`N3_FRONT_PLUGIN_SIZES`), and these two stay first in every version of `n3.h`, so any runtime can read them. A
-  runtime offers only a plug-in whose sizes are its own: one compiled against another layout is refused as not
-  offered (`N3_ERR_UNSUPPORTED`), never read at the wrong offsets. The record's other fields are set by name, so a
-  field added at its end leaves a plug-in's source valid.
+For input bytes of the declared shape and the state before, a step gives the units of every port, in declared order,
+and the state after. It is:
+
+- **deterministic:** the same blob, state and input give the same units and state, in every runtime;
+- **integer at its output:** each unit an integer u with 0 ≤ u ≤ its port's largest value;
+- **bounded:** it writes only to the scratch, the state after and the units it is handed, allocates nothing, and keeps
+  nothing between steps but the state it declares.
 
 ## 4. What n³ checks
 
 | When | Check | On failure |
 | --- | --- | --- |
-| a bundle is opened | the FRONT section's header (`bundle.md`, 2) names a registered plug-in and version | refused as unsupported, naming the plug-in |
+| a bundle is opened | the FRONT section's header (`bundle.md`, 2) names n³'s operations or a core this runtime has, by name and version | refused as unsupported |
 | a bundle is opened | the SHA-256 of the blob equals the header's | refused as damaged |
-| a bundle is opened | the plug-in opens the blob, and its declarations equal the header's (input shape, ports, scratch bytes, cost, state bytes); for `graph`, n³ checks each stated value's shape, range, storage, scratch and state offsets against its own derivation (`ops.md`, 5) instead of trusting declarations | refused as damaged |
-| a bundle is opened | every declared port fits the runtime's limits (units, ports); the state is held in memory sized by its bytes (`deployment.md`, "A device's block") | refused as unsupported |
-| a bundle is opened | a plug-in that declares state bytes provides `start` | refused as unsupported |
+| a bundle is opened | the blob is well formed, and what it declares equals the header's (input shape, ports, scratch bytes, cost, state bytes). For a graph each stated value's shape, range, storage, scratch and state offsets are checked against n³'s own derivation (`ops.md`, 5); for a core, every name, number and size against its struct, and its settings by its own `.refusal` | refused as damaged |
+| a bundle is opened | every port fits the runtime's limits (units, ports); the state is held in memory sized by its bytes (`deployment.md`, "A device's block") | refused as unsupported |
 | every step | every unit lies within its port's declared range | an error for that step, never a crash: the step changes nothing else, and the node's card flags the front in use until the node changes front (`protocol.md`, 5) |
-| before a plug-in is trusted | its vectors give their units bit for bit in every runtime it claims (the conformance harness) | the plug-in is not registered in that runtime |
-| on the board | the worst tick, measured with the plug-ins in place (`arithmetic.md`, 16d) | the deployment is refused (`deployment.md`) |
+| on the board | the worst tick, measured with the front in place (`arithmetic.md`, 16d) | the deployment is refused (`deployment.md`) |
 
-What n³ cannot check, it does not promise: a careless plug-in can still overrun a tick. The watchdog and the measured
-worst tick catch it; nothing prevents it outright.
+What n³ cannot check, it does not promise: a careless core can still overrun a tick, or write outside what it is
+handed. The watchdog and the measured worst tick catch the first; nothing prevents either outright.
 
-## 5. A plug-in's vectors
+## 5. A front's vectors
 
 A directory with:
 
-- `manifest.json`: the plug-in's name and version, and per case its blob file, its inputs file and its units file;
+- `manifest.json`: under `runs`, the name and version of what its fronts run, and per case its blob file, its inputs
+  file and its units file;
 - per case, the blob; the inputs, n × the input shape's bytes; the units, n × the total units across ports, int32
   little-endian, ports in declared order.
 
@@ -105,34 +79,36 @@ A front may keep a state between steps (a leaky bank keeps its integrators). The
 the node's other state (`arithmetic.md`, 16d), in buffers of the declared size, and never reads it. It is not part of
 the bundle and never travels.
 
-- **A fresh state** is the plug-in's `start`, written when a front becomes the node's active front: when the node
-  starts, and when a new bundle brings a new front.
-- **A step is committed whole.** The plug-in reads the state before and writes the state after into a second buffer;
+- **A fresh state** is written when a front becomes the node's active front: when the node starts, and when a new bundle
+  brings a new front. A graph's is all 0; a core's, the values its `keeps` states.
+- **A step is committed whole.** The front reads the state before and writes the state after into a second buffer;
   n³ keeps the state after only when the step's units pass (section 4). A failed step leaves the state as it was, as
   it leaves the rest of the node.
 
-A front with no state declares 0 state bytes and has no `start`; nothing above applies to it.
+A front with no state declares 0 state bytes; nothing above applies to it.
 
 ## 7. Not yet specified
 
-**Samplers**: a sampler will be a plug-in under this contract whose one output is bytes of a declared shape, the
-encoder's input, and the FRONT section will carry its identity (name, version, digest) and blob before the encoder's.
-Many samplers keep state (a frame difference keeps the last frame), as section 6 allows.
+**Samplers**: what turns the sensor's bytes into the view a front sees (a crop, one colour channel, a frame
+difference) is part of the front today. As a stage of its own, under this contract and before the front, its one
+output is bytes of a declared shape, and the FRONT section carries its identity and blob before the front's. Many
+samplers keep state (a frame difference keeps the last frame), as section 6 allows.
 
-The input kinds a deployment names (`deployment.md`: which plug-ins can serve an input), `propose` and `learn`.
+**Candidates**: `propose(seed) → blob`, a new front of the same kind from a 32-bit seed, for membership to try
+(`docs/architecture.md`, 7.2), waits for membership; `learn`, a published front that changes on a device, for a run
+that shows it pays.
+
+The input kinds a deployment names (`deployment.md`), and which intakes can serve each.
 
 **Carrying a state over** instead of starting fresh, at no cost per tick: at a boot, the state restored from flash
 within the device's `kept_bytes` when the front is the same. Additive: a declaration and a rule, no change to the
 state's layout.
 
-## 8. Operation plug-ins, and cores
+## 8. Cores
 
-A computation n³'s operations cannot say stays possible as an **operation plug-in**: outside C code against `n3.h`
-alone. It provides `open`, `start` and `step` exactly as section 3 states; n³ runs it through the same checks
-(section 4) and the same conformance (section 5). n³ ships none and keeps no C plug-in sources.
-
-**A project writes only the computation, a core**: one C file that includes `n3_core.h`, named by the intake that runs it,
-`core = "<name>.c"` (`deployment.md`, "Intakes"). It says at its end what it is, once, as `<name>_core`:
+A computation n³'s operations cannot say is a **core**: one C file that includes `n3_core.h` alone of n³'s, named by
+the intake that runs it, `core = "<name>.c"` (`deployment.md`, "Intakes"). It holds the computation and nothing else.
+It says at its end what it is, once, as `<name>_core`:
 
 ```c
 N3_CORE(holds_t) holds_core = {
@@ -155,21 +131,18 @@ N3_CORE(holds_t) holds_core = {
 - **`.refusal`**, when some settings cannot run, `const char *(const holds_t *, const n3_frame_t *takes)`: asked before the first
   tick with every count but nothing yet in what it takes, keeps and gives: NULL, or what is wrong, in words.
 
-The struct and the functions have the names their author gives. There is no blob to read, no state to lay out and no version
-to state. n³ does the rest:
+The struct and the functions have the names their author gives. There is no blob to read, no state to lay out and no
+version to state. n³ does the rest:
 
 - **It holds the two sides to each other**: a name one has and the other lacks, a value its number does not hold, a member
   of another type, are refused by name when the project is built.
-- **It runs the core as a plug-in** of the file's name (`-` for `_`), whose version is the first two bytes of the SHA-256 of its
-  files, so that C that changed is another plug-in and no firmware runs a bundle built for other C than its own. The blob
+- **It gives the core its identity**: the file's name (`-` for `_`), and as version the first two bytes of the SHA-256 of its
+  files, so that C that changed is another core and no firmware runs a bundle built for other C than its own. The blob
   holds the format, what is kept, taken, given and set, in the struct's order (`runtime/n3/src/n3_core.c`). The struct is filled
   from it before every tick; what is kept lies in the front's state, each array on a multiple of 8 bytes. A unit past its
   name's largest is given as the largest; a unit below 0 fails the step (section 4).
 - **On the builder's machine** it compiles the core, from its own file and the headers beside it that it includes, with that
   machine's C compiler (`CC`, else `gcc`) under the warnings n³'s own C has (AGENTS.md, "How they are checked"), as
   errors, so that what the build took a firmware's compiler takes too.
-- **For the firmware** it copies the files as they were compiled and lists the core beside n³'s own set (`deployment.md`,
-  "What a build writes").
-
-**A plug-in made by hand** (a blob its own code reads, a host side of its own) is compiled by whoever made it, offered
-through `n3.runtime.offer` and registered with `n3.front.register`; a firmware lists it in an `n3_plugins_t` of its own.
+- **For the firmware** it copies the files as they were compiled into `n3/cores/<name>/` and lists the core in `n3_cores`
+  (`deployment.md`, "What a build writes"), the list a firmware opens its bundle with.

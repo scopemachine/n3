@@ -80,14 +80,14 @@ class _Reader(Cursor):
 # --- front, ports ---------------------------------------------------------------------------------------------
 
 def _write_front(front):
-    d, name = front.declared, front.plugin.name.encode("ascii")
-    out = _FRONT.pack(front.plugin.version, len(name), 0, name, front.digest, *d.input_shape, len(d.ports), 0,
+    d, name = front.declared, front.runs.name.encode("ascii")
+    out = _FRONT.pack(front.runs.version, len(name), 0, name, front.digest, *d.input_shape, len(d.ports), 0,
                       d.scratch_bytes, d.cost, d.state_bytes, len(front.blob))
     return out + b"".join(_FRONT_PORT.pack(p.port_id, 0, p.units, p.largest) for p in d.ports) + front.blob
 
 
 def _read_front(r):
-    """bundle.md, 2; front.md, 4: a well-formed header, the blob's digest, a registered plug-in that opens the blob,
+    """bundle.md, 2; front.md, 4: a well-formed header, the blob's digest, what it runs here and opening the blob,
     and declarations equal to the header's."""
     (version, name_length, reserved, name, digest, h, w, c, n_ports, reserved2, scratch, cost, state,
      blob_length) = r.take(_FRONT)
@@ -317,7 +317,7 @@ def _payloads(data):
 
 def read_bundle(data):
     """bytes -> Bundle. Raises ValueError for a damaged bundle; sections with unknown tags are skipped."""
-    import n3.plugins  # noqa: F401  (registers the plug-ins n3 ships, whose fronts a bundle may hold)
+    import n3.graph  # noqa: F401  (registers n³'s operations, which a bundle's front may run on)
     parts = {}
     for tag, payload in sorted(_payloads(data).items()):
         if tag in _BY_TAG:

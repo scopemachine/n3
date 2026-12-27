@@ -14,8 +14,8 @@ same integers for the same bundle and input. `spec/vectors/` holds the golden ve
 Conventions: integers are two's complement; `>>` on a signed value is an arithmetic shift (rounds toward −∞);
 `clamp(x, lo, hi)` limits x to [lo, hi]; all multi-byte values in bundles and messages are little-endian.
 
-A node's **front** turns its input into port units by its plug-in's rule (`front.md`), which is the plug-in's own
-document, not this one: n³'s rules start at the units. No float appears on a device anywhere in this document; floats
+A node's **front** turns its input into port units by a rule of its own (`front.md`), a graph's (`ops.md`) or a core's,
+which is not in this document: n³'s rules start at the units. No float appears on a device anywhere in this document; floats
 exist only in the host-side export (section 8).
 
 ## 1. The front's input
@@ -47,15 +47,14 @@ away from zero). Example: with the factor 0.5 (m = 2³⁰, s = 0), −1 gives 0 
 
 ## 3. The front's rule
 
-The plug-in's own: its document says, bit for bit, how its parameters turn input bytes into units, and its vectors
-check it (`front.md`, 3 and 5). The fronts n³'s projects build have their rules under `fronts/` (conv: `fronts/conv.md`). No rule below
-depends on which plug-in a node runs.
+The front's own (`front.md`, 1 and 3): a graph's operations (`ops.md`, 7), or a core's C. The fronts n³ ships have their
+rules, as graphs, under `fronts/`. No rule below depends on what a node's front runs.
 
 ## 4. The front's units at the boundary
 
 At every step n³ checks that each unit u lies in [0, largest] for its port (section 5). A step whose front breaks it
 fails: the node's step returns an error and leaves the node's state as the tick found it (section 16), the front's
-own state included (`front.md`, 6). A conforming plug-in never breaks it.
+own state included (`front.md`, 6). A graph, whose ranges are checked when it opens, never breaks it.
 
 ## 5. Ports
 
@@ -66,7 +65,7 @@ PORTS section lists the front's ports, with the same ids and units.
 
 ## 6. From a port value to its v0 code
 
-A port is cut into segments of units that share one real scale; the front's plug-in says which (for conv,
+A port is cut into segments of units that share one real scale; the front says which (for conv,
 `fronts/conv.md`, 4). Each segment carries `mult` (uint16) and `shift` (1–31):
 
 ```
@@ -135,8 +134,8 @@ bytes, so its alarms hear a unit that seldom moves as loudly as its spread says.
 These produce the integers above from float models. They are normative for the Python exporter (the bundle is the
 contract with devices, but two exports of the same model must agree too).
 
-- **The front's blob:** its plug-in's export (for conv, `fronts/conv.md`, 7), which also gives the real value of one
-  unit per segment.
+- **The front's blob:** its graph (`ops.md`, 9; for conv, from the trained layers, `fronts/conv.md`, 5) or its core's data
+  (`front.md`, 8), with the real value of one unit per segment.
 - **Multiplier and shift** for a real factor r (for `mbqm`, section 2): `(f, e) = frexp(r)`,
   `m = floor(f × 2^31 + 0.5)`; if m = 2³¹ then m = 2³⁰ and e = e + 1; `shift = e`.
 - **Port code** for a segment with real unit `scale_u` and clipping scale `port_scale`: the real factor is
@@ -807,10 +806,8 @@ tick; per feedback source, what it gave is a byte of bits. A caller gives the re
 report's at 1.0 is refused (`N3_ERR_ARGUMENT`, nothing changed, no tick taken); a size from that up to this runtime's
 gets the fields it covers, since a later release adds fields only at the end; a larger one gets every field this
 runtime knows and zeros beyond. The per-part reports are frozen: the caller walks arrays of them, so a new fact
-about a part goes in an array of the report's own, at its end. The plug-in list
-(`n3_plugins_t`) is sized likewise, its first field the size as compiled (`front.md`, 3): a size below the list's at
-1.0 is refused with nothing changed, and a longer list with a field this runtime does not know set is refused
-(`N3_ERR_UNSUPPORTED`).
+about a part goes in an array of the report's own, at its end. The list of
+cores (`n3_cores_t`) is not sized: it is compiled with the runtime, from the same folder.
 
 **Experimental reads of the last tick**, valid until the next tick, through calls of their own: the last night's
 health report (16g), zero when no night ran at that tick or the device has no health; whether a window closed at
@@ -836,9 +833,9 @@ sender is of: devices that hear each other are built from one project file and f
 two sets of one project within radio reach are told apart by the firmware's transport, not by n³.
 
 **Where a bundle is refused** (decision 86). `n3_device_needs` and `n3_device_open` say where they stopped when they
-refuse a bundle, in a refusal record the caller may give (or NULL), sized as the plug-in list is (its first field the
+refuse a bundle, in a refusal record the caller may give (or NULL), sized as the tick report is (its first field the
 size as compiled; a size below the record's at 1.0 is refused, `N3_ERR_ARGUMENT`, with nothing done): what was being
-checked, in the order checked: the call's own arguments (a NULL, the plug-in list, a block too short or not aligned to
+checked, in the order checked: the call's own arguments (a NULL, the list of cores, a block too short or not aligned to
 8), the bundle's head and its table of sections, the DEVICE section, a part (its row and its PART section), the reader
 each output and each feedback source names, health's settings for the device's nodes, and the memory the parts need,
 laid out; the part, by its row in the DEVICE section, while a part was checked; and the byte of the bundle where what

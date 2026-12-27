@@ -34,7 +34,7 @@ BORN_BIAS_MAX = 256         # W_MAX / 2^14 (arithmetic.md, 16e): a larger one wo
 
 def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id, *, alarm=None,
                node_type=SENDER_NODE, heard_elsewhere=False):
-    """`node`: the front calibrated on `experience_u8` (n3.node.build_node, with its plug-in's segments); `to_input`: the
+    """`node`: the front calibrated on `experience_u8` (n3.node.build_node); `to_input`: the
     project's encoding of one reading of the input into the front's input bytes; `heard_elsewhere`: a reader of another
     device hears the node (its θ, derive.send_theta). With `alarm` None, the alarm's window and hold come from
     needs.reaction_s and the rate its send policy passes at on its experience, sent or not (NotStated when not stated)."""

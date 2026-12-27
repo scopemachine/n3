@@ -23,8 +23,7 @@ gives its numbers). Here it is in integers, so that every runtime gives the same
 
 ## 1. Where it sits
 
-The critic is not a front and is not offered to the runtime: no node or reader calls it, and `n3_plugins_t` holds
-front plug-ins only (`front.md`). It is a library the firmware calls once a tick, before `n3_device_tick`, written
+The critic is not a front: no node or reader calls it. It is a library the firmware calls once a tick, before `n3_device_tick`, written
 against `n3.h` alone. It hands its verdict through the side door n³ already has: a project states a side source on its
 output that acts (`feedback.kind = "side"` with its `side_step`, `deployment.md`), and the firmware gives the critic's
 side to that source. n³ derives no critic and reads nothing of this one; the critic reads nothing of n³'s inside and
@@ -45,8 +44,8 @@ person's corrections go through a target source beside it.
 n³ ships it in n³'s folders, as it ships its fronts: this rule in `spec/critics/`; its C in
 `runtime/n3_reward/` (`n3_reward.c` and `n3_reward.h`), a component of its own that a firmware links only when it
 wants the critic; its tests in `runtime/tests/test_reward.c` and `python/tests/test_reward.py`; its vectors in
-`spec/vectors/reward_v1`; and its Python face, `n3.plugins.reward`, which reaches the C through `n3._native` as every
-call of n³'s does (the host library, `libn3.so`, holds it beside the runtime and the plug-ins). It is written as an
+`spec/vectors/reward_v1`; and its Python face, `n3.critics.reward`, which reaches the C through `n3._native` as every
+call of n³'s does (the host library, `libn3.so`, holds it beside the runtime). It is written as an
 outside critic would be: against `n3.h` alone, with no call into n³'s inside, so another critic needs nothing of n³'s
 that this one has.
 

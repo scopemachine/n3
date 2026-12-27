@@ -1,5 +1,6 @@
 """A node larger than one radio frame (spec/arithmetic.md, 11, 12 and 16h; decision 93): its own device's readers read it
 from the device's memory, and the radio never carries it."""
+import shutil
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from n3.project import build_project
 from n3.reader import Learning
 from n3.receiver import Receiver, SenderTable, standardise
 from n3.runtime import Device, DeviceLoop, NO_DECISION
-from n3.v1 import FrontV1, ops
+from n3 import ops
 from tests.helpers import on_runtime
 
 LARGE = Path(__file__).resolve().parents[2] / "tools" / "demo" / "large.toml"
@@ -29,12 +30,10 @@ TICKS = 400
 
 def change(shape):
     """What each pixel gained, then what each lost, against its own recent past: two units a pixel."""
-    class Change(FrontV1):
-        def build(self, x):
-            past = ops.leaky(x, 3)
-            return {"change": ops.concat(ops.positive(ops.sub(x, past)), ops.positive(ops.sub(past, x)))}
-    Change.shape = shape
-    return Change().make()
+    def gained_and_lost(x):
+        past = ops.leaky(x, 3)
+        return {"change": ops.concat(ops.positive(ops.sub(x, past)), ops.positive(ops.sub(past, x)))}
+    return ops.front(gained_and_lost, shape)
 
 
 def scenes(n, seed):
@@ -176,16 +175,13 @@ def test_the_binding_steps_a_device_by_hand_as_the_loop_does(whole, split):
 
 def plain(ports, seed=5):
     """A node whose units are its input's bytes, `ports` of them in turn: (parts, one input)."""
-    class Plain(FrontV1):
-        shape = (1, sum(ports), 1)
-
-        def build(self, x):
-            index, out = np.arange(sum(ports))[:, None], {}
-            for k, (start, units) in enumerate(zip(np.cumsum((0, *ports)), ports)):
-                out[f"p{k}"] = ops.resample(x, (1, units, 1), index[start:start + units], np.ones((units, 1), np.int64), 0)
-            return out
+    def in_turn(x):
+        index, out = np.arange(sum(ports))[:, None], {}
+        for k, (start, units) in enumerate(zip(np.cumsum((0, *ports)), ports)):
+            out[f"p{k}"] = ops.resample(x, (1, units, 1), index[start:start + units], np.ones((units, 1), np.int64), 0)
+        return out
     experience = np.random.default_rng(seed).integers(0, 256, (200, 1, sum(ports), 1)).astype(np.uint8)
-    node = build_node(*Plain().make(), experience)
+    node = build_node(*ops.front(in_turn, (1, sum(ports), 1)), experience)
     return assemble_node(node, experience, NODE, SENDER_NODE, theta=0, alarm=AlarmParams(calibrate=50)), experience[0]
 
 
@@ -218,13 +214,11 @@ def test_a_node_of_1024_units_holds_the_worst_its_bundle_allows():
         assert node._state.alarms[0].seen == passes
 
 
-def test_a_node_of_1025_units_is_refused(monkeypatch):
-    """By the runtime too, whoever built the bundle: here a builder that does not check (n3.node does)."""
-    monkeypatch.setattr("n3.node._check_ports", lambda ports, segments: None)
-    with pytest.raises(ValueError, match="UNSUPPORTED"):
-        on_runtime(plain((1025,))[0])
-    with pytest.raises(ValueError, match="UNSUPPORTED"):
-        on_runtime(plain((512, 513))[0])
+@pytest.mark.parametrize("widths", [(1025,), (512, 513)])
+def test_a_node_of_1025_units_is_refused(widths):
+    """By the runtime, over all its ports: the builder opens every front through it."""
+    with pytest.raises(ValueError, match="1025 units.*at most 1024"):
+        plain(widths)
 
 
 def test_a_node_no_frame_carries_listens_to_no_peers(whole):
@@ -260,7 +254,7 @@ outputs = ["far"]
 kept_bytes = 0
 [[nodes]]
 name = "porch-1"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "porch"
 args = { time_constants_s = [0.2, 0.8], jitter_s = [1.6] }
 '''
@@ -275,9 +269,7 @@ def test_a_project_builds_it_with_its_alarm_from_the_rate_its_message_changes_at
 
 def test_a_reader_of_another_device_is_refused_it_by_name_and_size(tmp_path):
     folder = tmp_path / "demo"
-    (folder / "nodes").mkdir(parents=True)
-    for name in ("camera.py", "light.py"):
-        (folder / "nodes" / name).write_text((LARGE.parent / "nodes" / name).read_text())
+    shutil.copytree(LARGE.parent / "intakes", folder / "intakes")
     (folder / "readers.py").write_text("from n3.v1 import ReaderV1\n\n\nclass Everything(ReaderV1):\n"
                                        "    def hears(self, build):\n        return build.nodes + build.other_nodes\n")
     (folder / "n3.toml").write_text(LARGE.read_text() + FAR)

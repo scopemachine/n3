@@ -7,7 +7,6 @@
 #include <string.h>
 
 #include "n3.h"
-#include "n3_plugins.h"
 
 #define FRAME 4
 #define ROOM 65536u
@@ -47,8 +46,8 @@ int main(int argc, char **argv)
     frames = whole(argv[2], frames_room, &frames_len);
     presses = whole(argv[3], presses_room, &ticks);
     if (frames_len != ticks * FRAME ||
-        n3_device_needs(bundle, bundle_len, &n3_standard_plugins, &needs, NULL) != N3_OK || needs > sizeof block ||
-        n3_device_open(block, sizeof block, bundle, bundle_len, &n3_standard_plugins, &device, NULL) != N3_OK ||
+        n3_device_needs(bundle, bundle_len, &n3_cores, &needs, NULL) != N3_OK || needs > sizeof block ||
+        n3_device_open(block, sizeof block, bundle, bundle_len, &n3_cores, &device, NULL) != N3_OK ||
         n3_device_frame(device, "pads", fill, NULL) != N3_OK || (button = n3_device_feedback(device, "button")) < 0) {
         return 3;
     }

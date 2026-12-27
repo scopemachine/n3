@@ -4,7 +4,6 @@
  */
 #include "check.h"
 #include "n3.h"
-#include "n3_plugins.h"
 
 #define SET "slice_v1"
 #define EVENTS 64
@@ -76,7 +75,7 @@ static void test_the_slice_reproduces_the_golden_vectors(void)
     size_t written = 0;
     int e, s, j, decision, same;
 
-    CHECK(n3_front_open(&front, &n3_standard_plugins, node, NODE_BYTES) == N3_OK);
+    CHECK(n3_front_open(&front, node, NODE_BYTES, &n3_cores) == N3_OK);
     CHECK(n3_ports_open(&ports, node, NODE_BYTES) == N3_OK);
     CHECK(n3_receiver_open(&receiver, receiver_bundle, RECEIVER_BYTES) == N3_OK);
     CHECK(front.declared.ports[0].units == COLUMNAR && front.declared.ports[1].units == WIDE && ports.units == FEATURES);
@@ -167,23 +166,22 @@ static void test_damaged_bundles_are_rejected(void)
     n3_front_t front;
     n3_receiver_t receiver;
     uint8_t *copy = (uint8_t *)copy_words;
-    const n3_plugins_t *plugins = &n3_standard_plugins;
 
     memcpy(copy, node, NODE_BYTES);
-    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES) == N3_OK);
+    CHECK(n3_front_open(&front, copy, NODE_BYTES, &n3_cores) == N3_OK);
     CHECK(n3_receiver_open(&receiver, copy, NODE_BYTES) == N3_ERR_MISSING);
-    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES - 400) == N3_ERR_BUNDLE); /* cut short */
-    CHECK(n3_front_open(&front, plugins, copy, 6) == N3_ERR_BUNDLE);
+    CHECK(n3_front_open(&front, copy, NODE_BYTES - 400, &n3_cores) == N3_ERR_BUNDLE); /* cut short */
+    CHECK(n3_front_open(&front, copy, 6, &n3_cores) == N3_ERR_BUNDLE);
     copy[0] = 'X';
-    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES) == N3_ERR_BUNDLE);
+    CHECK(n3_front_open(&front, copy, NODE_BYTES, &n3_cores) == N3_ERR_BUNDLE);
     copy[0] = 'N';
     copy[4] = 2; /* a format version this runtime does not read: unsupported, not damaged (decision 85) */
-    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_front_open(&front, copy, NODE_BYTES, &n3_cores) == N3_ERR_UNSUPPORTED);
     copy[4] = 1;
     copy[16 + 92 + 8 + 3] = 13; /* the first layer claims 13 output channels: the blob no longer has its digest */
-    CHECK(n3_front_open(&front, plugins, copy, NODE_BYTES) == N3_ERR_BUNDLE);
+    CHECK(n3_front_open(&front, copy, NODE_BYTES, &n3_cores) == N3_ERR_BUNDLE);
     memcpy(copy + 1, node, NODE_BYTES);
-    CHECK(n3_front_open(&front, plugins, copy + 1, NODE_BYTES) == N3_ERR_UNSUPPORTED); /* not aligned */
+    CHECK(n3_front_open(&front, copy + 1, NODE_BYTES, &n3_cores) == N3_ERR_UNSUPPORTED); /* not aligned */
 }
 
 static void test_malformed_messages_are_rejected(void)
@@ -223,7 +221,7 @@ static void test_malformed_messages_are_rejected(void)
     }
 }
 
-/* protocol.md, 4: every section with a port id of 1 to 254 holds codes, whatever plug-in declared it; 0 and 255
+/* protocol.md, 4: every section with a port id of 1 to 254 holds codes, whatever front declared it; 0 and 255
  * (an extension) are skipped. */
 static void test_any_port_id_is_read_and_0_and_255_are_skipped(void)
 {

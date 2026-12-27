@@ -95,7 +95,7 @@ the next rule to specify.
 
 **Deriving representation and learning settings (open).** Per decision 53, what follows is derived from stated needs
 plus measured quantities, not stated per behaviour. Of the formulas below only a leaky bank's memory is implemented
-(an intake that states no time constants gets the capped ones); a project still states the sampler function and
+(`n3/intakes/leaky_bank` told no time constants gets the capped ones); a project still states the sampler function and
 `outputs.step` explicitly, and the builder substitutes no other default (`deployment.md`, Rules). The table states the intended derivation; the job that settles it is serial-experiments 03
 stage 2 (hand vs derived vs oracle on held out real light, read by presses, time wrong and flips in steady light).
 

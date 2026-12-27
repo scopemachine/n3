@@ -2,7 +2,7 @@
 //! device_day_v1's and device_act_v1's ticks replayed.
 use std::path::PathBuf;
 
-use n3::{Bundle, Device, DeviceRoom, Error, Plugins, Scope, WindowLine};
+use n3::{Bundle, Device, DeviceRoom, Error, Scope, WindowLine};
 
 const INPUTS: [&str; 2] = ["light-window", "light-lamp"];
 const OUTPUTS: [&str; 2] = ["night-light", "reading-light"];
@@ -45,7 +45,7 @@ fn zeroed<T>() -> Box<T> {
 
 /// The block the bundle needs, as the runtime says: a Vec of u64 is aligned to 8.
 fn block_for(bundle: &Words) -> Vec<u64> {
-    vec![0; Device::needs(bundle.get(), Plugins::standard()).unwrap().div_ceil(8)]
+    vec![0; Device::needs(bundle.get()).unwrap().div_ceil(8)]
 }
 
 fn readings() -> Vec<[i32; 2]> {
@@ -63,7 +63,7 @@ fn every_tick_decides_and_acts_as_the_vectors() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| device.input(name).unwrap());
     let outputs = OUTPUTS.map(|name| device.output(name).unwrap());
     let feedback = FEEDBACK.map(|name| device.feedback(name).unwrap());
@@ -94,7 +94,7 @@ fn a_day_mute_closes_its_windows_as_the_vectors() {
     let bundle = Words::of("device_day_v1");
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| device.input(name).unwrap());
     let feedback = FEEDBACK.map(|name| device.feedback(name).unwrap());
     let presses = set_vector("device_day_v1", "presses.bin");
@@ -128,7 +128,7 @@ fn a_press_is_reported_on_the_next_tick() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     for name in INPUTS {
         device.input(name).unwrap();
     }
@@ -144,7 +144,7 @@ fn names_the_device_does_not_have_are_missing() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     assert_eq!(device.input("light-door").err(), Some(Error::Missing));
     assert_eq!(device.input("night-light").err(), Some(Error::Missing));
     assert_eq!(device.output("light-lamp").err(), Some(Error::Missing));
@@ -158,7 +158,7 @@ fn a_device_ignores_what_it_hosts_and_refuses_a_broken_message() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     let own_node_codes = [2u8, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0x30];
     assert_eq!(device.hear(&own_node_codes), Ok(false));
     assert_eq!(device.hear(&own_node_codes[..5]), Err(Error::Message));
@@ -170,7 +170,7 @@ fn a_tick_waits_for_every_input_to_be_wired() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     device.input("light-lamp").unwrap();
     assert_eq!(device.tick().err(), Some(Error::State));
     device.input("light-window").unwrap();
@@ -182,7 +182,7 @@ fn a_device_ticks_at_its_bundles_pace() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     assert_eq!(device.tick_us(), 100_000);
 }
 
@@ -192,13 +192,13 @@ fn a_room_opens_again_with_nothing_wired() {
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
     {
-        let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+        let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
         for name in INPUTS {
             device.input(name).unwrap();
         }
         device.tick().unwrap();
     }
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     assert_eq!(device.tick().err(), Some(Error::State));
 }
 
@@ -208,7 +208,7 @@ fn presses_that_name_their_class_decide_as_the_vectors() {
     let bundle = Words::of("device_label_v1");
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| device.input(name).unwrap());
     let outputs = ["scene", "night-light"].map(|name| device.output(name).unwrap());
     let sources = SOURCES.map(|name| device.feedback(name).unwrap());
@@ -237,7 +237,7 @@ fn a_snapshot_carries_what_one_unit_learnt_to_another() {
     let bundle = Words::bundle();
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut taught = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut taught = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     let inputs = INPUTS.map(|name| taught.input(name).unwrap());
     let button = taught.feedback(FEEDBACK[0]).unwrap();
     for reading in readings().iter().take(60) {
@@ -255,7 +255,7 @@ fn a_snapshot_carries_what_one_unit_learnt_to_another() {
 
     let mut other_room = zeroed::<DeviceRoom>();
     let mut other_block = block_for(&bundle);
-    let mut unit = Device::open(&mut other_block, bundle.get(), Plugins::standard(), &mut other_room).unwrap();
+    let mut unit = Device::open(&mut other_block, bundle.get(), &mut other_room).unwrap();
     let mut damaged = snapshot.clone();
     damaged[30] ^= 1;
     assert_eq!(unit.load(&damaged), Err(Error::Bundle));
@@ -287,7 +287,7 @@ fn an_output_that_acts_replays_the_vectors_through_a_restart_and_a_copy() {
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
     let (mut local, mut copy) = (Vec::new(), Vec::new());
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     let mut saved = 0;
     for (t, reading) in readings_of(SET).iter().enumerate() {
         if saves[t] != 0 {
@@ -303,7 +303,7 @@ fn an_output_that_acts_replays_the_vectors_through_a_restart_and_a_copy() {
             if restarts[t] == COPY {
                 room = zeroed::<DeviceRoom>(); /* another unit */
             }
-            device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+            device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
             device.load(if restarts[t] == COPY { &copy } else { &local }).unwrap();
         }
         let inputs = ["light-left", "light-right"].map(|name| device.input(name).unwrap());
@@ -354,7 +354,7 @@ fn feedback_of_another_kind_and_taught_on_an_output_that_decides_are_refused() {
     let bundle = Words::of("device_act_v1");
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     let (hand, line, button) =
         (device.feedback("hand").unwrap(), device.feedback("line").unwrap(), device.feedback("button-1").unwrap());
     assert_eq!(device.target(button, 1), Err(Error::Argument));
@@ -387,7 +387,7 @@ fn a_frame_wired_and_a_tick_run_on_the_new_vector_set() {
     let bundle = Words::of(SET);
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     assert_eq!(device.frame(SET_INPUTS[1], &mut |_: &mut [u8]| {}).err(), Some(Error::Argument));
     assert_eq!(device.input(SET_INPUTS[0]).err(), Some(Error::Argument));
     assert_eq!(device.frame("sound", &mut |_: &mut [u8]| {}).err(), Some(Error::Missing));
@@ -428,7 +428,7 @@ fn a_node_no_radio_frame_carries_is_read_from_the_devices_memory() {
     let bundle = Words::of(SET);
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
-    let mut device = Device::open(&mut block, bundle.get(), Plugins::standard(), &mut room).unwrap();
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
     let tick = std::cell::Cell::new(0usize);
     let mut fill = |out: &mut [u8]| out.copy_from_slice(&frames[tick.get() * FRAME_BYTES..][..FRAME_BYTES]);
     device.frame("camera", &mut fill).unwrap();

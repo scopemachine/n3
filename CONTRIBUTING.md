@@ -12,9 +12,9 @@ built. Small fixes to typos, broken links and wrong commands in the docs can go 
 ## What helps most
 
 - **A report of something that does not work**, with the project file, the command you ran and what it printed.
-- **A part of your own.** A front (a way of reading a sensor) is a plug-in, and n³ is built so that you can write one
-  and use it without changing n³'s source. `spec/front.md` is the contract, and `AGENTS.md` ("Open to parts from
-  outside") says where a plug-in's files live. A plug-in that works outside this repository is a contribution in
+- **An intake of your own.** An intake is a way of taking in what a sensor says, and n³ is built so that you can write one
+  and use it without changing n³'s source: a Python class, and C beside it when n³'s operations are not enough
+  (`spec/deployment.md`, "Intakes"; `spec/front.md`, 8). One that works outside this repository is a contribution in
   itself.
 - **A project built from the documents alone**, and a list of where the documents let you down. That is the test n³
   most needs passed.

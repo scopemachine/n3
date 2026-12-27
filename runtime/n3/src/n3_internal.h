@@ -14,25 +14,19 @@ static inline int64_t n3_rdiv(int64_t n, int64_t d)
     return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
 }
 
-/* A plug-in list (front.md, 3): its size as compiled must reach the record's at 1.0 (today this runtime's). */
-static inline int n3_plugins_sized(const n3_plugins_t *plugins)
-{
-    return plugins != NULL && plugins->plugins_bytes >= sizeof(n3_plugins_t);
-}
-
-/* A newer caller's longer list asks for something this runtime cannot honour unless its unknown tail is zero (as
- * openat2's E2BIG): bounded by the 16-bit size. */
-static inline int n3_plugins_ask_more(const n3_plugins_t *plugins)
-{
-    const uint8_t *tail = (const uint8_t *)plugins + sizeof(n3_plugins_t);
-    size_t k;
-    for (k = 0; k + sizeof(n3_plugins_t) < plugins->plugins_bytes; k++) {
-        if (tail[k] != 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
+/* What a front runs, a graph of n³'s operations (n3_graph.c) or a core (n3_core.c). `open` reads a 4-byte aligned blob,
+ * which outlives the front, into `params` (N3_FRONT_PARAMS_BYTES, aligned to 8) and gives what it declares: N3_ERR_BUNDLE
+ * for a malformed one, N3_ERR_UNSUPPORTED for one beyond this runtime. `start` writes a fresh state of the declared bytes.
+ * `step` turns the input's bytes into the units of every port, in order, from the state `before` into the state `after`
+ * (NULL when it keeps none; no alignment); it writes only `scratch`, `after` and `units`. */
+int n3_graph_open(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
+void n3_graph_start(const void *params, uint8_t *state);
+int n3_graph_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
+                  int32_t *units);
+int n3_core_open(const n3_core_t *core, void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
+void n3_core_start(const n3_core_t *core, const void *params, uint8_t *state);
+int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before,
+                 uint8_t *after, int32_t *units);
 
 /* Memory the caller gave must be aligned for the 8-byte words n3 keeps in it. */
 static inline int n3_aligned8(const void *memory) { return ((uintptr_t)memory & 7u) == 0; }

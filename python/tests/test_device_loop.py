@@ -8,7 +8,7 @@ import pytest
 
 from n3.bundle import DeviceBundle, DevicePart, Sampler, read_bundle, read_device_bundle, write_bundle, write_device_bundle
 from n3.node import assemble_node, build_node
-from n3.plugins.leaky_bank import LeakyBank, LeakyBankParams
+from n3.intakes.leaky_bank import leaky_bank_front
 from n3.runtime import Device, DeviceLoop
 from n3.project import build_project
 from n3.runtime import NO_DECISION
@@ -103,7 +103,7 @@ def test_a_node_without_its_sampler_cannot_be_part_of_a_device():
 def test_health_is_refused_a_node_of_more_than_255_units():
     """arithmetic.md 16g: its bounds rest on 255 units a node, one below what a node's message holds."""
     bundle = read_device_bundle(demo().device_bundle())
-    front, segments = LeakyBank.of(LeakyBankParams((1,) * 128, (1,))).make()
+    front, segments = leaky_bank_front((1,) * 128, (1,))
     experience = light(800)
     wide = assemble_node(build_node(front, segments, experience), experience, bundle.parts[0].sender_id, 1)
     sampler = read_bundle(bundle.parts[0].bundle).sampler

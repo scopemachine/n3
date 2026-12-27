@@ -1,5 +1,5 @@
 """What a device's firmware compiles (spec/deployment.md, "What a build writes"): one folder with n³'s C, the cores of its
-intakes, the list of both and the bundle, laid out as n³'s runtime/, so what builds that builds this.
+intakes among it, and the bundle, laid out as n³'s runtime/, so what builds that builds this.
 
   write(folders)          [(folder, DeviceBuild)]: each device's folder, only the files that changed written; ValueError, with
                           nothing written, when one of them cannot be whole
@@ -9,12 +9,11 @@ from contextlib import suppress
 from pathlib import Path
 
 from n3 import _native
-from n3.core import Core
 from n3.graph import GRAPH
 
 LIST = "written-by-n3.txt"
 _HEAD = "# Written by n3 build, which replaces these files and leaves every other one alone."
-_TAKEN = ("n3_flags.cmake", "n3/**/*", "n3_plugins/*", "n3_reward/*", "ports/**/*")        # of n³'s runtime/
+_TAKEN = ("n3_flags.cmake", "n3/**/*", "n3_reward/*", "ports/**/*")        # of n³'s runtime/
 _LICENCE = ("LICENSE", "NOTICE")
 
 
@@ -39,33 +38,27 @@ def _n3s_c():
 
 
 def _own_c(device):
-    """The files of the cores its nodes run, a folder each, and the list the firmware opens its bundle with."""
+    """The files of the cores its nodes run, a folder each, and the list the firmware opens its bundle with (n3_cores)."""
     cores = {}
-    for node in device.nodes:
-        plugin = node.parts.front.plugin
-        if isinstance(plugin, Core):
-            if cores.setdefault(plugin.name, plugin) is not plugin:
-                raise ValueError(f"device {device.name} runs two cores named {plugin.name}, of different C; one of them needs "
-                                 f"another name")
-        elif plugin is not GRAPH:
-            raise ValueError(f"node {node.name} runs {plugin.name} {plugin.version}, offered by hand, so its C cannot go with "
-                             f"the firmware: an intake names its C, core = \"<name>.c\", or --out writes the bundle alone")
-    files = {f"n3_plugins/{core.stem}/{file}": data for core in cores.values() for file, data in core.files.items()}
+    for core in (node.parts.front.runs for node in device.nodes if node.parts.front.runs is not GRAPH):
+        if cores.setdefault(core.name, core) is not core:
+            raise ValueError(f"device {device.name} runs two cores named {core.name}, of different C; one of them needs another "
+                             f"name")
+    files = {f"n3/cores/{core.stem}/{file}": data for core in cores.values() for file, data in core.files.items()}
     if cores:
-        files["n3_plugins/n3_plugins.c"] = _listed([core for _, core in sorted(cores.items())]).encode()
+        files["n3/cores/cores.c"] = _listed([core for _, core in sorted(cores.items())]).encode()
     return files
 
 
 def _listed(cores):
-    plugins = ", ".join(("&n3_graph_plugin", *(f"&{core.plugin}" for core in cores)))
-    return f"""/* Written by n3 build: n³'s operations (graph), and the cores this device's intakes run. */
-#include "n3_plugins.h"
+    return f"""/* Written by n3 build: the cores this device's intakes run. */
+#include "n3.h"
 
-{chr(10).join(f"extern const n3_front_plugin_t {core.plugin};" for core in cores)}
+extern const n3_core_t {", ".join(core.symbol for core in cores)};
 
-static const n3_front_plugin_t *const listed[] = {{{plugins}}};
+static const n3_core_t *const list[] = {{{", ".join(f"&{core.symbol}" for core in cores)}}};
 
-const n3_plugins_t n3_standard_plugins = {{N3_PLUGINS_SIZES, listed, (uint8_t)(sizeof listed / sizeof listed[0])}};
+const n3_cores_t n3_cores = {{list, (uint8_t)(sizeof list / sizeof list[0])}};
 """
 
 

@@ -1,4 +1,4 @@
-//! n³'s C runtime and the plug-ins it ships, compiled for the target with n³'s warnings, and the bindings generated
+//! n³'s C runtime, compiled for the target with n³'s warnings, and the bindings generated
 //! from the same headers; and N3_DEVICE_BYTES, the block of the device N3_DEVICE names in the project N3_PROJECT
 //! (deployment.md, "A device's block"), when both are set. With N3_BUILT, the absolute path of the folder `n3 build` wrote
 //! for a device, all of it comes from there: the C runtime, the cores of the device's intakes and the block.
@@ -18,9 +18,9 @@ const WARNINGS: [&str; 10] = [
     "-Werror",
     "-fno-strict-aliasing",
 ];
-const INCLUDES: [&str; 4] = ["n3/include", "n3/src", "n3_plugins", "ports/n3_port"];
-const SOURCES: [&str; 3] = ["n3/src", "n3_plugins", "ports/n3_port"];
-const HEADERS: [&str; 3] = ["n3/include/n3.h", "n3_plugins/n3_plugins.h", "ports/n3_port/n3_port.h"];
+const INCLUDES: [&str; 3] = ["n3/include", "n3/src", "ports/n3_port"];
+const SOURCES: [&str; 3] = ["n3/src", "n3/cores", "ports/n3_port"];
+const HEADERS: [&str; 2] = ["n3/include/n3.h", "ports/n3_port/n3_port.h"];
 
 fn main() {
     let built = built_folder();
@@ -125,10 +125,10 @@ fn device_bytes_in(text: &str, device: &str) -> Result<u64, String> {
     value.parse().map_err(|_| format!("device {device:?}: bytes = {value} is not an integer"))
 }
 
-/// The runtime's C, and the cores of a device's intakes, a folder each in `n3_plugins`.
+/// The runtime's C, and the cores of a device's intakes, a folder each in `n3/cores`.
 fn c_files(runtime: &Path) -> Vec<PathBuf> {
     let listed = |dir: PathBuf| fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
-    let cores = listed(runtime.join("n3_plugins")).filter(|p| p.is_dir());
+    let cores = listed(runtime.join("n3/cores")).filter(|p| p.is_dir());
     let mut files: Vec<PathBuf> = SOURCES
         .iter()
         .map(|dir| runtime.join(dir))
@@ -152,8 +152,7 @@ fn public_structs(runtime: &Path) -> Vec<String> {
 
 /// Each struct's [size, alignment] as the C compiler lays it out (C99 has no alignof: a char before it).
 fn layout_c(structs: &[String]) -> String {
-    let mut c =
-        String::from("#include <stddef.h>\n#include \"n3.h\"\n#include \"n3_plugins.h\"\n#include \"n3_port.h\"\n");
+    let mut c = String::from("#include <stddef.h>\n#include \"n3.h\"\n#include \"n3_port.h\"\n");
     structs
         .iter()
         .enumerate()

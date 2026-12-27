@@ -7,13 +7,13 @@ import pytest
 from n3.front import start_front, step_front
 from n3.message import KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, Header, build_message, parse_message
 from n3.monitor import input_hash
-from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE
+from n3.intakes.conv import PORT_COLUMNAR, PORT_WIDE
 from n3.rhythm import FLAG_CALIBRATING, FLAG_PEER, FLAG_STUCK, Entry, NodeCard, build_heartbeat
 from n3 import runtime
 from n3.parts import VALID_CROSS, VALID_PEER, node_from_bundle as from_bundle, node_to_bundle as to_bundle
 from n3.runtime import SENT_NOTHING, SENT_PORTS
 from tests.helpers import PARTNER, PEERS, SENDER, bank_demo, demo, heard_for, light, noisy, on_runtime
-from tests.test_plugin_conv import smooth_images
+from tests.test_conv import smooth_images
 
 
 

@@ -1,7 +1,6 @@
 """The public face of n3's one runtime (the C runtime, reached through n3._native).
 
     Node, Reader, Device, DeviceLoop, Health, Liveness, Rhythm, Front, Slice
-    offer            offer an outside front plug-in beside n3's
     N3Error          a call the runtime refused; .code is its N3_ERR_*
     NodeReport, ReaderReport, Readout, AlarmState, HealthLine, HealthNight, DeviceTick, Night, LoopTick
     C                the header's N3_* constants as a namespace; each is also a module-level name
@@ -17,8 +16,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bit_ids, _bytes, _check, _check_refused, _refusal,
-                        _span, _words, ffi, include_flags, layout_expression, layout_probes, layout_value, lib,
-                        offer, offered)
+                        _span, _words, cores, ffi, layout_expression, layout_probes, layout_value, lib)
 from n3.bundle import read_bundle, read_device_bundle
 
 globals().update(DEFINES)
@@ -80,10 +78,10 @@ class AlarmState:
 
 
 class Node:
-    def __init__(self, bundle, plugins=None):
+    def __init__(self, bundle):
         self._bundle = _Bundle(_bundle_bytes(bundle, "Node"))
         self._node = ffi.new("n3_node_t *")
-        _check(lib.n3_node_open(self._node, self._bundle.data, self._bundle.length, plugins or offered()), "n3_node_open")
+        _check(lib.n3_node_open(self._node, self._bundle.data, self._bundle.length, cores()), "n3_node_open")
         self._state = ffi.new("n3_node_state_t *")
         self._memory = _words(lib.n3_node_state_bytes(self._node))
         _check(lib.n3_node_start(self._node, self._state, *_span(self._memory)), "n3_node_start")
@@ -101,9 +99,9 @@ class Node:
         self._tick = None                                   # this tick's report and message, from sense to finish
 
     @classmethod
-    def from_parts(cls, parts, plugins=None):
+    def from_parts(cls, parts):
         from n3.parts import node_to_bundle
-        return cls(node_to_bundle(parts), plugins)
+        return cls(node_to_bundle(parts))
 
     sender_id = property(lambda self: self._node.sender_id)
     node_type = property(lambda self: self._node.node_type)
@@ -774,18 +772,17 @@ class Liveness:
 class DeviceLoop:
     """n3_device_* (section 16h): readings and actions as Python callables."""
 
-    def __init__(self, bundle, plugins=None):
+    def __init__(self, bundle):
         bundle = _bundle_bytes(bundle, "DeviceLoop")
         self.bundle = read_device_bundle(bundle)
         self._bundle = _Bundle(bundle)
-        plugins = plugins or offered()
         needs, refusal = ffi.new("size_t *"), _refusal()
-        _check_refused(lib.n3_device_needs(self._bundle.data, self._bundle.length, plugins, needs, refusal),
+        _check_refused(lib.n3_device_needs(self._bundle.data, self._bundle.length, cores(), needs, refusal),
                        "n3_device_needs", refusal)
         self.needs = needs[0]
         self._block, self._device = _words(self.needs), ffi.new("n3_device_t **")
         _check_refused(lib.n3_device_open(self._block, ffi.sizeof(self._block), self._bundle.data, self._bundle.length,
-                                          plugins, self._device, refusal), "n3_device_open", refusal)
+                                          cores(), self._device, refusal), "n3_device_open", refusal)
         self._device = self._device[0]
         self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
         self._frames, self._frame_data = {}, {}
@@ -1004,15 +1001,7 @@ def _gains(values):
     return np.ascontiguousarray(gains, np.uint16)
 
 
-# --- a plug-in's front, and the vertical slice --------------------------------------------------------------------
-
-def _plugin(plugins, name, version):
-    for k in range(plugins.count):
-        plugin = plugins.list[k]
-        if ffi.string(plugin.name).decode() == name and plugin.version == version:
-            return plugin
-    raise N3Error(C.N3_ERR_UNSUPPORTED, f"plug-in {name} {version}")
-
+# --- a front, and the vertical slice ---------------------------------------------------------------------------------
 
 class _FrontRun:
     """Runs an opened n3_front_t on inputs in order from a fresh state: one int32 array (n, units) per port."""
@@ -1056,29 +1045,28 @@ class _FrontRun:
 
 
 class Front(_FrontRun):
-    """A plug-in's front opened from its blob alone (front.md, 5): its declarations as the plug-in gives them, run on
-    inputs in order from a fresh state, or stepped from a given one."""
+    """A front opened from its blob alone (front.md, 5), and the name and version of what it runs: its declarations, and its
+    steps on inputs in order from a fresh state, or from a given one."""
 
-    def __init__(self, name, version, blob, plugins=None):
-        plugin = _plugin(plugins or offered(), name, version)
+    def __init__(self, name, version, blob):
         self._blob = _Bundle(blob)
         front = ffi.new("n3_front_t *")
-        _check(plugin.open(front.params, ffi.sizeof(front.params), self._blob.data, self._blob.length,
-                           ffi.addressof(front, "declared")), f"{name} {version} open")
-        front.plugin = plugin
-        front.units = sum(front.declared.ports[k].units for k in range(front.declared.n_ports))
-        if front.declared.state_bytes and plugin.start == ffi.NULL:
-            raise N3Error(C.N3_ERR_UNSUPPORTED, f"{name} {version}: a state and no start")
+        status = lib.n3_front_from_blob(front, name.encode(), version, self._blob.data, self._blob.length, cores())
+        ports = front.declared.ports[0:front.declared.n_ports]
+        units = sum(port.units for port in ports)
+        if status == N3_ERR_UNSUPPORTED and units > C.N3_MAX_UNITS:
+            raise ValueError(f"the front gives {units} units; a node holds at most {C.N3_MAX_UNITS}, over all its ports")
+        _check(status, f"{name} {version}")
         super().__init__(front)
 
 
 class Slice:
     """The vertical slice's steps on a node bundle and a receiver bundle, as the C runtime takes them."""
 
-    def __init__(self, node_bundle, receiver_bundle, plugins=None):
+    def __init__(self, node_bundle, receiver_bundle):
         self._node, self._receiver_bundle = _Bundle(node_bundle), _Bundle(receiver_bundle)
         front = ffi.new("n3_front_t *")
-        _check(lib.n3_front_open(front, plugins or offered(), self._node.data, self._node.length), "n3_front_open")
+        _check(lib.n3_front_open(front, self._node.data, self._node.length, cores()), "n3_front_open")
         self._run = _FrontRun(front)
         self._ports, self._receiver = ffi.new("n3_ports_t *"), ffi.new("n3_receiver_t *")
         self._calibration = ffi.new("n3_calibration_t *")

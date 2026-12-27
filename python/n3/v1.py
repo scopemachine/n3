@@ -1,21 +1,19 @@
-"""The contract a project's node and reader types and n³'s plug-ins are written against, version 1 (spec/deployment.md,
-"Intakes" and "Reader types"; docs/architecture.md, 14). Until v1 is frozen (decision 19), V1 is the contract as it
-stands.
+"""The contract a project's intakes and reader types are written against, version 1 (spec/deployment.md, "Intakes" and
+"Reader types"; docs/architecture.md, 14). Until v1 is frozen (decision 19), it is the contract as it stands.
 
     Intake       how a project takes in what a sensor says: what it takes, what it computes of it (n³'s operations, or a
                  core in C), what it grows up on
     Reading      what an intake takes: a kind and a range of readings
     Frame        what an intake takes: a kind and a shape, frames as they are
     Build        what an intake may depend on while it is built
-    NodeV1       an intake as it was written before Intake: reads, and a front
-    FrontV1      a front: build composes n³'s operations (ops, OpsV1) on its input, traced into a graph
+    ops          n³'s operations, which an intake composes (n3.ops)
     ReaderV1     a reader type: the nodes it hears, how it learns, its readout before any feedback
     Natural      a reader that learns from every tick's statistics (decision 36)
     Corrections  a reader that learns from its mistakes alone, by a step
     ReaderBuild  what a reader type may depend on while it is built
 """
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from math import floor, log2
 from pathlib import Path
 
 from n3 import ops
@@ -40,60 +38,36 @@ class Frame:
 
 
 class Build:
-    """What an intake sees while it is built."""
+    """What an intake sees while it is built: the tick's length, its instance's input, and how soon the project must react
+    (needs.reaction_s; None when not stated)."""
 
-    def __init__(self, tick_s, input_name, recording, reaction_s=None):
+    def __init__(self, tick_s, input_name, recording, reaction_s=None, folder="."):
         self.tick_s, self.input = tick_s, input_name
         self.reaction_s = reaction_s
-        self._recording = recording
+        self._recording, self._folder = recording, Path(folder)
 
     def recording(self):
         """The readings recorded on the instance's input (inputs.recording, or those the build was handed)."""
+        if self._recording is None:
+            raise ValueError("no recording is at hand: an intake is given one when its project is built")
         return self._recording()
 
+    def shift_for(self, seconds):
+        """The `shift` of ops.leaky whose memory, 2^shift ticks, comes nearest to `seconds`; at least 0."""
+        return max(0, floor(log2(max(seconds / self.tick_s, 1)) + 0.5))
 
-class FrontV1:
-    """A front and its parameters. A front class gives `build`, which composes n³'s operations (`n3.v1.ops`, OpsV1) on
-    its input of `shape`; n³ traces it into a graph front (spec/ops.md). A front class may instead give `make`, for a
-    front plug-in of its own (spec/front.md), the escape hatch for a computation outside the operations."""
-    shape = (1, 1, 1)               # the input's height, width and channels
-
-    def build(self, x):
-        """{port name: value}, in port order, from the input value x."""
-        raise NotImplementedError(f"{type(self).__name__} gives build (or make)")
-
-    def make(self):
-        """(the front, its port segments), as n3.node.build_node takes them."""
-        from n3.front import make_front
-        from n3.graph import GRAPH
-        traced = ops.trace(self.build, self.shape)
-        return make_front(GRAPH, traced.graph), traced.segments
-
-    def made_on(self, experience):
-        """`make`, for a front that finds its scales on what the node grows up on (the front's input, n x shape)."""
-        return self.make()
+    def file(self, name):
+        """A file the instance's args name, from the project's folder."""
+        path = self._folder / name
+        if not path.is_file():
+            raise ValueError(f"{path} is not there")
+        return path
 
 
-class _Perceives:
-    """What an intake and a NodeV1 have in common: a sample of a reading, and what it grows up on."""
-
-    @staticmethod
-    def has_sample(instance):
-        """Whether the instance's type gives a sample of its own (a Reading needs one, a Frame takes none)."""
-        return type(instance).sample is not _Perceives.sample
-
-    def sample(self, reading):
-        """The byte it computes on, 0 to 255, for one reading within its range (a Reading only)."""
-        raise NotImplementedError(f"{type(self).__name__} gives no sample of a reading")
-
-    def experience(self, build):
-        """The readings, or frames, it is fitted on; by default its input's recording."""
-        return build.recording()
-
-
-class Intake(_Perceives):
-    """How a project takes in what a sensor says. A subclass states what it `takes` (Reading or Frame), with `sample` for a
-    Reading, and computes in one of two ways:
+class Intake:
+    """How a project takes in what a sensor says. A subclass states what it `takes`, with `sample` for a Reading: Reading(kind,
+    range), Frame(kind, shape), or either class itself, for any its input gives, which n³ then sets. It computes in one of
+    two ways:
 
       with n³'s operations: a method runs(self, x, build) -> {name: value}, composing n3.v1.ops on its input
       in C of its own:      core = "<name>.c", the file beside the class (n3_core.h), and by the names in its struct:
@@ -108,12 +82,28 @@ class Intake(_Perceives):
     core = None
     gives = settings = keeps = None
 
+    def sample(self, reading):
+        """The byte it computes on, 0 to 255, for one reading within its range (a Reading only)."""
+        raise NotImplementedError(f"{type(self).__name__} gives no sample of a reading")
+
+    def experience(self, build):
+        """The readings, or frames, it is fitted on; by default its input's recording."""
+        return build.recording()
+
+    @classmethod
+    def has_sample(cls):
+        """Whether it gives a sample of its own (a Reading needs one, a Frame takes none)."""
+        return cls.sample is not Intake.sample
+
     def front(self, build):
-        """Its computation, a FrontV1."""
+        """Its computation, _Composed or _InC, which `make` and `made_on` turn into a front."""
         who = type(self).__name__
         if (self.runs is None) == (self.core is None):
             raise ValueError(f"{who} computes with n³'s operations (runs) or in C (core): one of the two, not "
                              f"{'neither' if self.runs is None else 'both'}")
+        if self.takes in (Reading, Frame):
+            raise ValueError(f"{who} takes any {self.takes.__name__}, and is told which by its input; with none, state it: "
+                             f"takes = {'Reading(kind, range)' if self.takes is Reading else 'Frame(kind, shape)'}")
         if not isinstance(self.takes, (Reading, Frame)):
             raise ValueError(f"{who} states what it takes: takes = Reading(kind, range) or Frame(kind, shape)")
         if self.runs is not None:
@@ -136,8 +126,8 @@ class Intake(_Perceives):
         return dict(zip(names, np.split(units, np.cumsum(counts)[:-1], axis=1)))
 
 
-class _Composed(FrontV1):
-    """An intake's `runs`, traced."""
+class _Composed:
+    """An intake's `runs`, traced into a graph."""
 
     def __init__(self, intake, context):
         self._intake, self._context = intake, context
@@ -145,6 +135,14 @@ class _Composed(FrontV1):
 
     def build(self, x):
         return self._intake.runs(x, self._context)
+
+    def make(self):
+        """(the front, its port segments), as n3.node.build_node takes them."""
+        return ops.front(self.build, self.shape)
+
+    def made_on(self, experience):
+        """`make`, its scales found on what the node grows up on (the front's input, n x shape); here they are known."""
+        return self.make()
 
     def told(self):
         """[(name, units)], in order."""
@@ -157,7 +155,7 @@ class _Composed(FrontV1):
         return list(zip(named, (sum(s[0] for s in port) for port in ops.trace(build, self.shape).segments)))
 
 
-class _InC(FrontV1):
+class _InC:
     """An intake's core (n3.core), told what the intake states."""
 
     def __init__(self, intake, context):
@@ -188,7 +186,7 @@ class _InC(FrontV1):
 
 
 def _shape(takes):
-    return takes.shape if isinstance(takes, Frame) else FrontV1.shape
+    return takes.shape if isinstance(takes, Frame) else (1, 1, 1)
 
 
 def _folder(intake):
@@ -196,23 +194,6 @@ def _folder(intake):
     import sys
     stating = next((c for c in type(intake).__mro__ if "core" in vars(c) and c is not Intake), type(intake))
     return Path(sys.modules[stating.__module__].__file__).resolve().parent
-
-
-class NodeV1(_Perceives, ABC):
-    """An intake as it was written before Intake. A subclass states `reads` (Reading or Frame) and gives `front`, and
-    `sample` for a Reading; n³ derives the rest of the node."""
-    reads: Reading
-    takes = property(lambda self: self.reads)
-
-    def __init_subclass__(cls, **kwargs):
-        super().__init_subclass__(**kwargs)
-        abstract = getattr(getattr(cls, "front", None), "__isabstractmethod__", False)
-        if not abstract and not isinstance(getattr(cls, "reads", None), (Reading, Frame)):
-            raise TypeError(f"node type {cls.__name__} states what it reads: reads = Reading(kind, range) or Frame(kind, shape)")
-
-    @abstractmethod
-    def front(self, build):
-        """A FrontV1."""
 
 
 @dataclass(frozen=True)

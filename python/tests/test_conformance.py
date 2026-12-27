@@ -11,14 +11,14 @@ from n3.calibration import publish
 from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, KINDS, NO_SENDER, NOT_ACTED, OP_MUTE, OP_RECALIBRATE,
                             OP_UNMUTE, RESTART_COPY, RESTART_OWN, check_vectors, liveness_events, run_device,
                             run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
-from n3.plugins.conv import export_node
+from n3.intakes.conv import export_node
 from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
 from n3.node import node_codes
 from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as to_bundle
 from tests.helpers import PEERS, demo, heard_for
 from tests.test_resolver import CAMERAS, announcement, reader_parts
-from tests.test_plugin_conv import random_trunk, smooth_images
+from tests.test_conv import random_trunk, smooth_images
 
 COMMITTED = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 BOARD = COMMITTED.parents[1] / "runtime" / "apps" / "esp-idf"
@@ -171,7 +171,7 @@ def test_the_standard_sets_are_all_there():
 
 @pytest.mark.parametrize("name", SETS)
 def test_every_committed_set_still_holds(name):
-    """A set of n³'s (its manifest names a kind) or a plug-in's own (it names the plug-in: front.md, 5), each run by
+    """A set of n³'s (its manifest names a kind) or a front's own (it names what they run: front.md, 5), each run by
     the harness every set goes through: a new set is checked without a change here."""
     assert check_vectors(COMMITTED / name) == []
 

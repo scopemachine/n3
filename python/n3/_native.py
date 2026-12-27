@@ -1,13 +1,13 @@
 """Private: the C runtime loaded from Python, through cffi in ABI mode.
 
-`make -C runtime lib` builds the runtime, the plug-ins and the reward critic n3 ships as one shared library, with
-n3.h as the compiler reads it; this module declares that header to cffi and loads it. It is the one place that knows C is
+`make -C runtime lib` builds the runtime and the reward critic n3 ships as one shared library, with n3.h as the
+compiler reads it; this module declares that header to cffi and loads it. It is the one place that knows C is
 underneath: n3.runtime builds the public classes on it, and another language's binding would replace this
 module, not n3.runtime's API.
 
     DEFINES, C   the header's N3_* constants (C is a namespace over them)
     ffi, lib     the cffi interface and the loaded library
-    offer        offer an outside plug-in's shared library beside n3's
+    add_core     a project's core, compiled here, among those this process's runtime has; cores: all of them
     N3Error      a call the runtime refused; .code is its N3_ERR_*
 
 The library is found in this order: N3_LIB_DIR names a folder with a built library and its declarations; a
@@ -103,46 +103,28 @@ except (OSError, subprocess.CalledProcessError) as refused:
         f"gcc and make): {refused}") from refused
 globals().update(DEFINES)
 C = SimpleNamespace(**DEFINES)
-STANDARD = ffi.addressof(lib, "n3_standard_plugins")
-_outside = {"libraries": [], "list": [STANDARD.list[k] for k in range(STANDARD.count)], "set": STANDARD}
+_cores = {"loaded": [], "held": [], "listed": ffi.addressof(lib, "n3_cores")}
 
 
-def offer(library, *symbols):
-    """Front plug-ins from outside n³ (spec/front.md): a shared library built against n3.h and the names of its
-    n3_front_plugin_t, offered from now on beside n³'s wherever a plug-in set is not handed over."""
-    for symbol in symbols:
-        if not re.fullmatch(r"[A-Za-z_]\w*", symbol):
-            raise ValueError(f"a plug-in is named by a C identifier, not {symbol!r}")
-        ffi.cdef(f"extern n3_front_plugin_t {symbol};", override=True)    # cffi takes no const globals
+def add_core(library, symbol):
+    """A core compiled into `library` (n3_core.h), its n3_core_t by its C name: from now on one of those this process's runtime
+    has. Refused when it has other C under that name and version."""
+    ffi.cdef(f"extern n3_core_t {symbol};", override=True)               # cffi takes no const globals
     loaded = ffi.dlopen(str(library))
-    _outside["libraries"].append(loaded)
-    taken = {(ffi.string(p.name).decode(), p.version) for p in _outside["list"]}
-    for symbol in symbols:
-        plugin = ffi.addressof(loaded, symbol)
-        key = (ffi.string(plugin.name).decode(), plugin.version)
-        if key not in taken:
-            _outside["list"].append(plugin)
-            taken.add(key)
-    pointers = ffi.new("const n3_front_plugin_t *[]", _outside["list"])
-    _outside["set"] = ffi.new("n3_plugins_t *", {"plugins_bytes": ffi.sizeof("n3_plugins_t"), "list": pointers, "count": len(_outside["list"])})
-    _outside["pointers"] = pointers
+    core = ffi.addressof(loaded, symbol)
+    name, version = ffi.string(core.name).decode(), core.version
+    if any((ffi.string(held.name).decode(), held.version) == (name, version) for held in _cores["held"]):
+        raise ValueError(f"this process already has other C as {name} {version}")
+    _cores["loaded"].append(loaded)
+    _cores["held"].append(core)
+    _cores["pointers"] = ffi.new("const n3_core_t *[]", _cores["held"])
+    _cores["listed"] = ffi.new("n3_cores_t *", {"list": _cores["pointers"], "count": len(_cores["held"])})
+    return core
 
 
-def offer_core(library, core, plugin):
-    """A project's core (n3_core.h), compiled into `library`: `plugin`, the front plug-in that runs it, offered beside n³'s, and
-    its record, the n3_core_t `core`. Refused when this process already offers other C under its name and version."""
-    ffi.cdef(f"extern n3_core_t {core};", override=True)
-    offer(library, plugin)
-    loaded = _outside["libraries"][-1]
-    offered_as = ffi.addressof(loaded, plugin)
-    if offered_as not in _outside["list"]:
-        raise ValueError(f"this process already offers {ffi.string(offered_as.name).decode()} {offered_as.version} from other C")
-    return ffi.addressof(loaded, core)
-
-
-def offered():
-    """The plug-ins this runtime offers: n³'s, and those offered from outside."""
-    return _outside["set"]
+def cores():
+    """The cores a bundle opened in this process may name (n3_cores_t)."""
+    return _cores["listed"]
 
 
 def runtime_sources():
@@ -208,12 +190,11 @@ def layout_value(type_name, field):
 
 
 def include_flags():
-    """What a C compiler needs to read n3.h as the library was built: its folders, and no strict aliasing (n3 lays
-    its state over memory it is given). From a checkout, the checkout's headers; installed, the copies the install
-    built into the package (`n3/_lib/include`: n3.h, n3_plugins.h, n3_reward.h and n3_port.h), so a project's own
-    C plug-in builds against an installed n3 with no checkout. With neither, the folder the library was loaded from."""
+    """What a C compiler needs to read n3's headers as the library was built: their folders, and no strict aliasing (n3 lays
+    its state over memory it is given). From a checkout, the checkout's; installed, the copies the install built into the
+    package (`n3/_lib/include`), so a core compiles with no checkout. With neither, the folder the library was loaded from."""
     if PACKAGE.parent.name == "python" and (ROOT / "runtime" / "Makefile").is_file():
-        folders = [ROOT / "runtime" / name for name in ("n3/include", "n3_plugins", "n3_reward")]
+        folders = [ROOT / "runtime" / name for name in ("n3/include", "n3_reward")]
     elif (PACKAGE / "_lib" / "include").is_dir():
         folders = [PACKAGE / "_lib" / "include"]
     else:

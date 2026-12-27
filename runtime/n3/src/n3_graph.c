@@ -1,4 +1,4 @@
-/* The front plug-in `graph`, version 2 (spec/ops.md): a front as a list of n³'s operations (OpsV1, OpsV2). The blob
+/* A graph, version 2 (spec/ops.md): a front as a list of n³'s operations (OpsV1, OpsV2). The blob
  * states what the rules derive (each value's shape, range, storage, offsets); open checks every field against its
  * own derivation, so a step runs from the blob alone. Values and the state are read and written byte by byte. */
 #include "n3_internal.h"
@@ -536,7 +536,7 @@ static int no_live_values_share(const graph_t *g)
     return 1;
 }
 
-static int graph_open(void *params, size_t params_len, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
+int n3_graph_open(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared)
 {
     graph_t *g = (graph_t *)params;
     const uint8_t *at = blob + HEADER, *end = blob + len;
@@ -546,9 +546,6 @@ static int graph_open(void *params, size_t params_len, const uint8_t *blob, size
     uint16_t ops_version;
     op_t op;
 
-    if (params_len < sizeof(graph_t)) {
-        return N3_ERR_UNSUPPORTED;
-    }
     if (len < HEADER) {
         return N3_ERR_BUNDLE;
     }
@@ -625,7 +622,7 @@ static int graph_open(void *params, size_t params_len, const uint8_t *blob, size
     return N3_OK;
 }
 
-static void graph_start(const void *params, uint8_t *state)
+void n3_graph_start(const void *params, uint8_t *state)
 {
     const graph_t *g = (const graph_t *)params;
     uint32_t i;
@@ -877,8 +874,8 @@ static int run_op(const graph_t *g, const op_t *op, const uint8_t *input, uint8_
     return N3_OK;
 }
 
-static int graph_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
-                      int32_t *units)
+int n3_graph_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
+                  int32_t *units)
 {
     const graph_t *g = (const graph_t *)params;
     const uint8_t *at = g->blob + HEADER, *end = g->blob + g->ports_at;
@@ -906,6 +903,3 @@ static int graph_step(const void *params, const uint8_t *input, uint8_t *scratch
     }
     return N3_OK;
 }
-
-const n3_front_plugin_t n3_graph_plugin = {N3_FRONT_PLUGIN_SIZES, .name = "graph", .version = 2, .open = graph_open,
-                                           .start = graph_start, .step = graph_step};

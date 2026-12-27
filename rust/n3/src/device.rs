@@ -5,7 +5,8 @@ use core::slice::{from_raw_parts, from_raw_parts_mut};
 
 use n3_sys::*;
 
-use crate::{Bundle, Error, Plugins, Result};
+use crate::front::cores;
+use crate::{Bundle, Error, Result};
 
 const NAMES: usize = N3_DEVICE_MAX_NAMES as usize;
 const NAME_BYTES: usize = N3_DEVICE_NAME_BYTES as usize;
@@ -180,19 +181,19 @@ pub struct Device<'a, 'r> {
 impl<'a, 'r> Device<'a, 'r> {
     /// The bytes of block a device bundle needs, as the C runtime lays it out. `Error::Bundle` for a bundle that
     /// cannot run, `Error::Unsupported` beyond the format's 255 nights, or health's sizes (bundle.md, 17).
-    pub fn needs(bundle: Bundle<'_>, plugins: Plugins) -> Result<usize> {
+    pub fn needs(bundle: Bundle<'_>) -> Result<usize> {
         let bytes = bundle.bytes();
         let mut needs = 0usize;
         // SAFETY: the bundle's bytes are read within their length; `needs` is written once.
         Error::check(unsafe {
-            n3_device_needs(bytes.as_ptr(), bytes.len(), plugins.raw(), &mut needs, core::ptr::null_mut())
+            n3_device_needs(bytes.as_ptr(), bytes.len(), cores(), &mut needs, core::ptr::null_mut())
         })?;
         Ok(needs)
     }
 
     /// Opens the bundle in `block` (at least `needs` bytes; a `[u64]` is aligned to 8). `Error::Buffer` for a block
     /// that is short, `Error::Bundle` for a bundle that cannot run; then nothing was written.
-    pub fn open(block: &'a mut [u64], bundle: Bundle<'a>, plugins: Plugins, room: &'r mut DeviceRoom) -> Result<Self> {
+    pub fn open(block: &'a mut [u64], bundle: Bundle<'a>, room: &'r mut DeviceRoom) -> Result<Self> {
         let bytes = bundle.bytes();
         let mut device: *mut n3_device_t = core::ptr::null_mut();
         // SAFETY: the block and the bundle are borrowed for 'a, as long as the device.
@@ -202,7 +203,7 @@ impl<'a, 'r> Device<'a, 'r> {
                 core::mem::size_of_val(block),
                 bytes.as_ptr(),
                 bytes.len(),
-                plugins.raw(),
+                cores(),
                 &mut device,
                 core::ptr::null_mut(),
             )

@@ -3,6 +3,7 @@ instances its deployment file lists, each built from its intake, a reader per ou
 hears, the critic of each reward, and the device's health; ids, wiring and each node's send threshold derived by n³.
 
     assign_ids      every device, node and reader's id, from the file's order
+    learning_of     how one output's reader learns, before any node is fitted
     sample_table    an intake's sample over its input's range, as bytes
     build_project   the deployment file -> one DeviceBuild per device
 """
@@ -326,6 +327,36 @@ def _learning(chosen, tick_s, where):
     return Learning(shift, max(1, round(chosen.step * STEP_ONE)), confirm=confirm)
 
 
+class OnlyWhenBuilt(Exception):
+    """A reader type asked for what only fitting its nodes gives."""
+
+
+class _Unfitted:
+    """In the place of the nodes' units before they are fitted: whatever is asked of it, the answer is not there yet."""
+    def _ask(self, *_):
+        raise OnlyWhenBuilt
+
+    __getattr__ = __getitem__ = __iter__ = __len__ = __contains__ = _ask
+
+
+def learning_of(deployment, folder, output):
+    """The Learning `output`'s reader is built with, from the deployment file and its reader type alone; OnlyWhenBuilt when
+    the type looks at its nodes to choose."""
+    if output.acts:
+        return build.acting_learning(deployment, output)
+    reader, where = _reader_type(folder, output)
+    device = deployment.device_of(output.name)
+    if device is None:
+        raise NotStated("devices", f"how the reader of {output.name} learns")
+    own = [n.name for n in deployment.nodes if n.input in device.inputs]
+    others = [n.name for n in deployment.nodes if n.input not in device.inputs]
+    unfitted = _Unfitted()
+    context = ReaderBuild(derive.tick_s(deployment), output.name, output.classes, dict.fromkeys(own),
+                          lambda: _standard_learning(deployment, output), dict.fromkeys(others), unfitted._ask)
+    context.units = unfitted
+    return _learning(reader.learning(context), derive.tick_s(deployment), where)
+
+
 def _heard(names, nodes, where):
     names, offered = tuple(names), {p.name for p in nodes}
     if not names:
@@ -356,11 +387,15 @@ def _features(deployment, nodes, where):
     return features
 
 
+def _reader_type(folder, output):
+    where = f"outputs.{output.name}.reader"
+    return _instance(folder, output.reader, output.reader_args or {}, ReaderV1, where), where
+
+
 def _choose(deployment, folder, output, nodes, others):
     """`nodes`: those of the output's device; `others`: the other devices', heard only when the reader type names
     them. The type is asked once, before any node's send threshold is set."""
-    where = f"outputs.{output.name}.reader"
-    reader = _instance(folder, output.reader, output.reader_args or {}, ReaderV1, where)
+    reader, where = _reader_type(folder, output)
     context = ReaderBuild(derive.tick_s(deployment), output.name, output.classes, _units(nodes),
                           lambda: _standard_learning(deployment, output), _units(others),
                           _features(deployment, (*nodes, *others), where))

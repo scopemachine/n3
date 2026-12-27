@@ -33,9 +33,18 @@ class _Derivation:
             return None
 
 
+def _learns(deployment, folder, output):
+    from n3.project import OnlyWhenBuilt, learning_of
+    try:
+        learning = learning_of(deployment, folder, output)
+    except OnlyWhenBuilt:
+        return "how it learns is chosen when it is built, from its nodes (n3 inspect says it of the bundle)"
+    return f"{learning}, " + (f"rebase shift {learning.rebase_shift}" if learning.rebase_shift else "not rebased")
+
+
 def derive_command(args):
     from n3 import derive
-    deployment, derived = load(args.deployment), _Derivation()
+    deployment, derived, folder = load(args.deployment), _Derivation(), Path(args.deployment).resolve().parent
     tick = derived("tick", lambda: derive.tick_s(deployment))
     print(f"project {deployment.project}" + (f", tick {round(tick * 1000)} ms" if tick else ""))
     for found in deployment.inputs:
@@ -44,10 +53,9 @@ def derive_command(args):
         if ticks:
             print(f"input {found.name}: stuck after {ticks} ticks")
     for output in deployment.outputs:
-        learning = derived(f"output {output.name}", lambda: derive.reader_learning(deployment, output.name))
-        shift = derived(f"output {output.name}", lambda: derive.rebase_shift(deployment, output.name))
-        if learning and shift is not None:
-            print(f"output {output.name}: learns {learning}, " + (f"rebase shift {shift}" if shift else "not rebased"))
+        learns = derived(f"output {output.name}", lambda: _learns(deployment, folder, output))
+        if learns:
+            print(f"output {output.name}: {learns}")
     for device in deployment.devices or ():
         day = derived(f"device {device.name}", lambda: derive.day_ticks(deployment))
         if deployment.health.commissioning_s is None:       # no health, as build_project takes it
@@ -62,12 +70,9 @@ def derive_command(args):
 
 
 def _describe(bundle):
-    from n3.reader import NATURAL
     if bundle.resolver is not None:
         r, receiver = bundle.resolver, bundle.receiver
-        learning = bundle.learning
-        learns = "learns nothing" if learning is None else ("learns natural" if learning.kind == NATURAL else
-                                                             f"learns from corrections, step {learning.step}")
+        learns = bundle.learning or "learns nothing"
         return (f"reader, sender {r.sender_id}, task {r.task}, {receiver.weights.shape[1]} classes over "
                 f"{len(receiver.senders)} senders, {learns}")
     if bundle.policy is not None:

@@ -163,18 +163,22 @@ def _check_features(output_name, features, kind):
                             if kind == NATURAL else ""))
 
 
+def acting_learning(deployment, output):
+    step = output.require("step", f"the reader of {output.name}: the share of its error a target removes")
+    return Learning.acts(derive.rebase_shift(deployment, output.name), max(1, round(step * STEP_FULL)))
+
+
 def _acting_parts(deployment, output, senders, sender_id):
     """The standard reader that acts (decision 65): an empty readout of one class, the gate's window from rebase_s, a
     target's step from outputs.step, its ACT section from the range, the safe value, the slew and the side step."""
-    where, tick = f"the reader of {output.name}", derive.tick_s(deployment)
-    step = output.require("step", f"{where}: the share of its error a target removes")
+    tick = derive.tick_s(deployment)
+    learning = acting_learning(deployment, output)
     features = sum(len(t.gain) for t in senders)
     sides = [s.side_step for s in (*deployment.feedback, *deployment.rewards) if s.output == output.name and s.side_step]
     low, high = output.range
     slew = 0 if output.slew_per_s is None else max(1, math.floor(output.slew_per_s * tick))
     act = Act(low, high, output.safe, min(slew, high - low),
               max(1, round(sides[0])) if sides else 0)
-    learning = Learning.acts(derive.rebase_shift(deployment, output.name), max(1, round(step * STEP_FULL)))
     task = deployment.outputs.index(output) + 1
     policy = ResolverPolicy(sender_id, task, DEFAULT_HEARTBEAT_TICKS, _period_tenths(tick))
     receiver = Receiver(senders, np.zeros((features, 1), np.int8), np.zeros(1, np.int32))

@@ -735,7 +735,7 @@ An intake says what it takes, computes in one of two ways, and says what it grow
 
 ```python
 from math import log2
-from n3.v1 import Intake, Reading, ops
+from n3e.v1 import Intake, Reading, ops
 
 class LightLevel(Intake):
     """The light's level, and how far it stands above and below its level of the last seconds."""
@@ -828,7 +828,7 @@ every member is optional, and a type that overrides none is n³'s standard reade
 device keeps bytes, corrections alone where it keeps none).
 
 ```python
-from n3.v1 import ReaderV1
+from n3e.v1 import ReaderV1
 
 class SlowViews(ReaderV1):
     """Decides from the slower views only."""
@@ -898,7 +898,7 @@ within. A project that needs a part of it otherwise inherits the rest:
 
 ```python
 from math import log2
-from n3.intakes.leaky_bank import LeakyBank
+from n3e.intakes.leaky_bank import LeakyBank
 
 class Dark(LeakyBank):
     """n³'s bank on a scale with detail in the dark."""
@@ -1023,7 +1023,7 @@ loop, and the report says what the tick did (decisions, cards, frames), for a lo
 report, a closed window, what an output that acts did and what a reward's critic said are experimental and read after the
 tick, through `n3_device_health`, `n3_device_window`, `n3_device_acting` and `n3_device_rewards` (arithmetic.md, 16h;
 decision 75). Python offers the
-same through the binding (`n3.runtime.DeviceLoop`), and so will any
+same through the binding (`n3e.runtime.DeviceLoop`), and so will any
 other language's binding.
 
 ### 14.8 The demo board, as a project

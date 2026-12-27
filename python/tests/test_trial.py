@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3.cli import main
-from n3.trial import ANY, Score, try_project
+from n3e.cli import main
+from n3e.trial import ANY, Score, try_project
 
 ROOT = Path(__file__).resolve().parents[2]
 PADS = ROOT / "python" / "tests" / "outside" / "project"
@@ -32,7 +32,7 @@ def _change(file, *pairs):
 
 def _play(folder, body):
     """The project's trial, its `play` of this body."""
-    (folder / "trial.py").write_text("import numpy as np\n\nfrom n3.v1 import Trial\n\n\nclass Played(Trial):\n"
+    (folder / "trial.py").write_text("import numpy as np\n\nfrom n3e.v1 import Trial\n\n\nclass Played(Trial):\n"
                                      f"    def play(self, tick_s, rng):\n        {body}\n")
     sys.modules.pop("trial", None)
 

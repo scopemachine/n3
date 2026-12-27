@@ -1,5 +1,5 @@
 /* Natural: a reader's readout refitted from the statistics it keeps (spec/arithmetic.md, section 16f;
- * python/n3/reader.py). Matrices are kept by their upper triangle; L, below the diagonal, by the same index. */
+ * python/n3e/reader.py). Matrices are kept by their upper triangle; L, below the diagonal, by the same index. */
 #include <string.h>
 
 #include "n3_internal.h"

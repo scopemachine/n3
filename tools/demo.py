@@ -33,9 +33,9 @@ from pathlib import Path
 
 import numpy as np
 
-from n3.runtime import Device, Node, Reader
-from n3.project import build_project
-from n3.runtime import NO_DECISION, SENT_NOTHING
+from n3e.runtime import Device, Node, Reader
+from n3e.project import build_project
+from n3e.runtime import NO_DECISION, SENT_NOTHING
 
 HERE = Path(__file__).resolve().parent
 DEPLOYMENT = HERE / "demo" / "n3.toml"

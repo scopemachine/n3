@@ -25,7 +25,7 @@ and on your computer, with the same result bit for bit.
 Python 3.13 or newer.
 
 ```sh
-pip install n3-engine
+pip install n3e
 ```
 
 On Linux nothing else is needed. Elsewhere, installing compiles n³'s C, with `gcc` and `make`.
@@ -89,7 +89,7 @@ A reader hears each number of a view in about 16 steps. Over the whole range her
 tell 23 from 24. So a second view looks closer, where the decision lies:
 
 ```python close.py
-from n3.intakes.leaky_bank import LeakyBank
+from n3e.intakes.leaky_bank import LeakyBank
 
 LOW, HIGH = 180, 320                    # 18 to 32 °C fill its scale: a step is about 1 °C
 
@@ -130,7 +130,7 @@ with no presses.
 ```python trial.py
 import numpy as np
 
-from n3.v1 import Trial
+from n3e.v1 import Trial
 
 WANTED = 235                            # this person wants the fan from 23.5 °C
 
@@ -191,7 +191,7 @@ here on from about 27 °C:
 ```python readers.py
 import numpy as np
 
-from n3.v1 import Corrections, ReaderV1
+from n3e.v1 import Corrections, ReaderV1
 
 WARM, HOT = 270, 320                    # where it starts to turn on, and where it is sure
 
@@ -247,8 +247,8 @@ sooner. Write it large when it is about right for most people, small when it is 
 ```python play.py
 from pathlib import Path
 
-from n3.rhythm import FLAG_STUCK, NodeCard
-from n3.runtime import DeviceLoop
+from n3e.rhythm import FLAG_STUCK, NodeCard
+from n3e.runtime import DeviceLoop
 
 BUNDLE = Path("out/board/board.n3b").read_bytes()
 room = 250                                              # tenths of a degree

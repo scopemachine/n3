@@ -12,7 +12,7 @@ readonly DIR="${1:?usage: tools/build_wheel.sh DIR}"
 readonly GLIBC="2.17"
 readonly PLATFORM="manylinux_${GLIBC/./_}_$(uname -m)"
 readonly TMP="$(mktemp -d)"
-trap 'rm -rf "${TMP}" "${ROOT}/build" "${ROOT}/python/n3_engine.egg-info"' EXIT
+trap 'rm -rf "${TMP}" "${ROOT}/build" "${ROOT}/python/n3e.egg-info"' EXIT
 
 refuse() {
     echo "build_wheel: $*" >&2
@@ -26,7 +26,7 @@ wheel="$(ls "${TMP}"/dist/*.whl)"
 [[ "${wheel}" == *"-py3-none-${PLATFORM}.whl" ]] || refuse "$(basename "${wheel}") is not tagged py3-none-${PLATFORM}"
 
 python3 -m zipfile -e "${wheel}" "${TMP}/wheel"
-library="${TMP}/wheel/n3/_lib/libn3.so"
+library="${TMP}/wheel/n3e/_lib/libn3.so"
 needs="$(objdump -p "${library}" | awk '$1 == "NEEDED" {print $2}')"
 [[ "${needs}" == "libc.so.6" ]] || refuse "libn3.so needs more than libc:" ${needs}
 newest="$(objdump -T "${library}" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n1)"

@@ -1,4 +1,4 @@
-/* A reader and its tick (spec/arithmetic.md, section 16b; python/n3/reader.py). */
+/* A reader and its tick (spec/arithmetic.md, section 16b; python/n3e/reader.py). */
 #include <string.h>
 
 #include "n3_internal.h"

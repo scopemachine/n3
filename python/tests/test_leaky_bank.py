@@ -3,10 +3,10 @@ around the fastest, with a state, n³'s operations."""
 import numpy as np
 import pytest
 
-from n3.front import run_front, start_front, step_front
-from n3.intakes.leaky_bank import (DERIVED_SHIFTS, LEVEL_TOP, PORT_CHANGE, PORT_JITTER, PORT_LEVEL, leaky_bank_front,
+from n3e.front import run_front, start_front, step_front
+from n3e.intakes.leaky_bank import (DERIVED_SHIFTS, LEVEL_TOP, PORT_CHANGE, PORT_JITTER, PORT_LEVEL, leaky_bank_front,
                                    derived_shifts)
-from n3.v1 import Build
+from n3e.v1 import Build
 from tests.helpers import PROBE_BANK
 
 PROBE = leaky_bank_front(*PROBE_BANK)[0]

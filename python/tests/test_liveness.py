@@ -1,5 +1,5 @@
 """arithmetic.md section 15: phi accrual on a learnt rhythm, and suspicions grouped by link, on the runtime."""
-from n3.runtime import Liveness
+from n3e.runtime import Liveness
 
 PERIOD = 2000
 

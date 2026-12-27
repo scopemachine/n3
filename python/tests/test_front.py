@@ -6,11 +6,11 @@ import json
 import numpy as np
 import pytest
 
-from n3 import ops
-from n3.conformance import check_vectors
-from n3.front import (Declarations, FrontPort, Unsupported, make_front, open_front, run_front, start_front, step_front,
+from n3e import ops
+from n3e.conformance import check_vectors
+from n3e.front import (Declarations, FrontPort, Unsupported, make_front, open_front, run_front, start_front, step_front,
                       write_vectors)
-from n3.graph import GRAPH
+from n3e.graph import GRAPH
 
 
 def twice_and_sum(h=2, w=3):

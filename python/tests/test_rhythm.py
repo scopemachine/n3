@@ -2,10 +2,10 @@
 (protocol.md sections 5 and 6; arithmetic.md sections 11 and 16c)."""
 import pytest
 
-from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
-from n3.policy import change_threshold, squared_change
-from n3.runtime import Rhythm as RhythmMachine
-from n3.rhythm import (DECISION_BYTES, Entry, NodeCard, ReaderCard, build_decision, build_heartbeat,
+from n3e.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
+from n3e.policy import change_threshold, squared_change
+from n3e.runtime import Rhythm as RhythmMachine
+from n3e.rhythm import (DECISION_BYTES, Entry, NodeCard, ReaderCard, build_decision, build_heartbeat,
                        heartbeat_bytes, parse_decision, parse_heartbeat)
 
 CARD = NodeCard(front_version=0x0102, uptime=0x0A0B0C0D, messages_sent=5, flags=7,

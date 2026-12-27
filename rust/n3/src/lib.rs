@@ -1,5 +1,5 @@
-//! n³'s runtime from Rust: the C runtime's public face, as `n3.runtime` is in Python, safe and without allocation, so a
-//! board's firmware and a host tool write the same code. `n3-sys` underneath is the binding, as `n3._native` is.
+//! n³'s runtime from Rust: the C runtime's public face, as `n3e.runtime` is in Python, safe and without allocation, so a
+//! board's firmware and a host tool write the same code. `n3-sys` underneath is the binding, as `n3e._native` is.
 //!
 //! What a part was opened from must outlive it, as n3.h asks, and the compiler holds it to that:
 //!

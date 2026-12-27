@@ -2,9 +2,9 @@
 limit"): many parts, more than sixteen names, and a heartbeat in as many frames as it needs."""
 from functools import lru_cache
 
-from n3.project import build_project
-from n3.rhythm import parse_heartbeat
-from n3.runtime import DeviceLoop
+from n3e.project import build_project
+from n3e.rhythm import parse_heartbeat
+from n3e.runtime import DeviceLoop
 from tests.test_project import recording
 
 BANKS = ((0.2, 0.8), (1.6, 3.2), (6.4, 12.8), (25.6, 51.2))

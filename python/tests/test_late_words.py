@@ -7,13 +7,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import derive
-from n3.bundle import DeviceFeedback, _write_learning, read_bundle, read_device_bundle, write_device_bundle
-from n3.deployment import load, parse
-from n3.parts import reader_from_bundle, reader_to_bundle
-from n3.project import build_project
-from n3.reader import ACTS, NATURAL, Learning
-from n3.runtime import NO_DECISION, DeviceLoop, Now, Reader
+from n3e import derive
+from n3e.bundle import DeviceFeedback, _write_learning, read_bundle, read_device_bundle, write_device_bundle
+from n3e.deployment import load, parse
+from n3e.parts import reader_from_bundle, reader_to_bundle
+from n3e.project import build_project
+from n3e.reader import ACTS, NATURAL, Learning
+from n3e.runtime import NO_DECISION, DeviceLoop, Now, Reader
 from tests.helpers import on_runtime
 from tests.test_acting import ROBOT, acting_parts
 from tests.test_reader import SENDER, fed_parts, ports

@@ -239,7 +239,7 @@ decision 71 (sides, channels, operations and concat to 65,535), which every runt
 
 ## 9. Host side: tracing a front
 
-Not normative for runtimes. An intake's `runs(x, build)` (`deployment.md`, "Intakes") composes `n3.ops` on the input
+Not normative for runtimes. An intake's `runs(x, build)` (`deployment.md`, "Intakes") composes `n3e.ops` on the input
 value `x` and returns its ports by name, in order. Each value carries, on the host, the real value of one of its units
 (the input's is 1; `scale` divides it by 2^bits; `conv2d` is given its own; the others keep their input's, `resample`
 too, as a crop or a mean whose weights add up to 2^shift does; and `sub` and `absdiff` take inputs with the same one).

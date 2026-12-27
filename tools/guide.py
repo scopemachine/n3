@@ -39,7 +39,7 @@ def _run(body, folder):
 
 def _printed(command, folder):
     program, *args = command.split()
-    known = {"n3": [sys.executable, "-m", "n3"], "python": [sys.executable]}
+    known = {"n3": [sys.executable, "-m", "n3e"], "python": [sys.executable]}
     done = subprocess.run([*known[program], *args], cwd=folder, capture_output=True, text=True)
     if done.returncode:
         raise RuntimeError(f"the guide's `{command}` failed: {done.stderr.strip()}")

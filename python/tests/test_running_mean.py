@@ -4,11 +4,11 @@ the features' own mean and deviation, and reach a level they climb to, at any wi
 import numpy as np
 import pytest
 
-from n3.parts import ReaderParts, reader_to_bundle
-from n3.policy import ResolverPolicy
-from n3.reader import Learning
-from n3.receiver import Receiver, SenderTable
-from n3.runtime import Reader
+from n3e.parts import ReaderParts, reader_to_bundle
+from n3e.policy import ResolverPolicy
+from n3e.reader import Learning
+from n3e.receiver import Receiver, SenderTable
+from n3e.runtime import Reader
 from tests.test_acting import PER, SCALE, SENDERS, heard, two_inputs
 
 FEATURES = len(SENDERS) * PER

@@ -1,5 +1,5 @@
 /* The Rhythm Machine of a device and a sender's counters (spec/arithmetic.md, section 16c; spec/protocol.md, section 5;
- * python/n3/rhythm.py). */
+ * python/n3e/rhythm.py). */
 #include <string.h>
 
 #include "n3_internal.h"

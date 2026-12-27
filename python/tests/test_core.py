@@ -8,11 +8,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import core, front
-from n3.front import FrontError, open_front, run_front
-from n3.node import node_codes
-from n3.project import build_project
-from n3.v1 import Build, Frame, Intake, Reading, ops
+from n3e import core, front
+from n3e.front import FrontError, open_front, run_front
+from n3e.node import node_codes
+from n3e.project import build_project
+from n3e.v1 import Build, Frame, Intake, Reading, ops
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = Path(__file__).resolve().parent / "outside" / "project"
@@ -24,7 +24,7 @@ def intake(folder, source, name="held", **stated):
     """An intake whose class stands in `folder` with its core, `source`, beside it."""
     folder.mkdir(exist_ok=True)
     (folder / f"{name}.c").write_text(source)
-    (folder / f"{name}.py").write_text("from n3.v1 import Intake\n\n\nclass Made(Intake):\n"
+    (folder / f"{name}.py").write_text("from n3e.v1 import Intake\n\n\nclass Made(Intake):\n"
                                        f"    core = \"{name}.c\"\n")
     sys.modules.pop(name, None)
     sys.path.insert(0, str(folder))
@@ -354,7 +354,7 @@ def test_an_intake_states_one_way_of_computing():
 
 TWO = """
 import numpy as np
-from n3.v1 import Frame, Intake, ops
+from n3e.v1 import Frame, Intake, ops
 
 
 class _Pads(Intake):
@@ -410,5 +410,5 @@ def test_a_type_that_names_no_file_or_class_is_refused_by_what_it_names(tmp_path
 
 
 def test_a_file_without_an_intake_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="intakes/pads.*no class inheriting n3.v1.Intake"):
+    with pytest.raises(ValueError, match="intakes/pads.*no class inheriting n3e.v1.Intake"):
         build_project(project(tmp_path, "X = 1\n"))

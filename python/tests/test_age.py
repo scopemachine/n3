@@ -3,8 +3,8 @@ is the life lived from 0, tick by tick. The acting gate's own count is aged in r
 import numpy as np
 import pytest
 
-from n3.parts import node_to_bundle
-from n3.runtime import Node, Now
+from n3e.parts import node_to_bundle
+from n3e.runtime import Node, Now
 from tests.helpers import demo, heard_for
 from tests.test_acting import PER, SENDERS, heard, two_inputs
 from tests.test_running_mean import rebased

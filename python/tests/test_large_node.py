@@ -7,19 +7,19 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3.alarm import AlarmParams
-from n3.bundle import DeviceBundle, DeviceFeedback, DevicePart, write_device_bundle
-from n3.calibration import Published, table_of
-from n3.message import KIND_PORTS, SENDER_NODE, SENDER_READER, Calibration, fit_port_code
-from n3.monitor import Novelty
-from n3.node import Node, assemble_node, build_node
-from n3.parts import PEER_GROUP, ReaderParts, node_to_bundle, reader_to_bundle
-from n3.policy import ResolverPolicy, squared_change
-from n3.project import build_project
-from n3.reader import Learning
-from n3.receiver import Receiver, SenderTable, standardise
-from n3.runtime import Device, DeviceLoop, NO_DECISION
-from n3 import ops
+from n3e.alarm import AlarmParams
+from n3e.bundle import DeviceBundle, DeviceFeedback, DevicePart, write_device_bundle
+from n3e.calibration import Published, table_of
+from n3e.message import KIND_PORTS, SENDER_NODE, SENDER_READER, Calibration, fit_port_code
+from n3e.monitor import Novelty
+from n3e.node import Node, assemble_node, build_node
+from n3e.parts import PEER_GROUP, ReaderParts, node_to_bundle, reader_to_bundle
+from n3e.policy import ResolverPolicy, squared_change
+from n3e.project import build_project
+from n3e.reader import Learning
+from n3e.receiver import Receiver, SenderTable, standardise
+from n3e.runtime import Device, DeviceLoop, NO_DECISION
+from n3e import ops
 from tests.helpers import on_runtime
 
 LARGE = Path(__file__).resolve().parents[2] / "tools" / "demo" / "large.toml"
@@ -269,7 +269,7 @@ def test_a_project_builds_it_with_its_alarm_from_the_rate_its_message_changes_at
 def test_a_reader_of_another_device_is_refused_it_by_name_and_size(tmp_path):
     folder = tmp_path / "demo"
     shutil.copytree(LARGE.parent / "intakes", folder / "intakes")
-    (folder / "readers.py").write_text("from n3.v1 import ReaderV1\n\n\nclass Everything(ReaderV1):\n"
+    (folder / "readers.py").write_text("from n3e.v1 import ReaderV1\n\n\nclass Everything(ReaderV1):\n"
                                        "    def hears(self, build):\n        return build.nodes + build.other_nodes\n")
     (folder / "n3.toml").write_text(LARGE.read_text() + FAR)
     with pytest.raises(ValueError, match="camera-change.*266 bytes.*250"):

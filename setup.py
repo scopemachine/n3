@@ -1,5 +1,5 @@
-"""Installing n3-engine builds the C library: `make -C runtime lib` compiles libn3.so with its two declaration
-files (n3_api.h, n3_defines.h), and the wheel carries them inside the package (`n3/_lib`, with the headers a
+"""Installing n3e builds the C library: `make -C runtime lib` compiles libn3.so with its two declaration
+files (n3_api.h, n3_defines.h), and the wheel carries them inside the package (`n3e/_lib`, with the headers a
 project's own C needs: n3_core.h, n3.h, n3_port.h), and n³'s C sources, which `n3 build` writes into a firmware's folder.
 A release has wheels for Linux (tools/build_wheel.sh); anywhere else the sdist is built, and that machine needs gcc and make.
 Building the sdist compiles nothing; the sdist carries runtime/ (MANIFEST.in) so the install can build."""
@@ -23,14 +23,14 @@ def _build_lib(destination):
     compiler = os.environ.get("CC", "gcc").split()[0]
     if not (ROOT / "runtime" / "Makefile").is_file() or not shutil.which("make") or not shutil.which(compiler):
         raise RuntimeError(
-            f"n3-engine builds its C library (libn3.so) from runtime/ at install time and needs {compiler} and "
+            f"n3e builds its C library (libn3.so) from runtime/ at install time and needs {compiler} and "
             "make on this machine; install a C toolchain (for example gcc and make) and install again")
     try:
         # Without n³'s own warnings, which are errors: a compiler n³ is not checked with may have others.
         subprocess.run(["make", "-s", "-C", str(ROOT / "runtime"), "lib", "WARNINGS=-std=c99"], check=True)
     except (OSError, subprocess.CalledProcessError) as refused:
         raise RuntimeError(
-            f"n3-engine builds its C library (libn3.so) from runtime/ at install time with `make -C runtime lib` "
+            f"n3e builds its C library (libn3.so) from runtime/ at install time with `make -C runtime lib` "
             f"({compiler} and make are needed) and the build failed; install again where they work: {refused}") from refused
     destination.mkdir(parents=True, exist_ok=True)
     for name in ("libn3.so", "n3_api.h", "n3_defines.h"):
@@ -39,7 +39,7 @@ def _build_lib(destination):
     include.mkdir(exist_ok=True)
     for header in HEADERS:
         shutil.copy2(header, include / header.name)
-    sources = destination / "runtime"                       # what `n3 build` writes into a firmware's folder (n3.firmware)
+    sources = destination / "runtime"                       # what `n3 build` writes into a firmware's folder (n3e.firmware)
     shutil.rmtree(sources, ignore_errors=True)
     shutil.copytree(ROOT / "runtime", sources, ignore=shutil.ignore_patterns("tests", "apps", "Makefile", "*.o"))
     for name in ("LICENSE", "NOTICE"):
@@ -51,7 +51,7 @@ class _BuildPy(build_py):
 
     def run(self):
         super().run()
-        _build_lib(Path(self.build_lib) / "n3" / "_lib")
+        _build_lib(Path(self.build_lib) / "n3e" / "_lib")
 
 
 class _Distribution(Distribution):

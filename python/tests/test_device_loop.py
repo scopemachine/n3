@@ -6,13 +6,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3.bundle import (DeviceBundle, DeviceFeedback, DevicePart, Sampler, read_bundle, read_device_bundle, write_bundle,
+from n3e.bundle import (DeviceBundle, DeviceFeedback, DevicePart, Sampler, read_bundle, read_device_bundle, write_bundle,
                        write_device_bundle)
-from n3.node import assemble_node, build_node
-from n3.intakes.leaky_bank import leaky_bank_front
-from n3.runtime import Device, DeviceLoop
-from n3.project import build_project
-from n3.runtime import NO_DECISION
+from n3e.node import assemble_node, build_node
+from n3e.intakes.leaky_bank import leaky_bank_front
+from n3e.runtime import Device, DeviceLoop
+from n3e.project import build_project
+from n3e.runtime import NO_DECISION
 from tests.helpers import light, on_runtime
 from tests.test_project import RECORDINGS
 
@@ -85,9 +85,9 @@ def test_a_mute_is_refused_above_two_and_without_health():
 
 
 def test_the_demo_without_a_mute_names_a_dead_sensor_and_mutes_nothing():
-    """The demo project with health.mute removed (through n3.runtime's Device, test_device's light device): its
+    """The demo project with health.mute removed (through n3e.runtime's Device, test_device's light device): its
     night names a dead sensor and mutes nothing, so its readers still hear it."""
-    from n3.bundle import read_device_bundle
+    from n3e.bundle import read_device_bundle
     bundle = read_device_bundle(demo().device_bundle())
     assert bundle.mute == 1
     assert read_device_bundle(write_device_bundle(replace(bundle, mute=0))).mute == 0
@@ -115,7 +115,7 @@ def test_health_is_refused_a_node_of_more_than_255_units():
 
 
 def test_a_device_bundles_input_table_reads_back_readings_and_frames():
-    from n3.bundle import read_device_bundle, write_device_bundle
+    from n3e.bundle import read_device_bundle, write_device_bundle
     bundle = read_device_bundle(demo().device_bundle())
     assert bundle.inputs_shapes == ((1, 1, 1), (1, 1, 1))
     assert bundle.inputs_kinds == (0, 0)
@@ -365,7 +365,7 @@ def test_a_frame_input_comes_through_the_loop_and_its_nodes_answer_the_frames(tm
 
 
 def test_wiring_a_reading_to_a_frame_or_a_frame_to_a_reading_is_refused(tmp_path):
-    from n3.runtime import N3Error
+    from n3e.runtime import N3Error
     loop = DeviceLoop(_frame_device(tmp_path).device_bundle())
     with pytest.raises(KeyError, match="sound"):
         loop.frame("sound", lambda: b"\0" * 192)
@@ -408,7 +408,7 @@ def test_a_frame_bundle_refuses_a_bad_input_table(tmp_path):
 
 
 def test_a_frame_node_with_a_sampler_or_the_wrong_front_cannot_be_part_of_a_device(tmp_path):
-    from n3.bundle import Sampler, write_bundle
+    from n3e.bundle import Sampler, write_bundle
     device = _frame_device(tmp_path)
     bundle = read_device_bundle(device.device_bundle())
     camera = read_bundle(bundle.parts[0].bundle)

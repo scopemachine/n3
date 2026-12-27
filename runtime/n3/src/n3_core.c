@@ -1,4 +1,4 @@
-/* A project's core, run (spec/front.md, 8), and its critic (spec/critics/reward.md, 11). The blob, written by n3.core: the
+/* A project's core, run (spec/front.md, 8), and its critic (spec/critics/reward.md, 11). The blob, written by n3e.core: the
  * format, what the core keeps, what it takes, what it gives, its settings, each in the order of the core's struct, on 4 bytes
  * throughout. The core's struct is filled from it on every tick, so nothing is kept but the state. */
 #include "n3_core.h"

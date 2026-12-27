@@ -1,5 +1,5 @@
 """The demo's camera intakes: views of one frame (spec/deployment.md, "Intakes"; decision 71)."""
-from n3.v1 import Frame, Intake, ops
+from n3e.v1 import Frame, Intake, ops
 
 
 class CameraMean(Intake):

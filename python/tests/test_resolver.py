@@ -4,13 +4,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.message import (KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header,
+from n3e.message import (KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header,
                         parse_message)
-from n3.policy import ResolverPolicy
-from n3.receiver import Receiver, decide, pool, sender_table
-from n3.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
-from n3.runtime import NO_DECISION, ROLE_ACTIVE
-from n3.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbeat, parse_decision
+from n3e.policy import ResolverPolicy
+from n3e.receiver import Receiver, decide, pool, sender_table
+from n3e.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
+from n3e.runtime import NO_DECISION, ROLE_ACTIVE
+from n3e.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbeat, parse_decision
 from tests.helpers import PARTNER, demo, heard_for, on_runtime
 from tests.test_conv import smooth_images
 

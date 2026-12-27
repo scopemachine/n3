@@ -14,7 +14,7 @@ adding another.
 | The C runtime | `runtime/n3` | n³'s operations and every rule after the units: fronts, nodes, readers, health, liveness, the Rhythm Machine, the device loop | Anything with a C99 compiler and integer arithmetic |
 | The port layer | `runtime/ports/n3_port` | What every OS shares: the pacemaker's deadlines and missed ticks, the ownership check | With the runtime |
 | The FreeRTOS port | `runtime/ports/n3_freertos` | FreeRTOS's clock and waiting, and its watchdog, over `n3_port` | ESP-IDF |
-| The Python binding | `python/n3/runtime.py` over `python/n3/_native.py` | `n3.runtime`, the public face; `n3._native` loads the C library through cffi | The host |
+| The Python binding | `python/n3e/runtime.py` over `python/n3e/_native.py` | `n3e.runtime`, the public face; `n3e._native` loads the C library through cffi | The host |
 | The Rust binding | `rust/n3` over `rust/n3-sys` | `n3`, the public face, safe and without allocation; `n3-sys` builds the C for the target and generates its bindings | The host and boards (`no_std`) |
 | ESP firmware | `runtime/apps/esp-idf` | n³'s own firmware for any ESP chip: `conformance`, `bench`, `soak` | ESP32-S3 (checked), ESP32-C3 (builds) |
 | micro:bit firmware | `rust/apps/microbit` | n³'s conformance firmware: the fronts' sets, every struct's layout, each step timed | BBC micro:bit v2 (nRF52833) |
@@ -103,14 +103,14 @@ The runtime never waits and never reads a clock. A port does both, around the ru
 
 ## Bindings
 
-A binding replaces `n3._native`, never `n3.runtime`'s API (decision 49). Its public face reads like its language
-and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
+A binding replaces `n3e._native`, never `n3e.runtime`'s API (decision 49). Its public face reads like its language
+and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
 
-**Python** (`n3.runtime` over `n3._native`):
-- `make -C runtime lib` builds `libn3.so`. `n3._native` declares `n3.h` to cffi in ABI mode, as
+**Python** (`n3e.runtime` over `n3e._native`):
+- `make -C runtime lib` builds `libn3.so`. `n3e._native` declares `n3.h` to cffi in ABI mode, as
   the compiler reads it (the preprocessor's output, its constants evaluated), and loads the library.
-- `n3.runtime` gives the classes: `Node`, `Reader`, `DeviceLoop`, `Front`, `Health`, `Liveness`, `Rhythm`,
-  `N3Error`. Each opens with the cores and the critics this process has built (`n3.core`).
+- `n3e.runtime` gives the classes: `Node`, `Reader`, `DeviceLoop`, `Front`, `Health`, `Liveness`, `Rhythm`,
+  `N3Error`. Each opens with the cores and the critics this process has built (`n3e.core`).
 - `test_binding.py` checks that every struct cffi lays out is gcc's, and every constant the header's.
 
 **Rust** (`n3` over `n3-sys`):
@@ -180,7 +180,7 @@ checked". The ones that matter when touching a runtime:
 1. Bind `n3.h` as the compiler reads it. Never copy struct layouts by hand.
 2. Check every struct's size and offset against the C compiler, and every constant against the header, as
    `test_binding.py` and `n3-sys`'s layout probes do.
-3. Give a public face that mirrors `n3.runtime`'s names and reads like the language. Open from bundle bytes alone,
+3. Give a public face that mirrors `n3e.runtime`'s names and reads like the language. Open from bundle bytes alone,
    and keep the bundle alive while what opened from it lives.
 4. Run the vectors through it: at least the fronts' sets, `device_v1` and `device_act_v1`.
 

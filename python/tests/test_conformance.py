@@ -6,16 +6,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3.bundle import read_bundle, write_bundle
-from n3.calibration import publish
-from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, KINDS, NO_SENDER, NOT_ACTED, OP_MUTE, OP_RECALIBRATE,
+from n3e.bundle import read_bundle, write_bundle
+from n3e.calibration import publish
+from n3e.conformance import (CALL_REFERENCE, CALL_TAUGHT, KINDS, NO_SENDER, NOT_ACTED, OP_MUTE, OP_RECALIBRATE,
                             OP_UNMUTE, RESTART_COPY, RESTART_OWN, check_vectors, liveness_events, run_device,
                             run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
-from n3.intakes.conv import export_node
-from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
-from n3.node import node_codes
-from n3.parts import reader_to_bundle as reader_bundle
-from n3.parts import node_to_bundle as to_bundle
+from n3e.intakes.conv import export_node
+from n3e.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
+from n3e.node import node_codes
+from n3e.parts import reader_to_bundle as reader_bundle
+from n3e.parts import node_to_bundle as to_bundle
 from tests.helpers import PEERS, demo, heard_for
 from tests.test_resolver import CAMERAS, announcement, reader_parts
 from tests.test_conv import random_trunk, smooth_images

@@ -26,5 +26,5 @@ jobs:
           gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir release
           (cd release && sha256sum --check --strict SHA256SUMS)
           mkdir dist
-          mv release/n3_engine-*.whl release/n3_engine-*.tar.gz dist/
+          mv release/n3e-*.whl release/n3e-*.tar.gz dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

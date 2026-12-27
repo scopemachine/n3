@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from n3.conformance import check_vectors
-from n3.deployment import load
-from n3.runtime import DeviceLoop, N3Error
+from n3e.conformance import check_vectors
+from n3e.deployment import load
+from n3e.runtime import DeviceLoop, N3Error
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "freeze_formats.py"

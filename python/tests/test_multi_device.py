@@ -6,11 +6,11 @@ import textwrap
 import numpy as np
 import pytest
 
-from n3.bundle import read_device_bundle
-from n3.policy import DEFAULT_THETA, change_threshold
-from n3.project import build_project
-from n3.runtime import Device, DeviceLoop, NO_DECISION
-from n3.snapshot import Snapshot
+from n3e.bundle import read_device_bundle
+from n3e.policy import DEFAULT_THETA, change_threshold
+from n3e.project import build_project
+from n3e.runtime import Device, DeviceLoop, NO_DECISION
+from n3e.snapshot import Snapshot
 from tests.helpers import on_runtime
 from tests.test_project import LEVEL, recording
 
@@ -80,7 +80,7 @@ args = { time_constants_s = [0.2, 1.6] }
 ''', "")
 
 ACROSS = """
-    from n3.v1 import ReaderV1
+    from n3e.v1 import ReaderV1
 
     class Across(ReaderV1):
         def hears(self, build):
@@ -88,7 +88,7 @@ ACROSS = """
 """
 
 ALONE = """
-    from n3.v1 import ReaderV1
+    from n3e.v1 import ReaderV1
 
     class Across(ReaderV1):
         pass

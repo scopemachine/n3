@@ -1,4 +1,4 @@
-//! n3's public face over the C runtime, as Python's n3.runtime: errors, bundles and a front.
+//! n3's public face over the C runtime, as Python's n3e.runtime: errors, bundles and a front.
 use std::path::PathBuf;
 
 use n3::{Bundle, Error, Front, Room, Run};

@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "n3-engine"
+name = "n3e"
 version = "0.4.0"
 description = "n³, an engine for local adaptive systems: devices that learn from a little feedback, where the sensors are"
 readme = "python/README.md"
@@ -31,15 +31,15 @@ Source = "https://github.com/scopemachine/n3"
 Issues = "https://github.com/scopemachine/n3/issues"
 
 [project.optional-dependencies]
-# Only n3.receiver.fit_readout (host-side fitting, no n3 command reaches it) imports scipy, lazily.
+# Only n3e.receiver.fit_readout (host-side fitting, no n3 command reaches it) imports scipy, lazily.
 fit = ["scipy>=1.18.1"]
 
 [project.scripts]
-n3 = "n3.cli:main"
+n3 = "n3e.cli:main"
 
 [tool.setuptools]
 package-dir = { "" = "python" }
-packages = ["n3", "n3.critics", "n3.intakes"]
+packages = ["n3e", "n3e.critics", "n3e.intakes"]
 
 [tool.setuptools.package-data]
-n3 = ["starter/*", "_lib/*.so", "_lib/*.h", "_lib/include/*.h", "_lib/runtime/**/*"]
+n3e = ["starter/*", "_lib/*.so", "_lib/*.h", "_lib/include/*.h", "_lib/runtime/**/*"]

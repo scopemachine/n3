@@ -10,11 +10,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import core, firmware
-from n3.cli import main
-from n3.core import WARNINGS
-from n3.project import build_project
-from n3.runtime import NO_DECISION, DeviceLoop
+from n3e import core, firmware
+from n3e.cli import main
+from n3e.core import WARNINGS
+from n3e.project import build_project
+from n3e.runtime import NO_DECISION, DeviceLoop
 
 OUTSIDE = Path(__file__).resolve().parent / "outside"
 
@@ -79,7 +79,7 @@ def test_a_second_build_touches_only_what_changed(project, tmp_path):
     assert changed == {"board.n3b"}
     (project / "intakes" / "holds.py").write_text("""
 import numpy as np
-from n3.v1 import Frame, Intake, ops
+from n3e.v1 import Frame, Intake, ops
 
 class Holds(Intake):
     takes = Frame("touch", (1, 4, 1))

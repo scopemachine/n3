@@ -71,7 +71,7 @@ another domain or on other hardware, it should be known what it depends on. Four
 ## Deriving settings
 
 Added 19 Nov 2026. A deployment states what it needs; the settings follow, computed where the bundle or a
-calibration update is made (host or fog node: `python/n3/derive.py`). The device keeps counting ticks and values.
+calibration update is made (host or fog node: `python/n3e/derive.py`). The device keeps counting ticks and values.
 
 **What a deployment states:**
 - its **reaction time** R: how long a sustained fault, or a recovery, may take to be confirmed (seconds);

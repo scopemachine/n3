@@ -1,5 +1,5 @@
 """A bump says the wheel erred towards what the last thing near lay by."""
-from n3.v1 import Critic
+from n3e.v1 import Critic
 
 
 class Bumps(Critic):

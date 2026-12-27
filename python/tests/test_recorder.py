@@ -1,7 +1,7 @@
 """The host-side recorder (E7)."""
 import numpy as np
 
-from n3.recorder import Capture, contributions, node_alarms, peer_deviation, pinpoint, render_report
+from n3e.recorder import Capture, contributions, node_alarms, peer_deviation, pinpoint, render_report
 
 
 def test_contributions_split_the_decision_margin_exactly_between_senders():

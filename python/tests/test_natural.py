@@ -4,14 +4,14 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.bundle import read_bundle
-from n3.calibration import table_of
-from n3.policy import ResolverPolicy
-from n3.runtime import C, ffi
-from n3.reader import NATURAL, Learning
-from n3.receiver import Receiver, SenderTable
-from n3.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
-from n3.runtime import NO_DECISION
+from n3e.bundle import read_bundle
+from n3e.calibration import table_of
+from n3e.policy import ResolverPolicy
+from n3e.runtime import C, ffi
+from n3e.reader import NATURAL, Learning
+from n3e.receiver import Receiver, SenderTable
+from n3e.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
+from n3e.runtime import NO_DECISION
 from tests.helpers import light, on_runtime
 from tests.test_reader import T, fed_parts, holding, light_node, ports, reader_parts, run
 

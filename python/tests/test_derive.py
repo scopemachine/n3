@@ -1,9 +1,9 @@
 """spec/defaults.md, "Deriving settings": the alarm's window and hold from a deployment's reaction time."""
 import pytest
 
-from n3.alarm import AlarmParams
-from n3.deployment import NotStated, parse
-from n3.derive import (send_theta, HOLD_MIN, STUCK_TICKS_MAX, WINDOW_MIN, Stuck, alarm_for_deployment, alarm_for_reaction,
+from n3e.alarm import AlarmParams
+from n3e.deployment import NotStated, parse
+from n3e.derive import (send_theta, HOLD_MIN, STUCK_TICKS_MAX, WINDOW_MIN, Stuck, alarm_for_deployment, alarm_for_reaction,
                        commissioning_nights, day_ticks, reader_learning, rebase_shift,
                        stuck_for_input, stuck_ticks, tick_s, window_ticks, window2_ticks)
 
@@ -192,7 +192,7 @@ def test_derived_window_needs_a_positive_window_and_tick(reaction, tick):
 def test_a_lone_device_sends_every_change_of_its_codes():
     """θ saves the radio (spec/defaults.md, send threshold); a deployment of one device has none to save, and a
     threshold there leaves its readers holding a value sent mid-change (decision 55)."""
-    from n3.policy import DEFAULT_THETA
+    from n3e.policy import DEFAULT_THETA
     assert send_theta(parse(BOUNDARY)) == 0
     from dataclasses import replace
     one = parse(BOUNDARY)

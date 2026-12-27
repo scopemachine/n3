@@ -2,7 +2,7 @@
 device keeps for its other output; for the acting board, one that hears the quicker views alone."""
 import numpy as np
 
-from n3.v1 import Corrections, ReaderV1
+from n3e.v1 import Corrections, ReaderV1
 
 DARK, BRIGHT = 800, 3000      # readings of a light sensor
 SETTLED = 60                  # ticks for the slowest unit to settle

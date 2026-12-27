@@ -5,13 +5,13 @@ import sys
 import numpy as np
 import pytest
 
-import n3
-from n3.deployment import NotStated
-from n3.front import run_front
-from n3.intakes.conv import Conv, export_node, save_trunk
-from n3.intakes.leaky_bank import LeakyBank, leaky_bank_front
-from n3.project import build_project
-from n3.v1 import Frame, Intake, Reading
+import n3e
+from n3e.deployment import NotStated
+from n3e.front import run_front
+from n3e.intakes.conv import Conv, export_node, save_trunk
+from n3e.intakes.leaky_bank import LeakyBank, leaky_bank_front
+from n3e.project import build_project
+from n3e.v1 import Frame, Intake, Reading
 from tests.test_conv import random_trunk, smooth_images
 from tests.test_project import BOUNDARY, recording
 
@@ -20,7 +20,7 @@ BANK = BOUNDARY + '[[nodes]]\nname = "light-slow"\ntype = "n3/intakes/leaky_bank
 DERIVED = BANK.replace("args = { time_constants_s = [6.4, 51.2] }\n", "")
 EYE = BOUNDARY.replace('kind = "photoresistor"\nrange = [0, 4095]', 'kind = "camera"\nshape = [14, 14, 1]')\
     + '[[nodes]]\nname = "eye"\ntype = "n3/intakes/conv"\ninput = "light"\nargs = { trunk = "eye.npz" }\n'
-OWN = """from n3.intakes.leaky_bank import LeakyBank
+OWN = """from n3e.intakes.leaky_bank import LeakyBank
 
 class Dark(LeakyBank):
     def sample(self, reading):
@@ -113,13 +113,14 @@ def test_conv_of_a_frame_in_colour_is_refused(tmp_path):
 
 # --- naming n³'s own --------------------------------------------------------------------------------------------------------
 
-def test_a_project_with_a_folder_called_n3_still_gets_n3s_own(tmp_path):
+@pytest.mark.parametrize("folder", ["n3", "n3e"])
+def test_a_project_with_a_folder_of_n3s_name_still_gets_n3s_own(tmp_path, folder):
     """A project may keep n³'s checkout as `n3/`; its folder is on the path while types load."""
-    (tmp_path / "n3" / "intakes").mkdir(parents=True)
-    (tmp_path / "n3" / "intakes" / "leaky_bank.py").write_text("raise RuntimeError('not this one')\n")
+    (tmp_path / folder / "intakes").mkdir(parents=True)
+    (tmp_path / folder / "intakes" / "leaky_bank.py").write_text("raise RuntimeError('not this one')\n")
     for named in ("n3/intakes/leaky_bank", "n3/intakes/leaky_bank:LeakyBank"):
         assert node(tmp_path, BANK.replace("n3/intakes/leaky_bank", named)).front == leaky_bank_front((6, 9))[0]
-    assert sys.modules["n3"] is n3
+    assert sys.modules["n3e"] is n3e
 
 
 def test_one_n3_does_not_ship_is_refused_with_those_it_does(tmp_path):
@@ -134,7 +135,7 @@ def test_what_n3_ships_takes_any_input_of_its_form(shipped, takes):
 
 def test_an_intake_of_a_projects_own_may_take_any_reading_too(tmp_path):
     (tmp_path / "intakes").mkdir()
-    (tmp_path / "intakes" / "level.py").write_text("""from n3.v1 import Intake, Reading, ops
+    (tmp_path / "intakes" / "level.py").write_text("""from n3e.v1 import Intake, Reading, ops
 
 class Level(Intake):
     takes = Reading

@@ -7,7 +7,7 @@ You describe what the device senses, what it decides and what feedback it gets i
 result runs on your computer and on a microcontroller, bit for bit.
 
 ```
-pip install n3-engine
+pip install n3e
 n3 new lamp            # a small project: a lamp that learns when you want it on
 n3 try lamp/n3.toml    # played on this computer: right before teaching, after, and after a restart
 n3 build lamp/n3.toml  # the folder a firmware compiles, n³'s C included

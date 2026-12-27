@@ -1,5 +1,5 @@
 """Write the golden vector sets from the fixtures (fixtures/README.md), every output computed by the C runtime, n³'s
-one runtime (n3.runtime), and checked where the comments say what a set must show.
+one runtime (n3e.runtime), and checked where the comments say what a set must show.
 
     tools/run.sh make_vectors python tools/make_vectors.py      # writes out/vectors/; copy the sets to spec/vectors/
 
@@ -55,30 +55,30 @@ from pathlib import Path
 import numpy as np
 
 import data
-from n3.alarm import AlarmParams
-from n3.bundle import write_bundle
-from n3.calibration import publish, table_of
-from n3.bundle import read_device_bundle
-from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, NOT_ACTED, RESTART_COPY, RESTART_OWN,
+from n3e.alarm import AlarmParams
+from n3e.bundle import write_bundle
+from n3e.calibration import publish, table_of
+from n3e.bundle import read_device_bundle
+from n3e.conformance import (CALL_REFERENCE, CALL_TAUGHT, NOT_ACTED, RESTART_COPY, RESTART_OWN,
                             NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_TARGET, OP_SIDE,
                             OP_TAUGHT, OP_REFERENCE, OP_REFERENCE_INPUT, run_acting,
                             DAMAGED, FLAGGED, MUTED, NAMED, UNMUTED_TONIGHT, heard_messages, liveness_events, run_device, run_health,
                             run_liveness, run_node, run_reader, run_slice, slots, write_reward_vectors, write_vectors)
-from n3.front import make_front, run_front, write_vectors as write_front_vectors
-from n3.graph import GRAPH
-from n3.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
-from n3.intakes.conv import ConvLayer, ConvParams, conv_front, export_node
-from n3.critics.reward import Settings as RewardSettings
-from n3 import limits, ops
-from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
-from n3.policy import ResolverPolicy
-from n3.reader import Act, Learning
-from n3.parts import ReaderParts, reader_to_bundle as reader_bundle
-from n3.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbeat
-from n3.node import assemble_node, build_node, node_codes, node_messages
-from n3.receiver import Receiver, SenderTable, fit_readout, pool, quantise_readout, sender_table
-from n3.parts import node_to_bundle as to_bundle
-from n3.runtime import NO_DECISION, RUNTIME
+from n3e.front import make_front, run_front, write_vectors as write_front_vectors
+from n3e.graph import GRAPH
+from n3e.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
+from n3e.intakes.conv import ConvLayer, ConvParams, conv_front, export_node
+from n3e.critics.reward import Settings as RewardSettings
+from n3e import limits, ops
+from n3e.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
+from n3e.policy import ResolverPolicy
+from n3e.reader import Act, Learning
+from n3e.parts import ReaderParts, reader_to_bundle as reader_bundle
+from n3e.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbeat
+from n3e.node import assemble_node, build_node, node_codes, node_messages
+from n3e.receiver import Receiver, SenderTable, fit_readout, pool, quantise_readout, sender_table
+from n3e.parts import node_to_bundle as to_bundle
+from n3e.runtime import NO_DECISION, RUNTIME
 
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors"
 EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS, VERSION = 2000, 5000, 56, 0.1, (1, 2), 1
@@ -825,7 +825,7 @@ def readings(n, rng):
 
 
 def device_set():
-    from n3.project import build_project
+    from n3e.project import build_project
     rng = np.random.default_rng(21)
     recording = readings(2 * DEVICE_DAY, rng)
     (built,) = build_project(DEMO, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
@@ -897,7 +897,7 @@ def device_label_set():
     """Labelled presses (arithmetic.md, 16h; decision 63): every 37 ticks the button of the scene the window's light is
     in (a natural reader learns nothing from a press on a right decision); "wrong" every 97 ticks; "on" every 61 ticks
     while it is dark, confirmations among them (decision 64)."""
-    from n3.project import build_project
+    from n3e.project import build_project
     rng = np.random.default_rng(23)
     recording = readings(2 * DEVICE_DAY, rng)
     (built,) = build_project(LABELS, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
@@ -940,7 +940,7 @@ def device_day_set():
     """The demo project with `health.mute = "day"` (tools/demo/day.toml), replayed as device_v1 for three days and a
     tick: the lamp's sensor dead from tick 600, so it is muted within day 2 rather than at the third night, and both
     readers take it up at once (arithmetic.md, 16g)."""
-    from n3.project import build_project
+    from n3e.project import build_project
     rng = np.random.default_rng(21)
     recording = readings(2 * DEVICE_DAY, rng)
     (built,) = build_project(DAY_DEMO, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
@@ -1035,7 +1035,7 @@ def device_act_set():
     half (at half the gate stays shut on this board: decision 89); a restart on its last local snapshot; a dead sensor
     named and muted at the third night and taken up at once by the reader that acts; then a copy on another unit,
     from the copy saved after day 1, with its reference."""
-    from n3.project import build_project
+    from n3e.project import build_project
     rng = np.random.default_rng(24)
     lap, n = 1 << 6, ACT_DEVICE_TICKS
     laps = lambda count: [np.resize(light(lap, rng)[:, 0, 0].astype(float), count) + 3 * rng.standard_normal(count)
@@ -1128,7 +1128,7 @@ def device_frame_set():
     tools/demo/frame.toml built on a day of 600 ticks: two graph nodes of the frame (avgpool then sum, and maxpool,
     avgpool then sum), a leaky-bank node of the light, and a natural reader over all three; the frame's pattern
     moves, and button-1 is pressed every 61 ticks."""
-    from n3.project import build_project
+    from n3e.project import build_project
     rng = np.random.default_rng(25)
     recording = frame_pattern(2 * DEVICE_DAY, rng)
     light_recording = readings(2 * DEVICE_DAY, rng)[:, 0]
@@ -1182,7 +1182,7 @@ def presses_on_mistakes(bundle, inputs, wish, source):
 def device_large_set():
     """A node larger than one radio frame through the device loop (arithmetic.md, 11 and 16h; decision 93):
     tools/demo/large.toml, its reader pressed "wrong" on the tick after each mistake about the half the patch is in."""
-    from n3.project import build_project
+    from n3e.project import build_project
     rng = np.random.default_rng(26)
     recording, light_recording = sides(2 * DEVICE_DAY, rng)[0], readings(2 * DEVICE_DAY, rng)[:, 0]
     (built,) = build_project(LARGE_DEMO, recordings={"camera": recording[..., None], "light": light_recording},

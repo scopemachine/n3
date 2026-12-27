@@ -52,7 +52,7 @@ or one of the project's own (section 11). Neither reads anything of n³'s inside
 
 The C of n³'s critic is `runtime/n3/src/n3_reward.c`, its tests `runtime/tests/test_reward.c` and
 `python/tests/test_reward.py`, its vectors `spec/vectors/reward_v1`. It can be run by itself, outside a device: in C by its
-own calls (section 9), in Python by `n3.critics.reward`.
+own calls (section 9), in Python by `n3e.critics.reward`.
 
 ## 2. What a critic is told each tick
 
@@ -341,7 +341,7 @@ by `runtime/tests/test_reward`, and in Python by `check_vectors`, as every set t
 ## 11. A project's own critic
 
 A critic of a project's own is written as an intake with a core is (`deployment.md`, "Critics"; `front.md`, 8): a Python
-class that inherits `n3.v1.Critic` and says what its C is told once (`settings`) and keeps (`keeps`), and beside it the C,
+class that inherits `n3e.v1.Critic` and says what its C is told once (`settings`) and keeps (`keeps`), and beside it the C,
 one struct with those names, a function, and at the end the line that says it is a critic:
 
 ```c

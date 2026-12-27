@@ -19,10 +19,10 @@ from pathlib import Path
 import numpy as np
 
 import data
-from n3.intakes.conv import export_node, float_ports
-from n3.message import CODE_MAX, fit_calibration
-from n3.node import node_codes
-from n3.receiver import Receiver, decide, fit_readout, quantise_readout, sender_table, standardise
+from n3e.intakes.conv import export_node, float_ports
+from n3e.message import CODE_MAX, fit_calibration
+from n3e.node import node_codes
+from n3e.receiver import Receiver, decide, fit_readout, quantise_readout, sender_table, standardise
 
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out"))
 EXPERIENCE, TEST_SHARE = 2000, 0.2

@@ -82,7 +82,7 @@ jobs:
         run: |
           python -m build --sdist --outdir dist .
           tools/release_tarball.sh "${GITHUB_REF_NAME#v}" dist
-          (cd dist && sha256sum n3_engine-*.whl n3_engine-*.tar.gz n3-runtime-*.tar.gz > SHA256SUMS)
+          (cd dist && sha256sum n3e-*.whl n3e-*.tar.gz n3-runtime-*.tar.gz > SHA256SUMS)
           cat dist/SHA256SUMS
 
       - name: Create the draft release
@@ -93,4 +93,4 @@ jobs:
           if [[ "${GITHUB_REF_NAME}" == *-* || "${GITHUB_REF_NAME}" == v0.* ]]; then pre_release=(--prerelease); fi
           gh release create "${GITHUB_REF_NAME}" --draft "${pre_release[@]}" --title "${GITHUB_REF_NAME}" \
             --notes "Draft created by .github/workflows/release.yml. Review before publishing." \
-            dist/n3_engine-*.whl dist/n3_engine-*.tar.gz dist/n3-runtime-*.tar.gz dist/SHA256SUMS
+            dist/n3e-*.whl dist/n3e-*.tar.gz dist/n3-runtime-*.tar.gz dist/SHA256SUMS

@@ -1,9 +1,10 @@
-"""n³'s operations, OpsV1 and OpsV2 (spec/ops.md, 7), as a front class composes them: each call adds an operation to
+"""n³'s operations, OpsV1 and OpsV2 (spec/ops.md, 7), as an intake composes them: each call adds an operation to
 the graph of its inputs and gives its value. Nothing is computed while tracing; ranges, shapes and storage are
 derived as the graph grows, so an operation the rules refuse is refused where it is written.
 
   Graph      a graph being traced, from its input value
-  trace      a front's build(x) -> the traced graph and its ports' segments
+  trace      build(x) -> the traced graph and its ports' segments
+  front      the same, as a front
   scale, sub, absdiff, positive, concat, leaky, conv2d, maxpool2, sum_space, avgpool2, delay, resample    the ops
 """
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from n3 import graph as g
+from n3.front import make_front
 
 
 class Value:
@@ -93,9 +95,15 @@ def trace(build, shape):
     owner = Graph(shape)
     ports = build(owner.input)
     if not isinstance(ports, dict):
-        raise ValueError(f"a front's build gives its ports by name, not a {type(ports).__name__}")
+        raise ValueError(f"a front gives its ports by name, not a {type(ports).__name__}")
     owner.ports(**ports)
     return Traced(owner, tuple(tuple(v.segments) for v in ports.values()))
+
+
+def front(build, shape=(1, 1, 1)):
+    """(the front that computes `build`, its ports' segments), as n3.node.build_node takes them."""
+    traced = trace(build, shape)
+    return make_front(g.GRAPH, traced.graph), traced.segments
 
 
 def _same_unit(name, a, b):

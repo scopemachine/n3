@@ -11,7 +11,10 @@
 #define ACTING 8
 #define MAX_TICKS 900
 #define MAX_SLOTS 4
-enum { OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT, OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE };
+enum {
+    OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT, OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE,
+    OP_REFERENCE_INPUT
+};
 
 static uint32_t bundle_words[4096];
 #define HEARD_BYTES (MAX_TICKS * MAX_SLOTS * SLOT)
@@ -81,6 +84,8 @@ static void apply_op(uint8_t op, int32_t value, long muted)
         CHECK(n3_acting_taught(&reader, &state, &acting, &rows, &work) == N3_OK);
     } else if (op == OP_REFERENCE) {
         CHECK(n3_acting_reference(&reader, &acting) == N3_OK);
+    } else if (op == OP_REFERENCE_INPUT) {
+        CHECK(n3_acting_reference_input(&reader, &acting, (uint8_t)value) == N3_OK);
     }
 }
 
@@ -187,11 +192,16 @@ static void test_a_reader_that_acts_refuses_misuse(void)
     CHECK(n3_acting_side(&reader, &state, &acting, 2) == N3_ERR_ARGUMENT);
     CHECK(n3_acting_taught(&reader, &state, &acting, &rows, &work) == N3_ERR_STATE); /* acting already */
     CHECK(n3_acting_reference(&reader, &blank) == N3_ERR_STATE);
+    CHECK(n3_acting_reference_input(&reader, &blank, 0) == N3_ERR_STATE);
+    CHECK(n3_acting_reference_input(NULL, &acting, 0) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_reference_input(&reader, NULL, 0) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_reference_input(&reader, &acting, reader.receiver.n_groups) == N3_ERR_ARGUMENT);
     CHECK(memcmp(&before, &acting, sizeof acting) == 0); /* a refused call changes nothing */
 
     CHECK(n3_acting_start(&reader, &blank, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_OK);
     CHECK(n3_acting_side(&reader, &state, &blank, 1) == 0);
     CHECK(n3_acting_reference(&reader, &blank) == N3_ERR_STATE);
+    CHECK(n3_acting_reference_input(&reader, &blank, 0) == N3_ERR_STATE); /* teaching: no reference yet */
     CHECK(n3_rows_start(&reader, &damaged, damaged_memory, ROWS_BYTES) == N3_OK);
     CHECK(n3_acting_taught(&reader, &state, &blank, &damaged, &work) == N3_ERR_STATE);
     CHECK(blank.phase == N3_PHASE_TEACHING);
@@ -230,9 +240,54 @@ static void test_a_reader_that_acts_refuses_misuse(void)
     }
     CHECK(n3_rows_check(&natural, &rows) == N3_ERR_MISSING);
 
-    CHECK(n3_reader_correct(&reader, &state, 0) == N3_ERR_MISSING);
+    CHECK(n3_reader_correct(&reader, &state, 0, 0) == N3_ERR_MISSING);
     CHECK(n3_reader_reset(&reader, &state, 3) == N3_ERR_MISSING);
     CHECK(n3_reader_forget(&reader, &state) == N3_ERR_MISSING);
+}
+
+/* 16l, "The step's gains": whole at the start, the firmware's, refused when wrong and then nothing changes. */
+static void test_the_steps_gains_start_whole_and_are_refused_when_wrong(void)
+{
+    n3_acting_t blank;
+    n3_reader_t natural = reader;
+    uint16_t gains[N3_ACT_FEATURES + 1u], kept[N3_ACT_FEATURES + 1u];
+    int16_t delta[N3_ACT_FEATURES];
+    int64_t y;
+    const uint16_t n = (uint16_t)(reader.receiver.n_features + 1u);
+    uint16_t k;
+
+    natural.kind = N3_LEARN_NATURAL;
+    memset(&blank, 0, sizeof blank);
+    CHECK(n3_acting_start(&reader, &blank, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_OK);
+    for (k = 0; k < n; k++) {
+        CHECK(blank.gain[k] == 256);
+        gains[k] = (uint16_t)(k * 7u % 257u);
+    }
+    CHECK(n3_acting_gains(&reader, &blank, gains, n) == N3_OK && memcmp(blank.gain, gains, n * sizeof gains[0]) == 0);
+    memcpy(kept, gains, n * sizeof gains[0]);
+    CHECK(n3_acting_gains(NULL, &blank, gains, n) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_gains(&reader, NULL, gains, n) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_gains(&reader, &blank, NULL, n) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_gains(&reader, &blank, gains, (uint16_t)(n - 1u)) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_gains(&reader, &blank, gains, (uint16_t)(n + 1u)) == N3_ERR_ARGUMENT);
+    gains[n - 1u] = 257;
+    CHECK(n3_acting_gains(&reader, &blank, gains, n) == N3_ERR_ARGUMENT);
+    CHECK(memcmp(blank.gain, kept, n * sizeof kept[0]) == 0); /* a refused call changes nothing */
+    CHECK(n3_acting_gains(&natural, &blank, gains, n) == N3_ERR_MISSING);
+    blank.mark ^= 1;
+    CHECK(n3_acting_gains(&reader, &blank, kept, n) == N3_ERR_STATE);
+
+    CHECK(n3_acting_input(NULL, &state, &acting, &y, delta, reader.receiver.n_features) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_input(&reader, &state, NULL, &y, delta, reader.receiver.n_features) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_input(&reader, &state, &acting, NULL, delta, reader.receiver.n_features) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_input(&reader, &state, &acting, &y, NULL, reader.receiver.n_features) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_input(&reader, &state, &acting, &y, delta, (uint16_t)(reader.receiver.n_features + 1u)) ==
+          N3_ERR_ARGUMENT);
+    CHECK(n3_acting_input(&natural, &state, &acting, &y, delta, reader.receiver.n_features) == N3_ERR_MISSING);
+    CHECK(n3_acting_input(&reader, &state, &acting, &y, delta, reader.receiver.n_features) == (acting.usable ? 1 : 0));
+    if (acting.usable) {
+        CHECK(memcmp(delta, acting.deviation, reader.receiver.n_features * sizeof delta[0]) == 0);
+    }
 }
 
 /* bundle.md, 15 and 18: what a bundle of a reader that acts must hold. */
@@ -288,6 +343,7 @@ int main(int argc, char **argv)
     test_the_reader_reproduces_act_v1(argv[1], 1);
     test_the_reader_reproduces_act_v1(argv[1], 0);
     test_a_reader_that_acts_refuses_misuse();
+    test_the_steps_gains_start_whole_and_are_refused_when_wrong();
     test_a_damaged_act_section_is_refused();
     return report("test_acting");
 }

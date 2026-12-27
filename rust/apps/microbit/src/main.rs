@@ -11,8 +11,8 @@ use cortex_m_rt::entry;
 use cortex_m_semihosting::debug::{self, EXIT_FAILURE, EXIT_SUCCESS};
 use defmt::println;
 use defmt_rtt as _;
-use n3::{Front, Plugins, Room};
-use n3_check::{plugin_case, Failure};
+use n3::{Front, Room};
+use n3_check::{front_case, Failure};
 use n3_sys::layout;
 use panic_probe as _;
 
@@ -41,15 +41,12 @@ fn main() -> ! {
     println!("n3-conformance: start, {=usize} cases", cases::CASES.len());
 
     let layout_ok = layouts_hold();
-    let plugins = Plugins::standard();
     let room = cortex_m::singleton!(: Room = Room::new()).unwrap();
     let mut passed = 0;
     for case in cases::CASES.iter() {
-        let outcome = plugins
-            .find(case.plugin, case.version)
-            .and_then(|plugin| Front::open(plugin, case.blob))
+        let outcome = Front::open(case.runs, case.version, case.blob)
             .map_err(Failure::Open)
-            .and_then(|front| plugin_case(&front, room, case.inputs, case.units, DWT::cycle_count));
+            .and_then(|front| front_case(&front, room, case.inputs, case.units, DWT::cycle_count));
         match outcome {
             Ok(t) => {
                 passed += 1;

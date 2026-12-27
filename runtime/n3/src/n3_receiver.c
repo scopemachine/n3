@@ -266,8 +266,8 @@ static int find_sender(const n3_receiver_t *receiver, uint8_t id, n3_sender_t *o
     return 0;
 }
 
-/* Walks the columnar and wide-field sections of a checked message. With `into` NULL it only counts the codes;
- * otherwise it adds each code's z to `into`. */
+/* Walks the columnar and wide-field sections of a checked message. With `into` NULL it only counts the codes
+ * (no sender needed); otherwise it adds each code's z to `into`. */
 static uint32_t walk_codes(const uint8_t *message, size_t len, const n3_sender_t *sender, int32_t *into)
 {
     size_t at = N3_HEADER_BYTES;
@@ -289,28 +289,55 @@ static uint32_t walk_codes(const uint8_t *message, size_t len, const n3_sender_t
     return n;
 }
 
+/* The sender `id` counted into the round, with where its group's features start: N3_ERR_IGNORED for one the receiver does
+ * not have with `units` units, and for one already in the round or muted. */
+static int join_round(const n3_receiver_t *receiver, n3_round_t *round, uint8_t id, uint32_t units, n3_sender_t *sender,
+                      uint16_t *start)
+{
+    uint8_t index = 0;
+    if (!find_sender(receiver, id, sender, &index) || bit(round->heard, index) || bit(round->muted, index) ||
+        units != sender->units) {
+        return N3_ERR_IGNORED;
+    }
+    if (n3_receiver_group_start(receiver, sender->group, start) != N3_OK) {
+        return N3_ERR_BUNDLE;
+    }
+    mark(round->heard, index);
+    round->present[sender->group]++;
+    return N3_OK;
+}
+
 int n3_receiver_hear(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const uint8_t *message,
                      size_t len)
 {
     n3_header_t header;
     n3_sender_t sender;
     uint16_t start;
-    uint8_t index = 0;
+    int status;
 
     if (n3_message_check(message, len, &header) != N3_OK) {
         return N3_ERR_MESSAGE;
     }
-    if (!find_sender(receiver, header.sender_id, &sender, &index) || header.kind != N3_KIND_PORTS ||
-        bit(round->heard, index) || bit(round->muted, index) || walk_codes(message, len, &sender, NULL) != sender.units) {
+    if (header.kind != N3_KIND_PORTS) {
         return N3_ERR_IGNORED;
     }
-    if (n3_receiver_group_start(receiver, sender.group, &start) != N3_OK) {
-        return N3_ERR_BUNDLE;
+    status = join_round(receiver, round, header.sender_id, walk_codes(message, len, NULL, NULL), &sender, &start);
+    if (status == N3_OK) {
+        walk_codes(message, len, &sender, features + start);
     }
-    walk_codes(message, len, &sender, features + start);
-    mark(round->heard, index);
-    round->present[sender.group]++;
-    return N3_OK;
+    return status;
+}
+
+int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_node_codes_t *own)
+{
+    n3_sender_t sender;
+    uint16_t start, j;
+    const int status = own->codes == NULL ? N3_ERR_IGNORED
+                                          : join_round(receiver, round, own->sender_id, own->units, &sender, &start);
+    for (j = 0; status == N3_OK && j < own->units; j++) {
+        features[start + j] += n3_standardise(own->codes[j], sender.gain[j], sender.offset[j]);
+    }
+    return status;
 }
 
 /* floor((2 * sum + n) / (2 * n)): the mean, rounding half up. */

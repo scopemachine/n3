@@ -7,12 +7,12 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-08",
+  "date": "2026-12-26",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "reader": "rebase shift 8, step 128/256, from an empty readout; presses (op 4) when wrong about 'on while dim' (below 100), with a chance of 0.2 a tick",
-  "node": "a graph of the leaky-bank light node (node_state_v1's bank) on the reader's device 40: its ports messages in slot 0, the device's heartbeat of the tick before in slot 1"
+  "node": "a graph of the leaky-bank light node (node_state_v1's bank), theta 0, on the reader's device 40: its ports messages in slot 0, the device's heartbeat of the tick before in slot 1"
  },
  "bundles": {
   "resolver.n3b": "9628543925438fcad9c95c38a47d0d4d6cac51488e79ea651b4f12ae0cb9262b"
@@ -23,7 +23,7 @@
    "shape": [
     600
    ],
-   "sha256": "1dc2e7c11b66e817c73abc867b103493da1656f1bb3afc34307f8ae172df821a"
+   "sha256": "e21313bdb1fd18a8c5ae02a0e25f7f37e265c8390e86ff224552e25540d3bc48"
   },
   "heard": {
    "dtype": "u1",
@@ -32,7 +32,7 @@
     2,
     140
    ],
-   "sha256": "d64198372fa9203ed8eb8849c8e12332052e660141e805d8dbca362dfa489dfb"
+   "sha256": "b8323f35b11dd01a91c1416b2792c5cb1baa2b650e1fcdac430d54a253aba6db"
   },
   "out": {
    "dtype": "u1",
@@ -40,7 +40,7 @@
     600,
     140
    ],
-   "sha256": "8e0d3d09a96fc7501a9a15c1390eb074f5fcf3817e0c136b524127e0537aa0e9"
+   "sha256": "c7762ca05d4d9bdb99ce03f51e2a6ecabf39ea6d10ab37116e20f8407e7af75c"
   },
   "report": {
    "dtype": "u1",
@@ -48,7 +48,7 @@
     600,
     20
    ],
-   "sha256": "2bdc5d2a808cdb6df8447f4a05ebea4c18252394da24cd17c04537472bfc52c0"
+   "sha256": "ca106400e09159d2346ea26c5c57be233f8234b19540937a26bf14f10e443927"
   }
  }
 }

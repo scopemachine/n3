@@ -6,9 +6,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3.bundle import DeviceBundle, DevicePart, Sampler, read_bundle, read_device_bundle, write_bundle, write_device_bundle
+from n3.bundle import (DeviceBundle, DeviceFeedback, DevicePart, Sampler, read_bundle, read_device_bundle, write_bundle,
+                       write_device_bundle)
 from n3.node import assemble_node, build_node
-from n3.plugins.leaky_bank import LeakyBank, LeakyBankParams
+from n3.intakes.leaky_bank import leaky_bank_front
 from n3.runtime import Device, DeviceLoop
 from n3.project import build_project
 from n3.runtime import NO_DECISION
@@ -52,7 +53,7 @@ def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
     assert (bundle.device_id, bundle.tick_us, bundle.day_ticks, bundle.commissioning_nights, bundle.mute) == (
         1, 100_000, DAY, 2, 1)
     assert bundle.inputs == ("light-window", "light-lamp") and bundle.outputs == ("night-light", "reading-light")
-    assert bundle.feedback == (("button-1", 0, None, "press"), ("button-2", 1, None, "press"))
+    assert bundle.feedback == (DeviceFeedback("button-1", 0, None, "press"), DeviceFeedback("button-2", 1, None, "press"))
     assert [(p.kind, p.sender_id, p.index) for p in bundle.parts] == [
         ("node", 2, 0), ("node", 3, 0), ("node", 4, 1), ("node", 5, 1), ("reader", 6, 0), ("reader", 7, 1)]
     assert [p.bundle for p in bundle.parts] == list(device.bundles().values())
@@ -64,8 +65,8 @@ def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
     (lambda b: replace(b, parts=b.parts[:5]), "reading-light"),
     (lambda b: replace(b, parts=(b.parts[1], b.parts[0], *b.parts[2:])), "ascending"),
     (lambda b: replace(b, day_ticks=1), "day"),
-    (lambda b: replace(b, feedback=(("button-1", 2, None, "press"),)), "output"),
-    (lambda b: replace(b, feedback=(("button-1", 0, 2, "press"),)), "class 2"),
+    (lambda b: replace(b, feedback=(DeviceFeedback("button-1", 2, None, "press"),)), "output"),
+    (lambda b: replace(b, feedback=(DeviceFeedback("button-1", 0, 2, "press"),)), "class 2"),
 ])
 def test_a_device_bundle_that_cannot_run_is_refused(change, refused):
     bundle = read_device_bundle(demo().device_bundle())
@@ -103,7 +104,7 @@ def test_a_node_without_its_sampler_cannot_be_part_of_a_device():
 def test_health_is_refused_a_node_of_more_than_255_units():
     """arithmetic.md 16g: its bounds rest on 255 units a node, one below what a node's message holds."""
     bundle = read_device_bundle(demo().device_bundle())
-    front, segments = LeakyBank.of(LeakyBankParams((1,) * 128, (1,))).make()
+    front, segments = leaky_bank_front((1,) * 128, (1,))
     experience = light(800)
     wide = assemble_node(build_node(front, segments, experience), experience, bundle.parts[0].sender_id, 1)
     sampler = read_bundle(bundle.parts[0].bundle).sampler
@@ -285,15 +286,15 @@ def labels():
 def test_a_source_carries_the_class_its_press_names():
     bundle = read_device_bundle(labels())
     assert bundle.outputs == ("scene", "night-light")
-    assert bundle.feedback == (("button-dark", 0, 0, "press"), ("button-dim", 0, 1, "press"),
-                               ("button-bright", 0, 2, "press"), ("button-1", 1, None, "press"),
-                               ("button-on", 1, 1, "press"))
+    assert bundle.feedback == (DeviceFeedback("button-dark", 0, 0, "press"), DeviceFeedback("button-dim", 0, 1, "press"),
+                               DeviceFeedback("button-bright", 0, 2, "press"), DeviceFeedback("button-1", 1, None, "press"),
+                               DeviceFeedback("button-on", 1, 1, "press"))
 
 
 def test_wrong_is_refused_on_an_output_of_more_than_two_classes():
     bundle = read_device_bundle(labels())
     with pytest.raises(ValueError, match="wrong"):
-        read_device_bundle(write_device_bundle(replace(bundle, feedback=(("button-dark", 0, None, "press"),))))
+        read_device_bundle(write_device_bundle(replace(bundle, feedback=(DeviceFeedback("button-dark", 0, None, "press"),))))
 
 
 def _lit(loop, reading=2000):

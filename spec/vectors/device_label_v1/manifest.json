@@ -4,14 +4,14 @@
  "settings": {},
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-08",
+  "date": "2026-12-26",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "device": "tools/demo/labels.toml built on a day of 600 ticks: two leaky-bank graph nodes; scene (dark, dim, bright) on a natural reader, its button for the window's scene (edges [1000, 2500]) pressed every 37 ticks; night-light on a reader of corrections that confirms, \"wrong\" every 97 ticks and \"on\" every 61 while dark"
  },
  "bundles": {
-  "device.n3b": "b1848ed0c4147fbce44364b262a7fe18e62bcf0d785698967bd13a5f8b6bb563"
+  "device.n3b": "ce02e43233ddd2c44983b62e37d00b0bd8d959ed4d40ced76b69e2bdddd028b3"
  },
  "files": {
   "readings": {
@@ -36,7 +36,7 @@
     1201,
     2
    ],
-   "sha256": "69f33093e0f8a54cc230b9689367d405a06014074c344744a5dad73339bfe765"
+   "sha256": "13d155b3beb87262dbee8e7824807a56440d5fc51a93d829cd60c54ef08dacef"
   },
   "acted": {
    "dtype": "<i4",
@@ -44,7 +44,7 @@
     1201,
     2
    ],
-   "sha256": "efdcd6b3c3889b6bab33556473598ee2378d063442e45ce517a1b7dcdd34edc8"
+   "sha256": "579165e5fca7119ca6f4cc1875134f2c94e08fbd5611d20952862f534713c4ba"
   },
   "taken": {
    "dtype": "<u2",
@@ -52,7 +52,7 @@
     1201,
     8
    ],
-   "sha256": "b16a2d697eb3fe07adfa94214c162e5a256e454d64c148709e153ceef9529262"
+   "sha256": "35d1079e13833f55b8cd5a9e1ebfb295763a8f2999a99614e1f1a62413d4bd97"
   },
   "acting": {
    "dtype": "u1",
@@ -79,7 +79,7 @@
     2,
     20
    ],
-   "sha256": "33569123075d89af17005580709a192c10bcc24447400ded928eb87a18b52398"
+   "sha256": "a596ac56cfe4aedf8d3dbb414b706bd7676e78955b043bf144bb2b86baaa3da6"
   },
   "heartbeat": {
    "dtype": "u1",
@@ -87,7 +87,7 @@
     1201,
     140
    ],
-   "sha256": "f62f06e9fe9f4b05b576321206fa611a7187d1975b3db3e02d70ac8dc309cf29"
+   "sha256": "959c6072140f65fa258cc1f5a7f45867a6d0fce2c4821668b02b24a315c68875"
   },
   "nights": {
    "dtype": "<i4",

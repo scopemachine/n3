@@ -235,8 +235,69 @@ static int do_reference(n3_device_t *device, const char *output)
     if (k < 0) {
         return k;
     }
-    n3_handoff_give_call(&device->outputs[k].referenced);
+    n3_handoff_give_value(&device->outputs[k].referenced, 0);
     return N3_OK;
+}
+
+/* The first of reader `reader`'s groups that hears device input `input`, or -1. */
+static int first_group_hearing(const n3_device_t *device, uint8_t reader, int input)
+{
+    const n3_receiver_t *r = &device->readers[reader].receiver;
+    uint8_t g;
+    for (g = 0; g < r->n_groups; g++) {
+        if (n3_dev_heard_input(device, r, g) == input) {
+            return g;
+        }
+    }
+    return -1;
+}
+
+static int do_reference_input(n3_device_t *device, const char *output, const char *input)
+{
+    const int k = output == NULL || input == NULL ? N3_ERR_ARGUMENT : acting_output(device, output);
+    int named, group;
+    if (k < 0) {
+        return k;
+    }
+    named = input_named(device, input);
+    group = named < 0 ? -1 : first_group_hearing(device, device->outputs[k].reader, named);
+    if (group < 0) {
+        return N3_ERR_MISSING;
+    }
+    n3_handoff_give_value(&device->outputs[k].referenced, group + 1);
+    return N3_OK;
+}
+
+/* arithmetic.md, 16l, "The step's gains": the gains of the reader of output `output`, at once. */
+static int do_gains(n3_device_t *device, const char *output, const uint16_t *gains, size_t n)
+{
+    const int k = acting_output(device, output);
+    uint8_t reader;
+    if (k < 0) {
+        return k;
+    }
+    reader = device->outputs[k].reader;
+    if (n > UINT16_MAX) {
+        return N3_ERR_ARGUMENT;
+    }
+    return n3_acting_gains(&device->readers[reader], &device->acting[device->reader_hosts[reader].acting], gains,
+                           (uint16_t)n);
+}
+
+static int do_acting_input(const n3_device_t *device, const char *output, int64_t *readout, int16_t *deviation,
+                           size_t n)
+{
+    const int k = acting_output(device, output);
+    uint8_t reader;
+    if (k < 0) {
+        return k;
+    }
+    reader = device->outputs[k].reader;
+    if (n > UINT16_MAX) {
+        return N3_ERR_ARGUMENT;
+    }
+    return n3_acting_input(&device->readers[reader], &device->reader_states[reader],
+                           &device->acting[device->reader_hosts[reader].acting], readout, deviation, (uint16_t)n);
 }
 
 static int do_missed(n3_device_t *device, uint32_t n)
@@ -385,6 +446,22 @@ int n3_device_taught(n3_device_t *device, const char *output)
 int n3_device_reference(n3_device_t *device, const char *output)
 {
     return n3_dev_guarded(device, do_reference(device, output));
+}
+
+int n3_device_reference_input(n3_device_t *device, const char *output, const char *input)
+{
+    return n3_dev_guarded(device, do_reference_input(device, output, input));
+}
+
+int n3_device_gains(n3_device_t *device, const char *output, const uint16_t *gains, size_t n)
+{
+    return n3_dev_guarded(device, do_gains(device, output, gains, n));
+}
+
+int n3_device_acting_input(const n3_device_t *device, const char *output, int64_t *readout, int16_t *deviation,
+                           size_t n)
+{
+    return n3_dev_guarded(device, do_acting_input(device, output, readout, deviation, n));
 }
 
 int n3_device_health(const n3_device_t *device, n3_health_report_t *health)

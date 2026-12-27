@@ -69,12 +69,12 @@ kept_bytes = 65536                    # natural readers, unless a reader type sa
 
 [[nodes]]
 name = "window-quick"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-window"
 args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
 [[nodes]]
 name = "lamp-quick"
-type = "nodes.light:LightLevel"
+type = "n3/intakes/leaky_bank"
 input = "light-lamp"
 args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }

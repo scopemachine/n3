@@ -1,0 +1,38 @@
+# A project as one outside n³ would be, whose intake has a core in C (intakes/holds): four pads and a lamp.
+project = "pads"
+format = 0
+
+[board]
+tick_ms = 100
+
+[needs]
+reaction_s = 1
+
+[[inputs]]
+name = "pads"
+kind = "touch"
+shape = [1, 4, 1]
+stuck_after_s = 60
+
+[[outputs]]
+name = "lamp"
+classes = ["off", "on"]
+rebase_s = 0
+step = 1.0
+
+[[feedback]]
+output = "lamp"
+from = "button"
+
+[[devices]]
+name = "board"
+inputs = ["pads"]
+outputs = ["lamp"]
+bytes = 8192
+kept_bytes = 0
+
+[[nodes]]
+name = "holds"
+type = "intakes/holds"
+input = "pads"
+args = { longest_s = 6 }

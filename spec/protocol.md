@@ -56,7 +56,8 @@ Codes come from `arithmetic.md`, section 6. A receiver reads a code as `code × 
 sender's published `port_scale`.
 
 **Size:** 8 + the sum over the ports of 2 + ceil(n / 2): **138 bytes** for the node of `node_v1`, whose conv front
-declares 216 and 36 units.
+declares 216 and 36 units. A node whose message would be longer than a radio frame's 250 bytes, or that has a port of
+more than 255 units, sends none (`arithmetic.md`, 11).
 
 ## 4. What a receiver must reject
 
@@ -104,7 +105,7 @@ A listener takes each frame on its own, so a lost one costs its senders their pr
 | 3, 4 | Reserved, 0 |
 | 5 | An alarm is still calibrating: novelty; peer deviation if the node has peers; cross-modal distance if it has a partner |
 | 6 | The input is stuck: identical, and not resting, for the policy's stuck ticks or more (`arithmetic.md`, section 12b) |
-| 7 | The front in use has failed a step: a unit outside its port's declared range, or the plug-in's error (`front.md`, 4). It stays set until the node changes front (a new bundle, a restart) |
+| 7 | The front in use has failed a step: a unit outside its port's declared range, or an error of the front's own (`front.md`, 4). It stays set until the node changes front (a new bundle, a restart) |
 
 The health-byte scale and the flags are a proposal (the brief left the quantisation open).
 

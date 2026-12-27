@@ -22,6 +22,7 @@ Each kind of knowledge has one home.
 | What was decided and why, each record complete in itself | `docs/decisions.md` |
 | What is being done, what waits | `docs/ROADMAP.md` |
 | How to work on n³: these rules, robustness, running | `AGENTS.md` |
+| How to build a kind of project with n³ (a guide for project authors; what is experimental is marked, and what it rests on is stated in numbers) | `docs/multi-device.md` and the guides beside it |
 | Measurements, runs, failed and null results | serial-experiments, one series README per question (not public yet) |
 | History | git |
 
@@ -40,33 +41,26 @@ Each kind of knowledge has one home.
 
 ## Open to parts from outside
 
-Someone must be able to write their own part (a front plug-in today, others later) and use it with n³ without
-changing n³'s source. This is decision 30's split: a front is a plug-in, and n³ starts at the units.
+Someone must be able to write their own part and use it with n³ without changing n³'s source. This is decision 30's
+split: how a sensor is read is the project's, and n³ starts at the units. **What a project adds is an intake: a class, and
+beside it, when n³'s operations are not enough, a core in C of the same name** (`docs/architecture.md`, 14.2 and 14.3).
+There is no other way in: what a part would need besides (packing its settings, laying out its state, compiling, listing it
+in the firmware) is `n3 build`'s work, and nothing is registered.
 
-- Before adding code to base n³ (`python/n3/`, `runtime/n3/` or `spec/`), ask whether it names one plug-in. If it
-  does, it belongs in that plug-in's own folder or in the project that uses it. Example: conv's trunk export and its
-  activation scales live in `n3.plugins.conv`, not in `n3.node`.
-- An outside plug-in's folder holds its rule (`<name>.md`), its C file and header against `n3.h` alone (the rule's
-  one implementation), a Python package that registers its Python part (`n3.front.register`: its blob read and
-  written, and any host-side export), and a `CMakeLists.txt` that makes it an ESP-IDF component or a static library,
-  all named `n3_<name>`. Its C is a library of its own, offered to the runtime through `n3.runtime.offer`.
-  `runtime/n3_plugins` is the set n³ ships, which offers `graph`.
-- The fronts n³ ships are graphs, not plug-ins (decisions 51 and 57): their rule lives in `spec/fronts/<name>.md` and
-  their single builder module at `python/n3/plugins/<name>.py`, imported as `n3.plugins.<name>`.
-- Base n³ offers only general interfaces, such as:
-  - registration at run time (Python `n3.front.register`);
-  - a plug-in set handed over when a node opens (C `n3_plugins_t`);
-  - `build_node(front, segments, experience)`;
-  - an opaque `plugin_data` slot;
-  - bundle sections;
-  - conformance run from a vector directory.
-- The plug-ins n³ ships are written the way an outside one would be, against n³'s public interfaces only (in C,
-  `n3.h` alone).
-- A new interface is tested with a plug-in defined in the test itself, built as an outside one would be
-  (`python/tests/outside/`, built and offered by `test_front.py`). That test shows an outside plug-in gets through
-  registration, export, bundles and vectors unchanged.
-- Vector sets are found by their folder. Python checks every set in `spec/vectors`; in C, `test_plugins <vectors root>
-  <set>` runs any plug-in's own vectors and `test_node <vectors root> <set>` any node set.
+- Before adding code to base n³ (`python/n3/`, `runtime/n3/` or `spec/`), ask whether it names one intake. If it does, it
+  belongs in that intake's own file or in the project that uses it. Example: conv's trunk export and its activation
+  scales live in `n3.intakes.conv`, not in `n3.node`.
+- A project's own source never names a file that the build has yet to write, nor states a thing twice where n³ can read it
+  once. `python/tests/outside/project` is a project as one outside n³ would be.
+- What n³ ships has the shape a project's own has: its intakes are files of `python/n3/intakes/`, which a project names as
+  `n3/intakes/<name>`. Theirs are of n³'s operations (decisions 51, 57 and 99), with their rule in `spec/fronts/<name>.md`.
+- A new interface is tested with a part defined in the test itself, built as an outside one would be:
+  `python/tests/outside/project`, whose intake has a core, in `test_core.py`, `test_firmware.py` and
+  `rust/n3/tests/built.rs`, and `python/tests/outside/driver`, whose reward has a critic, in `test_rewards.py`. Those tests show an outside part gets through the build, the bundle and the firmware's folder,
+  and answers there as the builder said.
+- Vector sets are found by their folder. Python checks every set in `spec/vectors`; in C, `test_ops <vectors root>
+  <set>` runs any front's own vectors, `test_node <vectors root> <set>` any node set and `test_reward <vectors root>
+  <set>` any set of the reward critic's.
 
 ## Rules for the spec and the code
 
@@ -161,17 +155,18 @@ bundles it did not build.
 
 | Where | What is checked |
 | --- | --- |
-| Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, the runtime's limits (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**, so that no int32 sum can overflow (`arithmetic.md`, sections 7 and 12) |
-| Fronts (`n3_front_open`, `n3_front_run`, `n3.front`) | A plug-in the runtime offers (`N3_ERR_UNSUPPORTED` otherwise: one whose record's sizes are not the runtime's is not offered, `front.md`, 3), a well-formed name, the blob's SHA-256, a header equal to what the plug-in declares for the blob, declarations within the contract (including state bytes). At every step, each unit must lie within its port's declared range. A plug-in that breaks this fails the step (`N3_ERR_FRONT`), never the runtime. The node's card then flags the front until the node changes front (`front.md`, 4) |
+| Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, the runtime's limits (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**, so that no int32 sum can overflow (`arithmetic.md`, sections 7 and 12); a node of at most 1,024 units, for the same reason, and one no radio frame carries (section 11) without peers |
+| Fronts (`n3_front_open`, `n3_front_run`, `n3.front`) | It runs n³'s operations or a core the runtime was built with (`N3_ERR_UNSUPPORTED` otherwise), a well-formed name, the blob's SHA-256, a header equal to what the blob declares, declarations within the contract (including state bytes). At every step, each unit must lie within its port's declared range. A front that breaks this fails the step (`N3_ERR_FRONT`), never the runtime. The node's card then flags the front until the node changes front (`front.md`, 4) |
+| A core and its intake (`n3.core`, `n3_core.c`, `n3.firmware`) | One `N3_CORE` declared under the file's name, a struct whose every member is of a type n³ fills, and a `.step`; the same names in the class and the struct, each value one its number holds; settings the core does not refuse; it compiles from its own file and headers under n³'s warnings. In C: a blob read within its length, sizes a device has, no unit below 0. The folder for a firmware: every device's whole before any is written, no file the build did not write overwritten, nothing outside the folder removed whatever its list says |
 | Messages (`n3_message_check`, `n3_receiver_hear`, `n3_calibration_read`) | Length, kind, port sections, unit counts against the sender's table. Anything malformed is `N3_ERR_MESSAGE`, anything unusable `N3_ERR_IGNORED`. Functions that walk a message check it first themselves |
 | The tick (`n3_node_step`, or `n3_node_sense`, `_listen` and `_finish`; `NodeRuntime`) | Arguments before anything changes; buffer sizes; the state's start mark; the three calls in their order, a tick opened once and finished once (`N3_ERR_STATE`); NULL slots in the heard list are skipped; the frame's shape and type (Python) |
 | Maintenance (`mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
 | Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, an exact length of 9 + 18 n bytes, no sender listed twice. A node or reader reads entries only from a checked heartbeat |
 | A device bundle (`n3_device_needs`, `n3_device_open`, `n3.bundle.read_device_bundle`) | The block the caller gives: shorter than the bundle needs (`N3_ERR_BUFFER`) or not aligned to 8 (`N3_ERR_ARGUMENT`), refused with nothing written and `*device` unchanged; counts within the format's limits (`N3_ERR_UNSUPPORTED` beyond them), names of 1 to 31 bytes padded with zeros and distinct, parts in ascending sender id and none the device's, every output decided by exactly one reader, every PART a valid bundle of its kind and its sender, every node with its SAMPLER; the refusal record, when given, says what was checked, the part and the byte (16h) |
 | A snapshot (`n3_device_snapshot`, `n3_device_load`, `DeviceLoop.snapshot`, `DeviceLoop.load`, `n3.snapshot`) | A scope of 0 or 1 and an `out` long enough (`N3_ERR_ARGUMENT`). A load of either scope checks, before anything is taken: the length, the SHA-256 of the whole, the magic, the version, the scope, the reader and node counts, the bundle's fingerprint, every readout's weights, biases and rebasing within their ranges and its zeros, every reader's statistics of their shape and within 16f's and 16l's bounds, and for a local snapshot every field of the days within what health's record can give (`arithmetic.md`, 16i and 16k). A refused snapshot changes nothing, and the refusal record, when given, says which check stopped it (16i). The statistics a device refits from live in the device, empty at open; the refit refuses a solve that leaves its bound (16f) |
-| The device loop (`n3_device_tick`, `DeviceLoop`) | Every input wired before a tick (`N3_ERR_STATE`); a feedback handle within range, and of the call's kind (a press, a target or a side); `taught` and a reference only for an output that acts; a feedback source of the wrong kind for its output in the DEVICE section (`N3_ERR_BUNDLE`); a refused part's tick sends nothing and the rest of the tick runs; an acting reader's block within 16l's bounds, or the whole load is refused |
-| A reader that acts (`n3_acting_*`, `n3_rows_check`, `Reader`) | An ACT section only beside LEARNING's kind acts, with a gate's window, one class, an empty readout and at most 256 features; a range within ±32,767, a safe value within it, a slew and a side step within it (`N3_ERR_BUNDLE`); a target within the range, a side of ±1, taught only while teaching and with rows, a reference only while acting; kept rows of its shape and within what folds give (`arithmetic.md`, 16l), or they start empty; a refit that leaves its bounds is refused and the readout kept |
-| The reader (`n3_reader_open`, `n3_reader_step`, `Reader`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; its senders and their kept messages in memory its caller gives, sized by `n3_reader_state_bytes`; arguments and the state's start mark, as for a node; at most 4 known readers, kept in a fixed array; a reader of corrections reads at most 4,096 features, a natural one 128 (`N3_ERR_BUNDLE`) |
+| The device loop (`n3_device_tick`, `DeviceLoop`) | Every input wired before a tick (`N3_ERR_STATE`); a feedback handle within range, and of the call's kind (a press, a target or a side); `taught` and a reference only for an output that acts, a reference at one input only at an input its reader hears; a feedback source of the wrong kind for its output in the DEVICE section (`N3_ERR_BUNDLE`); a refused part's tick sends nothing and the rest of the tick runs; an acting reader's block within 16l's bounds, or the whole load is refused |
+| A reader that acts (`n3_acting_*`, `n3_rows_check`, `Reader`) | An ACT section only beside LEARNING's kind acts, with a gate's window, one class, an empty readout and at most 256 features; a range within ±32,767, a safe value within it, a slew and a side step within it (`N3_ERR_BUNDLE`); a target within the range, a side of ±1, taught only while teaching and with rows, a reference only while acting, at one input only with the reference set and at a group it has; kept rows of its shape and within what folds give (`arithmetic.md`, 16l), or they start empty; a refit that leaves its bounds is refused and the readout kept |
+| The reader (`n3_reader_open`, `n3_reader_step`, `n3_reader_step_own`, `Reader`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; its senders and their kept messages in memory its caller gives, sized by `n3_reader_state_bytes`; arguments and the state's start mark, as for a node; a node's codes from memory only for a sender of its table with as many units; at most 4 known readers, kept in a fixed array; a reader of corrections reads at most 4,096 features, a natural one 128 (`N3_ERR_BUNDLE`) |
 | The device's Rhythm Machine (`n3_rhythm_start`, `RhythmMachine`, `Device`) | 1 to 253 hosted senders in ascending order, none with the device's id, and heartbeat ticks ≥ 1, in memory its caller gives (`N3_RHYTHM_BYTES`). A sender it does not host is refused. A heartbeat gets one card per hosted sender and goes in frames of at most 13 |
 | Errors (`n3.h`) | `N3_ERR_BUNDLE`, `UNSUPPORTED`, `MISSING`, `BUFFER`, `MESSAGE`, `IGNORED`, `ARGUMENT` (a NULL pointer or a count without its array), `STATE` (a state never started, or overwritten), `FRONT` (a front's step failed or broke its ranges). A function that returns nothing does nothing when given NULL |
 
@@ -186,14 +181,15 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | --- | --- | --- |
 | Golden vectors | `make -C runtime test`, `pytest python/tests` (the C runtime, directly and through the binding) | Any difference from the vectors, bit for bit |
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
-| The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a plug-in set that differs through the binding |
+| The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a front's set that differs through the binding |
+| The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
-| Feedback from other tasks | `make -C runtime test` runs `runtime/tests/test_handoff.c` a third time under ThreadSanitizer: a thread gives every kind of feedback call at random moments while `device_act_v1` ticks, and the handoff alone takes 200,000 calls given as fast as they come | A race on what a feedback call hands over; a call lost or taken twice, or a value taken with another call's count (16d) |
+| Feedback from other tasks | `make -C runtime test` runs `runtime/tests/test_handoff.c` a third time under ThreadSanitizer: a thread gives every kind of feedback call at random moments while `device_act_v1` ticks, and the handoff alone takes 200,000 calls given as fast as they come, and adds up as many | A race on what a feedback call hands over; a call lost or taken twice, or a value taken with another call's count (16d) |
 | Frozen formats | `python/tests/test_frozen_formats.py`; before a stable release, `tools/freeze_formats.py --check` (`release.yml`) | A runtime that no longer runs a frozen release's vector sets, takes back their snapshots as written or reads its project files; a stable release whose format versions are not frozen (decision 85) |
 | Meaning and age | `python/tests/test_meaning.py`, `test_running_mean.py`, `test_age.py`, `test_natural.py`'s mute that comes and goes; `runtime/tests/test_device.c`, every device set again with its tick counter wrapping mid-life | A rule its formula's tests pass and that gives a wrong value; a device that behaves otherwise once its tick counter wraps |
 | Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
-| Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the plug-in's parser and kernels are reached), 3,000 damaged reader bundles of each kind (an acting one ticked, given targets and sides, taught and refitted), for two devices (`device_v1`'s, and `device_act_v1`'s with an output that acts), each given presses, targets, sides, taught and references between ticks: 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged snapshots of each scope (half resealed, so a good digest hides the damage, a third of the local ones damaged in the days alone) taken back or refused with nothing changed; 300 sets of natural statistics within their bounds but of no rows taken back through a snapshot and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
+| Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the graph's parser and kernels are reached), 3,000 damaged reader bundles of each kind (an acting one ticked, given targets and sides, taught and refitted), for two devices (`device_v1`'s, and `device_act_v1`'s with an output that acts), each given presses, targets, sides, taught and references between ticks: 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged snapshots of each scope (half resealed, so a good digest hides the damage, a third of the local ones damaged in the days alone) taken back or refused with nothing changed; 300 sets of natural statistics within their bounds but of no rows taken back through a snapshot and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
 | Fuzzing, long | `make -C runtime fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
 | Static analysis | `make -C runtime analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, uninitialised values, on every path |
 | Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Wconversion -Werror` (the address and undefined-behaviour builds without `-Wsign-conversion`, which their instrumentation misfires) | Questionable code does not build, such as a value narrowed unsaid (an explicit cast is not looked at) |
@@ -229,8 +225,9 @@ The demo writes `out/demo/trace.js`. Open `tools/viewer/demo.html` in a browser 
 ESP-IDF v6.0.2 runs on the host, not in the image. The firmware in `runtime/apps/esp-idf` runs on any ESP chip;
 `N3_APP` chooses which one to build:
 
-- `conformance`: the C tests on the board, against the vectors in its `vectors` partition. Each result line starts
-  `n3-conformance:` and gives the least free stack.
+- `conformance`: the C tests on the board, against the vectors in its `vectors` partition: the sets those tests read,
+  listed as `N3_BOARD_SETS` in `main/CMakeLists.txt` (`test_conformance.py` checks the list against the tests and the
+  partition). Each result line starts `n3-conformance:` and gives the least free stack.
 - `bench`
 - `soak`: logged with `tools/serial_log.py` and summarised with `tools/soak_report.py`, both on the host.
 
@@ -241,9 +238,9 @@ idf.py -C runtime/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -D N3_APP=co
 idf.py -C runtime/apps/esp-idf -B $B -D SDKCONFIG=$PWD/$B/sdkconfig -p /dev/ttyACM0 flash
 ```
 
-The BBC micro:bit v2's firmware (`rust/apps/microbit`, Rust over the same C) runs the plug-in sets from flash, checks
+The BBC micro:bit v2's firmware (`rust/apps/microbit`, Rust over the same C) runs the fronts' sets from flash, checks
 every struct's layout as the board's compiler gives it, and times each step; `probe-rs` flashes it, prints its
-`n3-conformance:` lines and returns its exit code. `N3_SETS="<set> ..."` chooses the sets (all of n³'s plug-in sets
+`n3-conformance:` lines and returns its exit code. `N3_SETS="<set> ..."` chooses the sets (all of the fronts'
 fit its flash):
 
 ```
@@ -256,16 +253,17 @@ accepts a longer path, but the board cannot read it, so `test_conformance.py` ch
 ## Layout
 
 ```
-spec/        arithmetic.md, protocol.md, bundle.md, front.md (the plug-in contract), ops.md, deployment.md, defaults.md,
-             fronts/ (the rules of the fronts n³ ships as graphs: conv, leaky-bank), vectors/ (the golden vectors
-             every runtime reproduces)
-runtime/     the C runtime: n3/ (include/n3.h, src/, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what
-             every OS's port shares; n3_freertos), n3_plugins/ (the plug-in set n³ ships: graph), tests/, Makefile,
-             n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
-python/n3/   the builder: v1 (NodeV1, FrontV1, ReaderV1), project (a project built from its files, its device bundles),
-             plugins/ (the fronts n³ ships as graphs: conv, leaky_bank, imported as n3.plugins.<name>; their rules in
-             spec/fronts/),
-             deployment, derive, build, node, bundle, quant, layout, front, message, calibration;
+spec/        arithmetic.md, protocol.md, bundle.md, front.md (the front's contract), ops.md, deployment.md, defaults.md,
+             fronts/ (the rules of the fronts n³ ships as graphs: conv, leaky-bank), critics/ (the rules of the
+             critics n³ ships: reward), vectors/ (the golden vectors every runtime reproduces)
+runtime/     the C runtime: n3/ (include/n3.h, include/n3_core.h for a project's cores and critics, src/, cores/, empty here and a
+             device's in the folder n3 build writes, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what every
+             OS's port shares; n3_freertos), tests/, Makefile, n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
+python/n3/   the builder: v1 (Intake, ReaderV1, Critic), project (a project built from its files, its device bundles),
+             intakes/ (the intakes n³ ships: conv, leaky_bank, which a project names as n3/intakes/<name>; their rules in
+             spec/fronts/), critics/ (reward, n³'s own critic by itself and its settings, its rule in spec/critics/),
+             deployment, derive, build, node, bundle, quant, layout, front, message, calibration; core (C of a
+             project's own, a core or a critic: read, compiled, run), firmware (the folder a build writes for a device);
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
              the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3); the harness: conformance;
              host tools: recorder

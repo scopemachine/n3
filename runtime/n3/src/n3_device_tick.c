@@ -1,5 +1,6 @@
-/* A device's tick (arithmetic.md, 16h): the feedback given since the last tick, the night when due, the readings,
- * the parts in 16c's order, the frames and the outputs; and what other devices sent, kept until that tick. */
+/* A device's tick (arithmetic.md, 16h): the readings, what the rewards say of them, the feedback given since the last tick,
+ * the night when due, the parts in 16c's order, the frames and the outputs; and what other devices sent, kept until that
+ * tick. */
 
 #include <string.h>
 
@@ -7,21 +8,21 @@
 #include "n3_internal.h"
 
 #define NOT_KEPT N3_DEVICE_NO_SLOT
-/* arithmetic.md, 16h: a press corrects reader k, naming class `named` - 1, or saying "wrong" for 0. */
-static int press(n3_device_t *d, uint8_t k, uint8_t named)
+/* arithmetic.md, 16h: a press of `source` corrects reader k, naming its class, or saying "wrong" for a `named` of 0. */
+static int press(n3_device_t *d, uint8_t k, const n3_device_feedback_t *source)
 {
-    const uint8_t kept = d->reader_hosts[k].kept;
+    const uint8_t kept = d->reader_hosts[k].kept, named = source->named, late = source->late;
     if (kept != NOT_KEPT) {
         n3_natural_t *natural = &d->natural[kept];
-        return named == 0 ? n3_natural_wrong(&d->readers[k], &d->reader_states[k], natural, &d->work)
+        return named == 0 ? n3_natural_wrong(&d->readers[k], &d->reader_states[k], natural, &d->work, late)
                           : n3_natural_correct(&d->readers[k], &d->reader_states[k], natural, &d->work,
-                                               (uint8_t)(named - 1));
+                                               (uint8_t)(named - 1), late);
     }
-    return named == 0 ? n3_reader_wrong(&d->readers[k], &d->reader_states[k])
-                      : n3_reader_correct(&d->readers[k], &d->reader_states[k], (uint8_t)(named - 1));
+    return named == 0 ? n3_reader_wrong(&d->readers[k], &d->reader_states[k], late)
+                      : n3_reader_correct(&d->readers[k], &d->reader_states[k], (uint8_t)(named - 1), late);
 }
 
-/* 16h step 1: a target source's last target, a side source's last side. */
+/* 16h step 3: a target source's last target, a side source's last side unless a reward's verdict moved the output. */
 static void take_acting_feedback(n3_device_t *d, uint8_t f)
 {
     n3_device_feedback_t *source = &d->feedback[f];
@@ -34,18 +35,33 @@ static void take_acting_feedback(n3_device_t *d, uint8_t f)
         if (n3_acting_target(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a], value) == 1) {
             d->buffers.acting_feedback[f] |= N3_TOOK_TARGET;
         }
-    } else if (n3_acting_side(&d->readers[k], &d->reader_states[k], &d->acting[a], (int)value) == 1) {
+    } else if ((d->buffers.acting_outputs[source->output] & N3_OUTPUT_JUDGED) == 0 &&
+               n3_acting_side(&d->readers[k], &d->reader_states[k], &d->acting[a],
+                              (int)value) == 1) {
         d->buffers.acting_feedback[f] |= N3_TOOK_SIDE;
     }
 }
 
-/* 16h step 1, then: per output that acts, a pending taught, then a pending reference. */
+/* A reference's look at every input (0) or at the input group `look` - 1 hears (16l). */
+static int take_reference(const n3_reader_t *reader, n3_acting_t *acting, int32_t look)
+{
+    if (look == 0) {
+        return n3_acting_reference(reader, acting);
+    }
+    if (look < 0 || look > UINT8_MAX) {
+        return N3_ERR_STATE;
+    }
+    return n3_acting_reference_input(reader, acting, (uint8_t)(look - 1));
+}
+
+/* 16h step 3, then: per output that acts, a pending taught, then a pending reference. */
 static void take_acting_calls(n3_device_t *d)
 {
     uint8_t o;
     for (o = 0; o < d->n_outputs; o++) {
         n3_device_output_t *output = &d->outputs[o];
         const uint8_t k = output->reader, a = d->reader_hosts[k].acting;
+        int32_t look = 0;
         if (a == NOT_KEPT) {
             continue;
         }
@@ -53,8 +69,8 @@ static void take_acting_calls(n3_device_t *d)
             n3_acting_taught(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a], &d->work) == N3_OK) {
             d->buffers.acting_outputs[o] |= N3_OUTPUT_TAUGHT;
         }
-        if (n3_handoff_take_call(&output->referenced) &&
-            n3_acting_reference(&d->readers[k], &d->acting[a]) == N3_OK) {
+        if (n3_handoff_take_value(&output->referenced, &look) &&
+            take_reference(&d->readers[k], &d->acting[a], look) == N3_OK) {
             d->buffers.acting_outputs[o] |= N3_OUTPUT_REFERENCED;
         }
     }
@@ -128,7 +144,7 @@ static void take_press_source(n3_device_t *d, uint8_t f)
         took |= N3_TOOK_RESET;
     }
     if (n3_handoff_take_call(&source->call)) {
-        took |= press(d, k, source->named) == 1 ? N3_TOOK_PRESS | N3_TOOK_LEARNT : N3_TOOK_PRESS;
+        took |= press(d, k, source) == 1 ? N3_TOOK_PRESS | N3_TOOK_LEARNT : N3_TOOK_PRESS;
     }
     d->buffers.feedback[f] = took;
 }
@@ -247,10 +263,11 @@ static void step_nodes(n3_device_t *d, const n3_now_t *at)
         }
         memcpy(b->cards + (size_t)d->node_hosts[k].part * N3_CARD_BYTES, b->nodes[k].card, N3_CARD_BYTES);
         b->codes[k] = d->node_states[k].z;
+        (void)n3_node_codes(&d->nodes[k], &d->node_states[k], &b->own[k]);
     }
 }
 
-/* Every reader, on what other devices sent, what the nodes sent this tick and what the readers and the heartbeat sent
+/* Every reader, on the nodes' codes in memory (16h), what other devices sent and what the readers and the heartbeat sent
  * the tick before. */
 static void step_readers(n3_device_t *d, const n3_now_t *at)
 {
@@ -259,11 +276,10 @@ static void step_readers(n3_device_t *d, const n3_now_t *at)
     uint8_t k;
     for (k = 0; k < d->n_readers; k++) {
         const uint16_t slot = (uint16_t)(d->n_nodes + k);
-        size_t n = gather(d, now, 0, d->n_nodes, d->slots, gather_remote(d, 0));
-        n = gather(d, before, d->n_nodes, d->slots, slot, n);
-        b->reader_status[k] = n3_reader_step(&d->readers[k], &d->reader_states[k], at, b->heard, b->heard_len, n,
-                                             sent_at(d, now, slot), N3_RADIO_FRAME_BYTES, sent_len_at(d, now, slot),
-                                             &b->readers[k]);
+        const size_t n = gather(d, before, d->n_nodes, d->slots, slot, gather_remote(d, 0));
+        b->reader_status[k] = n3_reader_step_own(&d->readers[k], &d->reader_states[k], at, b->own, d->n_nodes, b->heard,
+                                                 b->heard_len, n, sent_at(d, now, slot), N3_RADIO_FRAME_BYTES,
+                                                 sent_len_at(d, now, slot), &b->readers[k]);
         if (b->reader_status[k] != N3_OK) {
             *sent_len_at(d, now, slot) = 0;
             b->readers[k].decision = N3_NO_DECISION;
@@ -321,6 +337,9 @@ static void clear_reports(n3_device_t *d)
     memset(b->acting_feedback, 0, d->n_feedback);
     memset(b->acting_outputs, 0, d->n_outputs);
     memset(b->acting, 0, d->n_outputs * sizeof *b->acting);
+    if (d->n_rewards > 0) {
+        memset(b->judged, 0, d->n_rewards * sizeof *b->judged);
+    }
     memset(&d->last_health, 0, sizeof d->last_health);
     memset(&d->last_window, 0, sizeof d->last_window);
     d->window_closed = 0;
@@ -415,12 +434,13 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
             device->buffers.acting_outputs[k] = N3_OUTPUT_ACTS;
         }
     }
+    sample_inputs(device);
+    n3_dev_judge(device);
     take_feedback(device);
     (void)n3_rhythm_tick(&device->rhythm, &at);
     if (at.night) {
         run_night(device, report);
     }
-    sample_inputs(device);
     step_nodes(device, &at);
     if (device->commissioning > 0) {
         (void)n3_health_observe(&device->health, device->buffers.codes, &at);

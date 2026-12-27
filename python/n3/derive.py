@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from n3.deployment import NotStated
 from n3.policy import DEFAULT_THETA
-from n3.reader import SHIFT_MAX
+from n3.reader import MOMENTS_MAX, SHIFT_MAX
 
 WINDOW_MIN, HOLD_MIN = 4, 2
 STUCK_TICKS_MAX = 65535         # the bundle's field (bundle.md, section 6)
@@ -44,11 +44,11 @@ def alarm_for_reaction(params, rate_per_s, reaction_s):
     return replace(params, window=window, hold=hold), (window + hold) / rate_per_s
 
 
-def send_theta(deployment):
-    """θ of every node's send policy (arithmetic.md, 11): 0 on a deployment of one device, whose messages never
-    leave it, so its readers hear every change of a node's codes (decision 55); n³'s default elsewhere, and where the
-    file states no devices."""
-    return 0.0 if len(deployment.devices or ()) == 1 else DEFAULT_THETA
+def send_theta(deployment, heard_elsewhere=False):
+    """θ of a node's send policy (arithmetic.md, 11): 0 on a deployment of one device, whose messages never leave it
+    (decision 55), and for a node a reader of another device hears, which hears it only through what it sends
+    (decision 88); n³'s default elsewhere, and where the file states no devices."""
+    return 0.0 if heard_elsewhere or len(deployment.devices or ()) == 1 else DEFAULT_THETA
 
 
 def tick_s(deployment):
@@ -70,6 +70,25 @@ def stuck_ticks(seconds, tick_length_s):
     if ticks > STUCK_TICKS_MAX:
         raise ValueError(f"{seconds} s is {ticks} ticks of {tick_length_s} s, more than {STUCK_TICKS_MAX}")
     return max(ticks, 1)
+
+
+def late_ticks(delay_s, tick_length_s):
+    """The whole ticks that cover the longest a press comes after what it is about (arithmetic.md, 16e)."""
+    return math.ceil(delay_s / tick_length_s - 1e-9)
+
+
+def moments(deployment, output_name):
+    """The ticks the reader of `output_name` keeps: the most any of its sources comes late."""
+    tick = tick_s(deployment)
+    kept = 0
+    for source in deployment.feedback:
+        if source.output == output_name:
+            late = late_ticks(source.delay_s, tick)
+            if late > MOMENTS_MAX:
+                raise ValueError(f"feedback.{source.source}.delay_s is {source.delay_s} s, {late} ticks of {tick} s; a reader "
+                                 f"keeps at most {MOMENTS_MAX}, {MOMENTS_MAX * tick:g} s (arithmetic.md, 16e)")
+            kept = max(kept, late)
+    return kept
 
 
 def stuck_for_input(deployment, name, to_input):

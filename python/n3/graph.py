@@ -1,8 +1,8 @@
-"""The front plug-in `graph`, version 2 (spec/ops.md): a front as a list of n³'s operations (OpsV1, OpsV2), its blob
-the graph and its constants. Every runtime offers it; importing this module registers it in this one.
+"""The graph, version 2 (spec/ops.md): a front as a list of n³'s operations (OpsV1, OpsV2), its blob the graph and its
+constants. Every runtime runs them.
 
-  GRAPH        the plug-in
-  Program      a graph as the plug-in holds it: input shape, operations (each with what the rules derive), ports
+  GRAPH        what a front of n³'s operations runs
+  Program      a graph as the host holds it: input shape, operations (each with what the rules derive), ports
   Op           one operation and its value
   derive       an operation's code, inputs and attributes -> its value's shape, range, cost and state, per the rules
   storage_of   a range -> the smallest storage that holds it
@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from n3.front import Declarations, FrontPort, Unsupported, register
+from n3.front import Declarations, FrontPort, Unsupported
 from n3.layout import pad
 from n3.quant import INT32_MAX, INT32_MIN, mbqm
 
@@ -580,4 +580,3 @@ class _Graph:
 
 
 GRAPH = _Graph()
-register(GRAPH)

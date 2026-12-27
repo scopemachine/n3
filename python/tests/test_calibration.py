@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from n3.calibration import (FRAGMENT_UNITS, POW, Published, apply_fragment, fragments, parse_fragment, publish,
-                            table_of)
+                            read_floored, table_of)
 from n3.message import KIND_CALIBRATION, SENDER_NODE, Calibration, Header, fit_calibration
 from n3.receiver import SenderTable, sender_table, standardise
 
@@ -69,6 +69,20 @@ def test_published_bytes_follow_the_calibration():
     p = publish([cal])
     assert p.mean.tolist() == [0, 80, 232, 255]                        # 16 × 15 × mean / 3, clamped
     assert p.spread.tolist() == [round(128 + 16 * np.log2(15 * 0.2 / 3.0))] * 4 == [128] * 4
+
+
+def test_a_reader_reads_a_unit_quieter_than_its_node_at_the_nodes_median_spread():
+    """Decision 94: what a reader derives its table from floors each unit's spread at its node's median; the published
+    bytes, which the node's own table and its alarms use, stay as they are."""
+    published = Published(np.array([16, 32, 48, 64], np.uint8), np.array([40, 128, 130, 150], np.uint8))
+    floored = read_floored(published)
+    assert floored.spread.tolist() == [128, 128, 130, 150] and (floored.mean == published.mean).all()
+    assert published.spread.tolist() == [40, 128, 130, 150]
+
+
+def test_a_nodes_median_spread_is_the_lower_middle_and_a_lone_unit_is_its_own():
+    assert read_floored(Published(np.zeros(2, np.uint8), np.array([10, 200], np.uint8))).spread.tolist() == [10, 200]
+    assert read_floored(Published(np.zeros(1, np.uint8), np.array([3], np.uint8))).spread.tolist() == [3]
 
 
 def test_ports_are_published_side_by_side_each_on_its_own_scale():

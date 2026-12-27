@@ -4,6 +4,7 @@
 #define N3_INTERNAL_H
 
 #include "n3.h"
+#include "n3_core.h"
 
 /* The runtime relies on arithmetic right shifts of negative values (arithmetic.md, conventions). */
 typedef char n3_requires_arithmetic_shift[((-1) >> 1) == -1 ? 1 : -1];
@@ -14,25 +15,25 @@ static inline int64_t n3_rdiv(int64_t n, int64_t d)
     return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
 }
 
-/* A plug-in list (front.md, 3): its size as compiled must reach the record's at 1.0 (today this runtime's). */
-static inline int n3_plugins_sized(const n3_plugins_t *plugins)
-{
-    return plugins != NULL && plugins->plugins_bytes >= sizeof(n3_plugins_t);
-}
+/* What a front runs, a graph of n³'s operations (n3_graph.c) or a core (n3_core.c). `open` reads a 4-byte aligned blob,
+ * which outlives the front, into `params` (N3_FRONT_PARAMS_BYTES, aligned to 8) and gives what it declares: N3_ERR_BUNDLE
+ * for a malformed one, N3_ERR_UNSUPPORTED for one beyond this runtime. `start` writes a fresh state of the declared bytes.
+ * `step` turns the input's bytes into the units of every port, in order, from the state `before` into the state `after`
+ * (NULL when it keeps none; no alignment); it writes only `scratch`, `after` and `units`. */
+int n3_graph_open(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
+void n3_graph_start(const void *params, uint8_t *state);
+int n3_graph_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
+                  int32_t *units);
+int n3_core_open(const n3_core_t *core, void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
+void n3_core_start(const n3_core_t *core, const void *params, uint8_t *state);
+int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before,
+                 uint8_t *after, int32_t *units);
 
-/* A newer caller's longer list asks for something this runtime cannot honour unless its unknown tail is zero (as
- * openat2's E2BIG): bounded by the 16-bit size. */
-static inline int n3_plugins_ask_more(const n3_plugins_t *plugins)
-{
-    const uint8_t *tail = (const uint8_t *)plugins + sizeof(n3_plugins_t);
-    size_t k;
-    for (k = 0; k + sizeof(n3_plugins_t) < plugins->plugins_bytes; k++) {
-        if (tail[k] != 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
+/* A project's critic, from a 4-byte aligned blob that outlives it (n3_core.c): checked, giving the bytes it keeps, which its
+ * caller holds, aligned to 8; those bytes as before the first tick; and a tick's side, +1, -1 or 0. */
+int n3_critic_open(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t n_reads, uint8_t n_acts, size_t *bytes);
+void n3_critic_start(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t *memory);
+int n3_critic_judge(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t *memory, const n3_told_t *told);
 
 /* Memory the caller gave must be aligned for the 8-byte words n3 keeps in it. */
 static inline int n3_aligned8(const void *memory) { return ((uintptr_t)memory & 7u) == 0; }
@@ -93,10 +94,25 @@ void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES])
 
 /* A reader and a state it can use: N3_OK, N3_ERR_ARGUMENT for NULL, N3_ERR_STATE for a state never started. */
 int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
+/* What a correction is about (arithmetic.md, 16e): an input, and the decision there, N3_NO_DECISION when it is about
+ * nothing. `late` 0: the last decision; else what stood out most among that many of the last ticks, at most the reader's
+ * moments. */
+typedef struct {
+    const int16_t *input;
+    uint8_t decision;
+} n3_moment_t;
+n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t late);
+/* arithmetic.md, 16h: a node's codes from memory, taken into the round as n3_receiver_hear takes its message. */
+int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_node_codes_t *own);
+/* n3_reader_state_bytes and n3_reader_start for a reader handed the messages of only the senders in `heard`, a bit per
+ * sender id: the others are nodes it reads from memory (16h), and no message of theirs is kept. NULL: all of them. */
+size_t n3_reader_bytes_hearing(const n3_reader_t *reader, const uint8_t *heard);
+int n3_reader_start_hearing(const n3_reader_t *reader, n3_reader_state_t *state, void *memory, size_t bytes,
+                            const uint8_t *heard);
+/* The groups with a sender in the reader's last decision (16b's step 3): how many of each, n_groups counts. */
+const uint8_t *n3_reader_present(const n3_reader_t *reader, const n3_reader_state_t *state);
 /* A rebased reader's means taken back (16i): its accumulators from m and d, what lay below 1/256 starting from 0. */
 void n3_reader_take_means(const n3_reader_t *reader, n3_reader_state_t *state);
-/* A sender last heard at `heard_at` has not expired (16b: heard within twice the heartbeat's ticks). */
-int n3_reader_fresh(const n3_reader_t *reader, const n3_reader_state_t *state, uint32_t heard_at);
 /* Natural's refit, shared with the reader that acts (arithmetic.md, 16f and 16l). */
 void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work);
 int n3_ldl(uint16_t d, n3_natural_work_t *work, int64_t ridge, int64_t l_limit);
@@ -117,6 +133,8 @@ size_t n3_rows_snapshot_bytes(const n3_reader_t *reader);
 uint8_t *n3_rows_put(const n3_rows_t *rows, uint8_t *out);
 int n3_rows_valid(const n3_reader_t *reader, const uint8_t *in);
 void n3_rows_take(const n3_reader_t *reader, n3_rows_t *rows, const uint8_t *in);
+/* The first of a reader that acts's groups that hears what group g hears (16l): a look at one input names it. */
+uint8_t n3_acting_first_group(const n3_acting_t *acting, uint8_t g);
 /* Rows emptied in the memory they already have. */
 void n3_rows_clear(const n3_reader_t *reader, n3_rows_t *rows);
 

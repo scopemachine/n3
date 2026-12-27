@@ -9,11 +9,13 @@ runtime that reproduces the files has matched it at every step.
   health    a device's nodes' codes and its nights -> the night's report on each node
   device    a device bundle, its readings, presses and calls, and optionally saves, restarts and skipped ticks -> every
             tick of its device loop and every snapshot it wrote (16h, 16i, 16j, 16k, 16l)
+  reward    the reward critic n³ ships (spec/critics/reward.md): per case, its settings and each tick's reward,
+            readings, counts and directions -> each tick's report, from a fresh critic
 
 A set's settings may list `empty` outputs: the harness still computes them, but the set stores none of their rows, to
 keep a long set within the board's partition, and checking skips them.
 
-A plug-in's own set (front.md, 5) goes through the same check_vectors, case by case.
+A front's own set (front.md, 5) goes through the same check_vectors, case by case.
 
 The harness replays a set on the C runtime, reached through n3.runtime; `runtime` is that binding's RUNTIME, which
 offers front, slice, node, reader, device_loop, Device, Health and Liveness.
@@ -29,14 +31,15 @@ from n3.bundle import read_device_bundle
 from n3.runtime import RUNTIME
 from n3.front import vector_file
 from n3.message import KIND_CALIBRATION, KIND_PORTS, SENDER_NODE, Header
-import n3.plugins  # noqa: F401  (the standard front plug-ins the vectors use)
+import n3.graph  # noqa: F401  (the operations the vectors' fronts run on)
+from n3.critics.reward import OWN_EFFECTS, Critic, Settings
 
 MANIFEST = "manifest.json"
 SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
 SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
 FRAGMENT_SLOT = 250                            # slice: a calibration fragment's slot
 OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT = 0, 1, 2, 3, 4, 5
-OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE = 6, 7, 8, 9      # a reader that acts (arithmetic.md, 16l)
+OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE, OP_REFERENCE_INPUT = 6, 7, 8, 9, 10      # a reader that acts (16l)
 _ACTING = struct.Struct("<iBBBx")              # acting: the value, the phase, the gate open, the tick usable
 NO_SENDER = 255
 _EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender index or NO_SENDER, card period or 0
@@ -155,7 +158,8 @@ def run_reader(bundles, given, settings, runtime=RUNTIME):
 def run_acting(bundles, given, settings, runtime=RUNTIME):
     """One reader that acts on a device of its own (arithmetic.md, 16l). ops: (events,) before the tick: OP_MUTE or
     OP_UNMUTE of the sender in `mute`, OP_TARGET (a target, `values`), OP_SIDE (a side, `values`: +1 or -1),
-    OP_TAUGHT, OP_REFERENCE; heard as for a reader. Outputs: the transmission
+    OP_TAUGHT, OP_REFERENCE, OP_REFERENCE_INPUT (at the input group `values` hears); heard as for a reader. Outputs: the
+    transmission
     slot and the packed report as run_reader's, the acting report (value int32, phase, gate open, usable) and the
     readout after each tick (the weights, then the bias, int64)."""
     reader = runtime.reader(bundles["resolver.n3b"])
@@ -163,7 +167,7 @@ def run_acting(bundles, given, settings, runtime=RUNTIME):
     sender = next(iter(device.readers))
     calls = {OP_MUTE: lambda v: reader.mute(settings["mute"]), OP_UNMUTE: lambda v: reader.unmute(settings["mute"]),
              OP_TARGET: reader.target, OP_SIDE: reader.side, OP_TAUGHT: lambda v: reader.taught(),
-             OP_REFERENCE: lambda v: reader.reference()}
+             OP_REFERENCE: lambda v: reader.reference(), OP_REFERENCE_INPUT: reader.reference}
     out, report, acting, readout = [], [], [], []
     for op, value, arrived in zip(given["ops"], given["values"], given["heard"]):
         if op in calls:
@@ -286,7 +290,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     device = read_device_bundle(bundles["device.n3b"])
     ticks, now, acted = len(given["readings"]), [0], []
     inputs, outputs = device.inputs, device.outputs
-    feedback, kinds = [name for name, *_ in device.feedback], [kind for *_, kind in device.feedback]
+    feedback, kinds = [f.name for f in device.feedback], [f.kind for f in device.feedback]
     never = np.zeros(ticks, np.uint32)
     saves, restarts, skipped = (given.get(name, never) for name in ("saves", "restarts", "skipped"))
     values, calls = given.get("values"), given.get("calls")
@@ -402,19 +406,16 @@ def write_vectors(folder, kind, given, settings=None, bundles=None, provenance=N
 
 
 def check_vectors(folder, runtime=RUNTIME):
-    """Names of the files that are damaged or that `runtime` does not reproduce ([] = all good); for a plug-in's own
+    """Names of the files that are damaged or that `runtime` does not reproduce ([] = all good); for a front's own
     set, the names of the cases."""
     folder = Path(folder)
     manifest = json.loads((folder / MANIFEST).read_text())
-    if "plugin" in manifest:
-        return _check_plugin_set(folder, manifest, runtime)
+    if "runs" in manifest:
+        return _check_front_set(folder, manifest, runtime)
+    if manifest["kind"] == "reward":
+        return _check_reward_set(folder, manifest)
     run, given_types, output_types = KINDS[manifest["kind"]]
-    stored, wrong = {}, []
-    for name, info in manifest["files"].items():
-        data = (folder / f"{name}.bin").read_bytes()
-        if _sha(data) != info["sha256"]:
-            wrong.append(name)
-        stored[name] = np.frombuffer(data, info["dtype"]).reshape(info["shape"])
+    stored, wrong = _stored(folder, manifest)
     bundles = {name: (folder / name).read_bytes() for name in manifest["bundles"]}
     wrong += [name for name, data in bundles.items() if _sha(data) != manifest["bundles"][name]]
     optional = OPTIONAL.get(manifest["kind"], {})
@@ -426,9 +427,20 @@ def check_vectors(folder, runtime=RUNTIME):
     return wrong
 
 
-def _check_plugin_set(folder, manifest, runtime):
-    """front.md, 5: each case's blob opened by its plug-in, its inputs run in order from a fresh state."""
-    name, version = manifest["plugin"]["name"], manifest["plugin"]["version"]
+def _stored(folder, manifest):
+    """Each file the manifest lists, as its array, and the names of those whose digest is not the manifest's."""
+    stored, wrong = {}, []
+    for name, info in manifest["files"].items():
+        data = (folder / f"{name}.bin").read_bytes()
+        if _sha(data) != info["sha256"]:
+            wrong.append(name)
+        stored[name] = np.frombuffer(data, info["dtype"]).reshape(info["shape"])
+    return stored, wrong
+
+
+def _check_front_set(folder, manifest, runtime):
+    """front.md, 5: each case's blob opened, its inputs run in order from a fresh state."""
+    name, version = manifest["runs"]["name"], manifest["runs"]["version"]
     wrong = []
     for case in manifest["cases"]:
         front = runtime.front(name, version, vector_file(folder, case["blob"]))
@@ -437,4 +449,64 @@ def _check_plugin_set(folder, manifest, runtime):
         got = np.hstack(front.run(inputs.reshape((case["count"],) + tuple(front.input_shape))))
         if got.size != expected.size or not np.array_equal(got.ravel(), expected):
             wrong.append(case["name"])
+    return wrong
+
+
+# --- reward: the critic n³ ships, beside the runtime (spec/critics/reward.md) ------------------------------------
+# Per case: <case>.settings, int32: R, K, S, the own effect (1 declared, 2 learned), each act's declared bits;
+# <case>.given, int32, a row a tick: the reward, R readings, K counts, K directions; <case>.reports, int64, a row a
+# tick: side, judged, lessons, verdict, surprise, value.
+
+REWARD_FIELDS = 6
+
+
+def reward_settings_row(settings):
+    bits = [sum(1 << i for i in set(act)) for act in settings.declared]
+    bits += [0] * (settings.acts - len(bits))
+    return np.array([settings.readings, settings.acts, settings.horizon, OWN_EFFECTS[settings.own_effect], *bits],
+                    "<i4")
+
+
+def reward_settings_of(row):
+    readings, acts, horizon, own = (int(v) for v in row[:4])
+    effect = {v: k for k, v in OWN_EFFECTS.items()}.get(own, str(own))
+    declared = tuple(tuple(i for i in range(32) if int(bits) >> i & 1) for bits in row[4:4 + acts])
+    return Settings(readings, acts, horizon, effect, declared if effect == "declared" else ())
+
+
+def run_reward(settings, given):
+    """Each tick's report as a row, from a fresh critic."""
+    critic, r, k = Critic(settings), settings.readings, settings.acts
+    rows = [critic.step(g[1:1 + r], g[0], g[1 + r:1 + r + k], g[1 + r + k:]) for g in np.asarray(given).tolist()]
+    return np.array(rows, "<i8").reshape(len(rows), REWARD_FIELDS)
+
+
+def write_reward_vectors(folder, cases, provenance=None):
+    """cases: (name, Settings, given rows T x (1 + R + 2K)). The set's files and its manifest, as write_vectors's with
+    a file per case and array."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    manifest = {"format": 2, "kind": "reward", "settings": {"cases": []}, "provenance": provenance or {},
+                "bundles": {}, "files": {}}
+    for name, settings, given in cases:
+        arrays = {"settings": (reward_settings_row(settings), "<i4"), "given": (np.asarray(given), "<i4"),
+                  "reports": (run_reward(settings, given), "<i8")}
+        for part, (array, dtype) in arrays.items():
+            data = _as_bytes(array, dtype)
+            (folder / f"{name}.{part}.bin").write_bytes(data)
+            manifest["files"][f"{name}.{part}"] = {"dtype": dtype, "shape": list(array.shape), "sha256": _sha(data)}
+        manifest["settings"]["cases"].append({"name": name, "ticks": len(given)})
+    (folder / MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n")
+
+
+def _check_reward_set(folder, manifest):
+    """Each case whose settings and given rows are whole, run from a fresh critic, report for report."""
+    stored, wrong = _stored(folder, manifest)
+    for case in manifest["settings"]["cases"]:
+        name = case["name"]
+        if {f"{name}.settings", f"{name}.given", f"{name}.reports"} & set(wrong):
+            continue
+        settings = reward_settings_of(stored[f"{name}.settings"])
+        if run_reward(settings, stored[f"{name}.given"]).tobytes() != stored[f"{name}.reports"].tobytes():
+            wrong.append(f"{name}.reports")
     return wrong

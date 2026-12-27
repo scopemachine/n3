@@ -4,7 +4,7 @@ import pytest
 
 from n3.message import (KIND_PORTS, PORT_IDS, SENDER_NODE, Header, build_message, encode_codes, fit_calibration,
                         fit_port_code, message_size, pack_codes, parse_message, unpack_codes)
-from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE
+from n3.intakes.conv import PORT_COLUMNAR, PORT_WIDE
 
 
 def test_codes_follow_the_real_rule_within_rounding():

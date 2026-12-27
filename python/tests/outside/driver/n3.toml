@@ -1,0 +1,63 @@
+# A project as one outside n³ would be, which feels bumps and judges them with C of its own (critics/bumps): a wheel, what
+# lies ahead, and two whiskers.
+project = "driver"
+format = 0
+
+[board]
+tick_ms = 100
+
+[needs]
+reaction_s = 1
+
+[[inputs]]
+name = "ahead"
+kind = "distance"
+range = [0, 255]
+stuck_after_s = 60
+
+[[inputs]]
+name = "whisker-left"
+kind = "touch"
+range = [0, 1]
+stuck_after_s = 600
+
+[[inputs]]
+name = "whisker-right"
+kind = "touch"
+range = [0, 1]
+stuck_after_s = 600
+
+[[outputs]]
+name = "wheel"
+acts = true
+range = [-500, 500]
+safe = 0
+rebase_s = 5
+step = 1.0
+
+[[feedback]]
+output = "wheel"
+from = "hand"
+kind = "target"
+
+[[rewards]]
+name = "bumper"
+output = "wheel"
+side_step = 30
+delay_s = 1
+reads = ["whisker-left", "whisker-right"]
+acts = ["near"]
+critic = "critics/bumps"
+critic_args = { waits_s = 0.3 }
+
+[[devices]]
+name = "car"
+inputs = ["ahead", "whisker-left", "whisker-right"]
+outputs = ["wheel"]
+bytes = 65536
+kept_bytes = 32768
+
+[[nodes]]
+name = "road"
+type = "intakes/road"
+input = "ahead"

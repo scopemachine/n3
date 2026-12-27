@@ -7,8 +7,10 @@ import numpy as np
 import pytest
 
 from n3.bundle import read_device_bundle
+from n3.policy import DEFAULT_THETA, change_threshold
 from n3.project import build_project
 from n3.runtime import Device, DeviceLoop, NO_DECISION
+from n3.snapshot import Snapshot
 from tests.helpers import on_runtime
 from tests.test_project import LEVEL, recording
 
@@ -61,6 +63,22 @@ type = "lights:Level"
 input = "door"
 args = { time_constants_s = [0.2, 1.6] }
 """
+
+SOLO = HOUSE.replace('''[[inputs]]
+name = "door"
+kind = "photoresistor"
+range = [0, 4095]
+stuck_after_s = 300
+''', "").replace('''[[devices]]
+name = "porch"
+inputs = ["door"]
+kept_bytes = 0
+''', "").replace('''[[nodes]]
+name = "door-light"
+type = "lights:Level"
+input = "door"
+args = { time_constants_s = [0.2, 1.6] }
+''', "")
 
 ACROSS = """
     from n3.v1 import ReaderV1
@@ -129,6 +147,20 @@ def test_a_reader_may_name_a_node_of_another_device(tmp_path):
 def test_the_standard_reader_still_hears_its_own_device_only(tmp_path):
     lamp, _ = house(tmp_path, ALONE)
     assert [s.sender_id for s in lamp.readers[0].parts.receiver.senders] == [p.sender_id for p in lamp.nodes]
+
+
+def test_a_node_another_device_hears_sends_every_change_of_its_codes(tmp_path):
+    """The lamp's reader hears the porch's node, which then sends every change (θ 0, decision 88); the lamp's own node,
+    heard on its device alone, keeps n³'s default, as both do while the lamp hears only itself."""
+    def thresholds(lamp, porch):
+        return [p.parts.policy.change_threshold for p in (*lamp.nodes, *porch.nodes)]
+
+    def default(part):
+        return change_threshold(DEFAULT_THETA, part.parts.calibration.mean.size)
+
+    across, alone = house(tmp_path / "across"), house(tmp_path / "alone", ALONE)
+    assert thresholds(*across) == [default(across[0].nodes[0]), 0] and default(across[0].nodes[0]) > 0
+    assert thresholds(*alone) == [default(p) for p in (*alone[0].nodes, *alone[1].nodes)]
 
 
 def test_two_devices_on_a_perfect_link_are_the_reference(tmp_path):
@@ -229,3 +261,27 @@ def test_the_far_node_is_in_the_readers_table_of_the_bundle_only(tmp_path):
     lamp, porch = house(tmp_path)
     bundle = read_device_bundle(lamp.device_bundle())
     assert porch.nodes[0].sender_id not in {p.sender_id for p in bundle.parts}
+
+
+def test_a_devices_own_reader_hears_its_node_every_tick_whatever_theta(tmp_path):
+    """The lamp in a project of two devices (the default theta withholds a quiet node's frames from the radio) decides and
+    learns as the same lamp alone (theta 0): its own reader reads its node's codes every tick, not only the sent frames.
+    A press learns from the codes the reader keeps, so pressed often, one stale tick parts the two."""
+    two, alone = house(tmp_path / "two", ALONE)[0], house(tmp_path / "one", ALONE, SOLO)[0]
+    (loop_two, clock_two), (loop_one, clock_one) = lamp_loop(two), lamp_loop(alone)
+    button_two, button_one = loop_two.feedback("button"), loop_one.feedback("button")
+    node_two, withheld = two.nodes[0].sender_id, 0
+
+    def learnt(loop):
+        return Snapshot.parse(loop.snapshot("copy")).body
+
+    for t in range(TICKS):
+        clock_two[0] = clock_one[0] = t
+        if t % 7 == 6:
+            loop_two.press(button_two)
+            loop_one.press(button_one)
+        got_two, got_one = loop_two.tick(), loop_one.tick()
+        withheld += not got_two.nodes[node_two].sent
+        assert got_two.decisions == got_one.decisions, t
+        assert learnt(loop_two) == learnt(loop_one), t
+    assert withheld > 100, "the default theta must withhold frames here, or the test shows nothing"

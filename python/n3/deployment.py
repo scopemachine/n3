@@ -79,7 +79,7 @@ class Output(Stated):
     rebase_s: float = None
     step: float = None
     confirm_step: float = 0         # decision 64; 0: a press on a right decision changes nothing
-    reader: str = None              # a reader type, module:Class; None: n³'s standard reader
+    reader: str = None              # a reader type: its file, or module:Class; None: n³'s standard reader
     reader_args: dict = None
     acts: bool = False              # decision 65: its action changes what its own nodes sense next
     range: tuple = None             # an output that acts: [low, high], whole numbers within ±VALUE_MAX
@@ -98,6 +98,7 @@ class Feedback(Stated):
     class_: str = None              # the class a press names; None: a press says "wrong"
     kind: str = "press"             # press, target or side (bundle.md, 17)
     side_step: float = None         # a side: how far it moves the output, in the output's unit
+    delay_s: float = 0              # a press: the longest it comes after what it is about
 
     @property
     def _prefix(self):
@@ -105,8 +106,26 @@ class Feedback(Stated):
 
 
 @dataclass(frozen=True)
+class Reward(Stated):
+    """What the device feels about an output that acts, and what judges it."""
+    name: str
+    output: str
+    side_step: float                # how far one verdict moves the output, in the output's unit
+    acts: tuple                     # names: what the device does that it may come to feel
+    reads: tuple = ()               # the inputs its critic is told
+    delay_s: float = None           # the longest it is felt after the act
+    changes: dict = None            # per act, the readings it changes itself; None: learned
+    critic: str = None              # a critic: its file, or module:Class; None: n³'s own
+    critic_args: dict = None
+
+    @property
+    def _prefix(self):
+        return f"rewards.{self.name}."
+
+
+@dataclass(frozen=True)
 class Node:
-    """A node instance: a node type (module:Class), the input it reads, its type's arguments."""
+    """A node instance: an intake (its file, or module:Class), the input it reads, its arguments."""
     name: str
     type: str
     input: str
@@ -144,6 +163,7 @@ class Deployment:
     health: Health = Health()
     devices: tuple = None
     nodes: tuple = ()
+    rewards: tuple = ()
 
     def input(self, name):
         return self._find(self.inputs, name, "input")
@@ -187,7 +207,8 @@ def _deployment(doc):
         feedback=tuple(_feedback(table) for table in doc.get("feedback", [])),
         health=_health(doc.get("health", {})),
         devices=None if "devices" not in doc else tuple(_device(table) for table in doc["devices"]),
-        nodes=tuple(_node(table) for table in doc.get("nodes", [])))
+        nodes=tuple(_node(table) for table in doc.get("nodes", [])),
+        rewards=tuple(_reward(table) for table in doc.get("rewards", [])))
     tick, worst = deployment.board.tick_ms, deployment.board.worst_tick_ms
     if tick is not None and worst is not None and worst > tick:
         raise ValueError(f"board.worst_tick_ms ({worst}) does not fit board.tick_ms ({tick})")
@@ -240,6 +261,7 @@ def _check_boundary(d):
         if fb.class_ is None and len(classes) != 2:
             raise ValueError(f"feedback from {fb.source!r} says \"wrong\", which names a class only for an output of "
                              f"two; {fb.output} has {len(classes)}: state the class its press names")
+    _check_rewards(d, outputs)
     if d.devices is None:
         return
     for what, stated, placed in (("input", d.inputs, [n for dev in d.devices for n in dev.inputs]),
@@ -258,6 +280,51 @@ def _check_boundary(d):
         if acting and device.kept_bytes == 0:
             raise ValueError(f"{acting[0]} acts on {device.name}, which keeps no bytes for its rows (kept_bytes is 0; "
                              "decision 65)")
+
+
+READING_MAX = 2 ** 21 - 1           # a reading a critic is told (critics/reward.md, 4)
+
+
+def _check_rewards(d, outputs):
+    _unique([r.name for r in d.rewards], "reward")
+    inputs = {i.name: i for i in d.inputs}
+    for reward in d.rewards:
+        who, output = f"reward {reward.name!r}", outputs.get(reward.output)
+        if output is None or not output.acts:
+            raise ValueError(f"{who} judges output {reward.output!r}, which {'does not act' if output else 'is not stated'}: a "
+                             "reward is for an output that acts")
+        if sum(r.output == reward.output for r in d.rewards) > 1:
+            raise ValueError(f"{reward.output} has more than one reward")
+        for fb in d.feedback:
+            if fb.output == reward.output and fb.kind == "side" and fb.side_step != reward.side_step:
+                raise ValueError(f"{who} moves {reward.output} by a side_step of {reward.side_step} and {fb.source!r} by "
+                                 f"{fb.side_step}: an output has one")
+        for name in reward.reads:
+            if name not in inputs or inputs[name].is_frame:
+                raise ValueError(f"{who} reads {name!r}, which is not an input of readings")
+            if max(abs(end) for end in inputs[name].range) > READING_MAX:
+                raise ValueError(f"{who} reads {name!r}, of range {list(inputs[name].range)}; a critic is told readings within "
+                                 f"±{READING_MAX}")
+        _check_acts(d, reward, who)
+
+
+def _check_acts(d, reward, who):
+    """Its acts are its device's, each of one reward; and what they change are readings it reads."""
+    device = d.device_of(reward.output) if d.devices and any(reward.output in dev.outputs for dev in d.devices) else None
+    beside = [r for r in d.rewards if device is None or r.output in device.outputs]
+    _unique([act for r in beside for act in r.acts], "act")
+    for name in reward.reads:
+        if device is not None and name not in device.inputs:
+            raise ValueError(f"{who} reads {name!r}, which is not an input of {device.name}, the device of {reward.output}")
+    for act, changed in (reward.changes or {}).items():
+        if act not in reward.acts:
+            raise ValueError(f"{who} says what {act!r} changes, which is none of its acts {list(reward.acts)}")
+        for name in changed:
+            if name not in reward.reads:
+                raise ValueError(f"{who}: {act!r} changes {name!r}, which it does not read")
+    left_out = [act for act in reward.acts if reward.changes is not None and act not in reward.changes]
+    if left_out:
+        raise ValueError(f"{who} says what some acts change and not {left_out[0]!r}: state it, [] when it changes nothing")
 
 
 def _unique(names, what):
@@ -331,9 +398,13 @@ def _node(table):
 
 def _type_reference(table, key, where):
     reference = _text(table, key, where)
-    module, _, cls = reference.partition(":")
-    if not (module and cls.isidentifier() and all(part.isidentifier() for part in module.split("."))):
-        raise ValueError(f"{where}{key} must be module:Class, not {reference!r}")
+    place, colon, cls = reference.partition(":")
+    dotted = "." in place                                                # module:Class, as before a file could be named alone
+    names = place.split("." if dotted else "/")
+    if (place.endswith(".py") or not all(name.isidentifier() for name in names)
+            or (colon and not cls.isidentifier()) or (dotted and not colon)):
+        raise ValueError(f"{where}{key} is the path of a Python file from this one, without .py (\"intakes/light\", or "
+                         f"\"intakes/light:Quick\" when it holds several), or module:Class, not {reference!r}")
     return reference
 
 
@@ -361,8 +432,37 @@ def _feedback(table):
         raise ValueError(f"{where}side_step is for a side source")
     if kind != "press" and "class" in table:
         raise ValueError(f"{where}class is for a press; a {kind} names no class")
+    if kind != "press" and "delay_s" in table:
+        raise ValueError(f"{where}delay_s is for a press; a {kind} is about the last tick")
     return Feedback(output=_text(table, "output", where), source=source, class_=named, kind=kind,
-                    side_step=side_step)
+                    side_step=side_step, delay_s=_number(table, "delay_s", where, zero=True) or 0)
+
+
+def _reward(table):
+    name = _text(table, "name", "rewards.")
+    where = f"rewards.{name}."
+    side_step = _positive(table, "side_step", where)
+    if side_step is None:
+        raise ValueError(f"{where}side_step must be stated: how far one verdict moves the output")
+    critic = None if table.get("critic") is None else _type_reference(table, "critic", where)
+    if critic is None and "critic_args" in table:
+        raise ValueError(f"{where}critic_args is for a critic of the project's own (critic)")
+    return Reward(name=name, output=_text(table, "output", where), side_step=side_step,
+                  acts=_texts(table, "acts", where, at_most=255, required=True),
+                  reads=() if table.get("reads") == [] else _texts(table, "reads", where) or (),
+                  delay_s=_number(table, "delay_s", where, zero=True), changes=_changes(table, where), critic=critic,
+                  critic_args=_arguments(table, "critic_args", where))
+
+
+def _changes(table, where):
+    value = table.get("changes")
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not all(isinstance(names, list) and all(isinstance(n, str) for n in names)
+                                              for names in value.values()):
+        raise ValueError(f"{where}changes must name, for each act, the readings it changes itself, {{ act = [\"reading\"] }}, not "
+                         f"{value!r}")
+    return {act: tuple(names) for act, names in value.items()}
 
 
 HEALTH_MUTES = ("night", "day")

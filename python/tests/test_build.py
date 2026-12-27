@@ -7,17 +7,17 @@ import pytest
 from n3.alarm import AlarmParams
 from n3.build import health_settings, node_parts, reader_parts
 from n3.runtime import Device
-from n3.calibration import table_of
+from n3.calibration import read_floored, table_of
 from n3.deployment import NotStated, parse
 from n3.derive import alarm_for_reaction
 from n3.node import build_node
-from n3.plugins import leaky_bank
+from n3.intakes.leaky_bank import leaky_bank_front
 from n3.policy import DEFAULT_HEARTBEAT_TICKS
 from n3.reader import Learning
 from n3.runtime import NO_DECISION, SENT_NOTHING, SENT_PORTS
 from n3.parts import reader_from_bundle as reader_from_bundle
 from n3.parts import reader_to_bundle as reader_to_bundle
-from tests.helpers import light, on_runtime
+from tests.helpers import PROBE_BANK, light, on_runtime
 
 DEPLOYMENT = """
 project = "example"
@@ -41,7 +41,7 @@ def to_input(reading):
 
 
 def light_node():
-    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.probe_bank(0.1)).make()
+    bank, segments = leaky_bank_front(*PROBE_BANK)
     experience = light(1500, seed=11)
     return build_node(bank, segments, experience), experience
 
@@ -109,7 +109,7 @@ def test_a_reader_reads_its_nodes_codes_from_an_empty_readout_and_learns_by_the_
     node = built_node()
     parts = reader_parts(parse(READERS), "led", [node], sender_id=21, step=128)
     table, = parts.receiver.senders
-    gain, offset = table_of(node.calibration)
+    gain, offset = table_of(read_floored(node.calibration))                   # decision 94
     assert (table.sender_id, table.group) == (4, 0) and (table.gain == gain).all() and (table.offset == offset).all()
     assert parts.receiver.weights.shape == (len(gain), 2) and not parts.receiver.weights.any()
     assert not parts.receiver.bias.any()
@@ -170,6 +170,23 @@ def test_a_device_that_keeps_bytes_gets_a_natural_reader_that_takes_no_step():
 def test_the_step_is_the_projects_and_must_fit_the_bundle():
     with pytest.raises(ValueError, match="step"):
         reader_parts(parse(READERS), "led", [built_node()], sender_id=21, step=0)
+
+
+def test_a_born_readout_is_what_the_reader_starts_with_or_is_refused():
+    """A lesson pushes as far as a bias of 256 does (arithmetic.md, 16e: T), and the runtime keeps no more: past it a
+    reader would start with less than its type gave."""
+    node = built_node()
+    weights = np.zeros((len(node.calibration.mean), 2), np.int8)
+    weights[0] = (-128, 127)
+
+    def born(*bias):
+        return on_runtime(reader_parts(parse(READERS), "led", [node], sender_id=21, step=128,
+                                       readout=(weights, np.array(bias)))).readout
+    most, half = born(256, -256), born(128, -128)
+    assert (most.bias == 2 * half.bias).all() and (most.weights[0] * 256 == most.bias[0] * weights[0]).all()
+    for bias in ((257, 0), (0, -257)):
+        with pytest.raises(ValueError, match="led.*bias.*-256 to 256"):
+            born(*bias)
 
 
 def test_a_reader_built_so_learns_on_when_dim_from_presses_on_its_nodes_device():

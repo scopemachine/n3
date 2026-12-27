@@ -10,10 +10,10 @@ from n3.bundle import read_bundle, write_bundle
 from n3.front import Unsupported
 from n3.message import fit_port_code
 from n3.receiver import Receiver, SenderTable
-from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE
+from n3.intakes.conv import PORT_COLUMNAR, PORT_WIDE
 from n3.parts import node_from_bundle as from_bundle, node_to_bundle as to_bundle
 from tests.helpers import bank_demo
-from tests.test_plugin_conv import tiny_front
+from tests.test_conv import tiny_front
 
 
 def parts():
@@ -48,7 +48,7 @@ def test_the_container_is_as_specified():
     assert data[:4] == b"N3B\0" and struct.unpack_from("<HH", data, 4) == (1, 2) and len(data) % 4 == 0
     tag, reserved, length = struct.unpack_from("<HHI", data, 8)
     assert (tag, reserved) == (1, 0) and struct.unpack_from("<H", data, 16 + length + (-length % 4))[0] == 2
-    assert data[16:25] == bytes([2, 0, 5, 0]) + b"graph"        # FRONT: plug-in version 2, a name of 5 bytes
+    assert data[16:25] == bytes([2, 0, 5, 0]) + b"graph"        # FRONT: version 2 of the graph, a name of 5 bytes
     assert write_bundle(front=front, ports=ports) == data          # the same node always gives the same bytes
 
 
@@ -104,7 +104,7 @@ def test_a_receiver_bias_that_could_overflow_the_accumulator_is_refused():
         read_bundle(write_bundle(receiver=loud))
 
 
-# --- FRONT (bundle.md, 2): a header n³ reads, then a blob only the plug-in reads -----------------------------------
+# --- FRONT (bundle.md, 2): a header, then the blob of what it runs ----------------------------------------------------
 
 FRONT_AT = 16                                     # the FRONT payload, in a bundle that starts with it
 
@@ -132,7 +132,7 @@ def test_the_front_header_carries_identity_and_declarations():
 
 @pytest.mark.parametrize("change", [lambda d: d.__setitem__(FRONT_AT + 4, ord("k")),                  # "kraph"
                                     lambda d: struct.pack_into("<H", d, FRONT_AT, 1)])                # graph 1
-def test_a_plugin_the_runtime_has_not_registered_is_unsupported(change):
+def test_a_front_that_runs_what_is_not_here_is_unsupported(change):
     _, data = front_bytes()
     change(data)
     with pytest.raises(Unsupported, match="aph"):

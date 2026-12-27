@@ -21,7 +21,8 @@ def test_every_struct_has_the_compilers_size_and_field_offsets(tmp_path):
     probes = _native.layout_probes()
     assert {"n3_node_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t"} <= {t for t, _ in probes}
     program = tmp_path / "layout.c"
-    program.write_text('#include <stddef.h>\n#include <stdio.h>\n#include "n3.h"\n#include "n3_plugins.h"\nint main(void) {\n'
+    program.write_text('#include <stddef.h>\n#include <stdio.h>\n#include "n3.h"\n#include "n3_core.h"\n'
+                       'int main(void) {\n'
                        + "".join(f'    printf("%zu\\n", (size_t)({_native.layout_expression(t, f)}));\n' for t, f in probes)
                        + "    return 0;\n}\n")
     binary = tmp_path / "layout"
@@ -37,7 +38,7 @@ def test_the_constants_are_the_headers():
 
 @pytest.mark.parametrize("name", SETS)
 def test_every_committed_set_holds_on_the_runtime(name):
-    """Every set, n³'s and the plug-ins' own, through the harness the reference goes through."""
+    """Every set, through the harness the reference goes through."""
     assert check_vectors(COMMITTED / name, runtime=runtime.RUNTIME) == []
 
 
@@ -64,7 +65,7 @@ def test_a_slices_round_memory_lives_while_the_round_hears(monkeypatch):
     assert alive == [True]
 
 
-def test_a_plugin_the_c_runtime_does_not_offer_is_refused_as_unsupported():
+def test_a_front_the_c_runtime_does_not_run_is_refused_as_unsupported():
     blob = (COMMITTED / "leaky_bank_v1" / "probe.blob").read_bytes()
     with pytest.raises(runtime.N3Error) as refused:
         runtime.Front("graph", 1, blob)
@@ -72,7 +73,7 @@ def test_a_plugin_the_c_runtime_does_not_offer_is_refused_as_unsupported():
     assert [p.units for p in runtime.Front("graph", 2, blob).ports] == [1, 14, 2]
 
 
-def test_a_damaged_plugin_case_is_named_on_the_runtime(tmp_path):
+def test_a_damaged_front_case_is_named_on_the_runtime(tmp_path):
     shutil.copytree(COMMITTED / "leaky_bank_v1", tmp_path / "set")
     units = tmp_path / "set" / "two-means.units.bin"
     data = bytearray(units.read_bytes())
@@ -96,16 +97,16 @@ def test_a_device_block_that_does_not_fit_is_refused_before_anything_is_written(
     bundle = ffi.new("uint32_t[]", (len(data) + 3) // 4)
     ffi.memmove(bundle, data, len(data))
     data_ptr, needs, device = ffi.cast("uint8_t *", bundle), ffi.new("size_t *"), ffi.new("n3_device_t **")
-    assert lib.n3_device_needs(data_ptr, len(data), _native.offered(), needs, ffi.NULL) == runtime.N3_OK
+    assert lib.n3_device_needs(data_ptr, len(data), _native.cores(), needs, ffi.NULL) == runtime.N3_OK
     block = ffi.new("uint64_t[]", needs[0] // 8 + 1)
     ffi.memmove(block, b"\xa5" * ffi.sizeof(block), ffi.sizeof(block))
-    assert (lib.n3_device_open(block, needs[0] - 8, data_ptr, len(data), _native.offered(), device, ffi.NULL)
+    assert (lib.n3_device_open(block, needs[0] - 8, data_ptr, len(data), _native.cores(), device, ffi.NULL)
             == runtime.N3_ERR_BUFFER)
     misaligned = ffi.cast("uint8_t *", block) + 4
-    assert (lib.n3_device_open(misaligned, needs[0], data_ptr, len(data), _native.offered(), device, ffi.NULL)
+    assert (lib.n3_device_open(misaligned, needs[0], data_ptr, len(data), _native.cores(), device, ffi.NULL)
             == runtime.N3_ERR_ARGUMENT)
     assert set(bytes(ffi.buffer(block))) == {0xA5} and device[0] == ffi.NULL
-    assert (lib.n3_device_open(block, needs[0], data_ptr, len(data), _native.offered(), device, ffi.NULL)
+    assert (lib.n3_device_open(block, needs[0], data_ptr, len(data), _native.cores(), device, ffi.NULL)
             == runtime.N3_OK)
 
 

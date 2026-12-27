@@ -47,11 +47,14 @@ int n3_ports_open(n3_ports_t *ports, const uint8_t *bundle, size_t len)
             port->segments[s].shift = seg[4];
             port_units += port->segments[s].count;
         }
-        if (port_units == 0 || port_units > 255) {
+        if (port_units == 0) {
             return N3_ERR_BUNDLE;
         }
-        port->units = (uint16_t)port_units;
         units += port_units;
+        if (units > N3_MAX_UNITS) {
+            return N3_ERR_UNSUPPORTED;
+        }
+        port->units = (uint16_t)port_units;
     }
     ports->units = (uint16_t)units;
     return N3_OK;
@@ -119,6 +122,11 @@ int n3_message_build(const n3_ports_t *ports, const n3_header_t *header, const u
 
     if (out_len < n3_message_size(ports)) {
         return N3_ERR_BUFFER;
+    }
+    for (p = 0; p < ports->n_ports; p++) {
+        if (ports->ports[p].units > N3_MAX_PORT_UNITS) {
+            return N3_ERR_UNSUPPORTED;
+        }
     }
     write_header(out, header);
     for (p = 0; p < ports->n_ports; p++) {

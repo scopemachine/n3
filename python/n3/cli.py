@@ -3,11 +3,12 @@
     n3 derive  <deployment.toml>                          what n³ derives from a project's file
     n3 inspect <bundle.n3b>                               what a bundle holds
     n3 check   [<set> ...]                                the golden vectors on the runtime (all of spec/vectors by default)
-    n3 build   <n3.toml> [--out <folder>]                 a project's device bundles, <folder>/<device>.n3b, with the
-                                                         block each one needs
+    n3 build   [<n3.toml>] [--firmware <folder>]          for each device of a project the folder its firmware compiles,
+                                                         <folder>/<device> (default: out, beside the file)
+    n3 build   [<n3.toml>] --out <folder>                 its device bundles alone, <folder>/<device>.n3b
 
-A project's node types are classes inheriting n3.v1.NodeV1, which its deployment file names per node instance; n³
-derives the rest (spec/deployment.md, "Node types"). Nothing is written unless every part builds.
+A project's intakes are classes inheriting n3.v1.Intake, whose files its deployment file names; n³ derives the rest
+(spec/deployment.md, "Intakes"). Nothing is written unless every part builds.
 Exit status: 0 done, 1 refused or failed, 2 a usage error.
 """
 import argparse
@@ -72,7 +73,7 @@ def _describe(bundle):
     if bundle.policy is not None:
         p, front = bundle.policy, bundle.front
         units = sum(port.count for port in bundle.ports)
-        return (f"node, sender {p.sender_id}, front {front.plugin.name} {front.plugin.version}, {units} units, "
+        return (f"node, sender {p.sender_id}, front {front.runs.name} {front.runs.version}, {units} units, "
                 f"heartbeat every {p.heartbeat_ticks} ticks")
     if bundle.receiver is not None:
         return f"receiver, {bundle.receiver.weights.shape[1]} classes over {len(bundle.receiver.senders)} senders"
@@ -90,13 +91,17 @@ def _describe_device(device):
         else:
             lines.append(f"  reader {part.sender_id} decides {device.outputs[part.index]}: "
                          f"{_describe(read_bundle(part.bundle))}")
-    lines += [f"  feedback {name} corrects {device.outputs[output]}"
-              + ("" if named is None else f", naming class {named}") for name, output, named, *_ in device.feedback]
+    lines += [f"  feedback {f.name} corrects {device.outputs[f.output]}"
+              + ("" if f.names is None else f", naming class {f.names}")
+              + (f", up to {f.late} ticks late" if f.late else "") for f in device.feedback]
+    lines += [f"  reward {r.name} judges {device.outputs[r.output]} by the critic {r.critic} {r.version}, from {len(r.reads)} "
+              f"readings and the acts {', '.join(r.acts)}" for r in device.rewards]
     return "\n".join(lines)
 
 
 def inspect_command(args):
     from n3.bundle import is_device_bundle, read_bundle, read_device_bundle
+    from n3.front import Unsupported
     data = Path(args.bundle).read_bytes()
     try:
         if is_device_bundle(data):
@@ -104,6 +109,9 @@ def inspect_command(args):
             return 0
         bundle = read_bundle(data)
         print(f"{_describe(bundle)}; {len(data)} bytes")
+    except Unsupported as elsewhere:
+        print(f"{args.bundle}: runs a core of its project's own, which is not here ({elsewhere})")
+        return 1
     except (ValueError, KeyError) as damaged:
         print(f"{args.bundle}: damaged or not a bundle ({damaged})")
         return 1
@@ -132,24 +140,32 @@ def check_command(args):
     return 1 if failed else 0
 
 
+def _write_bundles(folders):
+    for folder, device in folders:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{device.name}.n3b").write_bytes(device.device_bundle())
+
+
 def build_command(args):
-    from n3 import limits
+    from n3 import firmware, limits
     from n3.project import build_project
+    bundles_alone = args.out is not None
+    out = Path(args.out) if bundles_alone else Path(args.firmware or Path(args.deployment).parent / "out")
     try:
-        built = []
-        for device in build_project(args.deployment):
-            data = device.device_bundle()
-            built.append((device, data, limits.check(data, device.name, device.bytes)))
+        devices = build_project(args.deployment)
+        needs = [limits.check(device.device_bundle(), device.name, device.bytes) for device in devices]
+        folders = [(out if bundles_alone else out / device.name, device) for device in devices]
+        (_write_bundles if bundles_alone else firmware.write)(folders)
     except (NotStated, ValueError, OSError) as refused:
         print(f"nothing written: {refused}")
         return 1
-    Path(args.out).mkdir(parents=True, exist_ok=True)
-    for device, data, need in built:
-        path = Path(args.out) / f"{device.name}.n3b"
-        path.write_bytes(data)
+    for (folder, device), need in zip(folders, needs):
+        path = folder / f"{device.name}.n3b"
         parts = ", ".join(f"{p.name} {p.sender_id}" for p in (*device.nodes, *device.readers))
-        print(f"{path}: {len(data)} bytes; device {device.device_id}; {parts}")
+        print(f"{path}: {path.stat().st_size} bytes; device {device.device_id}; {parts}")
         print(f"{path}: n3 needs a block of {need:,} bytes for it (the host's layout)")
+        if not bundles_alone:
+            print(f"{folder}: all that its firmware compiles, n³'s C included")
     return 0
 
 
@@ -165,6 +181,18 @@ def snapshot_command(args):
     return 0
 
 
+def carry_command(args):
+    from n3.snapshot import carry
+    try:
+        carried = carry(Path(args.copy).read_bytes(), Path(args.old).read_bytes(), Path(args.new).read_bytes())
+    except (ValueError, OSError) as refused:
+        print(f"{args.copy}: not carried, nothing written: {refused}")
+        return 1
+    Path(args.out).write_bytes(carried)
+    print(f"{args.out}: {args.copy} carried into {args.new} ({len(carried)} bytes), and a device of it takes it")
+    return 0
+
+
 def parser():
     top = argparse.ArgumentParser(prog="n3", description="n³, an engine for local adaptive systems")
     commands = top.add_subparsers(dest="command", required=True)
@@ -177,14 +205,24 @@ def parser():
     p = commands.add_parser("check", help="the golden vectors on a runtime")
     p.add_argument("sets", nargs="*", help="vector set folders (default: every set in spec/vectors)")
     p.set_defaults(run=check_command)
-    p = commands.add_parser("build", help="a project's bundles, from its deployment file and node types")
-    p.add_argument("deployment")
-    p.add_argument("--out", default="build")
+    p = commands.add_parser("build", help="what each device of a project runs, from its deployment file and intakes")
+    p.add_argument("deployment", nargs="?", default="n3.toml")
+    where = p.add_mutually_exclusive_group()
+    where.add_argument("--firmware", metavar="DIR", help="where each device's folder goes, with all that its firmware "
+                                                         "compiles (default: out, beside the deployment file)")
+    where.add_argument("--out", metavar="DIR", help="write the bundles alone, in DIR, for a firmware that has n³'s C "
+                                                    "by other means")
     p.set_defaults(run=build_command)
     p = commands.add_parser("snapshot", help="whether a device of a bundle takes a snapshot of what one learnt")
     p.add_argument("bundle")
     p.add_argument("snapshot")
     p.set_defaults(run=snapshot_command)
+    p = commands.add_parser("carry", help="a copy of what a device learnt, carried into a bundle that adds nodes")
+    p.add_argument("old", help="the bundle the copy was written on")
+    p.add_argument("new", help="the bundle with the nodes added")
+    p.add_argument("copy")
+    p.add_argument("--out", required=True)
+    p.set_defaults(run=carry_command)
     return top
 
 

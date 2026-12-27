@@ -9,43 +9,91 @@ node's codes decide.
   health_settings  a device's health: the input each of its nodes reads, its day and its nights of commissioning (16g)
 """
 import math
+import warnings
 from dataclasses import replace
 
 import numpy as np
 
 from n3 import derive
 from n3.alarm import AlarmParams
-from n3.calibration import table_of
+from n3.calibration import read_floored, table_of
 from n3.deployment import NotStated
 from n3.health import HealthSettings
 from n3.message import SENDER_NODE
 from n3.node import assemble_node
-from n3.policy import DEFAULT_HEARTBEAT_TICKS, ResolverPolicy
+from n3.policy import DEFAULT_HEARTBEAT_TICKS, ResolverPolicy, squared_change
 from n3.reader import ACTS, CORRECTIONS, NATURAL, STEP_FULL, Act, Learning
-from n3.receiver import Receiver, SenderTable
+from n3.receiver import Z_LIMIT, Receiver, SenderTable, standardise
 from n3.parts import ReaderParts
 from n3.parts import node_to_bundle as to_bundle
-from n3.runtime import C, SENT_PORTS
+from n3.runtime import C
+
+
+BORN_BIAS_MAX = 256         # W_MAX / 2^14 (arithmetic.md, 16e): a larger one would start cut
 
 
 def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id, *, alarm=None,
-               node_type=SENDER_NODE):
-    """`node`: the front calibrated on `experience_u8` (n3.node.build_node, with its plug-in's segments); `to_input`: the
-    project's encoding of one reading of the input into the front's input bytes. With `alarm` None, the alarm's window
-    and hold come from needs.reaction_s and the rate the node sends at on its experience (NotStated when not stated)."""
+               node_type=SENDER_NODE, heard_elsewhere=False):
+    """`node`: the front calibrated on `experience_u8` (n3.node.build_node); `to_input`: the
+    project's encoding of one reading of the input into the front's input bytes; `heard_elsewhere`: a reader of another
+    device hears the node (its θ, derive.send_theta). With `alarm` None, the alarm's window and hold come from
+    needs.reaction_s and the rate its send policy passes at on its experience, sent or not (NotStated when not stated)."""
     deployment.input(input_name)
     tick = derive.tick_s(deployment)
     stuck = derive.stuck_for_input(deployment, input_name, to_input)
     parts = assemble_node(node, experience_u8, sender_id, node_type, heartbeat_ticks=DEFAULT_HEARTBEAT_TICKS,
                           period_tenths=_period_tenths(tick), alarm=alarm or AlarmParams(),
-                          stuck=stuck, theta=derive.send_theta(deployment))
+                          stuck=stuck, theta=derive.send_theta(deployment, heard_elsewhere))
     if alarm is not None:
         return parts
-    from n3.runtime import Node                       # the runtime, on the node's own bundle
-    node = Node(to_bundle(parts))
-    rate = sum(node.step(x).sent == SENT_PORTS for x in experience_u8) / (len(experience_u8) * tick)
+    rate = _changes(parts, experience_u8) / (len(experience_u8) * tick)
     derived, _ = derive.alarm_for_deployment(AlarmParams(), rate, deployment)
     return replace(parts, alarms=tuple(replace(derived, shift=a.shift, levels=a.levels) for a in parts.alarms))
+
+
+def _changes(parts, experience_u8):
+    """The ticks of the experience on which the node's send policy passes and its alarm takes a value (arithmetic.md, 11):
+    those it sends on, or would if a frame carried its message."""
+    from n3.runtime import Node                       # the runtime, on the node's own bundle
+    node, z_sent, passed = Node(to_bundle(parts)), None, 0
+    for x in experience_u8:
+        node.step(x)
+        z = node.code
+        if z_sent is None or squared_change(z, z_sent) > parts.policy.change_threshold:
+            z_sent, passed = z, passed + 1
+    return passed
+
+
+class UnitAtCeiling(UserWarning):
+    """A node's unit reads at the end of its scale through its own recording, so what it does is hardly heard."""
+
+
+_CEILING_SHARE = 1 / 32     # a value lies 8 of its spreads from its mean on at most 1 tick in 64 (Chebyshev); twice that
+
+
+def warn_at_ceiling(name, table, codes):
+    """Warns of the units that `table`, the node's own (a SenderTable), reads at the end of their scale on its own
+    recording, whose codes are (n, units) (deployment.md, "Derived settings")."""
+    share = (np.abs(standardise(table, codes)) == Z_LIMIT).mean(0)
+    stuck = np.flatnonzero(share > _CEILING_SHARE)
+    if len(stuck):
+        warnings.warn(f"node {name}: {len(stuck)} of its {len(share)} units ({', '.join(map(str, stuck))}) read at the end "
+                      f"of their scale on up to {share.max():.0%} of its own recording: what they do is hardly heard",
+                      UnitAtCeiling, stacklevel=2)
+
+
+def check_heard_by_radio(name, ports):
+    """Refuses a node that a reader of another device hears when no radio frame carries its message (arithmetic.md, 11)."""
+    size, largest = C.N3_HEADER_BYTES + sum(2 + (p.count + 1) // 2 for p in ports), max(p.count for p in ports)
+    if size > C.N3_RADIO_FRAME_BYTES or largest > C.N3_MAX_PORT_UNITS:
+        raise ValueError(f"node {name} is heard by a reader of another device, and its message is {size} bytes with a port "
+                         f"of {largest} units; a radio frame carries {C.N3_RADIO_FRAME_BYTES} bytes and a port of "
+                         f"{C.N3_MAX_PORT_UNITS}: only its own device's readers read it (arithmetic.md, 11)")
+
+
+def reader_table(calibration, sender_id=0, group=0):
+    """The table a reader hears a node through, from the calibration the node publishes (arithmetic.md, 7b)."""
+    return SenderTable(sender_id, group, *table_of(read_floored(calibration)))
 
 
 def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=None, readout=None):
@@ -56,7 +104,7 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
     output = deployment.output(output_name)
     if not any(fb.output == output_name for fb in deployment.feedback):
         raise NotStated(f"feedback for {output_name}", "its reader's learning")
-    senders = tuple(SenderTable(n.policy.sender_id, group, *table_of(n.calibration)) for group, n in enumerate(nodes))
+    senders = tuple(reader_table(n.calibration, n.policy.sender_id, group) for group, n in enumerate(nodes))
     features = sum(len(t.gain) for t in senders)
     if output.acts:
         _check_features(output_name, features, ACTS)
@@ -66,6 +114,7 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
         shift = derive.rebase_shift(deployment, output_name)
         natural = derive.reader_learning(deployment, output_name) == "natural"
         learning = Learning.natural(shift) if natural else Learning(shift, step)
+    learning = replace(learning, moments=derive.moments(deployment, output_name))
     _check_features(output_name, features, learning.kind)
     if learning.kind == NATURAL:
         device = deployment.device_of(output_name)
@@ -80,6 +129,9 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
                          f"reads {features} features of {classes} classes")
     if not (np.array_equal(weights, weights.astype(np.int8)) and np.array_equal(bias, bias.astype(np.int32))):
         raise ValueError(f"{output_name}'s readout takes whole weights of -128 to 127 and whole int32 biases")
+    if np.abs(bias.astype(np.int64)).max() > BORN_BIAS_MAX:
+        raise ValueError(f"{output_name}'s readout has a bias of {max(bias, key=abs)}; its reader starts with -{BORN_BIAS_MAX} "
+                         f"to {BORN_BIAS_MAX}, as far as a lesson pushes, and would cut the rest (arithmetic.md, 16e)")
     receiver = Receiver(senders, weights.astype(np.int8), bias.astype(np.int32))
     task = deployment.outputs.index(output) + 1
     policy = ResolverPolicy(sender_id, task, DEFAULT_HEARTBEAT_TICKS, _period_tenths(derive.tick_s(deployment)))
@@ -117,11 +169,11 @@ def _acting_parts(deployment, output, senders, sender_id):
     where, tick = f"the reader of {output.name}", derive.tick_s(deployment)
     step = output.require("step", f"{where}: the share of its error a target removes")
     features = sum(len(t.gain) for t in senders)
-    sides = [fb for fb in deployment.feedback if fb.output == output.name and fb.kind == "side"]
+    sides = [s.side_step for s in (*deployment.feedback, *deployment.rewards) if s.output == output.name and s.side_step]
     low, high = output.range
     slew = 0 if output.slew_per_s is None else max(1, math.floor(output.slew_per_s * tick))
     act = Act(low, high, output.safe, min(slew, high - low),
-              max(1, round(sides[0].side_step)) if sides else 0)
+              max(1, round(sides[0])) if sides else 0)
     learning = Learning.acts(derive.rebase_shift(deployment, output.name), max(1, round(step * STEP_FULL)))
     task = deployment.outputs.index(output) + 1
     policy = ResolverPolicy(sender_id, task, DEFAULT_HEARTBEAT_TICKS, _period_tenths(tick))

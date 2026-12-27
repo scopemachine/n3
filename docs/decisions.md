@@ -891,8 +891,44 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     yet: a vector set and a check on two boards. Tested: two devices on a perfect link decide bit for bit as the
     reference (`test_multi_device.py`), hearing and its refusals in C, Rust and the fuzz. Rests on no experiment.
     `arithmetic.md` 16h; `bundle.md` 17; `deployment.md`.
+82. **How much of the step each input takes is the firmware's, through gains** (18 Dec 2026, in 0.4,
+    experimental; held on the branch `acting-step-gains` until the maintainer takes it). A reader that acts keeps a gain
+    per input, the bias's and each feature's, from 0 to 256 and 256 at the start; a target's step takes that share of
+    itself on each. The firmware sets them (`n3_acting_gains`, `n3_device_gains`) and reads, after a tick, the readout
+    and each feature's deviation (`n3_acting_input`, `n3_device_acting_input`). Why: the step of 16l is one number a
+    project states, and whether a step that follows the errors in use (a squared-error rule, a step per feature learnt
+    by gradient descent, its normalised form) walks better and survives a change is a question of rival rules to be
+    tried side by side on n³'s own step, with a night, before any becomes n³'s. The firmware can imitate a scalar step
+    by handing the reader a shrunken target, but it sees only the clipped value the reader acted, not its readout,
+    and a night that refits from the kept rows would read the shrunken targets; it cannot imitate a step per feature
+    at all. Considered and not taken: the three rules inside n³ now (code and per-feature state in integers, vectors
+    and a port each, for rules two of which will lose); a device call that only sets a scalar step (no per-feature
+    rules). What it costs: two bytes per feature of every output that acts, and a call or two a tick for a firmware
+    that adapts; the gains are in no snapshot, so a loaded device takes whole steps until its firmware sets them. A
+    gain never raises the step, so no gains can make it unstable. Whole gains are the rule as it was, bit for bit (the
+    vectors do not change; `test_acting_gains.py`), the rest is mirrored in integers and the refusals are tested in
+    C. Not yet: a vector set with gains; the Rust face; the rule that wins, which is then written into 16l and these
+    calls stay for the next to try. Rests on no experiment yet: the job it serves is R2e of serial-experiments' series
+    10 (a step that finds itself). `arithmetic.md` 16l.
+83. **A device's own readers hear every change of its nodes, whatever the send policy** (22 Dec 2026, in 0.4,
+    experimental; the maintainer took it into `next` the same day). A node whose policy withheld its
+    ports message, but whose standardised message moved since the last it sent, gives the readers of its own device the
+    message a send would have given (`n3_node_withheld`); the radio, the tick's frames, the node's counters, card and
+    alarms, and what other nodes hear stay the policy's. Why: R3 of serial-experiments' series 10 found that in a
+    project of several devices (theta 0.85 by default) a device's own reader hears its node only when the change passes
+    theta, so a fast change of the device's own output is lost, and theta 0 at build restores it by spending the radio.
+    The lamp of `test_multi_device.py` decides, at the default theta, as the same lamp alone, tick for tick, with the
+    radio sending what it sent. Considered and not taken: theta 0 for every node with a reader of its own device (it
+    spends the radio, and a node with no such reader pays for nothing); a reader that reads the node's units from
+    memory (a node larger than one radio frame would be read, a limit it keeps for now). What it costs: a message a
+    withheld tick builds in the node's own slot of the block, and one length per node there; a reader keeps a message
+    on more ticks. Outputs of a project with several devices change by intent, and nothing else does: a device of one
+    project (theta 0), or whose nodes have no reader of their own, is as before bit for bit (the vectors do not change). Not
+    yet: a vector set for several devices; the arm of R3 rerun on this build, to give the beat's share kept (0.91 to
+    0.93 of the time in turn at theta 0; more is better). Rests on a test, and on R3's finding.
+    Refines 81. `arithmetic.md` 11, 16h; `n3.h`.
 84. **A feedback call may come from any one task or interrupt** (22 Dec 2026, for beta.3; numbered after 82 and 83,
-    which wait on `next`; the maintainer's request, from an outside review). A press, reset, forget, target, side,
+    which are in 0.4; the maintainer's request, from an outside review). A press, reset, forget, target, side,
     taught or reference may come from another task or an interrupt while the device ticks, one task or interrupt for
     each kind of call and source or output. Each hands over through a count its caller writes, the value it carries,
     and the count the tick took last; the tick takes the call when the count has moved (16d). Why: `n3.h` promised a
@@ -959,7 +995,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the releases are numbered 0.1, 0.2, 0.3 and on, as Linux's were before its 1.0, and promise nothing: a format
     still changes in place (decision 19), a stable call may still change, and nothing is frozen (decision 85 starts at
     1.0). The tags `v1.0.0-beta.1` and `-beta.2` stand for 0.1 and 0.2 and are withdrawn; what decisions 79 to 81 call
-    beta.2 is 0.2, and what 84 to 86 call beta.3 is 0.3 (82 and 83 wait on `next` for the release after it). 1.0 is
+    beta.2 is 0.2, and what 84 to 86 call beta.3 is 0.3 (82 and 83 are in 0.4). 1.0 is
     cut when n³ passes a stated test, not when a feature is done: a project outside these repositories, or two of ours
     in daily use for a month, runs on a 0.N release without a change to the calls marked stable. The branches: `main`
     (the release line) and `next` (where the next release is put together) while n³ is unstable; at 1.0 `main` becomes
@@ -974,6 +1010,36 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     what it holds). What it changes: the version is 0.3.0 wherever it is stated, and the release workflow drafts a 0.N
     tag as a pre-release and checks no frozen corpus for it. Rests on no experiment. `docs/ROADMAP.md`, "Releases and
     the stable boundary"; `AGENTS.md`, "Branches and releases".
+88. **A node that a reader of another device hears sends every change of its codes** (23 Dec 2026, in 0.4; the
+    maintainer's choice of θ 0 and its bytes, after series 10's sweep). In a project of several
+    devices a node that the reader of an output on another device hears (its reader type names it among
+    `build.other_nodes`) gets θ = 0, so its policy sends every change of its standardised message; every other node
+    keeps n³'s default θ, and a project of one device keeps θ = 0 (decision 55). The build asks each reader type what it
+    hears before it sets the nodes' θ, so a node's θ, and the alarm derived from the rate it sends at, follow from the
+    readers the project states, with nothing set by hand. Why: R3c of serial-experiments' series 10 reran R3's pair on
+    decision 83's build. At the default θ a device alone lived as at θ 0, 10 lives of 10 the same, but a pair whose
+    devices hear each other's node lost its beat: in R3's cell (no lag, no loss, one clock slow) its outputs still
+    differed on 0.64 to 0.87 of the ticks but flipped 27 to 35 times in 200 ticks where the taught beat flips 20, so the
+    share of ticks in turn was 0.00 on all five seeds, against 0.91 to 0.93 at θ 0 (more is better), and with equal
+    clocks it came back from a knock in 0 of 15 lives, against 8 of 15 at θ 0. A trace found that the default θ sends
+    each flip on time and once more 3 or 4 ticks later, and withholds the half's course between flips, 7 of the 9
+    messages a half that θ 0 sends. A sweep of θ over the pair's nodes (108 lives) found no θ that keeps both the beat
+    and the way back with fewer bytes: θ 0.05 lived as θ 0, 12 lives of 12, every change of the node passing it; θ 0.15
+    and 0.2 came back from every knock at 0.72 of θ 0's bytes but kept the beat on 0.89 to 0.91 of the ticks, under the
+    bar of 0.9 on two seeds of five; from 0.3 up the way back failed, and from 0.4 the beat too. Considered and not
+    taken: a smaller θ for such a node (the one that passed, 0.05, sends what θ 0 sends, and a value read off one pair
+    would be a constant fitted to it, with no rule it follows from); a policy that sends a flip at once and nothing
+    inside the half (flips already go at once, and it takes away the one message inside the half); θ 0 for every node of
+    a project of several devices (a node no other device hears would pay the radio for nothing, its own device's readers
+    hearing every change since decision 83). What it costs: a heard node sends 2.3 to 2.9 times the bytes it sends at
+    the default θ (a device of R3c's pair: 13.8 to 17.8 bytes a tick, against 5.5 to 8.5; fewer is better). Outputs
+    change by intent where a reader hears a node of another device, and nowhere else: a project of one device, or one
+    whose readers hear only their own device's nodes, is as before bit for bit (the vectors do not change). Tested:
+    `test_multi_device.py` (the porch's node, which the lamp hears, at θ 0; the lamp's own node at the default; both at
+    the default under the standard reader); R3c's 120 lives at the default θ rerun on this build, the 108 whose devices
+    hear each other living as R3c's at θ 0, the radio included, and the 12 alone as before, every record the same (in
+    R3's cell 0.91 to 0.93 of the ticks in turn, seeds 1 to 5). Not yet: a vector set for several devices. Rests on R3c,
+    its trace and its sweep. Refines 55 and 83. `deployment.md`, Derived settings; `defaults.md`.
 89. **A unit's gain is bounded so that its offset fits, and a steady unit reads about 0 at its usual code** (23 Dec
     2026, in 0.3.1 on `main` and on `next`; found by series 11's probe `ceiling`. The maintainer had it fixed on `next`
     first, to see what it changes, and brought it to `main` once series 09's job `unmoved` found it there too). The
@@ -1017,6 +1083,323 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     byte 48 and spread byte 0, reads −511, −511, 0, 511 and 511 at codes 0, 2, 3, 4 and 15; a unit whose offset fitted
     reads as before); the vectors regenerated as above. Not yet: what the bound does to a reader of steady sensors, on
     the micro:bit and the bodies. Rests on the probe's count and 7b's arithmetic. `arithmetic.md` 7b.
+90. **Reward critics are plug-ins that hand their verdict through the side door; n³ derives no critic** (25 Dec 2026;
+    the maintainer's decision, after choosing this form, form (1), on 24 Dec on series 10's stage 1g). n³ keeps the side
+    door as it is: a project states a side source on an output that acts (`feedback.kind = "side"` with its
+    `side_step`), and `n3_device_side` gives it ±1 before a tick (16h, 16l). A critic, which turns a reward (a good or a
+    bad, often late, never saying which act it is about) into sides, is a plug-in outside base n³. It is written against
+    `n3.h` alone, the firmware calls it once a tick, and it hands at most one side a tick through that call. n³ ships
+    one, `n3_reward`, and derives no critic itself: no feedback kind, project key, bundle section or call of n³'s
+    changes, nor any vector set it had. The critic gives one verdict for all the acts of a tick. What an act changes in
+    its own readings is either declared per act or learned, as the project states; an unstated one is refused, never
+    defaulted (decision 21). `n3_device_side` stays experimental. It becomes stable once a project on hardware depends
+    on it, by the maturity rule (decision 75), not by this decision. **Where it sits.** n³ ships it, so it follows n³'s
+    folders as the fronts n³ ships do, with no build, package or checks of its own: its rule in
+    `spec/critics/reward.md`, beside `spec/fronts/`; its C in `runtime/n3_reward` (`n3_reward.c`, `n3_reward.h` and a
+    `CMakeLists.txt`), a component of its own, so that a firmware links it only when it wants the critic; its tests in
+    `runtime/tests/test_reward.c`, built and run with every C test, and `python/tests/test_reward.py`; its vectors in
+    `spec/vectors/reward_v1`, of a kind `reward` that `check_vectors` and `test_reward` both run; and its Python face,
+    `n3.plugins.reward`, which reaches the C through `n3._native`, as the host library `libn3.so` holds the critic
+    beside the runtime and the plug-ins. Written as an outside critic would be means that it depends on public
+    interfaces only: in C, `n3.h` alone. It is not in the plug-in set: `n3_plugins_t` is the front plug-ins a runtime is
+    offered, and no part of the runtime runs a critic. An outside critic, which n³ does not ship, keeps its own folder
+    in its own repository (decision 57). **The source.** The maintainer, 17 Dec 2026: reward supported natively in n³,
+    eventually. On 24 Dec they asked whether a plug-in is the best native form, and whether the side call staying
+    experimental would break the feature. They then leaned to a side door made stable, with critics hosted as plug-ins
+    ("makes sense indeed"), which fits their 6 Dec idea of n³ as an engine that hosts models rather than competing with
+    them, and chose that form. **Why.** Series 10 of serial-experiments (`glados-was-still-alive`) is a simulated
+    creature on n³'s runtime: one device, four smell readings, and an output that acts, `turn`, taught by a
+    demonstration and then corrected by sides alone. It eats two kinds of food, one good and one bad, which swap halfway
+    through a life of 40,000 ticks. The firmware's plain rule (`bearing`: after each meal felt, a side toward that food
+    if it was good, away if bad) learns when the taste comes at once (`now`). It fails when the taste comes 20 to 60
+    ticks late without saying which meal it is about (`late`). The shape the critic follows came out of stages 1c to 1g.
+    A value learns the reward to come from the smells and from a mark each kind eaten leaves. On the first tick a meal's
+    mark is seen, the verdict is the sign of the value's surprise from the reward and the marks, less its usual level
+    and less what the meal itself changed in the smells. The firmware's bearing of that food turns the verdict into a
+    side. Stage 1g, `kinds` (24 Dec, 12 seeds, 190 lives read with 66 of stages 1e and 1f), measured the noise first: σ
+    = 3.64 in `now` and 4.83 in `late`, the spread of one seed's net when the lessons of a single tick are flipped. Net
+    is good less bad meals a 1,000 ticks before the swap; more is better for net, smaller is steadier for σ. A bar holds
+    when the lower one-sided 90 % bound L of the 12 paired differences reaches its margin, so a higher L is better. The
+    single verdict with the act's effect declared (`own, declared`) held all four bars. Bar 1, `now` costs nothing
+    against `bearing`: mean −0.68, L −3.33 against a margin of −3.64. Bar 2, `late` is carried, net at least `bearing`'s
+    in `late` plus half its gap to `now`: +10.87, L +7.93 against 0. Bar 3, as good as a rule told which meal it was
+    (`bearing, labelled`): +23.46, L +20.43 against −4.83. Bar 4, corrections kept (`taught`: a childhood taught by one
+    who knows the good food, then late reward alone), against that teacher's net less a third: +18.23, L +17.34 against
+    0. An effect learned as a plain mean of each smell's change at each kind of meal tied with the declared one, at 10
+    more words of memory (stages 1f and 1g), so both stay and the project chooses. **What the door must carry**, read on
+    the same lives. One side a tick costs nothing measurable: two lessons fell on one tick 0.07 to 0.12 times a 1,000
+    ticks agreeing and 0.08 to 0.16 clashing, sending their sum's sign dropped 0.33 lessons a 1,000 ticks (about 1 in
+    85), and a queue that sent each one a tick late could not tell on bar 1 (mean −2.59, L −6.41 against −3.64; 12 seeds
+    cannot settle it). ±1 is enough: in the smallest quartile of verdicts, 0.969, 0.972 and 0.993 had the reward's sign
+    in `now`, `late` and `taught`, against a line of 0.9 (more is better). The critic needs no units from n³: in probe
+    `marks_floor` its floor on its own marks moved from a byte to 0.1 and 0.01, no net the bars read changed on 12
+    seeds, and 35 of 36 lives repeated window by window. Its floor on a raw reading held one up on 0.0003 to 0.0005 of
+    ticks, a life's first ticks. So nothing the critic needs is inside n³. The firmware already holds the readings (it
+    supplies them), its own acts and the reward, and n³ already takes one ±1 side a tick. **What the integers change,
+    and the check re-measures.** The critic n³ ships is the shape in integers (`spec/critics/reward.md`), not the float
+    one. Its habit and warm-up are 4,096 ticks (32 horizons) in place of 3,000. A mark keeps 230/256 of itself a tick
+    (16l's trace) in place of 0.9. A feature's spread is 16l's running square around the running mean. Features, values,
+    traces and weights are bounded. A tick of two acts gives its lessons' sum's sign, where the float arm handed both
+    and n³ kept the last. The check: series 10's `own, declared` with the C critic in place of the float one, seeds 0 to
+    11 in `now`, `late` and `taught`, read by stage 1g's bars and against the float arm as not worse (L ≥ −σ). Result
+    (series 10's stage 1h, `integer`, 25 Dec: 120 lives on this n³, seeds 0 to 11): parity holds in all three
+    conditions. The C critic's net less the float critic's has means −0.55, +0.58 and −1.27 in `now`, `late` and
+    `taught`, with L −3.09, −1.48 and −2.98 against margins of −3.64, −4.83 and −4.83, so not worse. Its verdict has the
+    float verdict's sign on 0.999, 0.999 and 0.997 of the meal ticks after the warm-up. Stage 1g's bars 2, 3 and 4 hold
+    for it (+11.45, L +9.54; +24.04, L +21.56; +16.97, L +15.13). Bar 1 (`now` no worse than the plain rule by σ_now)
+    could not tell on 12 seeds: −1.23, L −3.96 against −3.64, where the float arm holds it on the same seeds (−0.68, L
+    −3.33). On the maintainer's go, four seeds were added, the count fixed at 16 before they ran (stage 1h,
+    `integer-more`, 8 lives). On 16 seeds bar 1 holds narrowly, on a second look: −1.36, L −3.50 against −3.64 (t 1.34).
+    So all four bars hold for the C critic. Nothing was tuned. **Considered and not taken: form (2)**, n³ owning a
+    `reward` feedback kind and deriving the critic, the marks and the act's effect from its outputs, its units and its
+    budget. Stage 1g named three readings that would argue for it. A critic needing n³'s units: it does not. A side
+    needing a size or several a tick, which n³ would rather keep than freeze: neither is needed. Settings derived from
+    n³'s budget: the one thing (1) does not give, and untested, since the critic's horizon, habit and step were fixed in
+    stages 1c to 1f in one body. (2) would write one critic's rule into n³'s spec and runtime on that; under (1) another
+    critic is another plug-in. Not taken either: a verdict per act, stage 1g's `kinds, one a tick`, which leaves out of
+    each act's verdict the marks of the other acts done on that tick. It held all four bars too (bar 1: +0.85, L −1.70)
+    and tied with the single verdict (means +1.53 in `now` and +0.72 in `late`), and it costs more: 6 multiply-adds at a
+    meal against 4, and 27.7 sides a 1,000 ticks against 26.8 (fewer is cheaper). It is right by construction only on a
+    tick of two acts, which came 0.15 to 0.28 times a 1,000 ticks. Nor a queue of lessons in the critic (above), nor a
+    side call that takes a size or several sides a tick. Nor the critic as a project of its own inside
+    `runtime/n3_reward`, with its own Makefile, Python package and loader, vectors and generator, as the first draft had
+    it: n³ ships it, so it follows n³'s folders (the maintainer, 25 Dec). **What it costs.** The feature rests on a call
+    marked experimental. Until a project on hardware depends on it, n³ may still change `n3_device_side`, which would
+    break critic plug-ins until they follow it, not the idea. The critic takes, for series 10's creature (4 readings, 2
+    acts), about 272 bytes and 75 multiply-adds, 7 divisions and 6 square roots a tick. It also asks the firmware where
+    each act's object lay with respect to the output, and it takes the output's one side source. Beside decision 72,
+    which leaves general model hosting out of n³'s focus and parks a reader extension point, this hosts no model inside
+    n³ and opens no extension point: the critic runs in the firmware and reaches n³ through a call that exists. **Not
+    yet**: the critic across restarts (it starts again, warm-up included); a changed world (after series 10's swap no
+    critic relearned, nets after it 0.0 to 4.7 against `bearing`'s 3.6 and 0.9, more is better; an alarm on the
+    creature's own income with a start-over, series 10's stage 2b, is untried with it); a second body, to say whether
+    the settings carry; the Rust face. Refines 39: a critic is one more source of the device's own consequences as
+    sides. Rests on stage 1g `kinds` and probe `marks_floor`, and before them stages 1e and 1f and probe `reafference`
+    (series 10). `spec/critics/reward.md`; `arithmetic.md` 16h, 16l; `deployment.md`.
+91. **A node that comes back to what it last sent tells its own readers so** (25 Dec 2026, experimental, in 0.4; found
+    while making the vector sets run whole again, and the maintainer had it fixed at once; replaced by
+    93, built the day after, so its rule and `n3_node_withheld` are no longer in the code). A withheld message goes to
+    the readers of the node's own device when the node's standardised message differs from the tick before's, where
+    decision 83 compared it with the last message sent. Why: the readers keep the last message given, and that may be a
+    withheld one. A node that sent A, then read B within θ, gave its readers B; when it read A again nothing differed
+    from what it had sent, so it gave nothing, and its readers kept B until the next change. Decision 83 says that such
+    a device decides as the same device alone, and its test, which presses every 61 ticks and compares decisions, did
+    not see it. Pressed every 7 ticks, the lamp of `test_multi_device.py` in a project of two parted from the same lamp
+    alone in what it learnt on 5 recordings of 5, and in its decisions on up to 616 ticks of 900 (0 is right); on this
+    rule neither differs on any tick, with a rebasing reader or without. In the nodes of the reader, natural and act
+    sets, read at the default θ, the readers held other codes than their node's on 1 to 7 ticks of 600 to 640, by up to
+    1.2 spreads. The readers are now given a message on the ticks on which θ = 0 would send one, and on no other, so a
+    withheld message that repeats the tick before's is no longer given again; that also makes the two alike when a mute
+    is lifted, since a muted sender's message is not kept. Considered and not taken: the device remembering that its
+    last message to a reader was a withheld one (the same codes, but repeats on more ticks, and every caller of
+    `n3_node_withheld` would keep that memory); waiting for a reader that takes the node's units from memory (item 1 of
+    `next`, which may replace this rule, and starts better from a right one). What it costs: a byte in the node's state,
+    within its padding. What changes: the outputs of a device in a project of several whose own reader hears a node at a
+    θ above 0; a project of one device, a node another device hears (decision 88), what the radio carries and every
+    vector set are as before, bit for bit. Tested: `test_node.c` (a message on every tick whose codes moved and on no
+    other, returns included), `test_multi_device.py` (the lamp learns, not only decides, as alone). Rests on a test.
+    Refines 83. `arithmetic.md` 16h; `n3.h`.
+92. **The reader's own vector sets hear a node that sends every change** (25 Dec 2026, in 0.4; the
+    maintainer's choice). The nodes of `reader_v1`, `natural_v1` and `act_v1` are built at θ = 0, as a project of one
+    device builds them (decision 55), so what the device sent is all its reader heard and the replay is given the same.
+    Why: since decision 83 the live reader of these sets also heard what its node withheld, while the set kept only what
+    was sent, so `tools/make_vectors.py` stopped at its own check and a change that must leave every output as it was
+    could be checked only set by set. With decision 83's door shut the three sets came out byte for byte, so nothing
+    else had changed. Considered and not taken: giving the replay what the reader heard, withheld messages included (it
+    would have written into the vectors the stale codes decision 91 then removed, and tied a reader's sets to a rule of
+    the device that may change again); running the live reader on a device of its own, as the replay does (every output
+    the same and only the heartbeats heard changed, but a node at the default θ heard from another device is what no
+    project builds since decision 88, and a thin stream: 8 different codes in 600 ticks). What it brings: the readers'
+    arithmetic meets far more inputs, 134 different codes in `reader_v1` against 8, 175 and 233 in `natural_v1` against
+    17 and 17, 155 and 414 in `act_v1` against 21 and 75. What it costs: the three sets change (what is heard, the
+    presses, targets and sides chosen from it, and what follows; bundles and sizes stay), and they no longer hold a
+    silence longer than 40 ticks, which only a heartbeat bridges; the device sets hold it (a runtime whose reader
+    ignores heartbeats fails 12,043 of `test_device`'s checks). `reader_v1`'s own bar goes from right on more than 95 %
+    of the last third to more than 90 %: it is right on 94 % there, against 100 % on the thin stream (more is better),
+    where always answering "off" would be right on 65 %. Every other set regenerates byte for byte, and
+    `tools/make_vectors.py` runs whole. Rests on no experiment. `spec/vectors/README.md`.
+93. **A device's readers read its nodes from its memory, and a node may be larger than one radio frame** (25 Dec 2026,
+    experimental, in 0.4; `next`'s item 1; the maintainer took this spec the same day, the memory
+    read for every node). On every tick a reader reads the codes of its own device's nodes where the nodes left them,
+    with the message's quantisation, instead of being handed messages; a message is only what the radio carries. A node
+    may then have up to 1,024 units in any split over its ports, and one whose message no frame carries sends none.
+    Why: 256 units a node, and 255 a port, were the message's limits put inside a device (beta.2's item 2), as the 13
+    parts and 16 names of decision 79 were; the project's block and tick are what should limit it. The bound that stays
+    is arithmetic: past 1,025 units novelty's energy leaves its uint32. **The formats.** None changes. The bundle stays
+    version 1 (every count it needs is already a uint16; what goes is a check), the snapshot version 2 (its arrays are
+    sized by features, which the bundle gives) and the protocol version 0 (such a node sends no ports message;
+    heartbeats and cards are as they were). A runtime from before refuses such a bundle whole, since the port or the
+    units are over its limits, and misreads nothing. **What changes in what a device does.** A reader sees its own node
+    at once on the tick a mute is lifted, and after skipped ticks, where before it kept the message from before the
+    mute, or none once that had expired, until the node's next change. So one vector set of the twenty changes,
+    `device_time_v1`, on 11 of its 3,600 ticks: tick 2,980, the first after 40 skipped ones, where each reader now
+    reads its two nodes and before read one, the other having expired; and ticks 3,560 to 3,569, after the night that
+    lifts a mute, where each reader reads its four nodes at once and before went without one or both of those it had
+    just taken back. The decisions of those ticks change, and with them what is acted on and the readers' reports and
+    cards from tick 2,980 on; the nights and the kept snapshots are the same. The other nineteen stay byte for byte
+    (measured on a runtime that hands its readers every node's message on every tick). **What is replaced.** Decisions
+    83 and 91's rule and `n3_node_withheld` (experimental), by two experimental calls: one that gives a node's codes,
+    and a reader's tick that takes them beside the messages heard; `n3_reader_step` stays as it is, the tick of a
+    reader with no node of its own device. **Memory.** A node's own table of gains and offsets leaves `n3_node_t`,
+    where it has 256 units' room whatever the node (1,024 bytes of its 1,704), for the node's state, at 4 bytes a unit:
+    a node of 8 units takes 992 bytes less of the block (less is better), one of 1,024 units 3,072 more. **What a large
+    node cannot do:** be heard by another device or by a node (the build refuses it, naming the node and its message's
+    size), listen to peers, or sit on a device with health, whose sums are worked out for 255 units a node (16g;
+    refused as today). Which readers take one: a reader of corrections (4,096 features) and one that does not learn; a
+    natural one takes 128 features and one that acts 256, as today. Considered and not taken: the memory only for nodes
+    that do not fit a frame, small ones as now (no vector would change, but two rules for one thing, and a node's size
+    would decide what its reader sees after a mute); a ports message in fragments (a protocol change, for a radio no
+    project asks to carry it); wider sums in novelty and in health (nothing asks for more than 1,024, and health's
+    bounds are a piece of work of their own). **Done when**: (1) a node of 512 units, a single port and a message of
+    266 bytes, opens and runs, and its reader of corrections decides and learns, tick for tick, as a reader of the same
+    512 units split over four nodes of 128 on the same input; (2) a node at 1,024 units with the worst data its bundle
+    allows overflows no sum (sanitised), and one of 1,025 is refused; (3) such a node puts no ports message on the
+    radio, its card goes in the heartbeats, and each refusal above has its test; (4) the nineteen sets regenerate byte
+    for byte, `device_time_v1` changes as said here and nowhere else, and a new set, `device_large_v1`, runs in C,
+    Python and Rust; (5) the C tests (plain, guarded, sanitised, threads), the analysis, the Python suite and Rust
+    pass, and no device of the vector sets needs a larger block. The boards' conformance and the night on the ESP32-S3
+    (item 4) follow, when the maintainer connects them. **Built** (26 Dec): `n3_node_codes` and `n3_reader_step_own`.
+    The equality of (1) holds on each of 400 ticks, readout included, with 10 presses on mistakes; the 11 ticks of
+    `device_time_v1` are the ones above. The devices of the vector sets need 1,936 to 3,872 bytes less than before
+    (`device_v1` 94,344 from 98,216; less is better), and `device_large_v1`'s 30,312. That set is short (121 ticks, 41
+    kB, no snapshots) because the board's partition had 44 kB left for sets: the next one needs room made for it. A
+    reader's memory has a radio frame's 250 bytes only for each sender of another device (26 Dec, a change after the
+    first): the sets' devices need 496 to 2,000 bytes less again (`device_v1` 92,344, `device_large_v1` 29,816),
+    light-habit's 7,984 from 8,976 and held's 9,280 from 10,032, on a 64-bit host. Rests on no experiment: it is
+    arithmetic and layout. Refines 71 and 79; replaces 83 and 91. `arithmetic.md` 11, 12, 16b, 16c, 16h; `bundle.md` 3;
+    `protocol.md` 3; `deployment.md`.
+
+94. **A reader does not turn a unit quieter in the build's recordings than its node's typical unit up beyond it** (26
+    Dec 2026, in 0.4; found by serial-experiments series 12's probe `floor`, put on `next`
+    by the maintainer the same day; first approved as a floor at export, revised the same day when the vectors showed
+    what that costs the alarms, below, and approved as revised once series 09's robot had shown its cost). A reader derives its sender tables from its nodes' published bytes with each
+    unit's spread byte raised to at least its node's median one (the lower of the two middle ones of an even count). A
+    node's own table, and the tables it holds for its peers and partner, keep the published bytes. No number is picked:
+    the floor is the node's own typical spread, in code steps, where every port's codes share one range. Why: a sensor
+    that only hummed in youth (1 % noise at rest, 80 % of its range awake) among twelve that moved got a gain of 6,049
+    against 450, read its hum at a z spread of 136 against 64 for the others, its waking near the clamp, and took 0.199
+    of every usual lesson against 0.057 for each of them; the robot then never took up a new move only that sensor
+    announced (60 lessons on each of three seeds). With the floor its gain is 470, its hum takes 0.004 of a lesson, and
+    the move is taken up in 9 to 12 lessons, as with a sensor resting at exactly 0, which decision 6 would call stuck;
+    the habit's error is 0.214 against 0.234 (lower is better); at a lesson's full share the two are a wash (0.475
+    against 0.484, one seed of three the other way). This branch gives those numbers exactly, with no emulation. Why
+    readers only: the floor first approved, at export (`max(std, median(std))` per port, in place of `0.01 ×
+    median(std)`, brief 3.4), floored the node's own table too, and in `node_v1` its alarms then heard the brighter
+    camera later (novelty at tick 284 against 247, the fault at 200) and peer deviation fired before it (tick 168).
+    Amplifying a unit that seldom moves is what lets an alarm hear it move, and what lets its hum take a reader's
+    lessons: the alarms keep it, the readers do not. Considered and not taken: the floor at export (above); a floor tied
+    to the code's step (decision 89's third: it changes units whose offset fits); a fraction of the median (a number to
+    pick; only the whole median was tried); a rest at exactly 0 (decision 6). What it changes: each reader's table for
+    every unit whose published spread lies below its node's median, about half the units of a node of several, read
+    with up to that many times less gain; nodes of one unit and units at or above the median as before; decision 89's
+    bound applies after it. A project with such a node builds a new bundle, so a snapshot kept against the old one is
+    refused as another bundle's (decision 86). Seven vector sets change, the device sets, whose readers n³'s build
+    makes: in `device_act_v1` the error falls while calm (46 against 47), dim (103 against 113) and on the copy (45
+    against 49), the gate opening on 57 % of the dim ticks against 17 % (lower errors are better; a gate that opens on
+    a dim world follows it), with 200 sides against 217; in `device_large_v1` 6 presses against 8, right on 100 % of
+    the last ticks against 97 %; in `device_label_v1` right on 72 % against 71 %; `device_v1` acts 106 times against
+    144; `device_day_v1`, `device_frame_v1` and `device_time_v1` change their readers' values and decisions, their
+    summaries as before. Every other set regenerates byte for byte, `node_v1` with its alarms at 247, 247 and 293, 246.
+    Not helped: a node whose units were all quiet in the recordings, whose median is as quiet and whose clip scale is
+    taken from those quiet values, a matter of the export before the calibration. Calibration updates at readers are
+    not specified yet (17), so the floor is the build's. **Done when** (1) `arithmetic.md` 7b and `defaults.md` say it;
+    (2) the build does it, tested (a reader's table floors a quiet unit at its node's median, the published bytes stay;
+    the lower middle of an even count; a lone unit its own); (3) the vector sets regenerate as above; (4) the Python
+    suite, the C tests on the regenerated sets and Rust pass; (5) series 12's probe `floor` gives the floor's take-up
+    with no emulation (done: identical, six lives); (6) what it costs on series 09's road robot, of many kinds of
+    sensor, against `next` (the maintainer: judge on many sensors; done 26 Dec, serial-experiments `1323dfb`): job
+    `unmoved`'s set, six seeds of the single robot and two of the copies. No cost shown on the three days before any
+    robot fell: the floor's mean worse events a lap are 37.9 against 37.8 with the stuck camera, 17.1 against 22.7 on
+    the calm day after and 24.7 against 24.2 with the stuck ground sensor (fewer is better). The days after say nothing
+    of the floor: the robots that ran away, one of six with it and three without, had fallen over, tipped by the
+    simulator's own rescue (read again on 26 Dec with their tilt sensor). With the rescue mended and this rule in, none
+    of 12 lives of 18 days lost its robot; no life without the rule was run again. Rests on series 12's probe, one
+    synthetic stream and three seeds, the vector sets, and those six robots. `arithmetic.md` 7b.
+
+95. **A copy is carried, on the host, into a bundle that adds nodes** (26 Dec 2026, in 0.4; found by
+    serial-experiments series 12's probe `added`, put on `next` by the maintainer the same day:
+    "Coloquemos esses 4 pontos no next para vermos já"; approved as written, readers of every kind, the same day). Today a sensor fitted to a unit after it learnt means a new
+    bundle, and a snapshot loads only on its own bundle (decision 86), so the readers start again. n³'s builder takes
+    a copy written by a device of the old bundle and gives one that a device of the new bundle takes, when the new
+    bundle has the same outputs, each reader of the same kind, classes, LEARNING and ACT, hearing every node the old
+    one heard through the same table (a node matched by the input it reads and by its table; a node of another device
+    by its table), and perhaps more nodes. Every learnt value moves to its feature's place in the new reader; each new
+    feature starts at nothing: its weights (W and W°) and its entries in every row or statistic 0, its teaching mean 0
+    and its deviation `16 × 2^((e − 128) / 16) × gain`, rounded, in 1/256 of a z unit (e its node's published spread
+    byte, gain the reader's table for it: the spread at which the reader reads the build's recordings, 7b), and a
+    rebased reader's running mean 0 and deviation the same. The result carries the new bundle's fingerprint and is
+    checked by a device of the new bundle taking it. **What it gives:** until it learns, the device acts and decides
+    as the old one did, since a weight of 0 reads nothing and a refit over statistics with zeros gives every other
+    weight as before (16f's mute rule); an acting reader's gate (16l) also asks the new input to have moved, as it asks
+    every input. On the same unit no reference is asked (its means and spreads are its own); on another unit, as with
+    any copy (16i). **Why:** in series 12's probe `added`, a robot that learnt to steer without a tilt sensor and then
+    got one steered, from its second round with it, as well as one sent back to school with both sensors (calm error
+    0.218 against 0.213 over rounds 9 to 20, lower is better; 0.581 without the tilt) on a quarter of the lessons (848
+    against 3,255); a second device beside the old one, for the tilt alone, did worse in every form tried (0.276 at
+    best). Why the bundle alone: probe `carry rule` gave the same errors whether the tilt's mean and spread were
+    measured by running the new device over the recordings or read from its calibration (0.243 and 0.218 both), and
+    0.244 and 0.216 with the calibration's values off by the worst n³'s demo board showed (a device read 0.73 of the
+    spread there, a mean 0.13 of it off 0): the new weight settles to its reading's scale within its first round, and
+    its mean goes into the bias. Considered and not taken: measured on the host (needs the recordings and a device
+    run, and gave the same); 64 × 256, the deviation 16e starts every feature with (off by decision 94's floor for a
+    quiet unit); a second device beside the first (`added`, above); a reference asked after loading (it looks at every
+    feature again, the old ones too; a look for the inputs that changed is item 8 of the plan). **Not carried, and
+    refused:** another bundle's copy; a local snapshot (its days and health's record are the old nodes'; the unit's
+    health commissions its sensors again, as a new unit's does); an output added or taken away; a reader changed in
+    anything but the nodes it hears; an old node missing or read through another table (a node calibrated anew reads
+    the carried weights on another scale: build the new bundle with the old inputs' recordings); a node added that the
+    device does not host, a node of another device heard by radio (its calibration is not in the bundle). A sensor removed or
+    swapped is not this decision's (series 12's probes `swap` and `drift`). Host side alone: no device call, format,
+    C or vector set changes. Natural readers and readers of corrections are carried by the same rule; what they gain
+    rests on the identity alone, as no experiment has measured it. **Done when** (1) `arithmetic.md` 16i says it; (2)
+    `n3.snapshot.carry` and `n3 carry` do it, tested first on the demo's acting board with a third light in the middle
+    of its file (so the ids shift and the new features fall between old ones): the carried device acts and decides as
+    the old one until its first lesson, its acting and natural readers both; the new features' values as above; each
+    refusal; (3) series 12's probe `added`'s `carry` arm through `n3.snapshot.carry` gives probe `carry rule`'s
+    `calibration` arm bit for bit; (4) the Python suite passes. All four done 26 Dec: on the demo board the carried
+    device acts and decides as the old one over 700 ticks and a night's refit, the gate shut; probe `carry rule`'s
+    arm `n3` gives `calibration`'s errors on every round of its three seeds; 789 Python tests pass. Rests on series
+    12's probes, one synthetic stream and three seeds, and the demo board's identity. `arithmetic.md` 16i.
+
+96. **A reference may look at one input alone** (26 Dec 2026, in 0.4; found by
+    serial-experiments series 12's probes `swap` and `look`, put on `next` by the maintainer the same day as item 8 of
+    its plan and chosen next: "ponto 8"; approved as written the same day). A reference for one input (`n3_device_reference_input`, experimental) looks
+    at that input alone, for as long as a reference looks: only the features of the groups that hear it are summed,
+    and they take their own reference from the look; every other feature keeps its own reference, or, where none was
+    set, takes the teaching's (M′ = M and S′ = S), which reads it as before. While it looks, its own features read on
+    the teaching's reference, as during any look. It needs the reference set and an input the reader hears; one look names one input (for several, each
+    in turn, or every input with the reference as before, which is unchanged). A snapshot keeps the input a look runs
+    at, in the byte that was 0 after the look's flag (0 still means every input, so every snapshot written before reads
+    as it did), and a restart starts that look again. **Why:** in probe `look` a robot steering alone had one board of
+    four of its twelve line channels replaced. A reference at every input cost 0.089 to 0.091 whatever was replaced;
+    at the board alone 0.034 to 0.036; asking nothing cost 0.113 after a board of another make (a spread off, half or
+    one and a half times as loud) and nothing after one of the same model (calm error over rounds 8 to 20 against the
+    same robot with nothing replaced, lower is better; three seeds, the third near 0 in every arm). What a reference
+    costs is its look's own error: it takes a few minutes of a wandering world for normal, on every input it looks at,
+    and in probe `swap` it cost the same 0.09 on a robot with nothing replaced. Probe `look` did the look at one input
+    outside n³, by the same surgery on a local snapshot that gave n³'s own call's readout bit for bit over a whole life
+    when it looked at every input. **The look's length stays a convention:** four times
+    longer, what the look's error costs once taken halved (0.017 against 0.037 over rounds 15 to 20), but the unit read
+    the new board uncorrected four times as long, about nine rounds, costing what asking nothing costs (up to 0.21 a
+    round after a board of another make): the trade depends on how far the new sensor is, which the unit does not know
+    before it looks. `defaults.md` says what was tried. Considered and not taken: a longer look (above); a look that
+    acts on a short look at once and goes on refining it, which might take both halves (not tried: the research
+    board's inbox); several inputs in one look (the state would need a mark per group; a call per input does it).
+    **Done when** (1) `arithmetic.md` 16l and 16i and `n3.h` say it, and `defaults.md` the length tried; (2) the C
+    runtime does it, tests first: the look sums its input's features alone and keeps or sets the others' own
+    reference; it is refused before the reference is set, for an input not heard, an unknown name, an output that
+    decides and a NULL; a snapshot taken during a look at one input starts that look again; a load refuses a look's
+    byte that names no input's first group; the fuzz gives it between ticks; (3) the Python faces
+    (`DeviceLoop.reference(output, input)`, `Reader.reference(group)`); (4) the acting reader's vector set ends with a
+    look at one input, every other set byte for byte; (5) series 12's probe `look`'s `board` arm through n³'s call
+    gives the emulated arm bit for bit; (6) Python, the C tests (sanitised and threaded), `n3 check` and Rust pass. The
+    Rust face waits for a Rust firmware that uses it, as the gains' does. All six done 26 Dec: `act_v1` changes from
+    its tick 610 on, where it now looks at the second node's input alone, and every other set is unchanged byte for
+    byte, `device_act_v1`'s restart included; the probe's `board-n3` arm gives the emulated arm's readout bit for bit
+    on all nine lives (348,633 ticks, the gate shut throughout, as in the emulation); 800 Python tests pass, also on
+    the sanitised library, with the C tests, `n3 check`, Rust and the static analysis. Rests on series 12's probe
+    `look`, one synthetic stream and three seeds. `arithmetic.md` 16d, 16i, 16l; `defaults.md`;
+    `runtime/n3/include/n3.h`.
 
 97. **A running mean keeps the bits its shift drops, so it settles on its features' mean** (26 Dec 2026, in 0.3.2 on
     `main` and on `next`; found by serial-experiments series 12's probe `alone`). 16e's rebased reader keeps its running
@@ -1042,26 +1425,31 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     `act_v1` 64 sides against 66, its errors as before (98 calm, a constant's 122; 92 dim); `device_act_v1` 224 sides
     against 217, its errors calm and dim as before (47 and 113) and 45 on the copy against 49 (a constant's 83; less is
     better); `natural_v1`'s readout changes, its presses and score as before (9, right on 86 % of the last third; the
-    set's README had said 10 and 85 %, of an older run). Memory: a reader that rebases and learns by corrections or
-    naturally needs 16 bytes more a feature, a reader that acts 8 more; a reader that is not rebased needs nothing more,
-    so a project whose outputs state `rebase_s = 0` and act on nothing keeps its block. Of the vectors' six devices,
-    `device_act_v1`'s block grows by 128 bytes to 90,520 (a reader of 16 features that acts), and the other five, none
-    of whose readers is rebased, need what they did. Considered and not taken: rounding to the nearest in place of the
-    floor (no lean at the centre, but a dead band: a mean stops anywhere within 2^(r − 1) of a steady level, and follows
-    a feature that varies by less than 2^r only slowly); an int32 a (it fits only up to r = 13, and the shift goes to
-    16); a in place of m (8 bytes a feature less on a rebased reader, 4 on one that acts, but the snapshot, the gate and
-    the binding's views read m, and each would then shift a; for a device whose block it decides); a snapshot that keeps
-    a (a new version for less than 1/256 of a z unit); the same for 16l's square v (what its rounding drops moves its
-    root by under 2^r / (2 × S_MIN), an eighth of a z unit at r = 16). Tested: `test_running_mean.py`, on features of
-    −64 and +64 z in turn for twelve windows at r = 6 and 10: the rebased reader's mean within 1/256 z of 0 over the
-    swing (it read −0.24 and −3.96 z) and its deviation within 2/256 z of the exact, 64 z less its lag of 16,384 / 2^(r
-    + 1) (it read 0.13 and 1.94 z below that), the gate's mean and its square's root likewise; climbing from 0 to 16 z,
-    both means reach 16 z exactly within sixteen windows (they stopped 0.25 and 4 z short); `test_reader.py`'s tick by
-    tick model of 16e follows the new rule; the three sets regenerated. Not yet: results read through an open gate or a
-    rebased reader, to be read again where they lean on it: series 09's robots (r = 10, their means a 32nd of a
-    deviation low, but a level climbed to and kept read a deviation off) and series 13's lives on that robot whose gate
-    opened (`ghost` and `dark`); series 12's, at r = 14, where probe `alone` runs again on this first. Series 10's gates
-    are never looked at within a life. Rests on 16e's arithmetic and the probe. `arithmetic.md` 16e, 16i and 16l.
+    set's README had said 10 and 85 %, of an older run). On `next` four sets change, the three and `reader_v1`, rebased
+    at shift 8, whose reader there hears a node that sends every change (decision 92): 4 of its 600 decisions change, 9
+    presses against 8 and right on 93 % of the last third against 94 %; `act_v1` 30 sides against 27, its error as
+    before (27); `device_act_v1` 221 sides against 200, 97 while dim against 103, calm and the copy as before (46 and
+    45), the gate open on the same 57 of the dim ticks; `natural_v1`'s presses and score as before (11, 86 %). Memory: a
+    reader that rebases and learns by corrections or naturally needs 16 bytes more a feature, a reader that acts 8 more;
+    a reader that is not rebased needs nothing more, so a project whose outputs state `rebase_s = 0` and act on nothing
+    keeps its block. Of the vectors' six devices, `device_act_v1`'s block grows by 128 bytes to 90,520 (85,232 on
+    `next`) (a reader of 16 features that acts), and the other five, none of whose readers is rebased, need what they
+    did. Considered and not taken: rounding to the nearest in place of the floor (no lean at the centre, but a dead
+    band: a mean stops anywhere within 2^(r − 1) of a steady level, and follows a feature that varies by less than 2^r
+    only slowly); an int32 a (it fits only up to r = 13, and the shift goes to 16); a in place of m (8 bytes a feature
+    less on a rebased reader, 4 on one that acts, but the snapshot, the gate and the binding's views read m, and each
+    would then shift a; for a device whose block it decides); a snapshot that keeps a (a new version for less than 1/256
+    of a z unit); the same for 16l's square v (what its rounding drops moves its root by under 2^r / (2 × S_MIN), an
+    eighth of a z unit at r = 16). Tested: `test_running_mean.py`, on features of −64 and +64 z in turn for twelve
+    windows at r = 6 and 10: the rebased reader's mean within 1/256 z of 0 over the swing (it read −0.24 and −3.96 z)
+    and its deviation within 2/256 z of the exact, 64 z less its lag of 16,384 / 2^(r + 1) (it read 0.13 and 1.94 z
+    below that), the gate's mean and its square's root likewise; climbing from 0 to 16 z, both means reach 16 z exactly
+    within sixteen windows (they stopped 0.25 and 4 z short); `test_reader.py`'s tick by tick model of 16e follows the
+    new rule; the three sets regenerated. Not yet: results read through an open gate or a rebased reader, to be read
+    again where they lean on it: series 09's robots (r = 10, their means a 32nd of a deviation low, but a level climbed
+    to and kept read a deviation off) and series 13's lives on that robot whose gate opened (`ghost` and `dark`); series
+    12's, at r = 14, where probe `alone` runs again on this first. Series 10's gates are never looked at within a life.
+    Rests on 16e's arithmetic and the probe. `arithmetic.md` 16e, 16i and 16l.
 
 98. **A correction to an output that acts is learnt at once and is not a row** (26 Dec 2026, on `main` and `next`;
     found by serial-experiments series 09's job `doubt`). 65 kept a target given while acting twice: as a row beside
@@ -1085,4 +1473,68 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     comes and goes leaves what was learnt as it was, and a correction while acting adds no row. Vectors: `act_v1` and
     `device_act_v1` answer differently from the tick of their first mute on, and no other set changes (`act_v1` 210
     targets and 69 sides, its errors as before; `device_act_v1` 212 and 225, its errors calm and dim as before, 46 on
-    the copy against 45, a constant's 83; less is better). `arithmetic.md` 16l.
+    the copy against 45, a constant's 83; less is better). On `next` the same two: `act_v1` 200 targets and 28 sides,
+    `device_act_v1` 211 and 219, their errors as before (27; 46 calm, 97 dim, 45 on the copy). `arithmetic.md` 16l.
+
+99. **A project adds to n³ by intakes and cores; plug-ins are gone** (27 Dec 2026, in 0.4; the maintainer's: adding a
+    part felt neither smooth nor native, and what seems little now matters much in a
+    bigger project). A project that reads a sensor in its own way writes an **intake**: a class of `n3.v1.Intake` that
+    says what it takes, what it computes and what it grows up on. It computes with n³'s operations, or in C of the
+    project's own, its **core**: a file of the same name beside it, which says at its end what it is, `N3_CORE(holds_t)
+    holds_core = {.step = holds_step, .refusal = holds_refuses};`, with names its author chooses. `n3.toml` names both
+    by their file (`intakes/holds`). `n3 build` reads the struct, holds its names to the class's, writes what runs it,
+    compiles it, and leaves one folder, `out/<device>/`, that ESP-IDF, CMake and the Rust binding each compile as it
+    is. n³'s own leaky bank and conv are intakes of the same shape. Refines 30, whose split stays (how a sensor is read
+    is the project's, n³ starts at the units), and 33; replaces the ways in that 32, 51 and 57 gave: the plug-in record
+    and set, registering and offering by hand, `n3_plugins`, `NodeV1` and `FrontV1`. No old name is kept (87: n³ is
+    unstable until 1.0, and the projects that use it are updated). Why: a project wrote the same thing in three places
+    (its Python, its C, and the list its firmware offered), and the C's layout was checked by nobody until it ran. C
+    that changed is another version of the core, so no firmware runs a bundle built for other C. Considered and not
+    taken: a folder a part with an `__init__.py`; a header the build writes and the source includes, which names a file
+    that does not exist yet; function names n³ imposes; the old way kept beside the new. Tested: `test_core.py`,
+    `test_firmware.py` and `rust/n3/tests/built.rs` on a project as one outside n³ would be
+    (`python/tests/outside/project`); not yet on a board. Vectors: none changes, and 35 demo bundles are byte for byte
+    the same; a node takes 216 bytes less of its device's block. serial-experiments: `long-life` (series 09, on the
+    server, pinned to `38bf7c7`) unaffected, it runs from its own image; every other job runs from a pinned copy of n³
+    and no rule changed, so no recorded result is read again; its live code (`lab/onboard_views.py`, series 09's
+    project and robot) follows when its pin moves. `docs/architecture.md`, 14.2 and 14.3; `front.md`; `deployment.md`,
+    "Intakes".
+
+100. **A device judges what it felt** (27 Dec 2026, in 0.4, experimental; the
+    maintainer's of 17 Dec, reward native in n³, in the shape 99 gave intakes). A project states its rewards beside its
+    outputs (`[[rewards]]`): what the device does that it may come to feel, the readings that tell how things stand,
+    how late it is felt, how far one verdict moves the output. Its firmware says only what happened, `n3_device_did`
+    and `n3_device_reward`; at the start of each tick the device tells the critic, and the output's reader takes the
+    side it gives. What judges is n³'s critic, `reward`, or one of the project's own, a class of `n3.v1.Critic` and a C
+    file that ends in `N3_CRITIC`. Changes 90 in who calls: there the firmware ran the critic and handed its verdict
+    through the side door, and n³ knew of no reward. What 90 found stays: the critic's rule, its evidence from series
+    10, one side of ±1 a tick, and that a critic reads nothing of n³'s inside. Why: with the critic outside, every
+    firmware had to carry its state, its order in the tick and the bearing of each act, in the one place no check of
+    n³'s reaches. An output has one reward; it may have a side source too, and on a tick where a verdict moved it the
+    source's side does not count. Nothing of a critic is kept across restarts, and mutes do not reach it. Considered
+    and not taken: a fourth kind of `feedback`, since a reward is no correction (it says neither which act nor which
+    way). Tested: `test_rewards.py`, with a critic from outside (`python/tests/outside/driver`), and
+    `test_device_reward.c`; on a board, not yet. Vectors: none changes, `reward_v1` remade the same; the bundle gains
+    the REWARDS section (tag 18), and a device without rewards has the bundle it had. serial-experiments: `long-life`
+    unaffected (99); series 09 and 10 call the critic from pinned copies of n³ and its rule did not change, so none of
+    their results is read again; their live code follows when their pins move, 09's after `long-life`.
+    `critics/reward.md`; `bundle.md`, 19; `deployment.md`, `[[rewards]]`; `arithmetic.md`, 16h and 16l.
+
+101. **A press may say how late it comes, and is then about what stood out most** (27 Dec 2026, in 0.4, experimental;
+    found by the first project whose owner teaches by hand what is brief). A
+    person speaks about a second after a touch or a clap, and a correction was about the last decision, by then about
+    nothing. A press source may state the longest it comes after (`feedback.delay_s`). Its correction is then about the
+    moment, among those ticks, whose input lay farthest from the usual, with the decision the readout gives there now.
+    With no `delay_s` a correction is bit for bit what it was. Evidence: probe `late_word` of `raised-by-you` (a
+    creature with a worm's touch reflexes, taught by three words), the rule of 16e written out in simulation, 20 lives
+    of 80 touches a case, each word 1 to 1.8 s late: 65 to 68 % of the last 20 touches answered right after 28 to 54
+    words as it was, 96 to 100 % after 1 to 7 words with the rule, the same as said on time (more right and fewer words
+    are better). It is right for what is brief in a world mostly as usual and wrong for what lasts, as a lamp that has
+    just gone out, so a project states it for the one and leaves it out for the other. Of two things within the time,
+    the one that stood out more gets the word: on n³ itself, of two touches half a second apart the first got it in 4
+    of 6 pairs, and of two a second apart the later in 6 of 6. Considered and not taken: the decision given at the time
+    in place of today's, since "wrong" said twice would then go nowhere new. It costs two bytes a feature and eight
+    more for each tick kept, up to 255 ticks, and only where it is stated. Moments are in no snapshot. Tested:
+    `test_late_words.py`, `test_device.c`, `test_resolver.c`; on a board, not yet. Vectors: none changes.
+    serial-experiments: `long-life` unaffected (99); no series states the key, so no recorded result rests on it.
+    `arithmetic.md` 16e, 16f and 16h; `bundle.md`, 15 and 17; `deployment.md`.

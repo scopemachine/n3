@@ -12,7 +12,7 @@ from n3.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_b
 from n3.runtime import NO_DECISION, ROLE_ACTIVE
 from n3.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbeat, parse_decision
 from tests.helpers import PARTNER, demo, heard_for, on_runtime
-from tests.test_plugin_conv import smooth_images
+from tests.test_conv import smooth_images
 
 CAMERAS, ME, TASK = (1, 2, 3), 21, 1
 

@@ -1,5 +1,6 @@
-/* A feedback call handed from any one task or interrupt to the ticking one (arithmetic.md, 16d): a count and the
- * value the caller alone writes, and the count the tick took last, which the tick alone writes. */
+/* A call handed from any one task or interrupt to the ticking one (arithmetic.md, 16d): a count and the value the caller
+ * alone writes, and the count the tick took last, which the tick alone writes. A feedback call's last one counts
+ * (n3_handoff_t); what a device did and felt adds up (n3_tally_t). */
 #ifndef N3_HANDOFF_H
 #define N3_HANDOFF_H
 
@@ -22,7 +23,7 @@ typedef struct {
     int32_t value;         /* what the last call carried, for a kind that carries one */
 } n3_handoff_t;
 
-/* A call that carries nothing (a press, a forget, a taught, a reference): the count, one more. */
+/* A call that carries nothing (a press, a forget, a taught): the count, one more. */
 static inline void n3_handoff_give_call(n3_handoff_t *h)
 {
     N3_STORE_RELEASE(&h->given, N3_LOAD_RELAXED(&h->given) + 1u);
@@ -65,6 +66,31 @@ static inline int n3_handoff_take_value(n3_handoff_t *h, int32_t *value)
     h->taken = given;
     *value = read;
     return 1;
+}
+
+/* What calls add up to, in one word, so that a take never sees half of one: the caller alone writes `given`, the tick
+ * alone `taken`. */
+typedef struct {
+    uint32_t given, taken;
+} n3_tally_t;
+
+/* For the caller: what it added since the last take it can see. */
+static inline uint32_t n3_tally_since(const n3_tally_t *t)
+{
+    return N3_LOAD_RELAXED(&t->given) - N3_LOAD_ACQUIRE(&t->taken);
+}
+
+static inline void n3_tally_add(n3_tally_t *t, uint32_t amount)
+{
+    N3_STORE_RELEASE(&t->given, N3_LOAD_RELAXED(&t->given) + amount);
+}
+
+/* The sum of what was added since the last take, modulo 2^32. */
+static inline uint32_t n3_tally_take(n3_tally_t *t)
+{
+    const uint32_t given = N3_LOAD_ACQUIRE(&t->given), sum = given - t->taken;
+    N3_STORE_RELEASE(&t->taken, given);
+    return sum;
 }
 
 #endif /* N3_HANDOFF_H */

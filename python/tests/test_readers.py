@@ -9,7 +9,9 @@ import pytest
 from n3.deployment import parse
 from n3.project import build_project
 from n3.reader import CORRECTIONS, NATURAL
+from n3.runtime import Device
 from n3.v1 import Corrections, Natural, ReaderV1
+from tests.helpers import on_runtime
 from tests.test_project import BOUNDARY, LEVEL, NODE, recording
 
 TWO_NODES = NODE + NODE.replace("light-slow", "light-quick").replace("[6.4, 51.2]", "[0.2, 1.6]")
@@ -36,8 +38,10 @@ def test_an_output_may_name_its_reader_type_and_arguments():
     output = parse(BOUNDARY.replace("rebase_s = 0", 'rebase_s = 0\nreader = "readers:Slow"\nreader_args = { n = 1 }'))\
         .output("led")
     assert (output.reader, output.reader_args) == ("readers:Slow", {"n": 1})
-    with pytest.raises(ValueError, match="module:Class"):
-        parse(BOUNDARY.replace("rebase_s = 0", 'rebase_s = 0\nreader = "Slow"'))
+    assert parse(BOUNDARY.replace("rebase_s = 0", 'rebase_s = 0\nreader = "readers/slow"')).output("led").reader == "readers/slow"
+    for unclear in ("readers.Slow", "readers/slow.py", "../slow"):
+        with pytest.raises(ValueError, match="path of a Python file"):
+            parse(BOUNDARY.replace("rebase_s = 0", f'rebase_s = 0\nreader = "{unclear}"'))
     with pytest.raises(ValueError, match="reader_args"):
         parse(BOUNDARY.replace("rebase_s = 0", 'rebase_s = 0\nreader = "readers:Slow"\nreader_args = 3'))
 
@@ -121,6 +125,44 @@ def test_a_reader_type_may_start_its_readout(tmp_path):
     assert reader.receiver.weights.min() == 1 and list(reader.receiver.bias) == [5, -5]
     with pytest.raises(ValueError, match="features"):
         reader_of(project(tmp_path / "bad", readers, 'reader = "readers:Started"\nreader_args = { rows = 3 }'))
+
+
+FORESEES = """
+    from n3.v1 import ReaderV1
+
+    foreseen = {}
+
+    class Foresees(ReaderV1):
+        def __init__(self, readings, nodes=("light-slow", "light-quick")):
+            self.readings, self.nodes = readings, nodes
+
+        def readout(self, build):
+            foreseen.update({name: build.features(name, self.readings) for name in self.nodes})
+"""
+
+
+def foreseeing(tmp_path, args):
+    return reader_of(project(tmp_path, FORESEES, f'reader = "readers:Foresees"\nreader_args = {{ {args} }}'))
+
+
+def test_a_reader_type_sees_what_its_reader_will_hear(tmp_path):
+    """Its features are the runtime's own, tick by tick from a fresh start."""
+    readings = np.repeat([1200, 4095, 0, 2600, 300], 80)
+    device, reader = foreseeing(tmp_path, f"readings = {readings.tolist()}")
+    foreseen = np.hstack([sys.modules["readers"].foreseen[p.name] for p in device.nodes])
+    nodes, reads = [on_runtime(p.parts) for p in device.nodes], on_runtime(reader)
+    loop, heard = Device(1, nodes=nodes, readers=[reads]), []
+    for reading in readings:
+        loop.step({p.sender_id: np.uint8([reading * 255 // 4095]) for p in device.nodes})
+        heard.append(reads.input)
+    assert np.ptp(heard, axis=0).all()                  # every unit moved
+    assert np.array_equal(foreseen, heard)
+
+
+@pytest.mark.parametrize("args, refused", [('readings = [0], nodes = ["sound"]', "sound"), ("readings = [0, 4096]", "4095")])
+def test_a_reader_type_is_told_what_it_cannot_foresee(tmp_path, args, refused):
+    with pytest.raises(ValueError, match=refused):
+        foreseeing(tmp_path, args)
 
 
 def test_a_reader_type_must_be_a_reader_type(tmp_path):

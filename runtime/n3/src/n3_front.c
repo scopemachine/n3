@@ -1,7 +1,8 @@
-/* A node's front (spec/front.md): a FRONT section opened against the plug-ins the runtime offers (bundle.md, 2), and
- * every step's units checked at the boundary (arithmetic.md, 4). */
+/* A node's front (spec/front.md): what it runs, n³'s operations or a core, opened from a FRONT section (bundle.md, 2) or
+ * from its blob alone, and every step's units checked at the boundary (arithmetic.md, 4). */
 #include <string.h>
 
+#include "n3_core.h"
 #include "n3_internal.h"
 
 #define LARGEST_MAX 0x7FFFFFFFu
@@ -26,20 +27,26 @@ static int well_formed_name(const uint8_t *field, uint8_t length)
     return 1;
 }
 
-static const n3_front_plugin_t *offered(const n3_plugins_t *plugins, const uint8_t *name, uint8_t length,
-                                        uint16_t version)
+static int is_named(const char *name, const uint8_t *asked, size_t length)
+{
+    return strlen(name) == length && memcmp(name, asked, length) == 0;
+}
+
+/* What the front runs, by name and version; N3_ERR_UNSUPPORTED when it is neither n³'s operations nor one of `cores`. */
+static int find(n3_front_t *front, const uint8_t *name, size_t length, uint16_t version, const n3_cores_t *cores)
 {
     uint8_t i;
-    for (i = 0; i < plugins->count; i++) {
-        const n3_front_plugin_t *p = plugins->list[i];
-        /* its sizes first: a record compiled at others may hold its name elsewhere (front.md, 3) */
-        if (p != NULL && p->plugin_bytes == sizeof *p && p->declared_bytes == sizeof(n3_front_declared_t) &&
-            p->name != NULL && p->version == version && strlen(p->name) == length &&
-            memcmp(p->name, name, length) == 0) {
-            return p;
+    if (is_named(N3_GRAPH, name, length)) {
+        return version == N3_GRAPH_VERSION ? N3_OK : N3_ERR_UNSUPPORTED;
+    }
+    for (i = 0; i < cores->count; i++) {
+        const n3_core_t *core = cores->list[i];
+        if (core->version == version && is_named(core->name, name, length)) {
+            front->core = core;
+            return N3_OK;
         }
     }
-    return NULL;
+    return N3_ERR_UNSUPPORTED;
 }
 
 /* front.md, section 2: what any declaration must hold. */
@@ -105,22 +112,60 @@ static int read_header(n3_cursor_t *c, const uint8_t *f, n3_front_declared_t *he
     return declarations_hold(header) ? N3_OK : N3_ERR_BUNDLE;
 }
 
-int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t *bundle, size_t len)
+/* The front of a blob whose digest it already has. */
+static int open_blob(n3_front_t *front, const uint8_t *name, size_t length, uint16_t version, const uint8_t *blob,
+                     size_t len, const n3_cores_t *cores)
 {
-    n3_cursor_t c;
-    n3_front_declared_t header, declared;
-    const uint8_t *f, *blob;
-    size_t blob_len;
     uint32_t units = 0;
     uint8_t i;
-    int status;
+    int status = find(front, name, length, version, cores);
+    if (status != N3_OK) {
+        return status;
+    }
+    status = front->core == NULL ? n3_graph_open(front->params, blob, len, &front->declared)
+                                 : n3_core_open(front->core, front->params, blob, len, &front->declared);
+    if (status != N3_OK) {
+        return status == N3_ERR_UNSUPPORTED ? status : N3_ERR_BUNDLE;
+    }
+    if (!declarations_hold(&front->declared)) {
+        return N3_ERR_BUNDLE;
+    }
+    for (i = 0; i < front->declared.n_ports; i++) {
+        units += front->declared.ports[i].units;
+    }
+    if (units > N3_MAX_UNITS) {
+        return N3_ERR_UNSUPPORTED;
+    }
+    front->units = (uint16_t)units;
+    return N3_OK;
+}
 
-    if (front == NULL || !n3_plugins_sized(plugins) || bundle == NULL ||
-        (plugins->count != 0 && plugins->list == NULL)) {
+static int cores_given(const n3_cores_t *cores)
+{
+    return cores != NULL && (cores->count == 0 || cores->list != NULL);
+}
+
+int n3_front_from_blob(n3_front_t *front, const char *name, uint16_t version, const uint8_t *blob, size_t len,
+                       const n3_cores_t *cores)
+{
+    if (front == NULL || name == NULL || blob == NULL || ((uintptr_t)blob & 3u) != 0 || !cores_given(cores)) {
         return N3_ERR_ARGUMENT;
     }
-    if (n3_plugins_ask_more(plugins)) {
-        return N3_ERR_UNSUPPORTED;
+    memset(front, 0, sizeof *front);
+    n3_sha256(blob, len, front->digest);
+    return open_blob(front, (const uint8_t *)name, strlen(name), version, blob, len, cores);
+}
+
+int n3_front_open(n3_front_t *front, const uint8_t *bundle, size_t len, const n3_cores_t *cores)
+{
+    n3_cursor_t c;
+    n3_front_declared_t header;
+    const uint8_t *f, *blob;
+    size_t blob_len;
+    int status;
+
+    if (front == NULL || bundle == NULL || !cores_given(cores)) {
+        return N3_ERR_ARGUMENT;
     }
     memset(front, 0, sizeof *front);
     if ((status = n3_open_section(&c, bundle, len, N3_TAG_FRONT)) != N3_OK) {
@@ -139,30 +184,16 @@ int n3_front_open(n3_front_t *front, const n3_plugins_t *plugins, const uint8_t 
     if (blob_len != n3_rd32(f + 80) || memcmp(front->digest, f + N3_FRONT_DIGEST_AT, N3_DIGEST_BYTES) != 0) {
         return N3_ERR_BUNDLE;
     }
-    front->plugin = offered(plugins, f + 4, f[2], n3_rd16(f));
-    if (front->plugin == NULL || front->plugin->open == NULL || front->plugin->step == NULL) {
-        return N3_ERR_UNSUPPORTED;
+    if ((status = open_blob(front, f + 4, f[2], n3_rd16(f), blob, blob_len, cores)) != N3_OK) {
+        return status;
     }
-    memset(&declared, 0, sizeof declared);
-    status = front->plugin->open(front->params, sizeof front->params, blob, blob_len, &declared);
-    if (status != N3_OK) {
-        return status == N3_ERR_UNSUPPORTED ? status : N3_ERR_BUNDLE;
-    }
-    if (!declarations_hold(&declared) || !same_declarations(&header, &declared)) {
-        return N3_ERR_BUNDLE;
-    }
-    if (declared.state_bytes != 0 && front->plugin->start == NULL) {
-        return N3_ERR_UNSUPPORTED; /* a plug-in that declares a state it cannot begin */
-    }
-    for (i = 0; i < declared.n_ports; i++) {
-        units += declared.ports[i].units;
-    }
-    if (units > N3_MAX_UNITS) {
-        return N3_ERR_UNSUPPORTED;
-    }
-    front->declared = declared;
-    front->units = (uint16_t)units;
-    return N3_OK;
+    return same_declarations(&header, &front->declared) ? N3_OK : N3_ERR_BUNDLE;
+}
+
+/* A front that opened has units; one that did not, or was never opened, runs nothing. */
+static int is_open(const n3_front_t *front)
+{
+    return front != NULL && front->units != 0;
 }
 
 /* Two buffers of n bytes that share one: compared as addresses, since they may belong to different objects. */
@@ -174,14 +205,18 @@ static int overlap(const uint8_t *a, const uint8_t *b, uint32_t n)
 
 int n3_front_start(const n3_front_t *front, uint8_t *state, size_t state_len)
 {
-    if (front == NULL || front->plugin == NULL || (front->declared.state_bytes != 0 && state == NULL)) {
+    if (!is_open(front) || (front->declared.state_bytes != 0 && state == NULL)) {
         return N3_ERR_ARGUMENT;
     }
     if (state_len < front->declared.state_bytes) {
         return N3_ERR_BUFFER;
     }
     if (front->declared.state_bytes != 0) {
-        front->plugin->start(front->params, state);
+        if (front->core == NULL) {
+            n3_graph_start(front->params, state);
+        } else {
+            n3_core_start(front->core, front->params, state);
+        }
     }
     return N3_OK;
 }
@@ -192,16 +227,21 @@ int n3_front_run(const n3_front_t *front, const uint8_t *input, uint8_t *scratch
     const uint32_t state_bytes = front != NULL ? front->declared.state_bytes : 0;
     uint16_t at = 0;
     uint8_t p;
+    int status;
 
-    if (front == NULL || front->plugin == NULL || input == NULL || units == NULL || scratch == NULL ||
+    if (!is_open(front) || input == NULL || units == NULL || scratch == NULL ||
         (state_bytes != 0 && (before == NULL || after == NULL || overlap(before, after, state_bytes)))) {
         return N3_ERR_ARGUMENT;
     }
     if (scratch_len < front->declared.scratch_bytes) {
         return N3_ERR_BUFFER;
     }
-    if (front->plugin->step(front->params, input, scratch, state_bytes ? before : NULL, state_bytes ? after : NULL,
-                            units) != N3_OK) {
+    if (state_bytes == 0) {
+        before = after = NULL;
+    }
+    status = front->core == NULL ? n3_graph_step(front->params, input, scratch, before, after, units)
+                                 : n3_core_step(front->core, front->params, input, scratch, before, after, units);
+    if (status != N3_OK) {
         return N3_ERR_FRONT;
     }
     for (p = 0; p < front->declared.n_ports; p++) {

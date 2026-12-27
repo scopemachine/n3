@@ -1,24 +1,27 @@
-"""A project built from its files (spec/deployment.md, "Node types"; decision 47): node instances in the deployment
-file, node types as classes inheriting NodeV1, ids and wiring derived by n³."""
+"""A project built from its files (spec/deployment.md, "Intakes"; decision 47): node instances in the deployment
+file, their types intakes, ids and wiring derived by n³."""
+import re
 import sys
 import textwrap
+import warnings
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from n3.plugins import leaky_bank
 from n3 import build
 from n3.bundle import Sampler
+from n3.calibration import Published, table_of
 from n3.deployment import NotStated, load, parse
 from n3.front import run_front
+from n3.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
 from n3.node import build_node
 from n3.project import assign_ids, build_project, sample_table
+from n3.receiver import SenderTable
 from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
-from n3.v1 import FrontV1, NodeV1, Reading
-from n3.plugins.leaky_bank import LEVEL_TOP, LeakyBank
+from n3.v1 import Build, Intake, Reading
 
 DEMO = Path(__file__).resolve().parents[2] / "tools" / "demo"
 SENSORS = ("light-window", "light-lamp")
@@ -109,36 +112,14 @@ def test_ids_count_from_1_per_device_the_device_its_nodes_then_its_readers():
 
 # --- node types ----------------------------------------------------------------------------------------------------
 
-def test_a_node_type_states_what_it_reads_and_gives_a_front():
-    with pytest.raises(TypeError, match="reads"):
-        class NoReading(NodeV1):                            # noqa: F841
-            def sample(self, reading):
-                return 0
-
-            def front(self, build):
-                return None
-
-    class NoFront(NodeV1):
-        reads = Reading("photoresistor", (0, 4095))
-
-        def sample(self, reading):
-            return 0
-
-    with pytest.raises(TypeError, match="front"):
-        NoFront()
-
-
-class Linear(NodeV1):
-    reads = Reading("photoresistor", (0, 4095))
+class Linear(Intake):
+    takes = Reading("photoresistor", (0, 4095))
 
     def __init__(self, top=255):
         self.top = top
 
     def sample(self, reading):
         return reading * self.top // 4095
-
-    def front(self, build):
-        return LeakyBank((0.2, 1.6), tick_s=build.tick_s)
 
 
 def test_a_sample_is_tabulated_over_the_inputs_range():
@@ -149,17 +130,14 @@ def test_a_sample_is_tabulated_over_the_inputs_range():
 
 
 def test_a_leaky_bank_front_is_a_graph_that_runs_and_calibrates_a_node():
-    front, segments = LeakyBank((0.2, 1.6), (1.6,), tick_s=0.1).make()
-    assert front.plugin.name == "graph" and segments == leaky_bank.port_segments(front)
-    again, _ = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams((1, 4), (4,))).make()
-    assert again == front and again.blob == front.blob                      # both paths build the same front
+    front, segments = leaky_bank_front((1, 4), (4,))
+    assert front.runs.name == "graph"
     stream = np.array(recording(3, 400)) * 255 // 4095
     experience = stream.astype(np.uint8).reshape(-1, 1, 1)
     units = run_front(front, experience)
     assert sum(u.shape[1] for u in units) == 1 + 2 + 1 and all(u.max() <= LEVEL_TOP for u in units)
     node = build_node(front, segments, experience)
     assert [p.count for p in node.ports] == [1, 2, 1]
-    assert isinstance(LeakyBank((0.2,), tick_s=0.1), FrontV1)
 
 
 # --- a project built from its files -------------------------------------------------------------------------------
@@ -176,26 +154,17 @@ def project(tmp_path, nodes_py, toml_extra=NODE, recording_text=None):
 
 
 LEVEL = """
-    from n3.v1 import NodeV1, Reading
-    from n3.plugins.leaky_bank import LeakyBank
+    from n3.intakes.leaky_bank import LeakyBank
+    from n3.v1 import Reading
 
-    class Level(NodeV1):
-        reads = Reading("photoresistor", (0, 4095))
-
-        def __init__(self, time_constants_s):
-            self.time_constants_s = time_constants_s
-
-        def sample(self, reading):
-            return reading * 255 // 4095
-
-        def front(self, build):
-            return LeakyBank(self.time_constants_s, tick_s=build.tick_s)
+    class Level(LeakyBank):
+        takes = Reading("photoresistor", (0, 4095))
 """
 
 
 def test_an_input_is_fitted_on_its_recording_file(tmp_path):
     text = "# the light, one reading a tick\n" + "\n".join(map(str, recording(3, 600))) + "\n\n"
-    path = project(tmp_path, LEVEL.replace("NodeV1, Reading", "NodeV1, Reading  # a helper module may sit beside it"),
+    path = project(tmp_path, LEVEL.replace("import Reading", "import Reading  # a helper module may sit beside it"),
                    recording_text=text)
     with pytest.raises(NotStated, match="step"):          # a reader of corrections needs its step
         build_project(path)
@@ -212,6 +181,13 @@ def test_an_input_is_fitted_on_its_recording_file(tmp_path):
         build_project(path)
     assert set(device.bundles()) == {"light-slow", "led"}
     assert device.nodes[0].parts.policy.change_threshold == 0       # one device: every change of its codes is sent
+
+
+@pytest.mark.parametrize("named, file", [("intakes/light", "intakes/light.py"), ("intakes/light:Quick", "intakes/light.py"),
+                                         ("intakes.light:Quick", "intakes.light.py")])
+def test_a_type_is_a_file_of_the_project_and_one_that_is_not_there_is_named(tmp_path, named, file):
+    with pytest.raises(ValueError, match=f"nodes.light-slow.type.*{file} is not there"):
+        build_project(project(tmp_path, LEVEL, NODE.replace("lights:Level", named)), recordings={"light": recording(3, 600)})
 
 
 def test_two_projects_with_modules_of_one_name_each_build_their_own(tmp_path):
@@ -237,7 +213,7 @@ def test_a_project_without_a_recording_says_what_is_missing(tmp_path):
 @pytest.mark.parametrize("change, refused", [
     (LEVEL.replace('Reading("photoresistor"', 'Reading("camera"'), "reads camera"),
     (LEVEL.replace("(0, 4095))", "(0, 1023))"), "reads"),
-    (LEVEL.replace("class Level(NodeV1)", "class Level"), "NodeV1"),
+    (LEVEL.replace("class Level(LeakyBank)", "class Level"), "inheriting n3.v1.Intake"),
 ])
 def test_a_type_that_does_not_fit_its_instance_is_refused(tmp_path, change, refused):
     with pytest.raises(ValueError, match=refused):
@@ -247,13 +223,13 @@ def test_a_type_that_does_not_fit_its_instance_is_refused(tmp_path, change, refu
 def test_the_demo_built_from_its_files_equals_the_demo_built_by_hand():
     """The demo's file and node type against the construction tools/demo.py did by hand, with the same ids."""
     (device,) = build_project(DEMO / "n3.toml", recordings=RECORDINGS)
-    deployment, tick = load(DEMO / "n3.toml"), 0.1
+    deployment, shift_for = load(DEMO / "n3.toml"), Build(0.1, None, None).shift_for
     ids = assign_ids(deployment)
     by_hand, parts = {}, []
     for sensor in SENSORS:
         for bank, (taus, jitter) in BANKS.items():
             name = f"{sensor.removeprefix('light-')}-{bank}"
-            front, segments = LeakyBank(taus, jitter, tick_s=tick).make()
+            front, segments = leaky_bank_front(map(shift_for, taus), map(shift_for, jitter))
             to_input = lambda r: int(r) * 255 // 4095  # noqa: E731
             experience = np.array([to_input(r) for r in RECORDINGS[sensor]], np.uint8).reshape(-1, 1, 1)
             node = build_node(front, segments, experience)
@@ -315,28 +291,17 @@ args = { time_constants_s = [0.2, 1.6] }
 """
 
 CAMS = """
-    from n3.v1 import Frame, FrontV1, NodeV1
-    from n3 import ops
+    from n3.v1 import Frame, Intake, ops
 
-    class MeanFront(FrontV1):
-        shape = (8, 8, 3)
-        def build(self, x):
+    class Mean(Intake):
+        takes = Frame("camera", (8, 8, 3))
+        def runs(self, x, build):
             return {"view": ops.sum_space(ops.avgpool2(x))}
 
-    class PeakFront(FrontV1):
-        shape = (8, 8, 3)
-        def build(self, x):
+    class Peak(Intake):
+        takes = Frame("camera", (8, 8, 3))
+        def runs(self, x, build):
             return {"view": ops.sum_space(ops.avgpool2(ops.maxpool2(x)))}
-
-    class Mean(NodeV1):
-        reads = Frame("camera", (8, 8, 3))
-        def front(self, build):
-            return MeanFront()
-
-    class Peak(NodeV1):
-        reads = Frame("camera", (8, 8, 3))
-        def front(self, build):
-            return PeakFront()
 """
 
 
@@ -372,15 +337,52 @@ def test_a_frame_project_builds_two_camera_nodes_and_one_light_node(tmp_path):
     assert device.nodes[0].parts.policy.rest_low <= device.nodes[0].parts.policy.rest_high
 
 
+def test_an_intake_of_readings_without_a_sample_is_refused_by_name(tmp_path):
+    bare = """
+    from n3.v1 import Intake, Reading
+
+    class Bare(Intake):
+        takes = Reading("photoresistor", (0, 4095))
+
+        def runs(self, x, build):
+            return {"level": x}
+"""
+    node = re.sub(r'type = "[^"]*"', 'type = "lights:Bare"', re.sub(r"args = .*\n", "", NODE))
+    with pytest.raises(ValueError, match=r"light-slow: Bare .*no sample\(reading\)"):
+        build_project(project(tmp_path, bare, node), recordings={"light": recording(1)})
+
+
 def test_a_frame_node_type_with_a_sample_is_refused_at_build(tmp_path):
     with pytest.raises(ValueError, match="sample"):
-        build_project(frame_project(tmp_path, cams=CAMS.replace("class Peak(NodeV1):", "class Peak(NodeV1):\n"
+        build_project(frame_project(tmp_path, cams=CAMS.replace("class Peak(Intake):", "class Peak(Intake):\n"
                                        "        def sample(self, reading):\n            return 1\n    # noqa\n")) , recordings=frame_recordings())
 
 
 def test_a_frame_node_type_of_another_shape_is_refused_at_build(tmp_path):
     with pytest.raises(ValueError, match="shape"):
         build_project(frame_project(tmp_path, cams=CAMS.replace('(8, 8, 3))', '(4, 4, 3))', 1)), recordings=frame_recordings())
+
+
+def _steady_near_the_top(ticks=640):
+    """Codes of two units: the micro:bit's accelerometer (decision 89), steady at 15 with a 14 now and then, and one
+    that moves over its whole scale."""
+    codes = np.column_stack([np.full(ticks, 15), np.arange(ticks) % 16])
+    codes[::50, 0] = 14
+    return codes
+
+
+def test_a_unit_read_at_the_end_of_its_scale_through_its_recording_is_warned_of():
+    moving = 1024 // 5, -(1024 // 5 * 120 >> 4)
+    cut = SenderTable(1, 0, np.array([11585, moving[0]], np.uint16), np.array([-32768, moving[1]], np.int16))
+    with pytest.warns(build.UnitAtCeiling, match=r"node accel-x.*1 of its 2 units \(0\)"):
+        build.warn_at_ceiling("accel-x", cut, _steady_near_the_top())
+
+
+def test_units_read_about_their_usual_code_are_not_warned_of():
+    published = Published(np.array([238, 120], np.uint8), np.array([72, 165], np.uint8))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", build.UnitAtCeiling)
+        build.warn_at_ceiling("accel-x", SenderTable(1, 0, *table_of(published)), _steady_near_the_top())
 
 
 def test_a_partial_frame_recording_is_refused_at_build(tmp_path):
@@ -405,7 +407,7 @@ def test_a_project_with_an_output_that_acts_builds_its_reader_from_what_it_state
     assert steer.receiver.weights.shape[1] == 1 and not steer.receiver.weights.any()
     bundle = read_device_bundle(device.device_bundle())
     assert bundle.outputs == ("steer", "night-light")
-    assert [kind for *_, kind in bundle.feedback] == ["target", "side", "press"]
+    assert [source.kind for source in bundle.feedback] == ["target", "side", "press"]
 
 
 CAMERA_SIZED = """
@@ -438,22 +440,16 @@ commissioning_s = 604800
 """
 
 CAMERA_NODE = """
-    from n3.v1 import Frame, FrontV1, NodeV1
-    from n3 import ops
+    from n3.v1 import Frame, Intake, ops
     import numpy as np
 
-    class WideFront(FrontV1):
-        shape = (14, 14, 3)
-        def build(self, x):
+    class Wide(Intake):
+        takes = Frame("camera", (14, 14, 3))
+        def runs(self, x, build):
             small = ops.avgpool2(ops.delay(x))
             index = (np.arange(16) * 8).reshape(16, 1)
             weight = np.full((16, 1), 256)
             return {"view": ops.resample(small, (2, 2, 4), index, weight, 8)}
-
-    class Wide(NodeV1):
-        reads = Frame("camera", (14, 14, 3))
-        def front(self, build):
-            return WideFront()
 """
 
 CAMERA_NODES = "\n".join(

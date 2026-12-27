@@ -1,4 +1,4 @@
-//! n³'s C runtime and the plug-ins it ships, built for the target, and the C API as n3.h declares it. Safe wrappers
+//! n³'s C runtime, built for the target, and the C API as n3.h declares it. Safe wrappers
 //! are added as a firmware needs them, in their own crate.
 #![no_std]
 #![allow(non_camel_case_types, non_upper_case_globals, non_snake_case)]

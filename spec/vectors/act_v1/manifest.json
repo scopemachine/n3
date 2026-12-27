@@ -11,8 +11,8 @@
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "reader": "acts (arithmetic.md 16l) on two nodes, the gate's shift 6, a target's step 128, range -1000 to 1000, safe 0, slew 120, side step 40; taught (op 8) at 200 after a target (op 6) every tick, then targets where off by 200 and sides (op 7) where off by 80; both lights at half over [330, 430]; the second node muted (op 1) at 460 and unmuted (op 3) at 540; a reference (op 9) at 580, its look 16 ticks",
-  "node": "two graphs of the leaky-bank light node (node_state_v1's bank; senders 4 and 5, each its own light) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
+  "reader": "acts (arithmetic.md 16l) on two nodes, the gate's shift 6, a target's step 128, range -1000 to 1000, safe 0, slew 120, side step 40; taught (op 8) at 200 after a target (op 6) every tick, then targets where off by 200 and sides (op 7) where off by 80; both lights at half over [330, 430]; the second node muted (op 1) at 460 and unmuted (op 3) at 540; a reference (op 9) at 580, its look 16 ticks, and one at the second node's input alone (op 10, its group) at 610",
+  "node": "two graphs of the leaky-bank light node (node_state_v1's bank; theta 0; senders 4 and 5, each its own light) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
  },
  "bundles": {
   "resolver.n3b": "7ef42d86e325c8e0c68a69ea3d609094f9c83a6f1461db55260771a0f98b013a"
@@ -23,14 +23,14 @@
    "shape": [
     640
    ],
-   "sha256": "7a52ce034a5d703f2cc65300f5ef8f737410cad6a1b77725c17578d7fd01645b"
+   "sha256": "4a6e1da3462bc09135bb275e8678e76f01c05cb0b5d31e98327783e96fef68b0"
   },
   "values": {
    "dtype": "<i4",
    "shape": [
     640
    ],
-   "sha256": "ea3484f7724eae2611dd4cc81134af58333da2b5e7923879cd957f7b27585c00"
+   "sha256": "dbd1ea50f4ff4c7f1b0cd58543e892d9373596c35ca0b8c243e6cb13eea729c4"
   },
   "heard": {
    "dtype": "u1",
@@ -39,7 +39,7 @@
     3,
     140
    ],
-   "sha256": "87c9b50e059dbeb98ec83525f9e7aa6f5c71d484a93dd8b68bc7d181000c34b8"
+   "sha256": "a29d50002dd7218bdc1344cb568decefd0251f795f7d4c26855f5a7cde85951b"
   },
   "out": {
    "dtype": "u1",
@@ -63,7 +63,7 @@
     640,
     8
    ],
-   "sha256": "e7fa30d2bd0e7c1d7c418f8fac18a78a7d2c6e699e9e9b43cf34b63bb7e8a522"
+   "sha256": "e2453f04fda3310b50b96788928cd70f9be9d9c9751463f3041b057a7dc21ed6"
   },
   "readout": {
    "dtype": "<i8",
@@ -71,7 +71,7 @@
     640,
     17
    ],
-   "sha256": "3772079f0879b99b8058b7f9a70bb7cc803441c9e8599bcb659fa313034aa655"
+   "sha256": "fd4062c8c0e62370e81c60808b99a8e36fe811dd0d52a74a2ccc04076f6ca6b0"
   }
  }
 }

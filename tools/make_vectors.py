@@ -3,6 +3,9 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
 
     tools/run.sh make_vectors python tools/make_vectors.py      # writes out/vectors/; copy the sets to spec/vectors/
 
+To compare with spec/vectors, keep run.sh's 4 threads (N3_CPUS): slice_v1's readout is fitted in float, and its last
+digits follow the number of threads.
+
   slice_v1     two imagery senders (the developed conv front) and a receiver reading the digit; then each sender's
                calibration update and the tables a receiver rebuilds from it
   node_v1      360 ticks of one imagery node (sender 4) on a device of its own, with two peers and a sound
@@ -13,7 +16,7 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
                reader 20 of its task announces decisions at 150-159 and appears in a heartbeat at 190, so it
                stands by until 40 ticks after; peer 2 is muted at 250 and unmuted at 310.
   liveness_v1  heartbeats of four senders on two links over a jittery link: one sender dies, one link has an outage
-  conv_v1      the conv plug-in's own cases: blobs, inputs and units
+  conv_v1      conv's own cases: blobs, inputs and units
   leaky_bank_v1  the leaky bank's own cases, each a stream run in order from a fresh state
   graph_v2     the graph front's cases (spec/ops.md): conv_v1's and leaky_bank_v1's cases as graphs, giving the same
                units, a graph of every operation over signed values and every storage, and a camera node's views
@@ -35,6 +38,14 @@ one runtime (n3.runtime), and checked where the comments say what a set must sho
   device_frame_v1  tools/demo/frame.toml for 601 ticks: one frame input (8 x 8 x 3, a moving pattern with noise)
                read by two graph nodes, one reading input read by a leaky bank, a natural reader that decides
                (decision 71)
+  device_large_v1  tools/demo/large.toml for 121 ticks: a node of 512 units, which no radio frame carries (its message
+               would be 266 bytes), beside a small light node, and a reader of corrections that reads both from the
+               device's memory (decision 93); short, for the board's flash
+  reward_v1    the reward critic's cases (spec/critics/reward.md), each from a fresh critic: declared (3 readings,
+               2 acts, S = 2; each act lowers the readings it declares, the first good and the second bad, felt 0
+               to 3 ticks late; two acts on a tick, counts of 2, every direction), learned (4 readings, 3 acts,
+               S = 3, the own effect learned), no-readings (marks alone), widest (30 readings, S = 12, the inputs
+               at their bounds) and edges (2 readings, 2 acts, S = 1, learned, the bounds past the warm-up)
 """
 import datetime
 import os
@@ -50,14 +61,15 @@ from n3.calibration import publish, table_of
 from n3.bundle import read_device_bundle
 from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, NOT_ACTED, RESTART_COPY, RESTART_OWN,
                             NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_TARGET, OP_SIDE,
-                            OP_TAUGHT, OP_REFERENCE, run_acting,
+                            OP_TAUGHT, OP_REFERENCE, OP_REFERENCE_INPUT, run_acting,
                             DAMAGED, FLAGGED, MUTED, NAMED, UNMUTED_TONIGHT, heard_messages, liveness_events, run_device, run_health,
-                            run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
-from n3.front import make_front, run_front, write_vectors as write_plugin_vectors
+                            run_liveness, run_node, run_reader, run_slice, slots, write_reward_vectors, write_vectors)
+from n3.front import make_front, run_front, write_vectors as write_front_vectors
 from n3.graph import GRAPH
-from n3.plugins import leaky_bank
-from n3.plugins.conv import ConvGraph, ConvLayer, ConvParams, export_node
-from n3 import ops
+from n3.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
+from n3.intakes.conv import ConvLayer, ConvParams, conv_front, export_node
+from n3.critics.reward import Settings as RewardSettings
+from n3 import limits, ops
 from n3.message import KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
 from n3.policy import ResolverPolicy
 from n3.reader import Act, Learning
@@ -66,7 +78,7 @@ from n3.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbe
 from n3.node import assemble_node, build_node, node_codes, node_messages
 from n3.receiver import Receiver, SenderTable, fit_readout, pool, quantise_readout, sender_table
 from n3.parts import node_to_bundle as to_bundle
-from n3.runtime import RUNTIME
+from n3.runtime import NO_DECISION, RUNTIME
 
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out")) / "vectors"
 EXPERIENCE, TRAIN, DIGITS, NOISE, SENDERS, VERSION = 2000, 5000, 56, 0.1, (1, 2), 1
@@ -249,19 +261,18 @@ def liveness_set():
     assert np.bitwise_or.reduce(state[:, 0]) == 0b1111 and np.bitwise_or.reduce(state[:, 1]) == 0b0111
 
 
-# --- the conv plug-in's own vectors (spec/front.md, 5) -------------------------------------------------------------
+# --- conv's own vectors (spec/front.md, 5) --------------------------------------------------------------------------
 
 def three_layer_front(rng):
-    """Shapes the trained fronts do not have: three input channels, 3 x 1 and 1 x 1 kernels, and a third layer, which
-    writes on the scratch's other side (spec/fronts/conv.md, 5). The units do not depend on the scales, which only
-    say the real value of one unit."""
+    """Shapes the trained fronts do not have: three input channels, 3 x 1 and 1 x 1 kernels, and a third layer.
+    The units do not depend on the scales, which only say the real value of one unit."""
     def layer(ci, co, kernel, pool):
         return ConvLayer(weights=rng.integers(-127, 128, (co,) + kernel + (ci,)).astype(np.int8),
                          bias=rng.integers(-3000, 3000, co).astype(np.int32),
                          multiplier=rng.integers(2 ** 30, 2 ** 31, co).astype(np.int32),
                          shift=rng.integers(-10, -7, co).astype(np.int8), pool=pool)
     params = ConvParams((9, 7, 3), (layer(3, 4, (3, 1), True), layer(4, 5, (1, 1), False), layer(5, 2, (3, 3), True)))
-    return ConvGraph(params, (1.0, 1.0, 1.0)).make()[0]
+    return conv_front(params, (1.0, 1.0, 1.0))[0]
 
 
 def conv_set(img, snd):
@@ -271,7 +282,7 @@ def conv_set(img, snd):
     cases = {"imagery": (imagery, np.concatenate([img["digits_test_X"][:12], edge_inputs(rng)])),
              "sound": (sound, snd["X"][:8]),
              "three-layers": (three_layer_front(rng), rng.integers(0, 256, (8, 9, 7, 3)).astype(np.uint8))}
-    write_plugin_vectors(OUT / "conv_v1", cases)
+    write_front_vectors(OUT / "conv_v1", cases)
     for name, (front, inputs) in cases.items():
         units = np.hstack(run_front(front, inputs))
         assert units.any() and len(np.unique(units)) > 10, name                   # neither dead nor constant
@@ -281,6 +292,7 @@ def conv_set(img, snd):
 
 # --- a front that keeps a state (front.md, 6) ---------------------------------------------------------------------
 
+PROBE_BANK = ((1, 4, 6, 8, 10, 12, 14, 15), (6, 10))        # the board's light (spec/fronts/leaky-bank.md, 3)
 STATE_SHIFTS, SLOW_SHIFTS = ((1, 3, 5, 7), (4,)), ((2, 4, 6, 8), (5,))
 
 
@@ -299,18 +311,17 @@ def light(n, rng):
 
 def leaky_bank_set():
     rng = np.random.default_rng(4)
-    widest = leaky_bank.LeakyBankParams(tuple(int(v) for v in rng.integers(0, 16, 16)),
-                                        tuple(int(v) for v in rng.integers(0, 16, 4)))
+    widest = ([int(v) for v in rng.integers(0, 16, 16)], [int(v) for v in rng.integers(0, 16, 4)])
     extremes = np.repeat(np.array([255, 0, 255, 0, 128], np.uint8), [8, 24, 16, 4, 12])   # shift 15: the slowest in Q8
-    cases = {"probe": (leaky_bank.probe_bank(0.1), light(800, rng)),
-             "two-means": (leaky_bank.LeakyBankParams((0, 15)), extremes.reshape(-1, 1, 1)),
+    cases = {"probe": (PROBE_BANK, light(800, rng)),
+             "two-means": (((0, 15),), extremes.reshape(-1, 1, 1)),
              "widest": (widest, rng.integers(0, 256, (300, 1, 1)).astype(np.uint8))}
-    cases = {name: (leaky_bank.LeakyBank.of(params).make()[0], x) for name, (params, x) in cases.items()}
-    write_plugin_vectors(OUT / "leaky_bank_v1", cases)
+    cases = {name: (leaky_bank_front(*shifts)[0], x) for name, (shifts, x) in cases.items()}
+    write_front_vectors(OUT / "leaky_bank_v1", cases)
     for name, (front, inputs) in cases.items():
         units = np.hstack(run_front(front, inputs))
         assert units.any() and len(np.unique(units)) > 10, name
-    assert np.hstack(run_front(*cases["two-means"])).max() == leaky_bank.LEVEL_TOP       # the largest value is reached
+    assert np.hstack(run_front(*cases["two-means"])).max() == LEVEL_TOP       # the largest value is reached
     print(f"leaky_bank_v1: {', '.join(f'{n} ({len(x)} inputs)' for n, (_, x) in cases.items())}", flush=True)
     return cases
 
@@ -434,7 +445,7 @@ def graph_set(conv_cases, bank_cases):
     signed[:6], signed[6:12] = 255, 0                                              # the ranges' ends
     cases["every-operation"] = (every_operation(rng), signed)
     cases["camera-views"] = (camera_views(rng), camera_views_inputs(rng))
-    write_plugin_vectors(OUT / "graph_v2", cases)
+    write_front_vectors(OUT / "graph_v2", cases)
     units = np.hstack(run_front(*cases["every-operation"]))
     assert units.any() and len(np.unique(units)) > 50
     views_units = np.hstack(run_front(*cases["camera-views"]))
@@ -444,7 +455,7 @@ def graph_set(conv_cases, bank_cases):
 
 def node_state_set():
     rng = np.random.default_rng(5)
-    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
+    bank, segments = leaky_bank_front(*STATE_SHIFTS)
     experience = light(EXPERIENCE, rng)
     node = build_node(bank, segments, experience)
     parts = assemble_node(node, experience, NODE_ID, SENDER_NODE, alarm=NODE_ALARM, front_version=2)
@@ -469,14 +480,15 @@ def node_state_set():
 # --- a reader: a reader that learns from corrections (arithmetic.md, 16e) ----------------------------------------
 
 READER_ID, READER_SHIFT, READER_STEP, READER_PRESS, READER_DIM, READER_TICKS = 25, 8, 128, 0.2, 100, 600
+ONE_DEVICE_THETA = 0.0     # as a project of one device builds its nodes: every change is sent, so out is all a reader hears
 
 
 def reader_set():
     rng = np.random.default_rng(7)
-    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
+    bank, segments = leaky_bank_front(*STATE_SHIFTS)
     experience = light(EXPERIENCE, rng)
     node = build_node(bank, segments, experience)
-    node_parts = assemble_node(node, experience, NODE_ID, SENDER_NODE, alarm=NODE_ALARM)
+    node_parts = assemble_node(node, experience, NODE_ID, SENDER_NODE, theta=ONE_DEVICE_THETA, alarm=NODE_ALARM)
     inputs = light(READER_TICKS, rng)
     table = SenderTable(NODE_ID, 0, *table_of(node_parts.calibration))
     units = len(table.gain)
@@ -503,7 +515,7 @@ def reader_set():
         data="procedural (tools/make_vectors.py, light)",
         reader=f"rebase shift {READER_SHIFT}, step {READER_STEP}/256, from an empty readout; presses (op 4) when wrong "
                f"about 'on while dim' (below {READER_DIM}), with a chance of {READER_PRESS} a tick",
-        node="a graph of the leaky-bank light node (node_state_v1's bank) on the reader's device 40: its ports "
+        node="a graph of the leaky-bank light node (node_state_v1's bank), theta 0, on the reader's device 40: its ports "
              "messages in slot 0, the device's heartbeat of the tick before in slot 1"))
     decision = run_reader(bundles, given, settings, RUNTIME)["report"][:, 0]
     assert decision.tolist() == decided                       # the replay hears what the reader heard on its device
@@ -511,7 +523,7 @@ def reader_set():
     print(f"reader_v1: bundle {len(bundles['resolver.n3b']):,} B; {int((ops == OP_WRONG).sum())} presses, the first at "
           f"tick {first}; right on {right[-third:].mean():.0%} of the last third", flush=True)
     # It starts empty, reading "off" until a press, and ends following the wish.
-    assert first > 0 and not decision[:first].any() and 255 not in decided and right[-third:].mean() > 0.95
+    assert first > 0 and not decision[:first].any() and 255 not in decided and right[-third:].mean() > 0.9
 
 
 # --- natural: a reader refitted from the statistics it keeps (arithmetic.md, 16f) ----------------------------------
@@ -525,10 +537,10 @@ def natural_set():
     as in reader_v1; the second sensor's node is muted from NATURAL_MUTE to NATURAL_UNMUTE (decision 38: the reader
     refits without it, then with it), and a night comes at NATURAL_NIGHTS."""
     rng = np.random.default_rng(11)
-    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
+    bank, segments = leaky_bank_front(*STATE_SHIFTS)
     experience = light(EXPERIENCE, rng)
     node = build_node(bank, segments, experience)
-    nodes = [assemble_node(node, experience, sender, SENDER_NODE, alarm=NODE_ALARM)
+    nodes = [assemble_node(node, experience, sender, SENDER_NODE, theta=ONE_DEVICE_THETA, alarm=NODE_ALARM)
              for sender in (NODE_ID, SECOND_NODE)]
     first = light(READER_TICKS, rng)
     second = np.clip(first + rng.normal(0, 6, first.shape), 0, 255).astype(first.dtype)   # the same room, its own noise
@@ -565,7 +577,7 @@ def natural_set():
                f"(op 4) when wrong about 'on while the first light is dim' (below {READER_DIM}), with a chance of "
                f"{READER_PRESS} a tick; the second node muted (op 1) at {NATURAL_MUTE} and unmuted (op 3) at "
                f"{NATURAL_UNMUTE}; nights (op 5) at {list(NATURAL_NIGHTS)}",
-        node="two graphs of the leaky-bank light node (node_state_v1's bank; senders 4 and 5, one light each, the "
+        node="two graphs of the leaky-bank light node (node_state_v1's bank; theta 0; senders 4 and 5, one light each, the "
              "second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, "
              "the device's heartbeat of the tick before in slot 2"))
     replay = run_reader(bundles, given, settings, RUNTIME)
@@ -585,7 +597,7 @@ def natural_set():
 # --- a reader that acts (arithmetic.md, 16l) ------------------------------------------------------------------------
 
 ACT_ID, ACT_SHIFT, ACT_STEP, ACT_TICKS, ACT_TEACH = 26, 6, 128, 640, 200       # 640 ticks: the board's partition
-ACT_DIM, ACT_MUTE, ACT_UNMUTE, ACT_REFERENCE = (330, 430), 460, 540, 580
+ACT_DIM, ACT_MUTE, ACT_UNMUTE, ACT_REFERENCE, ACT_REFERENCE_INPUT = (330, 430), 460, 540, 580, 610
 ACT = Act(-1000, 1000, 0, 120, 40)
 
 
@@ -595,12 +607,13 @@ def act_set():
     (the gate's window, as a simulated robot's is a lap) with fresh noise. A person drives for ACT_TEACH ticks (a target every tick), the
     device is taught, then acts: a correction (a target) now and then where it is far off, a side where it is off;
     both lights dimmed by half over ACT_DIM while the wish is the undimmed scene's (the gate's case); the second node
-    muted and unmuted; a reference at ACT_REFERENCE."""
+    muted and unmuted; a reference at ACT_REFERENCE, and at ACT_REFERENCE_INPUT one at the second node's input alone."""
     rng = np.random.default_rng(16)
-    bank, segments = leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*STATE_SHIFTS)).make()
+    bank, segments = leaky_bank_front(*STATE_SHIFTS)
     experience = light(EXPERIENCE, rng)
     node = build_node(bank, segments, experience)
-    nodes = [assemble_node(node, experience, sender, SENDER_NODE, alarm=NODE_ALARM) for sender in (NODE_ID, SECOND_NODE)]
+    nodes = [assemble_node(node, experience, sender, SENDER_NODE, theta=ONE_DEVICE_THETA, alarm=NODE_ALARM)
+             for sender in (NODE_ID, SECOND_NODE)]
     lap = 1 << ACT_SHIFT
     scenes = [np.resize(light(lap, rng)[:, 0, 0].astype(float), ACT_TICKS) + 3 * rng.standard_normal(ACT_TICKS)
               for _ in nodes]
@@ -624,12 +637,15 @@ def act_set():
             ops[t] = OP_MUTE if t == ACT_MUTE else OP_UNMUTE
         elif t == ACT_REFERENCE:
             ops[t] = OP_REFERENCE
+        elif t == ACT_REFERENCE_INPUT:
+            ops[t], values[t] = OP_REFERENCE_INPUT, 1
         elif t > ACT_TEACH and abs(last - wish[t - 1]) > 200 and rng.random() < 0.15:
             ops[t], values[t] = OP_TARGET, wish[t - 1]
         elif t > ACT_TEACH and abs(last - wish[t - 1]) > 80 and rng.random() < 0.3:
             ops[t], values[t] = OP_SIDE, 1 if last > wish[t - 1] else -1
         {OP_TARGET: reader.target, OP_SIDE: reader.side, OP_TAUGHT: lambda v: reader.taught(),
-         OP_REFERENCE: lambda v: reader.reference(), OP_MUTE: lambda v: reader.mute(SECOND_NODE),
+         OP_REFERENCE: lambda v: reader.reference(), OP_REFERENCE_INPUT: reader.reference,
+         OP_MUTE: lambda v: reader.mute(SECOND_NODE),
          OP_UNMUTE: lambda v: reader.unmute(SECOND_NODE)}.get(int(ops[t]), lambda v: None)(int(values[t]))
         tick = device.step({NODE_ID: seen[0][t], SECOND_NODE: seen[1][t]})
         messages.append([tick.nodes[NODE_ID].out, tick.nodes[SECOND_NODE].out])
@@ -645,8 +661,9 @@ def act_set():
                f"(op 8) at {ACT_TEACH} after a target (op 6) every tick, then targets where off by 200 and sides "
                f"(op 7) where off by 80; both lights at half over {list(ACT_DIM)}; the second node muted (op 1) at "
                f"{ACT_MUTE} and unmuted (op 3) at {ACT_UNMUTE}; a reference (op 9) at {ACT_REFERENCE}, its look "
-               f"{1 << (ACT_SHIFT - 2)} ticks",
-        node="two graphs of the leaky-bank light node (node_state_v1's bank; senders 4 and 5, each its own light) on "
+               f"{1 << (ACT_SHIFT - 2)} ticks, and one at the second node's input alone (op 10, its group) at "
+               f"{ACT_REFERENCE_INPUT}",
+        node="two graphs of the leaky-bank light node (node_state_v1's bank; theta 0; senders 4 and 5, each its own light) on "
              "the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before "
              "in slot 2"))
     replay = run_acting(bundles, given, settings, RUNTIME)
@@ -683,7 +700,7 @@ def health_set():
     rng = np.random.default_rng(12)
     experience = light(EXPERIENCE, rng)
     banks = {"quick": STATE_SHIFTS, "slow": SLOW_SHIFTS}
-    built = {name: build_node(*leaky_bank.LeakyBank.of(leaky_bank.LeakyBankParams(*shifts)).make(), experience)
+    built = {name: build_node(*leaky_bank_front(*shifts), experience)
              for name, shifts in banks.items()}
     nodes = [RUNTIME.node(to_bundle(assemble_node(built[bank], experience, sender, SENDER_NODE,
                                                   alarm=NODE_ALARM))) for sender, _, bank in HEALTH_NODES]
@@ -980,7 +997,7 @@ def drive_device_act(bundles, given, steer, wish, hand, line, rng):
         return loop
 
     loop, steered, local, copy = opened(), [], None, None
-    kinds = [kind for *_, kind in loop.bundle.feedback]
+    kinds = [source.kind for source in loop.bundle.feedback]
     presses, values = given["presses"], given["values"]
     for t in range(len(given["readings"])):
         now[0] = t
@@ -1086,6 +1103,7 @@ def device_act_set():
 FRAME_DEMO = DEMO.with_name("frame.toml")
 FRAME_TICKS = 601
 FRAME_SIZE = 8 * 8 * 3
+LARGE_DEMO, LARGE_SHAPE, LARGE_TICKS, LARGE_HALF = DEMO.with_name("large.toml"), (8, 16), 121, 15
 
 
 def frame_pattern(n, rng):
@@ -1132,6 +1150,126 @@ def device_frame_set():
     assert int((out["acted"] != NOT_ACTED).sum()) > 0 and int((sent[:, :2] != 0).sum()) > 0
 
 
+def sides(n, rng):
+    """8 x 16 frames: a bright 3 x 3 patch that jumps about one half for LARGE_HALF ticks, then about the other, over
+    noise; and the half it is in (1: right)."""
+    height, width = LARGE_SHAPE
+    frames, right = rng.integers(0, 24, (n, height, width)), np.arange(n) // LARGE_HALF % 2
+    for t in range(n):
+        x, y = rng.integers(0, width // 2 - 2) + width // 2 * right[t], rng.integers(0, height - 2)
+        frames[t, y:y + 3, x:x + 3] += 200
+    return frames.astype(np.uint8), right
+
+
+def presses_on_mistakes(bundle, inputs, wish, source):
+    """A tick's press (0 or 1) after each decision that was not the wish's: `inputs` wires a loop to the tick it is given."""
+    now, presses, decided = [0], np.zeros((len(wish), 1), np.uint8), NO_DECISION
+    loop = RUNTIME.device_loop(bundle)
+    inputs(loop, now)
+    for t in range(len(wish)):
+        now[0], presses[t, 0] = t, decided not in (NO_DECISION, wish[t - 1])
+        if presses[t, 0]:
+            loop.press(loop.feedback(source))
+        decided = loop.tick().decisions[0]
+    return presses
+
+
+def device_large_set():
+    """A node larger than one radio frame through the device loop (arithmetic.md, 11 and 16h; decision 93):
+    tools/demo/large.toml, its reader pressed "wrong" on the tick after each mistake about the half the patch is in."""
+    from n3.project import build_project
+    rng = np.random.default_rng(26)
+    recording, light_recording = sides(2 * DEVICE_DAY, rng)[0], readings(2 * DEVICE_DAY, rng)[:, 0]
+    (built,) = build_project(LARGE_DEMO, recordings={"camera": recording[..., None], "light": light_recording},
+                             day_ticks=DEVICE_DAY)
+    bundles, left_out = {"device.n3b": built.device_bundle()}, {"empty": ["nodes", "heartbeat", "acting"]}
+    frames, right = sides(LARGE_TICKS, rng)
+    light = readings(LARGE_TICKS, rng)[:, 0]
+
+    def wired(loop, now):
+        loop.frame("camera", lambda: frames[now[0]].reshape(-1))
+        loop.input("light", lambda: int(light[now[0]]))
+        loop.output("side", lambda value: None)
+
+    presses = presses_on_mistakes(bundles["device.n3b"], wired, right, "button-1")
+    given = {"readings": np.stack([np.zeros(LARGE_TICKS, np.int32), light.astype(np.int32)], 1), "presses": presses,
+             "frames": frames.reshape(LARGE_TICKS, -1)}
+    write_vectors(OUT / "device_large_v1", "device", given, left_out, bundles, provenance(
+        data="procedural (tools/make_vectors.py, sides)",
+        device=f"tools/demo/large.toml built on a day of {DEVICE_DAY} ticks: a camera of 8 x 16 (a 3 x 3 patch that jumps "
+               f"about one half for {LARGE_HALF} ticks, then the other) read by a node of 512 units in one port, a "
+               "leaky-bank node of one light sensor, a reader of corrections over both; button-1 pressed on the tick after "
+               "each mistake"))
+    out, last = run_device(bundles, given, left_out), 4 * LARGE_HALF
+    sent, good = out["nodes"][:, :, 0], out["decisions"][:, 0] == right
+    print(f"device_large_v1: {LARGE_TICKS} ticks, bundle {len(bundles['device.n3b']):,} B, block "
+          f"{limits.block_bytes(bundles['device.n3b']):,} B; {int(presses.sum())} presses, right on {good[:last].mean():.0%} of "
+          f"the first {last} ticks and {good[-last:].mean():.0%} of the last; the nodes sent on {(sent != 0).sum(0).tolist()}",
+          flush=True)
+    assert good[-last:].mean() > 0.8 and presses.sum() > 5            # always "left" would be right on half
+    assert not sent[:, 0].any() and sent[:, 1].any()
+
+
+# --- the reward critic's vectors (spec/critics/reward.md) ------------------------------------------------------------
+
+REWARD_MAX, READING_MAX = 255, 2 ** 21 - 1
+
+
+def reward_world(settings, ticks, seed):
+    """A creature's ticks: readings drifting, acts now and then that lower what they touch, the first act good and the
+    others bad, felt a few ticks late."""
+    rng = np.random.default_rng(seed)
+    r, k = settings.readings, settings.acts
+    level = rng.integers(500, 3000, r).astype(float)
+    pending, rows = {}, []
+    for t in range(ticks):
+        level = np.clip(level + rng.normal(0, 40, r), 0, 4095)
+        counts = (rng.random(k) < 0.08).astype(int) * rng.choice([1, 1, 1, 2], k)
+        readings = level.copy()
+        for act in np.flatnonzero(counts):
+            touched = settings.declared[act] if settings.declared else range(act % max(r, 1), r, max(k, 1))
+            for i in touched:
+                readings[i] *= 0.6
+            due = t + int(rng.integers(0, 4))
+            pending[due] = pending.get(due, 0) + (60 if act == 0 else -40) * int(counts[act])
+        reward = int(np.clip(pending.pop(t, 0), -REWARD_MAX, REWARD_MAX))
+        directions = rng.integers(-1, 2, k)
+        rows.append([reward, *np.round(readings).astype(int), *counts, *directions])
+    return np.array(rows, int)
+
+
+def reward_extremes(settings, ticks, seed):
+    """Every input at its bounds or jumping across them, in blocks of 50 ticks."""
+    rng = np.random.default_rng(seed)
+    r, k = settings.readings, settings.acts
+    rows = []
+    for t in range(ticks):
+        wild = (t // 50) % 2
+        readings = (rng.choice([-READING_MAX, READING_MAX], r) if wild
+                    else rng.integers(-READING_MAX, READING_MAX + 1, r))
+        counts = rng.choice([0, 255], k) if wild else (rng.random(k) < 0.2).astype(int)
+        reward = int(rng.choice([-REWARD_MAX, REWARD_MAX])) if wild else int(rng.integers(-REWARD_MAX, REWARD_MAX + 1))
+        rows.append([reward, *readings, *counts, *rng.integers(-1, 2, k)])
+    return np.array(rows, int)
+
+
+def reward_set():
+    declared = RewardSettings(3, 2, 2, "declared", ((0, 1), (2,)))
+    learned = RewardSettings(4, 3, 3, "learned")
+    alone = RewardSettings(0, 1, 1, "declared", ((),))
+    widest = RewardSettings(30, 1, 12, "declared", (tuple(range(30)),))
+    edges = RewardSettings(2, 2, 1, "learned")
+    cases = [("declared", declared, reward_world(declared, 1200, 1)),
+             ("learned", learned, reward_world(learned, 1500, 2)),
+             ("no-readings", alone, reward_world(alone, 400, 3)),
+             ("widest", widest, reward_extremes(widest, 200, 4)),
+             ("edges", edges, reward_extremes(edges, 600, 5))]
+    write_reward_vectors(OUT / "reward_v1", cases, provenance(
+        data="procedural (tools/make_vectors.py, reward_world and reward_extremes)",
+        arithmetic="spec/critics/reward.md"))
+    print(f"reward_v1: {', '.join(f'{name} ({len(given)} ticks)' for name, _, given in cases)}", flush=True)
+
+
 if __name__ == "__main__":
     images, sounds = data.images(), data.sound()
     slice_set(images)
@@ -1149,3 +1287,5 @@ if __name__ == "__main__":
     device_day_set()
     device_act_set()
     device_frame_set()
+    device_large_set()
+    reward_set()

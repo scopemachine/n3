@@ -1,19 +1,17 @@
-"""A node's front (spec/front.md): a plug-in turns input bytes into port units, and n³ checks the boundary. The rule
-runs in the C runtime alone (n3.runtime): this module opens and runs fronts through it.
+"""A node's front (spec/front.md): it turns input bytes into port units, and n³ checks the boundary. It runs n³'s operations (a
+graph, n3.graph) or a core, C of a project's own (n3.core), in the C runtime alone (n3.runtime): this module opens and runs
+fronts through it.
 
-  register         make a plug-in's Python part available to the builder
-  open_front       a registered plug-in's name, version and blob -> a Front, its declarations checked
-  make_front       a registered plug-in's parameters -> its Front (host side)
+  make_front       what it runs and its parameters -> a Front, its declarations checked
+  open_front       the name and version of what it runs, and its blob, as a bundle holds them -> the same
   run_front        inputs -> the units of every port, in declared order, each checked against its range, from a
                    fresh state
   start_front      a fresh state (front.md, 6); step_front: inputs from a given state -> units and the state after
-  write_vectors    a plug-in's vectors (front.md, 5); n3.conformance.check_vectors runs them on any runtime
+  write_vectors    a front's vectors (front.md, 5); n3.conformance.check_vectors runs them on any runtime
   vector_file      a file of a vectors directory, by a name within it
 
-A plug-in is its C (n3.h's n3_front_plugin_t: open, start, step), which the runtime offers (n³'s in n3.plugins, one
-from outside through n3.runtime.offer), and its Python part, registered here: a `name`, a `version`,
-read(blob) -> parameters (ValueError when malformed) and write(parameters) -> blob, the parameters being the host's
-(an export reads them). The standard plug-ins are in n3.plugins.
+What a front runs is known on the host by a `name`, a `version`, read(blob) -> parameters (ValueError when malformed) and
+write(parameters) -> blob.
 """
 import hashlib
 import json
@@ -28,11 +26,10 @@ from n3.message import PORT_IDS
 
 UINT16_MAX, UINT32_MAX, LARGEST_MAX = 0xFFFF, 0xFFFFFFFF, 2 ** 31 - 1
 _NAME = re.compile(r"[A-Za-z0-9-]{1,24}")
-_registry = {}                                     # (name, version) -> plug-in
 
 
 class Unsupported(ValueError):
-    """A valid front whose plug-in this runtime has not registered."""
+    """A front that runs what is not here: a core this process did not build, or later operations of n³'s."""
 
 
 class FrontError(ValueError):
@@ -57,8 +54,8 @@ class Declarations:
 
 @dataclass(frozen=True, eq=False)
 class Front:
-    """Equal fronts have the same identity: plug-in name, version and blob (front.md, 1)."""
-    plugin: object
+    """Equal fronts have the same identity: the name and version of what they run, and their blob (front.md, 1)."""
+    runs: object               # n3.graph.GRAPH, or an n3.core.Core
     blob: bytes
     params: object
     declared: Declarations
@@ -68,7 +65,7 @@ class Front:
         return hashlib.sha256(self.blob).digest()
 
     def _identity(self):
-        return self.plugin.name, self.plugin.version, self.blob
+        return self.runs.name, self.runs.version, self.blob
 
     def __eq__(self, other):
         return isinstance(other, Front) and self._identity() == other._identity()
@@ -79,28 +76,7 @@ class Front:
 
 def check_name(name):
     if not isinstance(name, str) or not _NAME.fullmatch(name):
-        raise ValueError(f"a plug-in name is 1 to 24 ASCII letters, digits or '-', not {name!r}")
-
-
-def register(plugin):
-    check_name(plugin.name)
-    if not 0 <= plugin.version <= UINT16_MAX:
-        raise ValueError(f"plug-in {plugin.name}: a version is a uint16, not {plugin.version}")
-    key = (plugin.name, plugin.version)
-    if _registry.get(key, plugin) is not plugin:
-        raise ValueError(f"another plug-in is already registered as {plugin.name} {plugin.version}")
-    _registry[key] = plugin
-
-
-def offered(name):
-    """Whether this runtime offers any version of plug-in `name`."""
-    return any(key[0] == name for key in _registry)
-
-
-def _registered(name, version):
-    if (name, version) not in _registry:
-        raise Unsupported(f"plug-in {name} {version} is not registered in this runtime")
-    return _registry[(name, version)]
+        raise ValueError(f"a name is 1 to 24 ASCII letters, digits or '-', not {name!r}")
 
 
 def _check_declarations(where, d):
@@ -120,37 +96,50 @@ def _check_declarations(where, d):
 
 @lru_cache(maxsize=64)
 def _runtime_front(name, version, blob):
-    """The front as the C runtime opens it (n3.runtime.Front): the one implementation of every plug-in's rule."""
+    """The front as the C runtime opens it (n3.runtime.Front)."""
     from n3 import runtime
     try:
         return runtime.Front(name, version, blob)
     except runtime.N3Error as refused:
         if refused.code == runtime.N3_ERR_UNSUPPORTED:
-            raise Unsupported(f"plug-in {name} {version} is not offered by the runtime ({refused})") from refused
+            raise Unsupported(f"this runtime does not run {name} {version} ({refused})") from refused
         raise ValueError(f"{name} {version} refuses its blob ({refused})") from refused
 
 
+def _named(name, version):
+    """What a front runs, by name and version: n³'s operations, or a core this process compiled."""
+    from n3.core import compiled
+    from n3.graph import GRAPH
+    if (name, version) == (GRAPH.name, GRAPH.version):
+        return GRAPH
+    core = compiled(name, version)
+    if core is None:
+        raise Unsupported(f"{name} {version} is neither n³'s operations, {GRAPH.name} {GRAPH.version}, nor a core built here")
+    return core
+
+
 def open_front(name, version, blob):
-    """front.md, 4: the plug-in must be registered and offered by the runtime, open the blob, and declare within the
-    contract. Its parameters are its Python part's reading of the blob; its declarations, the runtime's."""
-    plugin, blob = _registered(name, version), bytes(blob)
+    """front.md, 4: what it runs is here, opens the blob, and declares within the contract. Its parameters are the host's
+    reading of the blob; its declarations, the runtime's."""
+    return _opened(_named(name, version), bytes(blob))
+
+
+def make_front(runs, params):
+    return _opened(runs, bytes(runs.write(params)))
+
+
+def _opened(runs, blob):
     try:
-        params = plugin.read(blob)
+        params = runs.read(blob)
     except Unsupported:
         raise
     except ValueError as refused:
-        raise ValueError(f"{name} {version} refuses its blob: {refused}") from refused
-    opened = _runtime_front(name, version, blob)
+        raise ValueError(f"{runs.name} {runs.version} refuses its blob: {refused}") from refused
+    opened = _runtime_front(runs.name, runs.version, blob)
     declared = Declarations(opened.input_shape, tuple(FrontPort(p.port_id, p.units, p.largest) for p in opened.ports),
                             opened.scratch_bytes, opened.cost, opened.state_bytes)
-    _check_declarations(f"{name} {version}", declared)
-    return Front(plugin, blob, params, declared)
-
-
-def make_front(plugin, params):
-    if _registry.get((plugin.name, plugin.version)) is not plugin:
-        raise Unsupported(f"plug-in {plugin.name} {plugin.version} is not registered in this runtime")
-    return open_front(plugin.name, plugin.version, plugin.write(params))
+    _check_declarations(f"{runs.name} {runs.version}", declared)
+    return Front(runs, blob, params, declared)
 
 
 def _checked_input(front, x_u8):
@@ -171,8 +160,8 @@ def run_front(front, x_u8):
 
 
 def start_front(front):
-    """A fresh state (front.md, 6): the plug-in's start, or b"" for a front that keeps none."""
-    return _runtime_front(front.plugin.name, front.plugin.version, front.blob).start()
+    """A fresh state (front.md, 6): b"" for a front that keeps none."""
+    return _runtime_front(front.runs.name, front.runs.version, front.blob).start()
 
 
 def step_front(front, x_u8, state):
@@ -182,21 +171,21 @@ def step_front(front, x_u8, state):
     from n3 import runtime
     x_u8 = _checked_input(front, x_u8)
     if not isinstance(state, (bytes, bytearray)) or len(state) != front.declared.state_bytes:
-        raise ValueError(f"{front.plugin.name} {front.plugin.version}: a state of {front.declared.state_bytes} bytes "
+        raise ValueError(f"{front.runs.name} {front.runs.version}: a state of {front.declared.state_bytes} bytes "
                          f"expected")
     try:
-        return _runtime_front(front.plugin.name, front.plugin.version, front.blob).step(x_u8, bytes(state))
+        return _runtime_front(front.runs.name, front.runs.version, front.blob).step(x_u8, bytes(state))
     except runtime.N3Error as refused:
-        raise FrontError(f"{front.plugin.name} {front.plugin.version}: {refused}") from refused
+        raise FrontError(f"{front.runs.name} {front.runs.version}: {refused}") from refused
 
 
-# --- a plug-in's vectors (front.md, 5) -----------------------------------------------------------------------------
+# --- a front's vectors (front.md, 5) -----------------------------------------------------------------------------
 
 def write_vectors(directory, cases):
-    """cases: {name: (front, inputs)}, every front of one plug-in. Writes the blobs, inputs, units and manifest."""
-    plugins = {(f.plugin.name, f.plugin.version) for f, _ in cases.values()}
-    if len(plugins) != 1:
-        raise ValueError("a vectors directory holds one plug-in's cases")
+    """cases: {name: (front, inputs)}, all fronts that run the same. Writes the blobs, inputs, units and manifest."""
+    running = {(f.runs.name, f.runs.version) for f, _ in cases.values()}
+    if len(running) != 1:
+        raise ValueError("a vectors directory holds the cases of one thing that fronts run")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     entries = []
@@ -208,8 +197,8 @@ def write_vectors(directory, cases):
         (directory / files["inputs"]).write_bytes(x_u8.tobytes())
         (directory / files["units"]).write_bytes(np.hstack(run_front(front, x_u8)).astype("<i4").tobytes())
         entries.append({"name": name, "count": len(x_u8), **files})
-    (name, version), = plugins
-    manifest = {"plugin": {"name": name, "version": version}, "cases": entries}
+    (name, version), = running
+    manifest = {"runs": {"name": name, "version": version}, "cases": entries}
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 

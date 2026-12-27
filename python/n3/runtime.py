@@ -1,7 +1,6 @@
 """The public face of n3's one runtime (the C runtime, reached through n3._native).
 
     Node, Reader, Device, DeviceLoop, Health, Liveness, Rhythm, Front, Slice
-    offer            offer an outside front plug-in beside n3's
     N3Error          a call the runtime refused; .code is its N3_ERR_*
     NodeReport, ReaderReport, Readout, AlarmState, HealthLine, HealthNight, DeviceTick, Night, LoopTick
     C                the header's N3_* constants as a namespace; each is also a module-level name
@@ -17,9 +16,9 @@ from types import SimpleNamespace
 import numpy as np
 
 from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bit_ids, _bytes, _check, _check_refused, _refusal,
-                        _span, _words, ffi, include_flags, layout_expression, layout_probes, layout_value, lib,
-                        offer, offered)
+                        _span, _words, cores, ffi, layout_expression, layout_probes, layout_value, lib)
 from n3.bundle import read_bundle, read_device_bundle
+from n3.critics.reward import Report as RewardReport
 
 globals().update(DEFINES)
 _NODE_REPORT, _READER_REPORT = struct.Struct("<BBBxIII16s"), struct.Struct("<BBBB16s")
@@ -80,10 +79,10 @@ class AlarmState:
 
 
 class Node:
-    def __init__(self, bundle, plugins=None):
+    def __init__(self, bundle):
         self._bundle = _Bundle(_bundle_bytes(bundle, "Node"))
         self._node = ffi.new("n3_node_t *")
-        _check(lib.n3_node_open(self._node, self._bundle.data, self._bundle.length, plugins or offered()), "n3_node_open")
+        _check(lib.n3_node_open(self._node, self._bundle.data, self._bundle.length, cores()), "n3_node_open")
         self._state = ffi.new("n3_node_state_t *")
         self._memory = _words(lib.n3_node_state_bytes(self._node))
         _check(lib.n3_node_start(self._node, self._state, *_span(self._memory)), "n3_node_start")
@@ -101,9 +100,9 @@ class Node:
         self._tick = None                                   # this tick's report and message, from sense to finish
 
     @classmethod
-    def from_parts(cls, parts, plugins=None):
+    def from_parts(cls, parts):
         from n3.parts import node_to_bundle
-        return cls(node_to_bundle(parts), plugins)
+        return cls(node_to_bundle(parts))
 
     sender_id = property(lambda self: self._node.sender_id)
     node_type = property(lambda self: self._node.node_type)
@@ -145,6 +144,15 @@ class Node:
                                  len(self._out), written, report), "n3_node_sense")
         self._tick = (report, _bytes(self._out, written[0]))
         return self._tick[1]
+
+    fits_frame = property(lambda self: bool(self._node.fits_frame), doc="A radio frame carries its message (11).")
+
+    def codes(self):
+        """Experimental (16h): the node's codes as its last good tick left them, for the readers of its own device: the
+        runtime's n3_node_codes_t, read in place while the node lives."""
+        codes = ffi.new("n3_node_codes_t *")
+        _check(lib.n3_node_codes(self._node, self._state, codes), "n3_node_codes")
+        return codes[0]
 
     def listen(self, heard=()):
         messages, report = _Messages(heard), self._tick[0] if self._tick else ffi.new("n3_report_t *")
@@ -289,13 +297,14 @@ class Reader:
         bias = np.frombuffer(ffi.buffer(self._state.bias, 4 * receiver.n_classes), np.int32)
         return Readout(weights.copy(), bias.copy())
 
-    def step(self, heard=(), now=None):
-        """One tick at `now`, a Now (the tick after its last when None)."""
-        messages = _Messages(heard)
+    def step(self, heard=(), now=None, own=()):
+        """One tick at `now`, a Now (the tick after its last when None); `own`: the nodes of its own device, whose codes
+        it reads from their memory (16h, experimental)."""
+        messages, own = _Messages(heard), ffi.new("n3_node_codes_t[]", [node.codes() for node in own])
         written, report = ffi.new("size_t *"), ffi.new("n3_reader_report_t *")
         now = (now or Now(self._state.counters.ticks)).c()
-        _check(lib.n3_reader_step(self._reader, self._state, now, messages.pointers, messages.lengths, messages.count,
-                                    self._out, len(self._out), written, report), "n3_reader_step")
+        _check(lib.n3_reader_step_own(self._reader, self._state, now, own, len(own), messages.pointers, messages.lengths,
+                                      messages.count, self._out, len(self._out), written, report), "n3_reader_step_own")
         acting = None
         if self.acts:
             tick = ffi.new("n3_acting_report_t *")
@@ -325,6 +334,22 @@ class Reader:
         return _check(lib.n3_acting_target(self._reader, self._state, self._acting or ffi.NULL,
                                            self._rows or ffi.NULL, int(value)), "n3_acting_target")
 
+    def gains(self, values):
+        """(@experimental) The gain of each feature, 0 to 256, in the step a target takes (arithmetic.md, 16l, "The step's gains"): 256
+        each from the start, and the firmware's alone."""
+        gains = _gains(values)
+        _check(lib.n3_acting_gains(self._reader, self._acting or ffi.NULL, ffi.from_buffer("uint16_t[]", gains),
+                                   len(gains)), "n3_acting_gains")
+
+    def last_input(self):
+        """(@experimental) (readout, deviation) of the last tick, what its target will be measured against: the readout in 1/256 of the
+        output's unit before the range and the slew, the deviation per feature (int16); None when it was not usable."""
+        n = self._reader.receiver.n_features
+        readout, deviation = ffi.new("int64_t *"), np.zeros(n, np.int16)
+        used = _check(lib.n3_acting_input(self._reader, self._state, self._acting or ffi.NULL, readout,
+                                          ffi.from_buffer("int16_t[]", deviation), n), "n3_acting_input")
+        return (int(readout[0]), deviation) if used else None
+
     def side(self, side):
         """+1: the output erred high; -1: low."""
         return _check(lib.n3_acting_side(self._reader, self._state, self._acting or ffi.NULL, int(side)),
@@ -334,9 +359,13 @@ class Reader:
         return _check(lib.n3_acting_taught(self._reader, self._state, self._acting or ffi.NULL,
                                            self._rows or ffi.NULL, self._work or ffi.NULL), "n3_acting_taught")
 
-    def reference(self):
-        """The unit's own reference, for a copy on another unit: a look, then the teaching's scale (16l)."""
-        return _check(lib.n3_acting_reference(self._reader, self._acting or ffi.NULL), "n3_acting_reference")
+    def reference(self, group=None):
+        """The unit's own reference, for a copy on another unit: a look, then the teaching's scale (16l). With `group`, a
+        sensor replaced: the look at the input that group hears alone, every other feature read as before."""
+        if group is None:
+            return _check(lib.n3_acting_reference(self._reader, self._acting or ffi.NULL), "n3_acting_reference")
+        return _check(lib.n3_acting_reference_input(self._reader, self._acting or ffi.NULL, group),
+                      "n3_acting_reference_input")
 
     @property
     def acting(self):
@@ -355,16 +384,19 @@ class Reader:
                                deviation=ints(a.deviation, 2),
                                weights_fit=ints(a.weights_fit, 4), bias_fit=a.bias_fit, rows=self._rows.count)
 
-    def correct(self, right):
+    def correct(self, right, late=0):
+        """The class the last decision should have been; with `late`, the one at the moment that stood out most among that
+        many of the last ticks (arithmetic.md, 16e)."""
         if self.learns_naturally:
-            return _check(lib.n3_natural_correct(self._reader, self._state, self._natural, self._work, right),
+            return _check(lib.n3_natural_correct(self._reader, self._state, self._natural, self._work, right, late),
                           "n3_natural_correct")
-        return _check(lib.n3_reader_correct(self._reader, self._state, right), "n3_reader_correct")
+        return _check(lib.n3_reader_correct(self._reader, self._state, right, late), "n3_reader_correct")
 
-    def wrong(self):
+    def wrong(self, late=0):
         if self.learns_naturally:
-            return _check(lib.n3_natural_wrong(self._reader, self._state, self._natural, self._work), "n3_natural_wrong")
-        return _check(lib.n3_reader_wrong(self._reader, self._state), "n3_reader_wrong")
+            return _check(lib.n3_natural_wrong(self._reader, self._state, self._natural, self._work, late),
+                          "n3_natural_wrong")
+        return _check(lib.n3_reader_wrong(self._reader, self._state, late), "n3_reader_wrong")
 
     def reset(self, day):
         """A reset (arithmetic.md, 16e; decisions 45 and 52): the past weighs one day of `day` presses."""
@@ -478,13 +510,15 @@ class LoopTick:
     taught: tuple = ()      # the outputs whose teaching ended before the tick
     referenced: tuple = ()  # the outputs whose reference began
     acting: dict = None     # per output that acts, by name: its tick (ActingReport)
+    judged: tuple = ()      # the outputs a reward's verdict moved
+    rewards: dict = None    # per reward, by name: what its critic said (RewardReport)
 
 
 class Device:
     """A device's tick as the application runs it (n3.h, the Rhythm Machine), with the reference's interface
-    (spec/arithmetic.md, section 16c): sense, its nodes in ascending sender id; finish, their listening, then its readers on what
-    they heard and what the nodes sent, then the heartbeat when one is due. A reader hears its device's nodes the
-    same tick, everything else the next. `health`, an n3.health.HealthSettings, or None for none; the day is its
+    (spec/arithmetic.md, section 16c): sense, its nodes in ascending sender id; finish, their listening, then its readers on
+    the nodes' codes in memory and what they heard, then the heartbeat when one is due. A reader reads its device's nodes
+    the same tick, and hears everything else the next. `health`, an n3.health.HealthSettings, or None for none; the day is its
     day_ticks, or `day_ticks` without health (none when 0). The night runs when the device's time says (16j)."""
     def __init__(self, device_id, nodes=(), readers=(), health=None, day_ticks=0):
         self.nodes = {n.sender_id: n for n in sorted(nodes, key=lambda n: n.sender_id)}
@@ -531,9 +565,8 @@ class Device:
         sent_now = [(s, r.out) for s, r in nodes.items() if r.out]
         readers = {}
         for s, reader in self.readers.items():
-            local = [d for _, d in sent_now] + [d for sender, d in before
-                                                if sender in (*self.readers, self.device_id) and sender != s]
-            readers[s] = reader.step(heard + local, self._now)
+            local = [d for sender, d in before if sender in (*self.readers, self.device_id) and sender != s]
+            readers[s] = reader.step(heard + local, self._now, self.nodes.values())
         sent_now += [(s, r.out) for s, r in readers.items() if r.out]
         for s, _ in sent_now:
             self.rhythm.transmitted(s)
@@ -745,18 +778,17 @@ class Liveness:
 class DeviceLoop:
     """n3_device_* (section 16h): readings and actions as Python callables."""
 
-    def __init__(self, bundle, plugins=None):
+    def __init__(self, bundle):
         bundle = _bundle_bytes(bundle, "DeviceLoop")
         self.bundle = read_device_bundle(bundle)
         self._bundle = _Bundle(bundle)
-        plugins = plugins or offered()
         needs, refusal = ffi.new("size_t *"), _refusal()
-        _check_refused(lib.n3_device_needs(self._bundle.data, self._bundle.length, plugins, needs, refusal),
+        _check_refused(lib.n3_device_needs(self._bundle.data, self._bundle.length, cores(), needs, refusal),
                        "n3_device_needs", refusal)
         self.needs = needs[0]
         self._block, self._device = _words(self.needs), ffi.new("n3_device_t **")
         _check_refused(lib.n3_device_open(self._block, ffi.sizeof(self._block), self._bundle.data, self._bundle.length,
-                                          plugins, self._device, refusal), "n3_device_open", refusal)
+                                          cores(), self._device, refusal), "n3_device_open", refusal)
         self._device = self._device[0]
         self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
         self._frames, self._frame_data = {}, {}
@@ -774,6 +806,13 @@ class DeviceLoop:
     def input_shape(self, index):
         """An input's kind and shape by its index: (0, (1, 1, 1)) for a reading, (1, shape) for a frame."""
         return self.bundle.inputs_kinds[index], self.bundle.inputs_shapes[index]
+
+    def _features(self, output):
+        """The features of the reader of `output`."""
+        for part in self.bundle.parts:
+            if part.kind == "reader" and self.bundle.outputs[part.index] == output:
+                return read_bundle(part.bundle).receiver.weights.shape[0]
+        raise N3Error(C.N3_ERR_MISSING, f"output {output!r}")
 
     def _wired(self, status, what, name):
         if status == C.N3_ERR_MISSING:
@@ -836,18 +875,67 @@ class DeviceLoop:
         """A target source's target (@experimental; arithmetic.md, 16h and 16l): "the value should be this now", at the next tick."""
         _check(lib.n3_device_target(self._device, feedback, int(value)), "n3_device_target")
 
+    def gains(self, output, values):
+        """(@experimental) An acting output's gains, 0 to 256 a feature, in the step its targets take (16l, "The step's gains"): at once,
+        and the firmware's alone (no snapshot keeps them)."""
+        gains = _gains(values)
+        _check(lib.n3_device_gains(self._device, output.encode(), ffi.from_buffer("uint16_t[]", gains), len(gains)),
+               "n3_device_gains")
+
+    def acting_input(self, output):
+        """(@experimental) (readout, deviation) of an acting output's last tick (see Reader.last_input), by its features; None when the
+        tick was not usable. The deviation is as long as the reader's features, which the call needs to be given."""
+        n = self._features(output)
+        readout, deviation = ffi.new("int64_t *"), np.zeros(n, np.int16)
+        used = _check(lib.n3_device_acting_input(self._device, output.encode(), readout,
+                                                 ffi.from_buffer("int16_t[]", deviation), n), "n3_device_acting_input")
+        return (int(readout[0]), deviation) if used else None
+
     def side(self, feedback, side):
         """A side source's side (@experimental): +1 its output erred high, -1 low, at the next tick."""
         _check(lib.n3_device_side(self._device, feedback, int(side)), "n3_device_side")
+
+    def act_index(self, name):
+        """An act's handle for `did` (@experimental; critics/reward.md, 2)."""
+        return self._wired(lib.n3_device_act_index(self._device, name.encode()), "act_index", name)
+
+    def reward_index(self, name):
+        """A reward's handle for `reward` (@experimental)."""
+        return self._wired(lib.n3_device_reward_index(self._device, name.encode()), "reward_index", name)
+
+    def did(self, act, toward=0):
+        """The device did the act once (@experimental), its object where a higher value of the output would have done more of it
+        (+1), a lower one (-1), or not known (0): every call before a tick counts."""
+        _check(lib.n3_device_did(self._device, act, int(toward)), "n3_device_did")
+
+    def reward(self, reward, felt):
+        """The device felt something good (above 0) or bad (below 0), -255 to 255 (@experimental): what comes before a tick
+        adds up."""
+        _check(lib.n3_device_reward(self._device, reward, int(felt)), "n3_device_reward")
+
+    def _rewards(self):
+        """What the critic of each reward said of the last tick, by its name."""
+        said = ffi.new("n3_device_rewards_t *")
+        _check(lib.n3_device_rewards(self._device, said), "n3_device_rewards")
+        reports = (said.rewards[k] for k in range(said.n_rewards))
+        return {reward.name: RewardReport(r.side, r.judged, r.lessons, r.verdict, r.surprise, r.value)
+                for reward, r in zip(self.bundle.rewards, reports)}
 
     def taught(self, output):
         """Ends an acting output's teaching at the next tick (@experimental, 16l)."""
         self._wired(lib.n3_device_taught(self._device, output.encode()), "taught", output)
 
-    def reference(self, output):
+    def reference(self, output, input=None):
         """The unit's own reference for an acting output, from the next tick: it was given a copy (@experimental, 16i,
-        16l)."""
-        self._wired(lib.n3_device_reference(self._device, output.encode()), "reference", output)
+        16l). With `input`, the sensor of that input was replaced: the look at it alone, every other input read as before
+        (16l, "A reference for one input")."""
+        if input is None:
+            self._wired(lib.n3_device_reference(self._device, output.encode()), "reference", output)
+            return
+        status = lib.n3_device_reference_input(self._device, output.encode(), input.encode())
+        if status == C.N3_ERR_MISSING:
+            raise KeyError(f"the device has no output {output!r}, or its reader hears no input {input!r}")
+        _check(status, "n3_device_reference_input")
 
     _SCOPES = {"local": C.N3_SNAPSHOT_LOCAL, "copy": C.N3_SNAPSHOT_COPY}
 
@@ -934,18 +1022,18 @@ class DeviceLoop:
                         sides=marked(feedback, acting_c.feedback, C.N3_TOOK_SIDE),
                         taught=marked(outputs, acting_c.outputs, C.N3_OUTPUT_TAUGHT),
                         referenced=marked(outputs, acting_c.outputs, C.N3_OUTPUT_REFERENCED),
-                        acting=acting)
+                        acting=acting, judged=marked(outputs, acting_c.outputs, C.N3_OUTPUT_JUDGED), rewards=self._rewards())
 
 
-# --- a plug-in's front, and the vertical slice --------------------------------------------------------------------
+def _gains(values):
+    """A row of gains as the C calls take it: whole numbers, 0 to 256 a feature (the runtime refuses above 256)."""
+    gains = np.asarray(values)
+    if gains.ndim != 1 or (gains.size and (gains.min() < 0 or gains.max() > 0xFFFF)):
+        raise ValueError(f"gains are a row of whole numbers from 0 to 256, not {gains!r:.60}")
+    return np.ascontiguousarray(gains, np.uint16)
 
-def _plugin(plugins, name, version):
-    for k in range(plugins.count):
-        plugin = plugins.list[k]
-        if ffi.string(plugin.name).decode() == name and plugin.version == version:
-            return plugin
-    raise N3Error(C.N3_ERR_UNSUPPORTED, f"plug-in {name} {version}")
 
+# --- a front, and the vertical slice ---------------------------------------------------------------------------------
 
 class _FrontRun:
     """Runs an opened n3_front_t on inputs in order from a fresh state: one int32 array (n, units) per port."""
@@ -989,29 +1077,28 @@ class _FrontRun:
 
 
 class Front(_FrontRun):
-    """A plug-in's front opened from its blob alone (front.md, 5): its declarations as the plug-in gives them, run on
-    inputs in order from a fresh state, or stepped from a given one."""
+    """A front opened from its blob alone (front.md, 5), and the name and version of what it runs: its declarations, and its
+    steps on inputs in order from a fresh state, or from a given one."""
 
-    def __init__(self, name, version, blob, plugins=None):
-        plugin = _plugin(plugins or offered(), name, version)
+    def __init__(self, name, version, blob):
         self._blob = _Bundle(blob)
         front = ffi.new("n3_front_t *")
-        _check(plugin.open(front.params, ffi.sizeof(front.params), self._blob.data, self._blob.length,
-                           ffi.addressof(front, "declared")), f"{name} {version} open")
-        front.plugin = plugin
-        front.units = sum(front.declared.ports[k].units for k in range(front.declared.n_ports))
-        if front.declared.state_bytes and plugin.start == ffi.NULL:
-            raise N3Error(C.N3_ERR_UNSUPPORTED, f"{name} {version}: a state and no start")
+        status = lib.n3_front_from_blob(front, name.encode(), version, self._blob.data, self._blob.length, cores())
+        ports = front.declared.ports[0:front.declared.n_ports]
+        units = sum(port.units for port in ports)
+        if status == N3_ERR_UNSUPPORTED and units > C.N3_MAX_UNITS:
+            raise ValueError(f"the front gives {units} units; a node holds at most {C.N3_MAX_UNITS}, over all its ports")
+        _check(status, f"{name} {version}")
         super().__init__(front)
 
 
 class Slice:
     """The vertical slice's steps on a node bundle and a receiver bundle, as the C runtime takes them."""
 
-    def __init__(self, node_bundle, receiver_bundle, plugins=None):
+    def __init__(self, node_bundle, receiver_bundle):
         self._node, self._receiver_bundle = _Bundle(node_bundle), _Bundle(receiver_bundle)
         front = ffi.new("n3_front_t *")
-        _check(lib.n3_front_open(front, plugins or offered(), self._node.data, self._node.length), "n3_front_open")
+        _check(lib.n3_front_open(front, self._node.data, self._node.length, cores()), "n3_front_open")
         self._run = _FrontRun(front)
         self._ports, self._receiver = ffi.new("n3_ports_t *"), ffi.new("n3_receiver_t *")
         self._calibration = ffi.new("n3_calibration_t *")

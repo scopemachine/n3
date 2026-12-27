@@ -1,15 +1,14 @@
 # n³ operations (OpsV1, OpsV2) and the graph front
 
-Status: draft 2 (7 Dec 2026), decisions 50 and 71. A front written as a Python class (`docs/architecture.md`, 14.4) is a
+Status: draft 2 (7 Dec 2026), decisions 50 and 71. A front composed in Python (`docs/architecture.md`, 14.4) is a
 **graph**: a list of n³'s operations, each an integer rule below, applied in order to the input and to what earlier
-operations gave. n³ traces the class into the graph once, on the host; a runtime implements each operation once and
-runs any graph, so a new front needs no C. A graph travels as the blob of one front plug-in that every runtime offers,
-`graph` (section 3), so the FRONT section (`bundle.md`, 2), the plug-in contract (`front.md`) and a front's identity
-are unchanged: the graph and its constants are the blob, and its digest is the front's.
+operations gave. n³ traces the composition into the graph once, on the host; a runtime implements each operation once and
+runs any graph, so a new front needs no C. In a bundle the graph and its constants are the front's blob, and its digest the
+front's (`front.md`, 1; `bundle.md`, 2).
 
-Everything a plug-in declares by hand today follows from a graph: its input shape, its ports and their largest
-values, its scratch, its state and its cost. Each value's range follows from its inputs' ranges, so every bound is
-checked when a bundle is opened, before the first step, instead of on the units after it.
+Everything a front declares follows from its graph: its input shape, its ports and their largest values, its scratch,
+its state and its cost. Each value's range follows from its inputs' ranges, so every bound is checked when a bundle is
+opened, before the first step, instead of on the units after it.
 
 This document is normative for every runtime. Conventions are `arithmetic.md`'s.
 
@@ -41,9 +40,9 @@ fit), so the same graph gets the same blob.
 or 1), then each stateful operation's state in order, at its **state offset**. A graph with none keeps no state.
 **Start:** every byte 0. After every step `started` is 1.
 
-## 3. The plug-in `graph`, version 2
+## 3. What a graph declares
 
-A front plug-in (`front.md`) that every runtime offers. Its blob is section 4's. It declares:
+A front that runs a graph names `graph`, version 2 (`front.md`, 1). Its blob is section 4's. It declares:
 
 | Declaration | From the graph |
 | --- | --- |
@@ -235,13 +234,12 @@ nothing (a shorter element pads with them). Cost: E × K.
 
 The operation set grows and never changes: a new operation, or a changed rule as a new operation, makes a new set
 (OpsV2 holds OpsV1 and more), and a graph names the lowest set that holds its operations. A runtime states the
-highest set it runs: OpsV2 today. The plug-in `graph` takes a new version only when the blob's layout changes:
-version 2 since decision 71 (sides, channels, operations and concat to 65,535), which every runtime offers instead of
-version 1.
+highest set it runs: OpsV2 today. The version of `graph` changes only when the blob's layout does: version 2 since
+decision 71 (sides, channels, operations and concat to 65,535), which every runtime runs instead of version 1.
 
 ## 9. Host side: tracing a front
 
-Not normative for runtimes. A front class (`n3.v1.FrontV1`) gives `build(x)`, which composes `n3.ops` on the input
+Not normative for runtimes. An intake's `runs(x, build)` (`deployment.md`, "Intakes") composes `n3.ops` on the input
 value `x` and returns its ports by name, in order. Each value carries, on the host, the real value of one of its units
 (the input's is 1; `scale` divides it by 2^bits; `conv2d` is given its own; the others keep their input's, `resample`
 too, as a crop or a mean whose weights add up to 2^shift does; and `sub` and `absdiff` take inputs with the same one).

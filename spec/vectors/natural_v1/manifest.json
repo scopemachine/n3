@@ -12,7 +12,7 @@
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "reader": "natural (arithmetic.md 16f) of two nodes, rebase shift 8, from an empty readout; presses (op 4) when wrong about 'on while the first light is dim' (below 100), with a chance of 0.2 a tick; the second node muted (op 1) at 220 and unmuted (op 3) at 400; nights (op 5) at [150, 300, 450]",
-  "node": "two graphs of the leaky-bank light node (node_state_v1's bank; senders 4 and 5, one light each, the second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
+  "node": "two graphs of the leaky-bank light node (node_state_v1's bank; theta 0; senders 4 and 5, one light each, the second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
  },
  "bundles": {
   "resolver.n3b": "66f3f46ad150f454f912f9f7f9d98d794d1a88e27308f2006a6a28a5338ad330"
@@ -23,7 +23,7 @@
    "shape": [
     600
    ],
-   "sha256": "54b1645932dca8855101b157f9b97e3ed763286d4836c0ad9cbf14902cb42779"
+   "sha256": "24bc4001e8f61ff689879abec12e3d817db5987c7246c1f3d634fc6931d283aa"
   },
   "heard": {
    "dtype": "u1",
@@ -32,7 +32,7 @@
     3,
     140
    ],
-   "sha256": "1e413bca2c4ced12a22b3a7f6fc664557c16792a9b9e6ca53325a1b584687f6e"
+   "sha256": "d388b5f57856344a8226d074ecf6fe9c68b088382b49009fdf932e4c6e90d1d2"
   },
   "out": {
    "dtype": "u1",
@@ -40,7 +40,7 @@
     600,
     140
    ],
-   "sha256": "9f36462042dba4db58869ac7acedf5cfb139581d7ca789826f5d2e1809952edc"
+   "sha256": "08e229dacda6a966fb64ba121ce63da7175b187e88342202c559f30eca38f5b4"
   },
   "report": {
    "dtype": "u1",
@@ -48,7 +48,7 @@
     600,
     20
    ],
-   "sha256": "c4f429bc71e90a658a81f18ba15937d22d85a19543292a4e86e86ae8655947b9"
+   "sha256": "308610a9ca26de2e3d39f656c357c77d13e7f2ea37c4df084d621c2cb737778a"
   },
   "readout": {
    "dtype": "<i4",
@@ -56,7 +56,7 @@
     600,
     34
    ],
-   "sha256": "98a1deee0b8366ab58689313c3597df583e4657672a22848bb40e6a7c1ea720e"
+   "sha256": "ae2b3d57284409a2be42d286a6f98c5cbf47bf68e713a63eb6bdf7b7f06d4555"
   }
  }
 }

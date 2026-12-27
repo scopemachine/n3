@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
     # A push of these alone changes nothing the checks read. README.md and fixtures/README.md ship in the packages.
     paths-ignore:
       - "docs/**"

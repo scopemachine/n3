@@ -5,7 +5,8 @@ use core::slice::{from_raw_parts, from_raw_parts_mut};
 
 use n3_sys::*;
 
-use crate::{Bundle, Error, Plugins, Result};
+use crate::front::cores;
+use crate::{Bundle, Error, Result};
 
 const NAMES: usize = N3_DEVICE_MAX_NAMES as usize;
 const NAME_BYTES: usize = N3_DEVICE_NAME_BYTES as usize;
@@ -51,10 +52,19 @@ pub struct Input(usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Output(usize);
 
-/// A feedback source of the kind its bundle gives it (bundle.md, 17): a press corrects its output's last decision, a
-/// target says what an acting output's value should be now, a side which way it erred.
+/// A feedback source of the kind its bundle gives it (bundle.md, 17): a press corrects its output's last decision, or,
+/// from a source that comes late, the one that stood out most in that time (arithmetic.md, 16e); a target says what an
+/// acting output's value should be now, a side which way it erred.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Feedback(usize);
+
+/// Something the device does that it may come to feel (`@experimental`; critics/reward.md, 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Act(usize);
+
+/// What the device feels about an output that acts, judged by its critic (`@experimental`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reward(usize);
 
 /// What an output that acts did at a tick (arithmetic.md, 16l, "In the report").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,6 +146,11 @@ impl Tick<'_> {
         marked(self.acting_outputs, output.0, N3_OUTPUT_REFERENCED)
     }
 
+    /// A reward's verdict moved the output before the tick. `@experimental` (16h).
+    pub fn judged(&self, output: Output) -> bool {
+        marked(self.acting_outputs, output.0, N3_OUTPUT_JUDGED)
+    }
+
     /// What the output did at the tick, None for an output that decides. `@experimental` (16l).
     pub fn acting(&self, output: Output) -> Option<Acting> {
         marked(self.acting_outputs, output.0, N3_OUTPUT_ACTS).then(|| {
@@ -180,19 +195,19 @@ pub struct Device<'a, 'r> {
 impl<'a, 'r> Device<'a, 'r> {
     /// The bytes of block a device bundle needs, as the C runtime lays it out. `Error::Bundle` for a bundle that
     /// cannot run, `Error::Unsupported` beyond the format's 255 nights, or health's sizes (bundle.md, 17).
-    pub fn needs(bundle: Bundle<'_>, plugins: Plugins) -> Result<usize> {
+    pub fn needs(bundle: Bundle<'_>) -> Result<usize> {
         let bytes = bundle.bytes();
         let mut needs = 0usize;
         // SAFETY: the bundle's bytes are read within their length; `needs` is written once.
         Error::check(unsafe {
-            n3_device_needs(bytes.as_ptr(), bytes.len(), plugins.raw(), &mut needs, core::ptr::null_mut())
+            n3_device_needs(bytes.as_ptr(), bytes.len(), cores(), &mut needs, core::ptr::null_mut())
         })?;
         Ok(needs)
     }
 
     /// Opens the bundle in `block` (at least `needs` bytes; a `[u64]` is aligned to 8). `Error::Buffer` for a block
     /// that is short, `Error::Bundle` for a bundle that cannot run; then nothing was written.
-    pub fn open(block: &'a mut [u64], bundle: Bundle<'a>, plugins: Plugins, room: &'r mut DeviceRoom) -> Result<Self> {
+    pub fn open(block: &'a mut [u64], bundle: Bundle<'a>, room: &'r mut DeviceRoom) -> Result<Self> {
         let bytes = bundle.bytes();
         let mut device: *mut n3_device_t = core::ptr::null_mut();
         // SAFETY: the block and the bundle are borrowed for 'a, as long as the device.
@@ -202,7 +217,7 @@ impl<'a, 'r> Device<'a, 'r> {
                 core::mem::size_of_val(block),
                 bytes.as_ptr(),
                 bytes.len(),
-                plugins.raw(),
+                cores(),
                 &mut device,
                 core::ptr::null_mut(),
             )
@@ -274,6 +289,35 @@ impl<'a, 'r> Device<'a, 'r> {
         let name = c_name(name)?;
         // SAFETY: an opened device; the name is NUL-terminated.
         Error::check(unsafe { n3_device_feedback(self.device(), name.as_ptr().cast()) }).map(|k| Feedback(k as usize))
+    }
+
+    /// An act by its name (`@experimental`). `Error::Missing` for one no reward of the device has.
+    pub fn act_index(&self, name: &str) -> Result<Act> {
+        let name = c_name(name)?;
+        // SAFETY: an opened device; the name is NUL-terminated.
+        Error::check(unsafe { n3_device_act_index(self.device_ref(), name.as_ptr().cast()) }).map(|k| Act(k as usize))
+    }
+
+    /// A reward by its name (`@experimental`). `Error::Missing` for one the device does not have.
+    pub fn reward_index(&self, name: &str) -> Result<Reward> {
+        let name = c_name(name)?;
+        // SAFETY: an opened device; the name is NUL-terminated.
+        Error::check(unsafe { n3_device_reward_index(self.device_ref(), name.as_ptr().cast()) })
+            .map(|k| Reward(k as usize))
+    }
+
+    /// The device did the act once (`@experimental`), its object where a higher value of the output would have done more of
+    /// it (+1), a lower one (-1), or not known (0). Every call before a tick counts, the first 255 of an act.
+    pub fn did(&mut self, act: Act, toward: i32) -> Result<()> {
+        // SAFETY: an opened device.
+        Error::check(unsafe { n3_device_did(self.device(), act.0 as i32, toward) }).map(drop)
+    }
+
+    /// The device felt something good (above 0) or bad (below 0), -255 to 255 (`@experimental`): what comes before a tick
+    /// adds up. `Error::Argument` beyond.
+    pub fn reward(&mut self, reward: Reward, felt: i32) -> Result<()> {
+        // SAFETY: an opened device.
+        Error::check(unsafe { n3_device_reward(self.device(), reward.0 as i32, felt) }).map(drop)
     }
 
     /// The tick its bundle was built for (bundle.md, 17), in microseconds: the pace the firmware keeps.

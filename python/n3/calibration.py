@@ -30,6 +30,14 @@ def publish(calibrations):
     return Published(np.concatenate([m for m, _ in parts]), np.concatenate([s for _, s in parts]))
 
 
+def read_floored(published):
+    """What a reader derives its table from (decision 94): each unit's spread byte at least its node's median one (the
+    lower middle of an even count), so a unit quiet in the build's recordings is not turned up beyond the node's typical
+    unit. The node's own table, its alarms and its peers' tables keep the published bytes."""
+    floor = np.sort(published.spread)[(len(published.spread) - 1) // 2]
+    return Published(published.mean, np.maximum(published.spread, floor).astype(np.uint8))
+
+
 def table_of(published):
     """(gain uint16, offset int16) per unit, by the C runtime's n3_calibration_table (arithmetic.md, 7b)."""
     from n3 import _native

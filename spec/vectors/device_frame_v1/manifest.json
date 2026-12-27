@@ -9,14 +9,14 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-23",
+  "date": "2026-12-26",
   "data": "procedural (tools/make_vectors.py, frame_pattern)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "device": "tools/demo/frame.toml built on a day of 600 ticks: one frame input 8 x 8 x 3 (a moving 3 x 3 patch with noise), two graph nodes of it, a leaky-bank node of one light sensor, a natural reader of all three; button-1 pressed every 61 ticks"
  },
  "bundles": {
-  "device.n3b": "6ac074fe9d7c6088c0f3ee2fe4a925d37fd8f55ad013a32f61c1b1728df5151a"
+  "device.n3b": "ee16238ce28222e53ab9cb0295dbc73f9dfdfb2b2ce0676ad5ace986f8fdf5ae"
  },
  "files": {
   "readings": {
@@ -49,7 +49,7 @@
     601,
     1
    ],
-   "sha256": "4231f73ff88c22c0f59f8952f0f83bffe557f4c47d48c962e25b3023c819439b"
+   "sha256": "bf50a6a5440653bf4b10f9adb23a5da1d18c85bf21bd7e10d35a17ce172b0a62"
   },
   "acted": {
    "dtype": "<i4",
@@ -57,7 +57,7 @@
     601,
     1
    ],
-   "sha256": "5b9f8ab79fdd315e91fe55629dcd0a0f5723688616ac6b2f4c15c4ad1ca84c7e"
+   "sha256": "05cb803492a77eff1f8af55dcfb673d3cf3385c3798adff8adaab57cd4ff4f26"
   },
   "taken": {
    "dtype": "<u2",
@@ -92,7 +92,7 @@
     1,
     20
    ],
-   "sha256": "f9274e4dc669db3bc14431148208f6e63bc757271f88e8d26a17ceb53079743e"
+   "sha256": "ebff22ba7ff40f23f8d79424824043b6fe62841f28914f90d4e6ff565a2adb5d"
   },
   "heartbeat": {
    "dtype": "u1",

@@ -47,6 +47,7 @@ A reader skips tags it does not know. A tag appears at most once.
 | 15 | SAMPLER |
 | 16 | DEVICE |
 | 17 | ACT |
+| 18 | REWARDS |
 | 32-44 | PART 0 to 12 |
 
 Inside a payload, arrays of int32 or int16 start at an offset that is a multiple of 4 or 2 from the start of the
@@ -54,15 +55,14 @@ payload; the layouts below include the padding that ensures it.
 
 ## 2. FRONT (tag 1)
 
-The node's front (`front.md`): a header that n³ reads, then the plug-in's parameters (the blob), which only the
-plug-in reads.
+The node's front (`front.md`): what it runs and what it declares, then its parameters (the blob).
 
 | Size | Field |
 | --- | --- |
-| 2 | plug-in version (uint16) |
+| 2 | version of what it runs (uint16) |
 | 1 | name length, 1-24 |
 | 1 | reserved = 0 |
-| 24 | plug-in name (ASCII letters, digits and `-`), then zero bytes |
+| 24 | name of what it runs (ASCII letters, digits and `-`), then zero bytes: `graph` for n³'s operations, or a core's |
 | 32 | SHA-256 of the blob (`front.md`, 1) |
 | 2 | input height (uint16, 1 or more) |
 | 2 | input width (uint16, 1 or more) |
@@ -83,9 +83,9 @@ Then per port, in ascending port id:
 | 2 | units (uint16) |
 | 4 | the largest value a unit can take (uint32, at most 2³¹ − 1) |
 
-Then the blob, which ends the payload. A runtime refuses a bundle whose plug-in (name and version) it has not
-registered as unsupported, and one whose blob does not have its digest, or whose header differs from what the plug-in declares
-for the blob, as damaged. n³ ships one plug-in, `graph`, whose blob is a graph (`ops.md`); the fronts its projects build are graphs (`fronts/`).
+Then the blob, which ends the payload: a graph's (`ops.md`, 4) or a core's (`front.md`, 8). A runtime refuses as
+unsupported a bundle whose front runs neither n³'s operations, at the version it has, nor a core it was built with; and
+as damaged one whose blob does not have its digest, or whose header differs from what the blob declares.
 
 ## 3. PORTS (tag 2)
 
@@ -110,6 +110,12 @@ Then per segment (`arithmetic.md`, section 6):
 | 2 | mult (uint16) |
 | 1 | shift |
 | 3 | reserved = 0 |
+
+A port has 1 to 4 segments and at least 1 unit, and a node at most 1,024 over all its ports (`arithmetic.md`, 12; `N3_ERR_UNSUPPORTED`
+beyond). A node with a port of more than 255 units, or whose ports message is longer than a radio frame's 250 bytes, is
+read by its own device's readers only (`arithmetic.md`, 11 and 16h; decision 93); with a PEERS section it is refused
+(`N3_ERR_BUNDLE`).
+The format is version 1's: no field changes, and a runtime from before this rule refuses such a bundle whole.
 
 ## 4. RECEIVER (tag 3)
 
@@ -232,9 +238,11 @@ the RECEIVER section's.
 | 1 | kind: 0 = corrections, a step on each mistake (`arithmetic.md`, 16e); 1 = natural, a refit from kept statistics (16f); 2 = acts, an output that acts (16l) |
 | 2 | step (uint16): for corrections 1-256, the share of its error a correction removes, in 1/256; for acts 1-256, the share a target removes; for natural 0 |
 | 2 | confirm step (uint16): for corrections 0-256, the share of its error a confirmation removes, in 1/256; otherwise 0 |
-| 2 | reserved = 0 |
+| 1 | moments H *(experimental)*: how many of its last ticks it keeps for corrections that come late (`arithmetic.md`, 16e), 0-255; 0 for acts |
+| 1 | reserved = 0 |
 
-A bundle with a shift above 16, a kind above 2, a step or confirm step outside its kind's range, reserved bytes not 0,
+A bundle with a shift above 16, a kind above 2, a step or confirm step outside its kind's range, moments for a reader that
+acts, a reserved byte not 0,
 a reader of corrections of more than 4,096 features, or a natural reader of more than 128 is refused; so is a reader
 that acts with a shift of 0, without an ACT section, with other than one class or with more than 256 features, and an
 ACT section in any other bundle.
@@ -277,7 +285,7 @@ feedback by them.
 | 32 × I | the inputs' names |
 | 8 × I | per input: its kind (1: 0 a reading, 1 a frame), reserved = 0 (1), its height, width and channels (uint16 each: 1, 1, 1 for a reading) |
 | 32 × O | the outputs' names, each output decided by exactly one reader |
-| 36 × F | per feedback source: its name (32), the index of the output it corrects (1), what a press names (1: 0 for "wrong", c + 1 for the output's class c; 0 for a target or a side), its kind (1: 0 a press, 1 a target, 2 a side), reserved = 0 (1) |
+| 36 × F | per feedback source: its name (32), the index of the output it corrects (1), what a press names (1: 0 for "wrong", c + 1 for the output's class c; 0 for a target or a side), its kind (1: 0 a press, 1 a target, 2 a side), how late it comes, in ticks (1: a press 0 to its output's reader's moments, section 15; otherwise 0) |
 
 Refused: counts out of range; a mute above 2, or a mute without health; a part whose kind, input or output index is out of range; sender ids not ascending, or
 equal to the device id; a name empty, longer than 31 bytes or not padded with zeros; two inputs, outputs or feedback
@@ -303,12 +311,48 @@ In the bundle of a reader that acts (LEARNING kind 2): the value it gives (`arit
 | 4 | high: the largest value (int32) |
 | 4 | safe: the value it gives when it hears nothing usable, and before it is taught (int32) |
 | 4 | slew: the most the value moves in a tick (uint32); 0 = no limit |
-| 4 | side step: how far a side moves the value on its recent inputs (uint32); 0 = no side source |
+| 4 | side step: how far a side, or a reward's verdict, moves the value on its recent inputs (uint32); 0 = it takes neither |
 
 Refused: low not below high, or either beyond ±32,767; safe outside low to high; a slew or a side step above high −
 low.
 
-## 19. Not yet in the format
+## 19. REWARDS (tag 18) *(experimental)*
+
+In a device bundle whose project states rewards, and only there: what the device feels about its outputs that act, and the
+critic that judges it (`critics/reward.md`; `arithmetic.md`, 16h). A runtime that does not read it opens the rest.
+
+| Size | Field |
+| --- | --- |
+| 1 | rewards W, 1 to 255 |
+| 3 | reserved = 0 |
+
+Then each reward:
+
+| Size | Field |
+| --- | --- |
+| 32 | its name |
+| 32 | its critic's name: `reward`, n³'s own, or that of a project's critic |
+| 2 | the critic's version (uint16): 1 for n³'s own; of a project's, its C as it stood when it was built (`front.md`, 1) |
+| 1 | the index of the output it judges |
+| 1 | the readings it reads, R, 0 to 255 |
+| 1 | its acts, K, 1 to 255 |
+| 3 | reserved = 0 |
+| 4 | the settings' length L, a multiple of 4 (uint32) |
+| R, padded with zeros to a multiple of 4 | the index of each input it reads, in the order its critic is told them |
+| 32 × K | its acts' names |
+| L | the critic's settings |
+
+**The settings of n³'s own critic** (`critics/reward.md`, 3): the horizon S (1), the own effect (1: 1 declared, 2 learned),
+reserved = 0 (2), and, when it is declared, a uint32 per act whose bit i says that the act changes reading i. Those of a
+project's critic are what a core's are (`front.md`, 8), without what it takes and gives: what it keeps, then its settings.
+
+Refused: no reward; a name empty, too long or not padded with zeros; two rewards, or two acts of the device, with one name;
+two rewards of one output; an output the device does not have, or whose reader decides, or whose ACT section has no side
+step; an input the device does not have, a frame's, or one read twice; no act; a reserved byte that is not 0; settings the
+critic refuses. A critic the device does not have, by its name and version, is refused as unsupported
+(`N3_ERR_UNSUPPORTED`).
+
+## 20. Not yet in the format
 
 The calibration to publish, liveness and link configuration (a receiver passes them in code for now),
 a sampler for frames (`docs/architecture.md`, 14.4), provenance records.

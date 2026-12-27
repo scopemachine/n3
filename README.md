@@ -20,7 +20,7 @@ the name is `n3`.
 
 ```mermaid
 flowchart LR
-    P["project file<br/>and node types"] -->|"n3 build"| B["one bundle<br/>per device"]
+    P["project file<br/>and intakes"] -->|"n3 build"| B["one bundle<br/>per device"]
     B --> R["C runtime<br/>on a board or a host"]
     F["feedback on site"] --> R
 ```
@@ -48,27 +48,46 @@ The demo takes a few minutes and writes `out/demo/trace.js`; open `tools/viewer/
 
 ## A project
 
-A project is an `n3.toml` and the node types it names: Python classes inheriting `n3.v1.NodeV1`, run only while the
-project is built. An output may also name a reader type, inheriting `n3.v1.ReaderV1`. `n3 build` fits each node on a
-recording of its sensor (`inputs.recording`) and writes one bundle per device, which a firmware opens with the C or
-Rust calls. [`tools/demo/`](tools/demo) is a worked example, which hands the builder its recordings in code;
-[`spec/deployment.md`](spec/deployment.md) specifies the file and the types.
+A project is an `n3.toml` and the files it names. An **intake** is how it takes in what a sensor says: a Python class
+inheriting `n3.v1.Intake`, run only while the project is built, which says what it takes and what it computes, from n³'s
+operations or in a C file of its own beside it, its core:
+
+```python
+class Holds(Intake):                                # intakes/holds.py, which n3.toml names: type = "intakes/holds"
+    takes = Frame("touch", (1, 4, 1))
+    gives = {"pressure": 4, "held": 4}
+    keeps = {"ticks": 4}
+    settings = {"longest": 60}
+    core = "holds.c"                                # one struct with these names, and a function that does a tick
+```
+
+n³ ships two, which a project names in the same way and with no Python of its own: `n3/intakes/leaky_bank`, for a sensor's
+readings, and `n3/intakes/conv`, for frames through layers trained elsewhere.
+
+An output may also name a reader type, inheriting `n3.v1.ReaderV1`. `n3 build` fits each node on its experience
+(`inputs.recording`, or what the intake gives) and writes one folder per device with the device's bundle and all the C its
+firmware compiles, n³'s and the project's; ESP-IDF, CMake and Rust each take that folder as it is.
+[`tools/demo/`](tools/demo) is a worked example, which hands the builder its recordings in code;
+[`python/tests/outside/project/`](python/tests/outside/project) is the smallest with a core;
+[`spec/deployment.md`](spec/deployment.md) specifies the file, the types and the folder.
 
 ```
 n3 derive  n3.toml                    what n³ derives from a project's file
-n3 build   n3.toml [--out build]      a project's device bundles, one file per device
+n3 build   [n3.toml]                  a folder per device in out/: its bundle and the C its firmware compiles
+                                      (--firmware DIR: elsewhere; --out DIR: the bundles alone)
 n3 inspect node.n3b                   what a bundle holds
 n3 check   [set ...]                  the golden vectors on the C runtime
 n3 snapshot bundle.n3b snapshot.bin   whether a device of the bundle takes a snapshot
+n3 carry   old.n3b new.n3b copy.bin --out carried.bin
+                                      a copy carried into a bundle that adds nodes (a sensor fitted later)
 ```
 
 In a checkout, `n3` is `python -m n3`. Installed (`pip install` of a checkout or of a release's source archive; the
 package, `n3-engine`, is not on PyPI), the `n3` command is on PATH and every command works with no checkout, container
 or `N3_LIB_DIR` to wire up, because installing compiles the C library from `runtime/` into the package; the installing
-machine needs `gcc` and `make`, and the install says so when they are missing. A project's own C plug-in builds against
-the headers the install carries (`n3._native.include_flags`) and is offered through `n3.runtime.offer`. From a checkout
-the library is still built on first use under `out/`, and `N3_LIB_DIR` still names a folder holding a built library
-(`libn3.so`, `n3_api.h`, `n3_defines.h`) instead. Only `n3.receiver.fit_readout` needs scipy, as the `fit` extra
+machine needs `gcc` and `make`, and the install says so when they are missing. The install carries n³'s C sources too,
+which `n3 build` writes into the firmware's folder. From a checkout the library is still built on first use under
+`out/`, and `N3_LIB_DIR` still names a folder holding a built library (`libn3.so`, `n3_api.h`, `n3_defines.h`) instead. Only `n3.receiver.fit_readout` needs scipy, as the `fit` extra
 (`n3-engine[fit]`). Nothing publishes the package for you: a `v*` tag drafts a release
 (`.github/workflows/release.yml`).
 
@@ -83,16 +102,16 @@ No heap. [docs/runtimes.md](docs/runtimes.md) has the measurements and how they 
 
 ## Status
 
-Unstable until 1.0: the 0.N releases promise nothing, and formats change in place. Health and the calls for outputs
-that act are experimental, as marked in [`n3.h`](runtime/n3/include/n3.h). Nothing travels over the air yet
-([SECURITY.md](SECURITY.md)).
+Unstable until 1.0: the 0.N releases promise nothing, and formats change in place. Health, rewards, late presses,
+messages between devices and the calls for outputs that act are experimental, as marked in
+[`n3.h`](runtime/n3/include/n3.h). Nothing travels over the air yet ([SECURITY.md](SECURITY.md)).
 
 ## The repository
 
 | Part | What it is |
 | --- | --- |
 | `spec/` | the rules every runtime follows, and the golden vectors in `spec/vectors/` |
-| `runtime/` | the C runtime (`n3/`, with `n3.h`), its plug-in set, its ports, tests and ESP firmware |
+| `runtime/` | the C runtime (`n3/`, with `n3.h`), its ports, tests and ESP firmware |
 | `python/` | the builder, the `n3` command and the Python binding (`n3.runtime`) |
 | `rust/` | the Rust binding, safe and `no_std`, and the micro:bit firmware |
 | `tools/` | the demo and its viewer, vector generation, the checks |

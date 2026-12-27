@@ -79,7 +79,7 @@ class Output(Stated):
     rebase_s: float = None
     step: float = None
     confirm_step: float = 0         # decision 64; 0: a press on a right decision changes nothing
-    reader: str = None              # a reader type, module:Class; None: n³'s standard reader
+    reader: str = None              # a reader type: its file, or module:Class; None: n³'s standard reader
     reader_args: dict = None
     acts: bool = False              # decision 65: its action changes what its own nodes sense next
     range: tuple = None             # an output that acts: [low, high], whole numbers within ±VALUE_MAX
@@ -106,7 +106,7 @@ class Feedback(Stated):
 
 @dataclass(frozen=True)
 class Node:
-    """A node instance: a node type (module:Class), the input it reads, its type's arguments."""
+    """A node instance: an intake (its file, or module:Class), the input it reads, its arguments."""
     name: str
     type: str
     input: str
@@ -331,9 +331,13 @@ def _node(table):
 
 def _type_reference(table, key, where):
     reference = _text(table, key, where)
-    module, _, cls = reference.partition(":")
-    if not (module and cls.isidentifier() and all(part.isidentifier() for part in module.split("."))):
-        raise ValueError(f"{where}{key} must be module:Class, not {reference!r}")
+    place, colon, cls = reference.partition(":")
+    dotted = "." in place                                                # module:Class, as before a file could be named alone
+    names = place.split("." if dotted else "/")
+    if (place.endswith(".py") or not all(name.isidentifier() for name in names)
+            or (colon and not cls.isidentifier()) or (dotted and not colon)):
+        raise ValueError(f"{where}{key} is the path of a Python file from this one, without .py (\"intakes/light\", or "
+                         f"\"intakes/light:Quick\" when it holds several), or module:Class, not {reference!r}")
     return reference
 
 

@@ -128,9 +128,30 @@ def offer(library, *symbols):
     _outside["pointers"] = pointers
 
 
+def offer_core(library, core, plugin):
+    """A project's core (n3_core.h), compiled into `library`: `plugin`, the front plug-in that runs it, offered beside n³'s, and
+    its record, the n3_core_t `core`. Refused when this process already offers other C under its name and version."""
+    ffi.cdef(f"extern n3_core_t {core};", override=True)
+    offer(library, plugin)
+    loaded = _outside["libraries"][-1]
+    offered_as = ffi.addressof(loaded, plugin)
+    if offered_as not in _outside["list"]:
+        raise ValueError(f"this process already offers {ffi.string(offered_as.name).decode()} {offered_as.version} from other C")
+    return ffi.addressof(loaded, core)
+
+
 def offered():
     """The plug-ins this runtime offers: n³'s, and those offered from outside."""
     return _outside["set"]
+
+
+def runtime_sources():
+    """The folder of n³'s C, the checkout's runtime/ or the copy the install put in the package."""
+    if PACKAGE.parent.name == "python" and (ROOT / "runtime" / "Makefile").is_file():
+        return ROOT / "runtime"
+    return PACKAGE / "_lib" / "runtime"
+
+
 _ERRORS = {value: name for name, value in DEFINES.items() if name.startswith("N3_ERR_")}
 
 

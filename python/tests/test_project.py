@@ -1,4 +1,4 @@
-"""A project built from its files (spec/deployment.md, "Node types"; decision 47): node instances in the deployment
+"""A project built from its files (spec/deployment.md, "Intakes"; decision 47): node instances in the deployment
 file, node types as classes inheriting NodeV1, ids and wiring derived by n³."""
 import sys
 import textwrap

@@ -1,9 +1,9 @@
-"""A project built from its files (spec/deployment.md, "Node types" and "Derived settings"; decision 47): the node
-instances its deployment file lists, each built from its node type, a reader per output over the nodes its reader type
+"""A project built from its files (spec/deployment.md, "Intakes" and "Derived settings"; decision 47): the node
+instances its deployment file lists, each built from its intake, a reader per output over the nodes its reader type
 hears, and the device's health; ids, wiring and each node's send threshold derived by n³.
 
     assign_ids      every device, node and reader's id, from the file's order
-    sample_table    a node type's sample over its input's range, as bytes
+    sample_table    an intake's sample over its input's range, as bytes
     build_project   the deployment file -> one DeviceBuild per device
 """
 import importlib
@@ -21,12 +21,13 @@ from n3.node import build_node, node_codes
 from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
 from n3.reader import Learning
-from n3.receiver import SenderTable
-from n3.v1 import Build, Corrections, Frame, FrontV1, Natural, NodeV1, Reading, ReaderBuild, ReaderV1
+from n3.receiver import SenderTable, standardise
+from n3.v1 import Build, Corrections, Frame, FrontV1, Intake, Natural, NodeV1, Reading, ReaderBuild, ReaderV1
 
 ID_MAX = 254
 STEP_ONE = 256                      # a reader's step, in 1/256 of the error a correction removes (arithmetic.md, 16e)
 SAMPLES_MAX = 1 << 16               # the readings a scalar input's table covers
+INTAKES, READERS = (Intake, NodeV1), (ReaderV1,)
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,10 @@ class _Calibrated:
     to_input: object                # one reading -> the front's input byte
     units: int
     sampler: Sampler = None         # a node that reads a scalar input's
+
+    def features(self, frames):
+        """What a reader hears of it over the front's input `frames`, before any rebasing."""
+        return standardise(build.reader_table(publish(self.node.calibrations)), node_codes(self.node, frames))
 
     @classmethod
     def of(cls, node, sender_id, found, built, experience, to_input, sampler=None):
@@ -132,31 +137,51 @@ def sample_table(node, reading_range):
 
 def _forget_if_elsewhere(top, folder):
     """`folder`'s module `top` cached from elsewhere, another project's: dropped, with its submodules."""
-    loaded = getattr(sys.modules.get(top), "__file__", None)
+    module = sys.modules.get(top)
+    loaded = getattr(module, "__file__", None) or next(iter(getattr(module, "__path__", ())), None)    # a plain folder has no file
     ours = (folder / f"{top}.py").is_file() or (folder / top).is_dir()
     if ours and loaded is not None and not Path(loaded).resolve().is_relative_to(folder):
         for name in [n for n in sys.modules if n == top or n.startswith(top + ".")]:
             del sys.modules[name]
 
 
-def _load_type(folder, reference, base, where):
-    """`reference`, module:Class, imported with the project's folder first on the path; refused unless it inherits
-    `base`."""
-    module_name, class_name = reference.split(":")
+def _load_type(folder, reference, bases, where):
+    """The class `reference` names, imported with the project's folder first on the path: the one of its file that inherits
+    one of `bases`, or the one it says."""
+    place, _, class_name = reference.partition(":")
+    module_name, file = place.replace("/", "."), Path(folder) / f"{place}.py"
+    if not class_name and not file.is_file():
+        raise ValueError(f"{where} {reference!r}: {file} is not there")
     _forget_if_elsewhere(module_name.split(".")[0], Path(folder).resolve())
     sys.path.insert(0, str(folder))
     try:
         module = importlib.import_module(module_name)
     finally:
         sys.path.remove(str(folder))
+    if not class_name:
+        return _the_one(module, reference, bases, where)
     found = getattr(module, class_name, None)
-    if not (isinstance(found, type) and issubclass(found, base)):
-        raise ValueError(f"{where} {reference!r} is not a class inheriting n3.v1.{base.__name__}")
+    if not (isinstance(found, type) and issubclass(found, bases)):
+        raise ValueError(f"{where} {reference!r} is not {_a_class(bases)}")
     return found
 
 
-def _instance(folder, reference, args, base, where):
-    found = base if reference is None else _load_type(folder, reference, base, where)
+def _the_one(module, reference, bases, where):
+    held = [name for name, found in vars(module).items() if isinstance(found, type) and issubclass(found, bases)
+            and found.__module__ == module.__name__ and not name.startswith("_")]
+    if not held:
+        raise ValueError(f"{where} {reference!r}: the file holds no {_a_class(bases).removeprefix('a ')}")
+    if len(held) > 1:
+        raise ValueError(f"{where} {reference!r}: the file holds {', '.join(held)}; say which, as {reference + ':' + held[0]!r}")
+    return getattr(module, held[0])
+
+
+def _a_class(bases):
+    return "a class inheriting " + " or ".join(f"n3.v1.{base.__name__}" for base in bases)
+
+
+def _instance(folder, reference, args, bases, where):
+    found = bases[0] if reference is None else _load_type(folder, reference, bases, where)
     try:
         return found(**args)
     except TypeError as refused:
@@ -179,6 +204,13 @@ def _frames(values, found, where):
     return frames
 
 
+def _front_input(values, found, sampler, where):
+    """The front's input for readings of `found`, each sampled, or for its frames as they are."""
+    if sampler is None:
+        return _frames(values, found, where)
+    return sampler.table[_readings(values, found, where) - sampler.low].reshape(-1, 1, 1)
+
+
 def _recording(folder, found, recordings):
     if recordings is not None and found.name in recordings:
         given = recordings[found.name]
@@ -198,36 +230,43 @@ def _recording(folder, found, recordings):
 
 def _calibrate(deployment, folder, node, sender_id, recordings):
     found = deployment.input(node.input)
-    instance = _instance(folder, node.type, node.args, NodeV1, f"nodes.{node.name}.type")
+    instance = _instance(folder, node.type, node.args, INTAKES, f"nodes.{node.name}.type")
     reaction_s = None if deployment.needs is None else getattr(deployment.needs, "reaction_s", None)
     context = Build(derive.tick_s(deployment), found.name, lambda: _recording(folder, found, recordings),
                     reaction_s)
-    if found.is_frame:
-        if not isinstance(instance.reads, Frame):
-            raise ValueError(f"node {node.name}: its type reads {instance.reads.kind}, but input {found.name} "
-                             f"gives frames of shape {list(found.shape)}")
-        if instance.reads != Frame(found.kind, found.shape):
-            raise ValueError(f"node {node.name}: its type reads {instance.reads.kind} shape {list(instance.reads.shape)}, "
-                             f"but input {found.name} is {found.kind} shape {list(found.shape)}")
-        if NodeV1.has_sample(instance):
-            raise ValueError(f"node {node.name}: its type reads a frame and takes no sample (deployment.md, \"Node types\")")
-        experience = _frames(instance.experience(context), found, f"node {node.name}'s experience")
-        front = instance.front(context)
-        if not isinstance(front, FrontV1):
-            raise ValueError(f"node {node.name}: its type's front is a {type(front).__name__}, not a FrontV1")
-        return _Calibrated.of(node, sender_id, found, build_node(*front.make(), experience), experience,
-                              lambda byte: int(byte))
-    if instance.reads != Reading(found.kind, found.range):
-        raise ValueError(f"node {node.name}: its type reads {instance.reads.kind} {list(instance.reads.range)}, but "
-                         f"input {found.name} is {found.kind} {list(found.range)}")
-    table, low = sample_table(instance, found.range), found.range[0]
-    readings = _readings(instance.experience(context), found, f"node {node.name}'s experience")
-    experience = table[readings - low].reshape(-1, 1, 1)
+    _check_takes(node, instance, found)
+    sampler = None if found.is_frame else Sampler(found.range[0], sample_table(instance, found.range))
+    experience = _front_input(instance.experience(context), found, sampler, f"node {node.name}'s experience")
     front = instance.front(context)
     if not isinstance(front, FrontV1):
         raise ValueError(f"node {node.name}: its type's front is a {type(front).__name__}, not a FrontV1")
-    return _Calibrated.of(node, sender_id, found, build_node(*front.make(), experience), experience,
-                          lambda r: int(table[int(r) - low]), Sampler(low, table))
+    built = build_node(*front.made_on(experience), experience)
+    to_input = int if sampler is None else (lambda r: int(sampler.table[int(r) - sampler.low]))
+    return _Calibrated.of(node, sender_id, found, built, experience, to_input, sampler)
+
+
+def _check_takes(node, instance, found):
+    takes = instance.takes
+    if not isinstance(takes, (Reading, Frame)):
+        raise ValueError(f"node {node.name}: {type(instance).__name__} states what it takes: takes = Reading(kind, range) or "
+                         f"Frame(kind, shape)")
+    if not found.is_frame:
+        if takes != Reading(found.kind, found.range):
+            raise ValueError(f"node {node.name}: its type reads {takes.kind} {_extent(takes)}, but input {found.name} is "
+                             f"{found.kind} {list(found.range)}")
+        return
+    if not isinstance(takes, Frame):
+        raise ValueError(f"node {node.name}: its type reads {takes.kind}, but input {found.name} gives frames of shape "
+                         f"{list(found.shape)}")
+    if takes != Frame(found.kind, found.shape):
+        raise ValueError(f"node {node.name}: its type reads {takes.kind} shape {_extent(takes)}, but input {found.name} is "
+                         f"{found.kind} shape {list(found.shape)}")
+    if instance.has_sample(instance):
+        raise ValueError(f"node {node.name}: its type reads a frame and takes no sample (deployment.md, \"Intakes\")")
+
+
+def _extent(takes):
+    return list(takes.shape if isinstance(takes, Frame) else takes.range)
 
 
 def _assemble(deployment, calibrated, heard_elsewhere):
@@ -276,13 +315,28 @@ def _units(nodes):
     return {p.name: p.units for p in nodes}
 
 
+def _features(deployment, nodes, where):
+    """ReaderBuild.features over `nodes`, by name."""
+    by_name = {p.name: p for p in nodes}
+
+    def features(name, readings):
+        if name not in by_name:
+            raise ValueError(f"{where} asks for the features of {name!r}, not a node of the project's devices "
+                             f"({sorted(by_name)})")
+        node = by_name[name]
+        return node.features(_front_input(readings, deployment.input(node.input), node.sampler,
+                                          f"{where}, the features of {name}"))
+    return features
+
+
 def _choose(deployment, folder, output, nodes, others):
     """`nodes`: those of the output's device; `others`: the other devices', heard only when the reader type names
     them. The type is asked once, before any node's send threshold is set."""
     where = f"outputs.{output.name}.reader"
-    reader = _instance(folder, output.reader, output.reader_args or {}, ReaderV1, where)
+    reader = _instance(folder, output.reader, output.reader_args or {}, READERS, where)
     context = ReaderBuild(derive.tick_s(deployment), output.name, output.classes, _units(nodes),
-                          lambda: _standard_learning(deployment, output), _units(others))
+                          lambda: _standard_learning(deployment, output), _units(others),
+                          _features(deployment, (*nodes, *others), where))
     return _Choice(output, reader, context, _heard(reader.hears(context), (*nodes, *others), where))
 
 

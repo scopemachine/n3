@@ -27,4 +27,4 @@ package-dir = { "" = "python" }
 packages = ["n3", "n3.plugins"]
 
 [tool.setuptools.package-data]
-n3 = ["_lib/*.so", "_lib/*.h", "_lib/include/*.h"]
+n3 = ["_lib/*.so", "_lib/*.h", "_lib/include/*.h", "_lib/runtime/**/*"]

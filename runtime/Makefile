@@ -47,7 +47,7 @@ $(BUILD)/%_tsan: tests/%.c $(SOURCES) $(HEADERS)
 # The runtime, and the plug-ins and the critic n³ ships, as one shared library (no port: the caller keeps time), with
 # what n3.c_runtime reads to declare it: the public headers preprocessed without the C library's, and their constants.
 LIB := $(BUILD)/lib
-API := printf '\#include "n3.h"\n\#include "n3_plugins.h"\n\#include "n3_reward.h"\n'
+API := printf '\#include "n3.h"\n\#include "n3_core.h"\n\#include "n3_plugins.h"\n\#include "n3_reward.h"\n'
 lib: $(LIB)/libn3.so $(LIB)/n3_api.h $(LIB)/n3_defines.h
 
 $(LIB)/libn3.so: $(SOURCES) $(HEADERS)

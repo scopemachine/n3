@@ -1,4 +1,4 @@
-"""The demo's camera node types: two views of one frame (spec/deployment.md, "Node types"; decision 71)."""
+"""The demo's camera intakes: two views of one frame (spec/deployment.md, "Intakes"; decision 71)."""
 from n3.v1 import Frame, FrontV1, NodeV1
 from n3 import ops
 

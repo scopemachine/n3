@@ -22,6 +22,7 @@ Each kind of knowledge has one home.
 | What was decided and why, each record complete in itself | `docs/decisions.md` |
 | What is being done, what waits | `docs/ROADMAP.md` |
 | How to work on n³: these rules, robustness, running | `AGENTS.md` |
+| How to build a first project, step by step, complete (its files and outputs are played by `tools/guide.py`) | `docs/guide.md` |
 | How to build a kind of project with n³ (a guide for project authors; what is experimental is marked, and what it rests on is stated in numbers) | `docs/multi-device.md` and the guides beside it |
 | Measurements, runs, failed and null results | serial-experiments, one series README per question (not public yet) |
 | History | git |
@@ -183,6 +184,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a front's set that differs through the binding |
 | The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
+| The guide | `python/tests/test_guide.py`; `tools/guide.py --write` puts in what its commands print now, to be read before it is kept | A step of `docs/guide.md` that no longer builds, prints something else or no longer shows what it claims |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
 | Feedback from other tasks | `make -C runtime test` runs `runtime/tests/test_handoff.c` a third time under ThreadSanitizer: a thread gives every kind of feedback call at random moments while `device_act_v1` ticks, and the handoff alone takes 200,000 calls given as fast as they come, and adds up as many | A race on what a feedback call hands over; a call lost or taken twice, or a value taken with another call's count (16d) |

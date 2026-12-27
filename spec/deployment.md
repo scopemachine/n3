@@ -277,6 +277,11 @@ Both learn from the same presses, on mistakes alone, and either can be right for
 | A starting readout | dropped at the first press, so refused | kept, and moved |
 | Needs | `kept_bytes` for its statistics (they grow with the square of the features), at most 128 features | a count, and at most 4,096 features |
 
+A reader of corrections that starts empty learns only from the moments it was pressed at. Where a person presses only as a slow
+reading crosses their limit, those are all alike, with opposite answers, and the last can turn the answer everywhere: on a made-up
+room and its fan, 16 of 48 devices ended below 80 % right, and none of the natural ones (`docs/guide.md`). Give it a starting
+readout ("Reader types"), or let it be natural.
+
 `n3 try` ("Trials") plays an output's own world to either.
 
 ## Critics

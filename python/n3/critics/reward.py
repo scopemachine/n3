@@ -1,21 +1,24 @@
 """The reward critic n³ ships (spec/critics/reward.md, decision 90): from a late, unlabelled reward, a verdict on
-the acts and a side for a reader that acts, which the project hands over through n3_device_side. The C critic, reached
-through n3._native as every call of n3's; its horizon derived from what a project states. @experimental, as the critic.
+the acts and a side for the output that acts. A device runs it for a reward of its deployment file; here it runs by itself,
+through n3._native as every call of n³'s, and its settings are derived from what a project states. @experimental, as the
+critic.
 
     derive(delay_s, tick_s)   the horizon S for a reward felt up to delay_s seconds late (reward.md, 3)
-    Settings, Critic, Report  a critic in memory this module holds, one step a tick
+    Settings, Critic, Report  a critic in memory this module holds, one step a tick; Settings.stated, from a project's words
     OWN_EFFECTS               how a project states the acts' own effect on the readings: declared or learned
 
 A refused call raises n3.runtime's N3Error, with nothing changed. Its vector sets are the kind `reward` of
 n3.conformance (spec/vectors/reward_v1).
 """
 import math
+import struct
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import NamedTuple
 
 from n3._native import C, N3Error, _check, ffi, lib
 
+NAME, VERSION = "reward", C.N3_REWARD_VERSION         # as a bundle names it (bundle.md, 19)
 OWN_EFFECTS = {"declared": C.N3_REWARD_DECLARED, "learned": C.N3_REWARD_LEARNED}
 MARK_KEEP = 230                                     # reward.md, 3: a mark keeps 230/256 of itself a tick
 MARK_LIFE = math.ceil(256 / (256 - MARK_KEEP))      # a mark's life in ticks: the horizon's floor
@@ -43,6 +46,21 @@ class Settings:
     horizon: int
     own_effect: str
     declared: tuple = ()
+
+    @classmethod
+    def stated(cls, reads, acts, delay_s, tick_s, changes=None):
+        """From a reward as a deployment file states it: `reads` and `acts` by name, and `changes`, per act the readings it
+        changes itself (None: learned)."""
+        if len(reads) + len(acts) > C.N3_REWARD_MAX_INPUTS:
+            raise ValueError(f"n³'s critic takes {C.N3_REWARD_MAX_INPUTS} readings and acts together, not {len(reads)} and "
+                             f"{len(acts)}")
+        declared = () if changes is None else tuple(tuple(reads.index(name) for name in changes[act]) for act in acts)
+        return cls(len(reads), len(acts), derive(delay_s, tick_s), "learned" if changes is None else "declared", declared)
+
+    def blob(self):
+        """As a bundle holds them (bundle.md, 19)."""
+        s, n = self.c(), len(self.declared)
+        return struct.pack(f"<BBxx{n}I", s.horizon, s.own_effect, *s.declared[0:n])
 
     def c(self):
         """As n3_reward_settings_t; what the struct cannot hold is refused here as the critic refuses it."""

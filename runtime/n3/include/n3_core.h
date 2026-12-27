@@ -25,6 +25,16 @@
 extern "C" {
 #endif
 
+/* A critic, what judges a reward (spec/critics/reward.md, 11), is C of a project's own in the same way: its struct holds its
+ * settings and what it keeps, and it says at its end that it is a critic.
+ *
+ *     static int bumps_judge(const bumps_t *bumps, const n3_told_t *told) { ... }
+ *
+ *     N3_CRITIC(bumps_t) bumps_critic = {
+ *         .judge = bumps_judge,
+ *     };
+ */
+
 /* What it takes on a tick: height x width x channels bytes, a row after another. */
 typedef struct {
     const uint8_t *at;
@@ -62,6 +72,25 @@ typedef struct { int32_t *at; uint32_t count; } n3_units_t;
         const char *(*refusal)(const type *core, const n3_frame_t *takes); \
     }
 
+/* What a critic is told on a tick: what was sensed on it, and what was done and felt since the last. */
+typedef struct {
+    const int32_t *reads; /* the readings the reward reads, in the order the project names them */
+    const uint8_t *done;  /* per act, in the project's order: how many times, at most 255 */
+    const int8_t *toward; /* per act: +1 its object lay where a higher value of the output would have done more of it, -1 a
+                           * lower one, 0 not known */
+    int32_t felt;         /* above 0 good, below 0 bad, -255 to 255; 0 nothing */
+    uint8_t n_reads, n_acts;
+} n3_told_t;
+
+/* What a critic is, declared at its end as <name>_critic:
+ *   .judge     says which way the output erred: above 0 it was too high, below 0 too low, 0 it cannot say
+ *   .refusal   as a core's, asked with the counts of reads and acts but nothing yet in them */
+#define N3_CRITIC(type) \
+    const struct { \
+        int (*judge)(const type *critic, const n3_told_t *told); \
+        const char *(*refusal)(const type *critic, const n3_told_t *told); \
+    }
+
 /* --- n³'s side: a core of any struct. `n3 build` writes this record under the core's own C. ------------------------------ */
 
 #define N3_CORE_NUMBER 0 /* what a member is: a setting alone, an array of settings, an array kept, units */
@@ -94,8 +123,18 @@ struct n3_core {
     const n3_core_member_t *settings, *keeps, *gives;
 };
 
-/* What is wrong with a blob for this core, in words, or NULL. */
+/* As a core, without anything it gives. */
+struct n3_critic {
+    const char *name;
+    uint16_t version, struct_bytes;
+    int (*judge)(const void *critic, const n3_told_t *told);
+    const char *(*refusal)(const void *critic, const n3_told_t *told);
+    const n3_core_member_t *settings, *keeps;
+};
+
+/* What is wrong with a blob for this core, or for this critic of so many reads and acts, in words, or NULL. */
 const char *n3_core_refusal(const n3_core_t *core, const uint8_t *blob, size_t len);
+const char *n3_critic_refusal(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t n_reads, uint8_t n_acts);
 
 #ifdef __cplusplus
 }

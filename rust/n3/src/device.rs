@@ -57,6 +57,14 @@ pub struct Output(usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Feedback(usize);
 
+/// Something the device does that it may come to feel (`@experimental`; critics/reward.md, 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Act(usize);
+
+/// What the device feels about an output that acts, judged by its critic (`@experimental`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reward(usize);
+
 /// What an output that acts did at a tick (arithmetic.md, 16l, "In the report").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Acting {
@@ -135,6 +143,11 @@ impl Tick<'_> {
     /// The output's reference began before the tick. `@experimental` (16l).
     pub fn referenced(&self, output: Output) -> bool {
         marked(self.acting_outputs, output.0, N3_OUTPUT_REFERENCED)
+    }
+
+    /// A reward's verdict moved the output before the tick. `@experimental` (16h).
+    pub fn judged(&self, output: Output) -> bool {
+        marked(self.acting_outputs, output.0, N3_OUTPUT_JUDGED)
     }
 
     /// What the output did at the tick, None for an output that decides. `@experimental` (16l).
@@ -275,6 +288,35 @@ impl<'a, 'r> Device<'a, 'r> {
         let name = c_name(name)?;
         // SAFETY: an opened device; the name is NUL-terminated.
         Error::check(unsafe { n3_device_feedback(self.device(), name.as_ptr().cast()) }).map(|k| Feedback(k as usize))
+    }
+
+    /// An act by its name (`@experimental`). `Error::Missing` for one no reward of the device has.
+    pub fn act_index(&self, name: &str) -> Result<Act> {
+        let name = c_name(name)?;
+        // SAFETY: an opened device; the name is NUL-terminated.
+        Error::check(unsafe { n3_device_act_index(self.device_ref(), name.as_ptr().cast()) }).map(|k| Act(k as usize))
+    }
+
+    /// A reward by its name (`@experimental`). `Error::Missing` for one the device does not have.
+    pub fn reward_index(&self, name: &str) -> Result<Reward> {
+        let name = c_name(name)?;
+        // SAFETY: an opened device; the name is NUL-terminated.
+        Error::check(unsafe { n3_device_reward_index(self.device_ref(), name.as_ptr().cast()) })
+            .map(|k| Reward(k as usize))
+    }
+
+    /// The device did the act once (`@experimental`), its object where a higher value of the output would have done more of
+    /// it (+1), a lower one (-1), or not known (0). Every call before a tick counts, the first 255 of an act.
+    pub fn did(&mut self, act: Act, toward: i32) -> Result<()> {
+        // SAFETY: an opened device.
+        Error::check(unsafe { n3_device_did(self.device(), act.0 as i32, toward) }).map(drop)
+    }
+
+    /// The device felt something good (above 0) or bad (below 0), -255 to 255 (`@experimental`): what comes before a tick
+    /// adds up. `Error::Argument` beyond.
+    pub fn reward(&mut self, reward: Reward, felt: i32) -> Result<()> {
+        // SAFETY: an opened device.
+        Error::check(unsafe { n3_device_reward(self.device(), reward.0 as i32, felt) }).map(drop)
     }
 
     /// The tick its bundle was built for (bundle.md, 17), in microseconds: the pace the firmware keeps.

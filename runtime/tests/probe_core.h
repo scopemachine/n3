@@ -52,7 +52,7 @@ static const n3_core_member_t probe_gives[] = {{"first", (uint16_t)offsetof(prob
                                                {NULL, 0, 0, 0}};
 static const n3_core_t probe = {"probe", 7, sizeof(probe_t), probe_step, probe_refusal, NULL, probe_keeps, probe_gives};
 static const n3_core_t *const probe_list[] = {&probe};
-static const n3_cores_t probe_cores = {probe_list, 1};
+static const n3_cores_t probe_cores = {probe_list, 1, NULL, 0};
 
 static const uint32_t probe_blob[] = {1,                                     /* the format */
                                       1, 0,                                  /* it keeps one number, from 0 */

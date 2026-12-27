@@ -168,11 +168,11 @@ def _acting_parts(deployment, output, senders, sender_id):
     where, tick = f"the reader of {output.name}", derive.tick_s(deployment)
     step = output.require("step", f"{where}: the share of its error a target removes")
     features = sum(len(t.gain) for t in senders)
-    sides = [fb for fb in deployment.feedback if fb.output == output.name and fb.kind == "side"]
+    sides = [s.side_step for s in (*deployment.feedback, *deployment.rewards) if s.output == output.name and s.side_step]
     low, high = output.range
     slew = 0 if output.slew_per_s is None else max(1, math.floor(output.slew_per_s * tick))
     act = Act(low, high, output.safe, min(slew, high - low),
-              max(1, round(sides[0].side_step)) if sides else 0)
+              max(1, round(sides[0])) if sides else 0)
     learning = Learning.acts(derive.rebase_shift(deployment, output.name), max(1, round(step * STEP_FULL)))
     task = deployment.outputs.index(output) + 1
     policy = ResolverPolicy(sender_id, task, DEFAULT_HEARTBEAT_TICKS, _period_tenths(tick))

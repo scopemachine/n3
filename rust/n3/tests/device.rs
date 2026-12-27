@@ -26,7 +26,10 @@ impl Words {
     }
 
     fn of(set: &str) -> Self {
-        let bytes = set_vector(set, "device.n3b");
+        Self::from(set_vector(set, "device.n3b"))
+    }
+
+    fn from(bytes: Vec<u8>) -> Self {
         let mut words = vec![0u32; bytes.len().div_ceil(4)];
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), words.as_mut_ptr().cast::<u8>(), bytes.len()) };
         Words(words, bytes.len())
@@ -370,6 +373,67 @@ fn feedback_of_another_kind_and_taught_on_an_output_that_decides_are_refused() {
     for scope in [Scope::Copy, Scope::Local] {
         assert_eq!(device.snapshot(scope, &mut short), Err(Error::Argument));
     }
+}
+
+/// device_act_v1's bundle with a reward of its first output, `bumper`, which reads nothing, judged by n³'s own critic
+/// from its first ticks on (bundle.md, 19: a horizon of 2 ticks, its act changes no reading).
+fn with_a_bumper() -> Words {
+    let name = |text: &str| [text.as_bytes(), &vec![0; 32 - text.len()]].concat();
+    let mut bytes = set_vector("device_act_v1", "device.n3b");
+    let rewards = [
+        vec![1, 0, 0, 0],
+        name("bumper"),
+        name("reward"),
+        vec![1, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0],
+        name("near"),
+        vec![1, 1, 0, 0, 0, 0, 0, 0],
+    ]
+    .concat();
+    bytes.extend([18, 0, 0, 0]);
+    bytes.extend((rewards.len() as u32).to_le_bytes());
+    bytes.extend(rewards);
+    bytes[6] += 1; // the sections it holds
+    Words::from(bytes)
+}
+
+/// arithmetic.md, 16h: hurt by what lay where a higher value goes, the output goes lower; and the other way round.
+#[test]
+fn a_hurt_turns_an_output_away_from_what_it_did() {
+    let turned = |toward: i32| {
+        let bundle = with_a_bumper();
+        let (mut room, mut block) = (zeroed::<DeviceRoom>(), block_for(&bundle));
+        let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
+        for name in ["light-left", "light-right"] {
+            let input = device.input(name).unwrap();
+            device.set(input, 60);
+        }
+        let (steer, hand) = (device.output("steer").unwrap(), device.feedback("hand").unwrap());
+        let (near, bumper) = (device.act_index("near").unwrap(), device.reward_index("bumper").unwrap());
+        for _ in 0..80 {
+            device.target(hand, 10).unwrap();
+            assert!(!device.tick().unwrap().judged(steer));
+        }
+        device.taught("steer").unwrap();
+        let before = (0..10).map(|_| device.tick().unwrap().value(steer).unwrap()).last().unwrap();
+        device.did(near, toward).unwrap();
+        device.reward(bumper, -100).unwrap();
+        let tick = device.tick().unwrap();
+        assert!(tick.judged(steer));
+        tick.value(steer).unwrap() - before
+    };
+    assert!(turned(1) < 0 && turned(-1) > 0);
+}
+
+#[test]
+fn an_act_or_a_reward_the_device_does_not_have_is_missing_and_a_value_beyond_is_refused() {
+    let bundle = with_a_bumper();
+    let (mut room, mut block) = (zeroed::<DeviceRoom>(), block_for(&bundle));
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
+    assert_eq!(device.act_index("bumper"), Err(Error::Missing));
+    assert_eq!(device.reward_index("near"), Err(Error::Missing));
+    let (near, bumper) = (device.act_index("near").unwrap(), device.reward_index("bumper").unwrap());
+    assert_eq!(device.did(near, 2), Err(Error::Argument));
+    assert_eq!(device.reward(bumper, -256), Err(Error::Argument));
 }
 
 /// device_frame_v1 (arithmetic.md, 16h; decision 71): one frame input read by two nodes, one reading input read by

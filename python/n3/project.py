@@ -1,6 +1,6 @@
-"""A project built from its files (spec/deployment.md, "Intakes" and "Derived settings"; decision 47): the node
+"""A project built from its files (spec/deployment.md, "Intakes", "Critics" and "Derived settings"; decision 47): the node
 instances its deployment file lists, each built from its intake, a reader per output over the nodes its reader type
-hears, and the device's health; ids, wiring and each node's send threshold derived by n³.
+hears, the critic of each reward, and the device's health; ids, wiring and each node's send threshold derived by n³.
 
     assign_ids      every device, node and reader's id, from the file's order
     sample_table    an intake's sample over its input's range, as bytes
@@ -14,15 +14,16 @@ from pathlib import Path
 import numpy as np
 
 from n3 import build, derive, limits
-from n3.bundle import DeviceBundle, DevicePart, Sampler, write_device_bundle
+from n3.bundle import DeviceBundle, DevicePart, DeviceReward, Sampler, write_device_bundle
 from n3.calibration import publish, table_of
+from n3.critics import reward as n3s_critic
 from n3.deployment import NotStated, load
 from n3.node import build_node, node_codes
 from n3.parts import reader_to_bundle as reader_bundle
 from n3.parts import node_to_bundle as node_bundle
 from n3.reader import Learning
 from n3.receiver import SenderTable, standardise
-from n3.v1 import Build, Corrections, Frame, Intake, Natural, Reading, ReaderBuild, ReaderV1
+from n3.v1 import Build, Corrections, Critic, CriticBuild, Frame, Intake, Natural, Reading, ReaderBuild, ReaderV1
 
 ID_MAX = 254
 STEP_ONE = 256                      # a reader's step, in 1/256 of the error a correction removes (arithmetic.md, 16e)
@@ -84,6 +85,8 @@ class DeviceBuild:
     kept_bytes: int = None          # devices.kept_bytes: what the firmware keeps for n³ across restarts, when stated
     inputs_kinds: tuple = ()        # per input: 0 a reading, 1 a frame
     inputs_shapes: tuple = ()       # per input: (height, width, channels), 1, 1, 1 for a reading
+    rewards: tuple = ()             # DeviceReward
+    critics: tuple = ()             # what judges them, those of the project's own (n3.core.Critic)
 
     def bundles(self):
         """Each part's bundle, by its name: the nodes', then the readers'."""
@@ -101,7 +104,7 @@ class DeviceBuild:
             tuple(sorted(parts, key=lambda p: p.sender_id)), self.inputs, self.outputs, self.feedback,
             0 if self.health is None else self.health.mute,
             tuple(self.inputs_kinds) or (0,) * len(self.inputs),
-            tuple(self.inputs_shapes) or ((1, 1, 1),) * len(self.inputs)))
+            tuple(self.inputs_shapes) or ((1, 1, 1),) * len(self.inputs), self.rewards))
         limits.check_kept(data, self.name, self.kept_bytes)
         return data
 
@@ -391,7 +394,26 @@ def _reader(deployment, choice, nodes, sender_id):
                               readout=choice.reader.readout(choice.context))
 
 
-def _device(deployment, device, device_id, nodes, readers, day_ticks):
+def _reward(deployment, folder, reward, inputs, outputs):
+    """(the reward as its device's bundle holds it, its critic when it is the project's own)."""
+    tick_s, where = derive.tick_s(deployment), f"rewards.{reward.name}"
+    if reward.critic is None:
+        delay_s = reward.require("delay_s", "n³'s critic: the longest a reward is felt after the act")
+        try:
+            settings = n3s_critic.Settings.stated(reward.reads, reward.acts, delay_s, tick_s, reward.changes)
+        except ValueError as refused:
+            raise ValueError(f"{where}: {refused}") from refused
+        own, name, version, held = (), n3s_critic.NAME, n3s_critic.VERSION, settings.blob()
+    else:
+        critic = _instance(folder, reward.critic, reward.critic_args, Critic, f"{where}.critic")
+        made, held = critic.judging(CriticBuild(tick_s, {name: deployment.input(name).range for name in reward.reads},
+                                                reward.acts, reward.delay_s, reward.changes))
+        own, name, version = (made,), made.name, made.version
+    return DeviceReward(reward.name, outputs.index(reward.output), tuple(inputs.index(name) for name in reward.reads),
+                        reward.acts, name, version, held), own
+
+
+def _device(deployment, folder, device, device_id, nodes, readers, day_ticks):
     day, health = day_ticks or derive.day_ticks(deployment), None
     if deployment.health.commissioning_s is not None and nodes:
         health = build.health_settings(deployment, [(p.sender_id, p.input) for p in nodes], day_ticks=day)
@@ -399,6 +421,7 @@ def _device(deployment, device, device_id, nodes, readers, day_ticks):
     feedback = tuple((fb.source, outputs.index(fb.output),
                       None if fb.class_ is None else deployment.output(fb.output).classes.index(fb.class_), fb.kind)
                      for fb in deployment.feedback if fb.output in outputs)
+    rewards = [_reward(deployment, folder, r, device.inputs, outputs) for r in deployment.rewards if r.output in outputs]
     kinds, shapes = [], []
     for name in device.inputs:
         found = deployment.input(name)
@@ -406,7 +429,7 @@ def _device(deployment, device, device_id, nodes, readers, day_ticks):
         shapes.append(found.shape or (1, 1, 1))
     return DeviceBuild(device.name, device_id, nodes, readers, health, round(derive.tick_s(deployment) * 1_000_000),
                        day, tuple(device.inputs), outputs, feedback, device.bytes, device.kept_bytes, tuple(kinds),
-                       tuple(shapes))
+                       tuple(shapes), tuple(reward for reward, _ in rewards), tuple(c for _, own in rewards for c in own))
 
 
 def build_project(path, recordings=None, day_ticks=None):
@@ -428,5 +451,5 @@ def build_project(path, recordings=None, day_ticks=None):
     for device, nodes, chosen in zip(deployment.devices, built, choices):
         readers = tuple(Part(c.output.name, ids[c.output.name], _reader(deployment, c, every, ids[c.output.name]))
                         for c in chosen)
-        devices.append(_device(deployment, device, ids[device.name], nodes, readers, day_ticks))
+        devices.append(_device(deployment, folder, device, ids[device.name], nodes, readers, day_ticks))
     return tuple(devices)

@@ -1,6 +1,6 @@
 /* Feedback from another thread while a device ticks (arithmetic.md, 16d). The handoff alone, under calls given as
  * fast as they come: each value taken whole with its call's count and newer than the last taken, none of the last
- * lost, the counts wrapping. Then every kind of call device_act_v1 takes, each given at a random moment of a tick,
+ * lost, the counts wrapping; and what adds up taken once, none of it lost. Then every kind of call device_act_v1 takes, each given at a random moment of a tick,
  * taken by one tick at most, never before the call nor after the first tick that starts once it returns; a press, a
  * forget and a reset by exactly one, as the report shows. Built under ThreadSanitizer too, which fails on any race.
  *
@@ -133,6 +133,43 @@ static void test_counts_wrap_and_a_call_caught_half_given_waits(void)
     handoff.given = handoff.taken = UINT32_MAX;
     n3_handoff_give_call(&handoff);
     CHECK(handoff.given == 0 && n3_handoff_take_call(&handoff) && !n3_handoff_take_call(&handoff));
+}
+
+static n3_tally_t tally;
+
+/* As a device's `did` gives them: no more than CAP between two takes, which the giving thread sees by reading `taken`. */
+#define CAP 255u
+static void *add_fast(void *unused)
+{
+    uint32_t i;
+    (void)unused;
+    for (i = 1; i <= CALLS; i++) {
+        wait_halfway(i);
+        while (n3_tally_since(&tally) >= CAP) {
+            sched_yield();
+        }
+        n3_tally_add(&tally, 1u);
+    }
+    __atomic_store_n(&calls_done, 1u, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void test_what_is_added_is_taken_once_and_none_of_it_lost(void)
+{
+    pthread_t other;
+    uint32_t sum = 0, most = 0;
+    tally.given = tally.taken = UINT32_MAX - CALLS / 2u; /* it wraps on the way */
+    __atomic_store_n(&calls_done, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&first_taken, 0u, __ATOMIC_RELAXED);
+    CHECK(pthread_create(&other, NULL, add_fast, NULL) == 0);
+    while (__atomic_load_n(&calls_done, __ATOMIC_ACQUIRE) == 0) {
+        const uint32_t got = n3_tally_take(&tally);
+        most = got > most ? got : most;
+        sum += got;
+        (void)count_take(0, got != 0);
+    }
+    CHECK(pthread_join(other, NULL) == 0);
+    CHECK(sum + n3_tally_take(&tally) == CALLS && most > 0 && most <= CAP && n3_tally_take(&tally) == 0);
 }
 
 /* --- a device's calls from another thread ----------------------------------------------------------------------- */
@@ -305,6 +342,7 @@ int main(int argc, char **argv)
     test_values_are_taken_whole_in_order_and_the_last_kept();
     test_calls_are_counted_once_a_take_and_the_last_kept();
     test_counts_wrap_and_a_call_caught_half_given_waits();
+    test_what_is_added_is_taken_once_and_none_of_it_lost();
     test_calls_from_another_thread_are_taken_once(root);
     return report("test_handoff");
 }

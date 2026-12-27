@@ -47,6 +47,7 @@ A reader skips tags it does not know. A tag appears at most once.
 | 15 | SAMPLER |
 | 16 | DEVICE |
 | 17 | ACT |
+| 18 | REWARDS |
 | 32-44 | PART 0 to 12 |
 
 Inside a payload, arrays of int32 or int16 start at an offset that is a multiple of 4 or 2 from the start of the
@@ -308,12 +309,48 @@ In the bundle of a reader that acts (LEARNING kind 2): the value it gives (`arit
 | 4 | high: the largest value (int32) |
 | 4 | safe: the value it gives when it hears nothing usable, and before it is taught (int32) |
 | 4 | slew: the most the value moves in a tick (uint32); 0 = no limit |
-| 4 | side step: how far a side moves the value on its recent inputs (uint32); 0 = no side source |
+| 4 | side step: how far a side, or a reward's verdict, moves the value on its recent inputs (uint32); 0 = it takes neither |
 
 Refused: low not below high, or either beyond ±32,767; safe outside low to high; a slew or a side step above high −
 low.
 
-## 19. Not yet in the format
+## 19. REWARDS (tag 18) *(experimental)*
+
+In a device bundle whose project states rewards, and only there: what the device feels about its outputs that act, and the
+critic that judges it (`critics/reward.md`; `arithmetic.md`, 16h). A runtime that does not read it opens the rest.
+
+| Size | Field |
+| --- | --- |
+| 1 | rewards W, 1 to 255 |
+| 3 | reserved = 0 |
+
+Then each reward:
+
+| Size | Field |
+| --- | --- |
+| 32 | its name |
+| 32 | its critic's name: `reward`, n³'s own, or that of a project's critic |
+| 2 | the critic's version (uint16): 1 for n³'s own; of a project's, its C as it stood when it was built (`front.md`, 1) |
+| 1 | the index of the output it judges |
+| 1 | the readings it reads, R, 0 to 255 |
+| 1 | its acts, K, 1 to 255 |
+| 3 | reserved = 0 |
+| 4 | the settings' length L, a multiple of 4 (uint32) |
+| R, padded with zeros to a multiple of 4 | the index of each input it reads, in the order its critic is told them |
+| 32 × K | its acts' names |
+| L | the critic's settings |
+
+**The settings of n³'s own critic** (`critics/reward.md`, 3): the horizon S (1), the own effect (1: 1 declared, 2 learned),
+reserved = 0 (2), and, when it is declared, a uint32 per act whose bit i says that the act changes reading i. Those of a
+project's critic are what a core's are (`front.md`, 8), without what it takes and gives: what it keeps, then its settings.
+
+Refused: no reward; a name empty, too long or not padded with zeros; two rewards, or two acts of the device, with one name;
+two rewards of one output; an output the device does not have, or whose reader decides, or whose ACT section has no side
+step; an input the device does not have, a frame's, or one read twice; no act; a reserved byte that is not 0; settings the
+critic refuses. A critic the device does not have, by its name and version, is refused as unsupported
+(`N3_ERR_UNSUPPORTED`).
+
+## 20. Not yet in the format
 
 The calibration to publish, liveness and link configuration (a receiver passes them in code for now),
 a sampler for frames (`docs/architecture.md`, 14.4), provenance records.

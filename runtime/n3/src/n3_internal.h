@@ -4,6 +4,7 @@
 #define N3_INTERNAL_H
 
 #include "n3.h"
+#include "n3_core.h"
 
 /* The runtime relies on arithmetic right shifts of negative values (arithmetic.md, conventions). */
 typedef char n3_requires_arithmetic_shift[((-1) >> 1) == -1 ? 1 : -1];
@@ -27,6 +28,12 @@ int n3_core_open(const n3_core_t *core, void *params, const uint8_t *blob, size_
 void n3_core_start(const n3_core_t *core, const void *params, uint8_t *state);
 int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before,
                  uint8_t *after, int32_t *units);
+
+/* A project's critic, from a 4-byte aligned blob that outlives it (n3_core.c): checked, giving the bytes it keeps, which its
+ * caller holds, aligned to 8; those bytes as before the first tick; and a tick's side, +1, -1 or 0. */
+int n3_critic_open(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t n_reads, uint8_t n_acts, size_t *bytes);
+void n3_critic_start(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t *memory);
+int n3_critic_judge(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t *memory, const n3_told_t *told);
 
 /* Memory the caller gave must be aligned for the 8-byte words n3 keeps in it. */
 static inline int n3_aligned8(const void *memory) { return ((uintptr_t)memory & 7u) == 0; }

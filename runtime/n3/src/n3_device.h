@@ -6,6 +6,7 @@
 
 #include "n3.h"
 #include "n3_handoff.h"
+#include "n3_internal.h"
 
 #define N3_DEVICE_MARK 0x76643364u /* "d3dv" */
 #define N3_DEVICE_NO_SLOT 255      /* a reader that is not natural, or does not act */
@@ -61,6 +62,23 @@ typedef struct {
     uint8_t kind;  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
 } n3_device_feedback_t;
 
+/* An act of the device's, over the acts of every reward in the bundle's order. */
+typedef struct {
+    n3_tally_t done;     /* its times and their directions since the last tick (n3_device_reward.c), from any one task */
+    const uint8_t *name; /* in the bundle */
+} n3_device_act_t;
+
+typedef struct {
+    n3_tally_t felt; /* since the last tick, from any one task */
+    const uint8_t *name, *reads, *settings; /* in the bundle; `reads` are the device's inputs */
+    size_t settings_bytes, memory_bytes;
+    uint8_t *memory; /* its critic's */
+    const n3_critic_t *critic; /* the project's, or NULL: n³'s own, `own` */
+    n3_reward_t *own;
+    uint16_t first_act;
+    uint8_t output, n_reads, n_acts;
+} n3_device_reward_t;
+
 /* A tick's working memory: what the parts hear and send, and the arrays of the two reports. By slot: the nodes, the
  * readers, then the heartbeat's frames. */
 typedef struct {
@@ -76,6 +94,10 @@ typedef struct {
     int32_t *readings;
     uint8_t *acting_feedback, *acting_outputs;
     n3_acting_report_t *acting;
+    n3_reward_report_t *judged; /* per reward */
+    int32_t *told_reads;        /* what a critic is told, at the most any reads and does */
+    uint8_t *told_done;
+    int8_t *told_toward;
 } n3_device_buffers_t;
 
 struct n3_device {
@@ -117,6 +139,10 @@ struct n3_device {
     uint8_t *remote_ids;  /* theirs, ascending */
     uint8_t *inbox;       /* [2 n_remote][N3_RADIO_FRAME_BYTES]: the newest ports message of each, then heartbeats */
     uint8_t *inbox_len;   /* [2 n_remote]: 0 when nothing waits; emptied by the tick */
+    n3_device_reward_t *rewards;
+    n3_device_act_t *acts;
+    uint16_t n_acts;
+    uint8_t n_rewards;
 #ifdef N3_DEVICE_GUARDS
     size_t *guard_at; /* where each guard lies, from the block's start */
     size_t n_guards;
@@ -147,6 +173,26 @@ const uint8_t *n3_dev_feedback_entries(const uint8_t *names, uint8_t n_inputs, u
 int n3_dev_heard_input(const n3_device_t *d, const n3_receiver_t *r, uint8_t g);
 void n3_dev_label_inputs(const n3_device_t *d, const n3_receiver_t *r, uint8_t *group_input);
 void n3_dev_take_up_mutes(n3_device_t *d);
+
+/* An entry of the REWARDS section, where it lies in the bundle (bundle.md, 19). */
+typedef struct {
+    const uint8_t *name, *critic, *reads, *acts, *settings;
+    size_t settings_bytes;
+    uint16_t version;
+    uint8_t output, n_reads, n_acts;
+} n3_reward_entry_t;
+/* The section's entries one after another: `count` of them, 0 for a bundle without the section; each checked for what can be
+ * told from itself. */
+int n3_dev_rewards_open(n3_cursor_t *c, uint8_t *count, const uint8_t *bundle, size_t len);
+int n3_dev_reward_next(n3_cursor_t *c, n3_reward_entry_t *entry);
+/* 1 when the entry at `place` names what an earlier one does, or an act twice. */
+int n3_dev_reward_clashes(const n3_reward_entry_t *entry, uint8_t place, const uint8_t *bundle, size_t len);
+/* The bytes its critic keeps, once its settings are checked; and the critic started in them (`memory` and its bytes set). */
+int n3_dev_critic_bytes(const n3_reward_entry_t *entry, const n3_cores_t *cores, size_t *bytes);
+int n3_dev_reward_start(n3_device_reward_t *reward, const n3_reward_entry_t *entry, const n3_cores_t *cores);
+/* Every reward judged, on this tick's readings, and its side given to its output's reader (16h). */
+void n3_dev_judge(n3_device_t *d);
+int n3_dev_name_valid(const uint8_t *name);
 
 /* The nodes health scores: none before commissioning is stated. */
 static inline uint8_t n3_dev_health_nodes(const n3_device_t *d)

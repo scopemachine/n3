@@ -56,7 +56,7 @@ in the firmware) is `n3 build`'s work, and nothing is registered.
   `n3/intakes/<name>`. Theirs are of n³'s operations (decisions 51 and 57), with their rule in `spec/fronts/<name>.md`.
 - A new interface is tested with a part defined in the test itself, built as an outside one would be:
   `python/tests/outside/project`, whose intake has a core, in `test_core.py`, `test_firmware.py` and
-  `rust/n3/tests/built.rs`. Those tests show an outside part gets through the build, the bundle and the firmware's folder,
+  `rust/n3/tests/built.rs`, and `python/tests/outside/driver`, whose reward has a critic, in `test_rewards.py`. Those tests show an outside part gets through the build, the bundle and the firmware's folder,
   and answers there as the builder said.
 - Vector sets are found by their folder. Python checks every set in `spec/vectors`; in C, `test_ops <vectors root>
   <set>` runs any front's own vectors, `test_node <vectors root> <set>` any node set and `test_reward <vectors root>
@@ -185,7 +185,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
-| Feedback from other tasks | `make -C runtime test` runs `runtime/tests/test_handoff.c` a third time under ThreadSanitizer: a thread gives every kind of feedback call at random moments while `device_act_v1` ticks, and the handoff alone takes 200,000 calls given as fast as they come | A race on what a feedback call hands over; a call lost or taken twice, or a value taken with another call's count (16d) |
+| Feedback from other tasks | `make -C runtime test` runs `runtime/tests/test_handoff.c` a third time under ThreadSanitizer: a thread gives every kind of feedback call at random moments while `device_act_v1` ticks, and the handoff alone takes 200,000 calls given as fast as they come, and adds up as many | A race on what a feedback call hands over; a call lost or taken twice, or a value taken with another call's count (16d) |
 | Frozen formats | `python/tests/test_frozen_formats.py`; before a stable release, `tools/freeze_formats.py --check` (`release.yml`) | A runtime that no longer runs a frozen release's vector sets, takes back their snapshots as written or reads its project files; a stable release whose format versions are not frozen (decision 85) |
 | Meaning and age | `python/tests/test_meaning.py`, `test_running_mean.py`, `test_age.py`, `test_natural.py`'s mute that comes and goes; `runtime/tests/test_device.c`, every device set again with its tick counter wrapping mid-life | A rule its formula's tests pass and that gives a wrong value; a device that behaves otherwise once its tick counter wraps |
 | Misuse tests | `runtime/tests/test_robust.c`; `python/tests` | NULL arguments, blank states and wrong frames are refused, with nothing changed |
@@ -256,15 +256,14 @@ accepts a longer path, but the board cannot read it, so `test_conformance.py` ch
 spec/        arithmetic.md, protocol.md, bundle.md, front.md (the front's contract), ops.md, deployment.md, defaults.md,
              fronts/ (the rules of the fronts n³ ships as graphs: conv, leaky-bank), critics/ (the rules of the
              critics n³ ships: reward), vectors/ (the golden vectors every runtime reproduces)
-runtime/     the C runtime: n3/ (include/n3.h, include/n3_core.h for a project's cores, src/, cores/, empty here and a
+runtime/     the C runtime: n3/ (include/n3.h, include/n3_core.h for a project's cores and critics, src/, cores/, empty here and a
              device's in the folder n3 build writes, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what every
-             OS's port shares; n3_freertos), n3_reward/ (the reward critic's C, a component a firmware links when it
-             wants the critic), tests/, Makefile, n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
-python/n3/   the builder: v1 (Intake, ReaderV1), project (a project built from its files, its device bundles),
+             OS's port shares; n3_freertos), tests/, Makefile, n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
+python/n3/   the builder: v1 (Intake, ReaderV1, Critic), project (a project built from its files, its device bundles),
              intakes/ (the intakes n³ ships: conv, leaky_bank, which a project names as n3/intakes/<name>; their rules in
-             spec/fronts/), critics/ (reward, the reward critic's face, its rule in spec/critics/),
-             deployment, derive, build, node, bundle, quant, layout, front, message, calibration; core (an intake's
-             core: read, compiled, run), firmware (the folder a build writes for a device);
+             spec/fronts/), critics/ (reward, n³'s own critic by itself and its settings, its rule in spec/critics/),
+             deployment, derive, build, node, bundle, quant, layout, front, message, calibration; core (C of a
+             project's own, a core or a critic: read, compiled, run), firmware (the folder a build writes for a device);
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
              the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3); the harness: conformance;
              host tools: recorder

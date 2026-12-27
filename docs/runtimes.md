@@ -60,6 +60,7 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 | Time | `n3_rhythm.c` | `arithmetic.md` 16c, 16d, 16j |
 | A device opened: its bundle checked whole, its block laid out, its parts started | `n3_device_open.c` | `bundle.md` 17, `deployment.md` "A device's block" |
 | The device loop: the tick, and what other devices sent | `n3_device_tick.c` | `arithmetic.md` 16h |
+| A device's rewards: their section, what a critic is told, and the critic, n³'s own or a project's | `n3_device_reward.c`, `n3_reward.c`, `n3_core.c` | `critics/reward.md`, `arithmetic.md` 16h, `bundle.md` 19 |
 | What a device keeps and copies: the snapshot and the days | `n3_device_snapshot.c` | `arithmetic.md` 16i, 16k |
 | The device's other calls: wiring, feedback, the reads after a tick | `n3_device.c` | `arithmetic.md` 16h |
 
@@ -72,7 +73,8 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 
 **A core** is C of a project's own (`n3_core.h`; `front.md`, 8), which `n3 build` copies into the runtime's `n3/cores/` in the
 folder it writes for a firmware (`deployment.md`, "What a build writes"), with their list, `n3_cores`. A firmware hands
-that list to `n3_device_open`; n³'s own checkout has it empty. The runtime keeps no list of its own, so it holds no
+that list to `n3_device_open`; n³'s own checkout has it empty. A project's critic, what judges a reward, is C in the same
+way and stands in the same list (`critics/reward.md`, 11). The runtime keeps no list of its own, so it holds no
 global state.
 
 **Sizes are checked at the boundary,** after Linux's sized structs:
@@ -108,13 +110,13 @@ and mirrors `n3.runtime`'s names. Underneath, it calls the same C.
 - `make -C runtime lib` builds `libn3.so`. `n3._native` declares `n3.h` to cffi in ABI mode, as
   the compiler reads it (the preprocessor's output, its constants evaluated), and loads the library.
 - `n3.runtime` gives the classes: `Node`, `Reader`, `DeviceLoop`, `Front`, `Health`, `Liveness`, `Rhythm`,
-  `N3Error`. Each opens with the cores this process has built (`n3.core`).
+  `N3Error`. Each opens with the cores and the critics this process has built (`n3.core`).
 - `test_binding.py` checks that every struct cffi lays out is gcc's, and every constant the header's.
 
 **Rust** (`n3` over `n3-sys`):
 - `n3-sys`'s build script compiles the runtime and `n3_port` with the `cc` crate. bindgen then generates the bindings from `n3.h`. With `N3_PROJECT` and `N3_DEVICE` set it also exposes the device's `bytes` as `N3_DEVICE_BYTES`. With
   `N3_BUILT` naming the folder `n3 build` wrote, it compiles that folder instead: n³'s C, the cores of the device's
-  intakes and the block's bytes. What `n3` opens always runs the cores it was built with, so no call takes them.
+  intakes, the critics of its rewards and the block's bytes. What `n3` opens always runs the cores it was built with, so no call takes them.
 - It also generates a layout probe per struct, so a test (or a board's firmware) checks that the C compiler and
   bindgen agree on every size and offset.
 - `n3` is the safe face, `no_std` and without allocation, so a board's firmware and a host tool write the same code:

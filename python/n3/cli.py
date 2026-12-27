@@ -93,6 +93,8 @@ def _describe_device(device):
                          f"{_describe(read_bundle(part.bundle))}")
     lines += [f"  feedback {name} corrects {device.outputs[output]}"
               + ("" if named is None else f", naming class {named}") for name, output, named, *_ in device.feedback]
+    lines += [f"  reward {r.name} judges {device.outputs[r.output]} by the critic {r.critic} {r.version}, from {len(r.reads)} "
+              f"readings and the acts {', '.join(r.acts)}" for r in device.rewards]
     return "\n".join(lines)
 
 

@@ -18,7 +18,7 @@ mod error;
 mod front;
 
 pub use bundle::{Aligned, Bundle};
-pub use device::{Acting, Device, DeviceRoom, Feedback, Input, Output, Scope, Tick, WindowLine};
+pub use device::{Act, Acting, Device, DeviceRoom, Feedback, Input, Output, Reward, Scope, Tick, WindowLine};
 pub use error::{Error, Result};
 pub use front::{Front, Port, Room, Run};
 

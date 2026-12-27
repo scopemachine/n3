@@ -1,5 +1,6 @@
-/* A device's tick (arithmetic.md, 16h): the feedback given since the last tick, the night when due, the readings,
- * the parts in 16c's order, the frames and the outputs; and what other devices sent, kept until that tick. */
+/* A device's tick (arithmetic.md, 16h): the readings, what the rewards say of them, the feedback given since the last tick,
+ * the night when due, the parts in 16c's order, the frames and the outputs; and what other devices sent, kept until that
+ * tick. */
 
 #include <string.h>
 
@@ -21,7 +22,7 @@ static int press(n3_device_t *d, uint8_t k, uint8_t named)
                       : n3_reader_correct(&d->readers[k], &d->reader_states[k], (uint8_t)(named - 1));
 }
 
-/* 16h step 1: a target source's last target, a side source's last side. */
+/* 16h step 3: a target source's last target, a side source's last side unless a reward's verdict moved the output. */
 static void take_acting_feedback(n3_device_t *d, uint8_t f)
 {
     n3_device_feedback_t *source = &d->feedback[f];
@@ -34,7 +35,9 @@ static void take_acting_feedback(n3_device_t *d, uint8_t f)
         if (n3_acting_target(&d->readers[k], &d->reader_states[k], &d->acting[a], &d->rows[a], value) == 1) {
             d->buffers.acting_feedback[f] |= N3_TOOK_TARGET;
         }
-    } else if (n3_acting_side(&d->readers[k], &d->reader_states[k], &d->acting[a], (int)value) == 1) {
+    } else if ((d->buffers.acting_outputs[source->output] & N3_OUTPUT_JUDGED) == 0 &&
+               n3_acting_side(&d->readers[k], &d->reader_states[k], &d->acting[a],
+                              (int)value) == 1) {
         d->buffers.acting_feedback[f] |= N3_TOOK_SIDE;
     }
 }
@@ -51,7 +54,7 @@ static int take_reference(const n3_reader_t *reader, n3_acting_t *acting, int32_
     return n3_acting_reference_input(reader, acting, (uint8_t)(look - 1));
 }
 
-/* 16h step 1, then: per output that acts, a pending taught, then a pending reference. */
+/* 16h step 3, then: per output that acts, a pending taught, then a pending reference. */
 static void take_acting_calls(n3_device_t *d)
 {
     uint8_t o;
@@ -334,6 +337,9 @@ static void clear_reports(n3_device_t *d)
     memset(b->acting_feedback, 0, d->n_feedback);
     memset(b->acting_outputs, 0, d->n_outputs);
     memset(b->acting, 0, d->n_outputs * sizeof *b->acting);
+    if (d->n_rewards > 0) {
+        memset(b->judged, 0, d->n_rewards * sizeof *b->judged);
+    }
     memset(&d->last_health, 0, sizeof d->last_health);
     memset(&d->last_window, 0, sizeof d->last_window);
     d->window_closed = 0;
@@ -428,12 +434,13 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
             device->buffers.acting_outputs[k] = N3_OUTPUT_ACTS;
         }
     }
+    sample_inputs(device);
+    n3_dev_judge(device);
     take_feedback(device);
     (void)n3_rhythm_tick(&device->rhythm, &at);
     if (at.night) {
         run_night(device, report);
     }
-    sample_inputs(device);
     step_nodes(device, &at);
     if (device->commissioning > 0) {
         (void)n3_health_observe(&device->health, device->buffers.codes, &at);

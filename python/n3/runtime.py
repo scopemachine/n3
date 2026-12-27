@@ -18,6 +18,7 @@ import numpy as np
 from n3._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bit_ids, _bytes, _check, _check_refused, _refusal,
                         _span, _words, cores, ffi, layout_expression, layout_probes, layout_value, lib)
 from n3.bundle import read_bundle, read_device_bundle
+from n3.critics.reward import Report as RewardReport
 
 globals().update(DEFINES)
 _NODE_REPORT, _READER_REPORT = struct.Struct("<BBBxIII16s"), struct.Struct("<BBBB16s")
@@ -506,6 +507,8 @@ class LoopTick:
     taught: tuple = ()      # the outputs whose teaching ended before the tick
     referenced: tuple = ()  # the outputs whose reference began
     acting: dict = None     # per output that acts, by name: its tick (ActingReport)
+    judged: tuple = ()      # the outputs a reward's verdict moved
+    rewards: dict = None    # per reward, by name: what its critic said (RewardReport)
 
 
 class Device:
@@ -889,6 +892,32 @@ class DeviceLoop:
         """A side source's side (@experimental): +1 its output erred high, -1 low, at the next tick."""
         _check(lib.n3_device_side(self._device, feedback, int(side)), "n3_device_side")
 
+    def act_index(self, name):
+        """An act's handle for `did` (@experimental; critics/reward.md, 2)."""
+        return self._wired(lib.n3_device_act_index(self._device, name.encode()), "act_index", name)
+
+    def reward_index(self, name):
+        """A reward's handle for `reward` (@experimental)."""
+        return self._wired(lib.n3_device_reward_index(self._device, name.encode()), "reward_index", name)
+
+    def did(self, act, toward=0):
+        """The device did the act once (@experimental), its object where a higher value of the output would have done more of it
+        (+1), a lower one (-1), or not known (0): every call before a tick counts."""
+        _check(lib.n3_device_did(self._device, act, int(toward)), "n3_device_did")
+
+    def reward(self, reward, felt):
+        """The device felt something good (above 0) or bad (below 0), -255 to 255 (@experimental): what comes before a tick
+        adds up."""
+        _check(lib.n3_device_reward(self._device, reward, int(felt)), "n3_device_reward")
+
+    def _rewards(self):
+        """What the critic of each reward said of the last tick, by its name."""
+        said = ffi.new("n3_device_rewards_t *")
+        _check(lib.n3_device_rewards(self._device, said), "n3_device_rewards")
+        reports = (said.rewards[k] for k in range(said.n_rewards))
+        return {reward.name: RewardReport(r.side, r.judged, r.lessons, r.verdict, r.surprise, r.value)
+                for reward, r in zip(self.bundle.rewards, reports)}
+
     def taught(self, output):
         """Ends an acting output's teaching at the next tick (@experimental, 16l)."""
         self._wired(lib.n3_device_taught(self._device, output.encode()), "taught", output)
@@ -990,7 +1019,7 @@ class DeviceLoop:
                         sides=marked(feedback, acting_c.feedback, C.N3_TOOK_SIDE),
                         taught=marked(outputs, acting_c.outputs, C.N3_OUTPUT_TAUGHT),
                         referenced=marked(outputs, acting_c.outputs, C.N3_OUTPUT_REFERENCED),
-                        acting=acting)
+                        acting=acting, judged=marked(outputs, acting_c.outputs, C.N3_OUTPUT_JUDGED), rewards=self._rewards())
 
 
 def _gains(values):

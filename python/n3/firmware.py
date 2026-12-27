@@ -1,5 +1,5 @@
-"""What a device's firmware compiles (spec/deployment.md, "What a build writes"): one folder with n³'s C, the cores of its
-intakes among it, and the bundle, laid out as n³'s runtime/, so what builds that builds this.
+"""What a device's firmware compiles (spec/deployment.md, "What a build writes"): one folder with n³'s C, the project's own
+among it, and the bundle, laid out as n³'s runtime/, so what builds that builds this.
 
   write(folders)          [(folder, DeviceBuild)]: each device's folder, only the files that changed written; ValueError, with
                           nothing written, when one of them cannot be whole
@@ -9,11 +9,12 @@ from contextlib import suppress
 from pathlib import Path
 
 from n3 import _native
+from n3.core import Core, Critic
 from n3.graph import GRAPH
 
 LIST = "written-by-n3.txt"
 _HEAD = "# Written by n3 build, which replaces these files and leaves every other one alone."
-_TAKEN = ("n3_flags.cmake", "n3/**/*", "n3_reward/*", "ports/**/*")        # of n³'s runtime/
+_TAKEN = ("n3_flags.cmake", "n3/**/*", "ports/**/*")        # of n³'s runtime/
 _LICENCE = ("LICENSE", "NOTICE")
 
 
@@ -38,28 +39,28 @@ def _n3s_c():
 
 
 def _own_c(device):
-    """The files of the cores its nodes run, a folder each, and the list the firmware opens its bundle with (n3_cores)."""
-    cores = {}
-    for core in (node.parts.front.runs for node in device.nodes if node.parts.front.runs is not GRAPH):
-        if cores.setdefault(core.name, core) is not core:
-            raise ValueError(f"device {device.name} runs two cores named {core.name}, of different C; one of them needs another "
-                             f"name")
-    files = {f"n3/cores/{core.stem}/{file}": data for core in cores.values() for file, data in core.files.items()}
-    if cores:
-        files["n3/cores/cores.c"] = _listed([core for _, core in sorted(cores.items())]).encode()
+    """The files of the cores its nodes run and of the critics that judge its rewards, a folder each, and the list the
+    firmware opens its bundle with (n3_cores)."""
+    owned = {}
+    for core in (*(node.parts.front.runs for node in device.nodes if node.parts.front.runs is not GRAPH), *device.critics):
+        if owned.setdefault(core.name, core) is not core:
+            raise ValueError(f"device {device.name} runs different C under one name, {core.name}; one of them needs another")
+    files = {f"n3/cores/{core.stem}/{file}": data for core in owned.values() for file, data in core.files.items()}
+    if owned:
+        files["n3/cores/cores.c"] = _listed([core for _, core in sorted(owned.items())]).encode()
     return files
 
 
-def _listed(cores):
-    return f"""/* Written by n3 build: the cores this device's intakes run. */
-#include "n3.h"
-
-extern const n3_core_t {", ".join(core.symbol for core in cores)};
-
-static const n3_core_t *const list[] = {{{", ".join(f"&{core.symbol}" for core in cores)}}};
-
-const n3_cores_t n3_cores = {{list, (uint8_t)(sizeof list / sizeof list[0])}};
-"""
+def _listed(owned):
+    lines, fields = [], []
+    for name, kind in (("cores", Core), ("critics", Critic)):
+        symbols = [core.symbol for core in owned if isinstance(core, kind)]
+        if symbols:
+            lines += [f"extern const {kind.record} {', '.join(symbols)};",
+                      f"static const {kind.record} *const {name}[] = {{{', '.join(f'&{symbol}' for symbol in symbols)}}};"]
+        fields.append(f"{name}, {len(symbols)}" if symbols else "NULL, 0")
+    return "\n".join(["/* Written by n3 build: the C of the project's own that this device runs. */", '#include "n3.h"', "", *lines, "",
+                      f"const n3_cores_t n3_cores = {{{', '.join(fields)}}};", ""])
 
 
 def _block(device):

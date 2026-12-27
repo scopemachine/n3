@@ -58,6 +58,16 @@ the results, in its bundles.
 | `feedback.kind` | `press`, `target` or `side`; `press` when not stated | what the source gives: a press, to an output that decides; a target ("the value should be this now", a person driving or taking the wheel) or a side ("it erred high" or "low", from the device's own sensors, as a line sensor's side), to an output that acts (decision 65) | the DEVICE section's feedback kind (`arithmetic.md`, 16h and 16l) |
 | `feedback.side_step` | number > 0, in the output's unit; required for a side source | how far a side moves the output on its recent inputs (a simulated robot: a twentieth of its range) | the ACT section's side step, rounded, at least 1 |
 | `feedback.class` | text: one of its output's classes | what a press from this source says: "it should be this class now"; not stated, a press says "wrong", which names the other class of an output of two | the correction a press makes (`arithmetic.md`, 16h) |
+| `[[rewards]]` *(experimental)* | table per reward | what the device feels about an output that acts, good or bad, late and about nothing in particular (`critics/reward.md`) | how that output learns without a person |
+| `rewards.name` | text, required, unique | the name the firmware gives it by (`n3_device_reward`) | finding it |
+| `rewards.output` | text, required: a stated output that acts, with no other reward | the output it is about | |
+| `rewards.side_step` | number > 0, in the output's unit, required | how far one verdict moves the output on its recent inputs; the same as its side source's, when it has one | the ACT section's side step, rounded, at least 1 |
+| `rewards.acts` | list of 1 to 255 texts, unique over the device's rewards, required | what the device does that it may come to feel ("ate", "near"), by the names the firmware tells them by (`n3_device_did`) | its critic's acts, in this order |
+| `rewards.reads` | list of the device's inputs of readings, each once, of a range within ±(2^21 − 1); none when not stated | what tells how things stand, and so what is coming | its critic's readings, in this order |
+| `rewards.delay_s` | number ≥ 0 | the longest it is felt after the act | the horizon of n³'s critic (`critics/reward.md`, 3), which needs it |
+| `rewards.changes` | table: per act, the list of the readings of `reads` that it changes itself, `[]` for none | what is no news about the world, since the device did it (what was eaten smells no more); not stated, n³'s critic learns it | the own effect (`critics/reward.md`, 3) |
+| `rewards.critic` | text: a type's file (below, "Naming a type"), `critics/bumps` | what judges it (below, "Critics"); n³'s own critic when not stated | building it |
+| `rewards.critic_args` | table | the arguments a project's critic takes, by name | building it |
 | `health.mute` | `"night"` or `"day"` | whether the device mutes a dead sensor, and when: at night, or also within the day on two windows in a row; not stated, health reports and mutes nothing (decision 70). Under an output that acts, state it where faults last: the night mute comes after the fault's day, and costs if the sensor is well again by then (decision 70) | the mute (`arithmetic.md`, 16g; `bundle.md` 17); `day` doubles health's memory per node |
 | `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | the nights of commissioning that set each node's baseline, against which the report measures severity (`arithmetic.md`, 16g; not derived yet) |
 | `[[devices]]` | table per device | which board senses and decides what, within what budget | where nodes and readers run |
@@ -76,7 +86,10 @@ devices; an output while no input is stated (nothing could serve it); feedback f
 naming a class its output does not have, or with no class for an output of more than two classes; an output that
 acts without `range`, `safe` or a `rebase_s` above 0, or with `classes` or `confirm_step`; `range`, `safe` or
 `slew_per_s` on an output that decides; a press on an output that acts, a target or a side on one that decides; a
-side without `side_step`, two sides for one output, or `class` on a target or a side; an output that acts
+side without `side_step`, two sides for one output, or `class` on a target or a side; a reward for an output that is not
+stated or does not act, a second one for an output, one whose `side_step` is not its output's side source's, one that reads
+a frame, another device's input or a range too wide, an act stated twice, `changes` that leaves an act out or names what the
+reward does not read, or `critic_args` without a `critic`; an output that acts
 on a device that keeps no bytes for its rows (16l keeps them, decision 65); a
 device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
 none. A node whose front runs a core the runtime was not built with is refused when its bundle is opened
@@ -114,7 +127,8 @@ alone, and a project may keep it in a table of its own.
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
 | How an output's reader learns | `outputs.acts`, the `kept_bytes` of the device that decides it | an output that acts: a reader that acts, its rows in the kept bytes (`arithmetic.md`, 16l: a count and the sums of its rows, their gram and their products with the target), refused when they do not fit; an output that decides: natural when they are more than 0 (16f: per class a count and the sum and gram of its rows, `build.natural_bytes`), corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`) |
 | An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`); for an output that acts, the gate's window |
-| An output that acts | `outputs.range`, `safe`, `slew_per_s`, its side source's `side_step`, the tick length | the ACT section (`bundle.md`, 18): the range and safe value as stated, the slew a tick, the side step rounded (0 without a side source); the reader starts empty and teaching (16l) |
+| An output that acts | `outputs.range`, `safe`, `slew_per_s`, the `side_step` of its side source or its reward, the tick length | the ACT section (`bundle.md`, 18): the range and safe value as stated, the slew a tick, the side step rounded (0 with neither); the reader starts empty and teaching (16l) |
+| A reward's critic, n³'s own | `rewards.delay_s`, `reads`, `acts`, `changes`, the tick length | the horizon, the smallest power of two at least twice the longest delay in ticks, and the own effect (`critics/reward.md`, 3; `n3.critics.reward.derive`); refused beyond 31 readings and acts together, or a horizon of 4,096 ticks |
 | A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears and the step a correction takes | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
 | A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
 | Ids | the devices, `[[nodes]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its nodes in the order of `[[nodes]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
@@ -168,9 +182,9 @@ else of n³'s:
 
 | In the folder | What it is |
 | --- | --- |
-| `n3/`, `n3_reward/`, `ports/`, `n3_flags.cmake` | n³'s C as the runtime's own tree lays it out: ESP-IDF finds its components there, CMake its library, the Rust binding its sources |
-| `n3/cores/<name>/` | the core of an intake the device runs (`front.md`, 8), `<name>.c`, with the headers of the project's that it includes, in a folder for each. Under the core's own C the build writes what runs it on n³ |
-| `n3/cores/cores.c` | `n3_cores`, the list of the cores above, which the firmware opens its bundle with (`&n3_cores`); empty when its intakes run n³'s operations alone |
+| `n3/`, `ports/`, `n3_flags.cmake` | n³'s C as the runtime's own tree lays it out: ESP-IDF finds its components there, CMake its library, the Rust binding its sources |
+| `n3/cores/<name>/` | the core of an intake the device runs (`front.md`, 8), or a critic of the project's that judges a reward of its, `<name>.c`, with the headers of the project's that it includes, in a folder for each. Under its own C the build writes what runs it on n³ |
+| `n3/cores/cores.c` | `n3_cores`, the list of those above, which the firmware opens its bundle with (`&n3_cores`); empty when the device runs no C of the project's own |
 | `<device>.n3b` | the device's bundle |
 | `device.toml` | the device's name and `bytes`, for `N3_DEVICE_BYTES`; not written when the project states no `bytes` |
 | `LICENSE`, `NOTICE` | n³'s |
@@ -246,6 +260,21 @@ reading and one number per unit, in 1/64 of the unit's usual spread, before any 
 its starting readout out from them. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
 For an output that acts, a reader type chooses only the nodes it hears (`hears`): its reader is n³'s reader that acts
 (`arithmetic.md`, 16l; decision 65), built from the output's keys.
+
+## Critics
+
+*(experimental)* A critic judges a reward: from what was sensed, done and felt, which way its output erred
+(`critics/reward.md`). A reward that names none has n³'s own. One of the project's own is a Python class that inherits
+`n3.v1.Critic`, in a file that `rewards.critic` names, with its computation in C beside it (`critics/reward.md`, 11).
+The class runs while the project is built, never on a device; n³ creates it with the reward's `critic_args`, and reads:
+
+| Member | Required | What it gives |
+| --- | --- | --- |
+| `core` | yes | the name of the C file beside the class, which declares an `N3_CRITIC` |
+| `settings`, `keeps` | when the C has some | as an intake's |
+
+`build` (`n3.v1.CriticBuild`) offers what they may depend on: `tick_s`, and what the reward states: `reads`, each reading's
+range by its name, `acts`, `delay_s` and `changes` (`None` where not stated).
 
 ## Planned: the rest of the project's boundary
 

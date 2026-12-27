@@ -2,7 +2,7 @@
 # with a second thread a third time (with the thread sanitiser), and run them against the golden vectors.
 #
 #   make -C runtime test    (inside the n3-env container; BUILD must be writable)
-#   make -C runtime lib     the runtime and the critic n³ ships as one shared library, for n3._native
+#   make -C runtime lib     the runtime as a shared library, for n3._native
 CC ?= gcc
 BUILD ?= ../out/c-build
 VECTORS ?= ../spec/vectors
@@ -18,9 +18,9 @@ SANITIZE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DN3_D
 THREADED := test_handoff
 TSAN := -O1 -g -fsanitize=thread -pthread
 
-SOURCES := $(wildcard n3/src/*.c n3/cores/*.c n3_reward/*.c ports/n3_port/*.c)
-HEADERS := $(wildcard n3/include/*.h n3/src/*.h n3_reward/*.h ports/n3_port/*.h tests/*.h)
-INCLUDES := -In3/include -In3/src -In3_reward -Iports/n3_port
+SOURCES := $(wildcard n3/src/*.c n3/cores/*.c ports/n3_port/*.c)
+HEADERS := $(wildcard n3/include/*.h n3/src/*.h ports/n3_port/*.h tests/*.h)
+INCLUDES := -In3/include -In3/src -Iports/n3_port
 TESTS := $(patsubst tests/%.c,%,$(wildcard tests/test_*.c))
 
 .PHONY: test lib lib-sanitised analyze fuzz size clean
@@ -43,10 +43,10 @@ $(BUILD)/%_tsan: tests/%.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
 	$(CC) $(WARNINGS) $(CODEGEN) $(TSAN) $(INCLUDES) -o $@ $< $(SOURCES)
 
-# The runtime, and the critic n³ ships, as one shared library (no port: the caller keeps time), with what n3._native
+# The runtime as a shared library (no port: the caller keeps time), with what n3._native
 # reads to declare it: the public headers preprocessed without the C library's, and their constants.
 LIB := $(BUILD)/lib
-API := printf '\#include "n3.h"\n\#include "n3_core.h"\n\#include "n3_reward.h"\n'
+API := printf '\#include "n3.h"\n\#include "n3_core.h"\n'
 lib: $(LIB)/libn3.so $(LIB)/n3_api.h $(LIB)/n3_defines.h
 
 $(LIB)/libn3.so: $(SOURCES) $(HEADERS)

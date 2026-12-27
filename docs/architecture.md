@@ -689,8 +689,9 @@ part becomes spec as it is built.
 | a project's intakes | how it takes in what a sensor says (`Intake`): what it takes, its sampler, what it computes, what it is fitted on | Python, run at build time only |
 | an intake's core | a computation n³'s operations cannot say | C, one file |
 | a project's reader types | how an output's reader is set up (`ReaderV1`): what it hears, how it learns | Python, run at build time only |
+| a project's critics | what judges a reward (`Critic`), where n³'s own is not enough | Python, run at build time only, and C, one file |
 | a project's `n3.toml` | the boundary (section 3) and the wiring: which node instances read which input, on which device | TOML |
-| a project's firmware | compiles the folder the build wrote (14.6); a reading per input, an action per output, a press per feedback source; then n³'s device loop | the project's language |
+| a project's firmware | compiles the folder the build wrote (14.6); a reading per input, an action per output, a press per feedback source, what was done and felt; then n³'s device loop | the project's language |
 | n³ | the operations (`OpsV1`), everything after the units, the build, the runtime, the device loop | C, reached from other languages through bindings |
 
 An intake is the project's design (decision 23); the node's codes, calibration, alarms, send policy, sender id and
@@ -710,6 +711,9 @@ my-project/
     tests/test_nerves.py
     specs/nerves.md         the core's rule, in words
   readers/                reader types, where the standard one is not enough
+  critics/                what judges a reward, where n³'s own is not enough
+    bumps.py                a critic,
+    bumps.c                   and its C
   recordings/             what intakes are fitted on
   tests/                  the whole project's
   main/                   the firmware: wiring only
@@ -845,6 +849,32 @@ whose rule the runtime has (`spec/arithmetic.md`, 16e and 16f). A new way of rea
 runs it (the demo); once an experiment shows it pays, its rule enters the spec in integers and the
 runtimes, and reader types can name it.
 
+### 14.3c A reward, and what judges it: `Critic`
+
+An output that acts may learn from what the device feels, with no person: a good or a bad, often late, and about nothing in
+particular (`spec/critics/reward.md`). The project states what the device does that it may come to feel, and the readings
+that tell how things stand:
+
+```toml
+[[rewards]]
+name = "bumper"
+output = "turn"
+side_step = 30                      # how far one verdict moves the turn
+delay_s = 3                         # the longest a bump is felt after what led to it
+reads = ["range", "touch-left", "touch-right"]
+acts = ["near"]
+```
+
+and the firmware says what happened, when it happens. What to make of it is n³'s, on each tick:
+
+```c
+n3_device_did(device, near, +1);        /* something was near, on the side a higher turn goes to */
+n3_device_reward(device, bumper, -1);   /* a bump: which of the things done it is about, nobody says */
+```
+
+What judges is n³'s critic, unless the reward names one of the project's own (`critic = "critics/bumps"`): a class that says
+what its C keeps and is told, and the C beside it, as an intake with a core has (14.3), which ends in `N3_CRITIC`.
+
 ### 14.4 The operations
 
 What an intake `runs` (14.3) is traced by `n3 build` into a graph of n³'s operations, and the graph, with its constants,
@@ -932,7 +962,7 @@ source's name and the parts they reach, health's day and commissioning). One fil
 place. `n3 inspect` shows it, and `n3 check` replays a project's own recordings through it on any runtime.
 
 **The firmware takes one folder.** Beside the bundle the build writes everything of n³'s that the device's firmware
-compiles: n³'s C, the cores of its intakes and their list, the bytes its block has (`spec/deployment.md`, "What a build
+compiles: n³'s C, the cores of its intakes, the critics of its rewards and their list, the bytes its block has (`spec/deployment.md`, "What a build
 writes"). ESP-IDF, CMake and the Rust binding each take that folder as it is, so a new intake changes nothing in the
 firmware's build, and what was built and what is compiled cannot come from two versions of n³.
 
@@ -988,8 +1018,9 @@ Names are resolved once, when the firmware wires them; a tick takes the presses 
 when the day is over, reads each input once, samples it for each node, runs the parts in their order and calls each
 output on a change. `n3_device_tick(&board, &report, sizeof report)` runs one tick for a firmware that keeps its own
 loop, and the report says what the tick did (decisions, cards, frames), for a log or a radio; the last night's health
-report, a closed window and what an output that acts did are experimental and read after the tick, through
-`n3_device_health`, `n3_device_window` and `n3_device_acting` (arithmetic.md, 16h; decision 75). Python offers the
+report, a closed window, what an output that acts did and what a reward's critic said are experimental and read after the
+tick, through `n3_device_health`, `n3_device_window`, `n3_device_acting` and `n3_device_rewards` (arithmetic.md, 16h;
+decision 75). Python offers the
 same through the binding (`n3.runtime.DeviceLoop`), and so will any
 other language's binding.
 

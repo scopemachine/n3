@@ -1,5 +1,5 @@
-"""The contract a project's intakes and reader types are written against, version 1 (spec/deployment.md, "Intakes" and
-"Reader types"; docs/architecture.md, 14). Until v1 is frozen (decision 19), it is the contract as it stands.
+"""The contract a project's intakes, reader types and critics are written against, version 1 (spec/deployment.md, "Intakes",
+"Reader types" and "Critics"; docs/architecture.md, 14). Until v1 is frozen (decision 19), it is the contract as it stands.
 
     Intake       how a project takes in what a sensor says: what it takes, what it computes of it (n³'s operations, or a
                  core in C), what it grows up on
@@ -11,6 +11,8 @@
     Natural      a reader that learns from every tick's statistics (decision 36)
     Corrections  a reader that learns from its mistakes alone, by a step
     ReaderBuild  what a reader type may depend on while it is built
+    Critic       how a project judges a reward, in C of its own
+    CriticBuild  what a critic may depend on while it is built
 """
 from dataclasses import dataclass
 from math import floor, log2
@@ -160,16 +162,9 @@ class _InC:
 
     def __init__(self, intake, context):
         from n3.core import Stated
-        who, core = type(intake).__name__, intake.core
-        if not isinstance(core, str):
-            raise ValueError(f'{who}: core is the name of the C file beside it, core = "<name>.c", not {core!r}')
-        self.shape, self._path = _shape(intake.takes), _folder(intake) / core
-        self._stated = Stated(who, self.shape, *(self._part(getattr(intake, part), context)
-                                                 for part in ("gives", "keeps", "settings")))
-
-    @staticmethod
-    def _part(value, context):
-        return (value(context) if callable(value) else value) or {}
+        self.shape, self._path = _shape(intake.takes), _beside(intake)
+        self._stated = Stated(type(intake).__name__, self.shape,
+                              *(_part(getattr(intake, part), context) for part in ("gives", "keeps", "settings")))
 
     def told(self):
         from n3.core import core_at
@@ -189,11 +184,47 @@ def _shape(takes):
     return takes.shape if isinstance(takes, Frame) else (1, 1, 1)
 
 
-def _folder(intake):
-    """Where the class that states the core stands."""
+def _beside(own):
+    """Its C, beside the class that states it."""
     import sys
-    stating = next((c for c in type(intake).__mro__ if "core" in vars(c) and c is not Intake), type(intake))
-    return Path(sys.modules[stating.__module__].__file__).resolve().parent
+    who, core = type(own).__name__, own.core
+    if not isinstance(core, str):
+        raise ValueError(f'{who}: core is the name of the C file beside it, core = "<name>.c", not {core!r}')
+    stating = next((c for c in type(own).__mro__ if "core" in vars(c) and c not in (Intake, Critic)), type(own))
+    return Path(sys.modules[stating.__module__].__file__).resolve().parent / core
+
+
+def _part(value, context):
+    return (value(context) if callable(value) else value) or {}
+
+
+class CriticBuild:
+    """What a critic sees while it is built: the tick's length and what its reward states."""
+
+    def __init__(self, tick_s, reads, acts, delay_s=None, changes=None):
+        self.tick_s, self.delay_s = tick_s, delay_s
+        self.reads = dict(reads)                    # {name: (low, high)} of each reading, in the order the C is told them
+        self.acts = tuple(acts)                     # names, likewise
+        self.changes = changes                      # {act: the readings it changes itself}; None: not stated
+
+
+class Critic:
+    """How a project judges a reward (critics/reward.md, 11): from what was sensed, done and felt, which way the output erred.
+    It computes in C of its own, core = "<name>.c", the file beside the class (n3_core.h, N3_CRITIC), and states by the names
+    in its struct:
+
+      settings  {name: a number or an array}: what it is told once
+      keeps     {name: how many}, from 0, or {name: an array}, from its values: what it keeps from one tick to the next
+
+    Each is an attribute, of the class or set by __init__, or a method of the build."""
+    core = None
+    settings = keeps = None
+
+    def judging(self, build):
+        """(its C, compiled; its settings as a bundle holds them)."""
+        from n3.core import Stated, judging
+        stated = Stated(type(self).__name__, (), {}, _part(self.keeps, build), _part(self.settings, build))
+        return judging(_beside(self), stated, len(build.reads), len(build.acts))
 
 
 @dataclass(frozen=True)

@@ -51,7 +51,7 @@ static void test_a_core_the_device_does_not_have_is_unsupported(void)
 {
     static const n3_core_t another = {"probe", 8, sizeof(probe_t), probe_step, probe_refusal, NULL, probe_keeps, probe_gives};
     static const n3_core_t *const others[] = {&another}, *const both[] = {&another, &probe};
-    const n3_cores_t changed = {others, 1}, several = {both, 2};
+    const n3_cores_t changed = {others, 1, NULL, 0}, several = {both, 2, NULL, 0};
     const size_t len = probe_node(copy, bundle, bundle_len);
     n3_front_t front;
 

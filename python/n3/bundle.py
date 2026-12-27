@@ -347,10 +347,11 @@ def _check_acting(parts):
 
 # --- a device bundle (bundle.md, 17) ---------------------------------------------------------------------------------
 
-DEVICE_TAG, PART_TAG = 16, 32
+DEVICE_TAG, REWARDS_TAG, PART_TAG = 16, 18, 32
 NAME_BYTES, MAX_PARTS, MAX_NAMES = 32, 253, 255
 DEVICE = 16
 _DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBBBBII"), struct.Struct("<BBBx"), struct.Struct("<BBBx")
+_REWARDS, _REWARD = struct.Struct("<B3x"), struct.Struct("<HBBB3xI")      # the count; what follows a reward's two names
 _INPUT = struct.Struct("<BBHHH")                       # an input's kind, reserved, its height, width, channels (bundle.md, 17)
 FEEDBACK_KINDS = ("press", "target", "side")            # bundle.md, 17: what a feedback source gives
 _KINDS = {"node": 1, "reader": 2}
@@ -378,6 +379,19 @@ class DeviceBundle:
     mute: int = 0                   # 0 none, 1 at night, 2 within the day too (bundle.md, 17)
     inputs_kinds: tuple = ()        # per input: 0 a reading, 1 a frame (empty: every input a reading)
     inputs_shapes: tuple = ()       # per input: (height, width, channels), 1, 1, 1 for a reading
+    rewards: tuple = ()             # DeviceReward
+
+
+@dataclass(frozen=True)
+class DeviceReward:
+    """One reward of a device, and the critic that judges it (bundle.md, 19)."""
+    name: str
+    output: int                     # the output it judges, as an index into the device's
+    reads: tuple                    # the readings its critic is told, as indices into the device's inputs
+    acts: tuple                     # names
+    critic: str                     # n³'s own (critics/reward.md), "reward", or a project's
+    version: int
+    settings: bytes                 # the critic's
 
 
 def _name(text):
@@ -401,11 +415,50 @@ def write_device_bundle(device):
                + b"".join(_name(n) + _FEEDBACK.pack(output, 0 if named is None else named + 1,
                                                     FEEDBACK_KINDS.index(kind))
                           for n, output, named, kind in device.feedback))
-    sections = [(DEVICE_TAG, payload)] + [(PART_TAG + k, p.bundle) for k, p in enumerate(device.parts)]
+    sections = [(DEVICE_TAG, payload)] + ([(REWARDS_TAG, _write_rewards(device.rewards))] if device.rewards else [])
+    sections += [(PART_TAG + k, p.bundle) for k, p in enumerate(device.parts)]
     out = _CONTAINER.pack(MAGIC, FORMAT_VERSION, len(sections))
     for tag, data in sections:
         out += _SECTION.pack(tag, 0, len(data)) + pad(data)
     return out
+
+
+def _write_rewards(rewards):
+    return _REWARDS.pack(len(rewards)) + b"".join(
+        _name(r.name) + _name(r.critic) + _REWARD.pack(r.version, r.output, len(r.reads), len(r.acts), len(r.settings))
+        + pad(bytes(r.reads)) + b"".join(_name(act) for act in r.acts) + r.settings for r in rewards)
+
+
+def _read_rewards(data):
+    r = Cursor(data)
+    rewards = tuple(_read_reward(r) for _ in range(*r.take(_REWARDS)))
+    if not rewards or r.at != len(r.data):
+        raise ValueError("device bundle: a REWARDS section of another length than its count, or of none")
+    return rewards
+
+
+def _read_reward(r):
+    name, critic = _read_name(r), _read_name(r)
+    version, output, n_reads, n_acts, length = r.take(_REWARD)
+    reads = bytes(r.take(struct.Struct(f"{len(pad(bytes(n_reads)))}s"))[0])[:n_reads]
+    acts = tuple(_read_name(r) for _ in range(n_acts))
+    return DeviceReward(name, output, tuple(reads), acts, critic, version, bytes(r.take(struct.Struct(f"{length}s"))[0]))
+
+
+def _check_rewards(rewards, inputs_kinds, side_steps):
+    """`side_steps`: per output that acts, by its index, how far a side moves it."""
+    _distinct([r.name for r in rewards], "reward")
+    _distinct([act for r in rewards for act in r.acts], "act")
+    judged = [r.output for r in rewards]
+    for r in rewards:
+        if r.output not in side_steps or judged.count(r.output) > 1:
+            raise ValueError(f"device bundle: reward {r.name!r} judges output {r.output}: an output that acts, one reward each")
+        if side_steps[r.output] == 0:
+            raise ValueError(f"device bundle: reward {r.name!r} for an output whose ACT section has no side step")
+        if len(set(r.reads)) != len(r.reads) or any(k >= len(inputs_kinds) or inputs_kinds[k] != READING for k in r.reads):
+            raise ValueError(f"device bundle: reward {r.name!r} reads inputs {list(r.reads)}: inputs of readings, each once")
+        if not r.acts:
+            raise ValueError(f"device bundle: reward {r.name!r} has no act to judge")
 
 
 def _read_name(r):
@@ -490,8 +543,10 @@ def read_device_bundle(data):
                              f"{classes[output]} classes")
         if named is not None and named >= classes[output]:
             raise ValueError(f"device bundle: feedback {name!r} names class {named}, of {classes[output]}")
+    rewards = _read_rewards(payloads[REWARDS_TAG]) if REWARDS_TAG in payloads else ()
+    _check_rewards(rewards, inputs_kinds, {o: act.side_step for o, act in acting.items()})
     return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback, mute,
-                        inputs_kinds, inputs_shapes)
+                        inputs_kinds, inputs_shapes, rewards)
 
 
 def _input_table(names):

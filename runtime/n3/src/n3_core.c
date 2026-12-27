@@ -1,6 +1,6 @@
-/* A project's core, run (spec/front.md, 8). The blob, written by n3.core: the format, what the core keeps,
- * what it takes, what it gives, its settings, each in the order of the core's struct, on 4 bytes throughout. The core's
- * struct is filled from it on every tick, so nothing is kept but the state. */
+/* A project's core, run (spec/front.md, 8), and its critic (spec/critics/reward.md, 11). The blob, written by n3.core: the
+ * format, what the core keeps, what it takes, what it gives, its settings, each in the order of the core's struct, on 4 bytes
+ * throughout. The core's struct is filled from it on every tick, so nothing is kept but the state. */
 #include "n3_core.h"
 #include "n3_internal.h"
 
@@ -9,6 +9,7 @@
 #define FORMAT 1u
 #define KEPT_MAX (1u << 30)
 #define ROUNDED8(bytes) (((bytes) + 7u) & ~(uint64_t)7u)
+#define DAMAGED "its settings are cut, damaged or of another version of n3"
 #define MEMBER_ROOM 16u /* what a member takes in the struct at most, on any target: a pointer, a count and their padding */
 
 typedef struct {
@@ -106,24 +107,59 @@ static void set_number(uint8_t *filled, const n3_core_member_t *member, uint32_t
     }
 }
 
+/* What the blob says is kept, each array of it in `state` (NULL while there is none), and the bytes of them all. */
+static uint64_t fill_kept(place_t *at, const n3_core_member_t *member, uint8_t *state, uint8_t *filled)
+{
+    uint64_t kept = 0;
+    uint32_t count;
+    for (; member != NULL && member->name != NULL && !at->broken; member++) {
+        (void)keep(at, member, &count);
+        point(filled, member, state == NULL ? NULL : state + kept, count);
+        kept += ROUNDED8((uint64_t)count * width[member->kind]);
+    }
+    return kept;
+}
+
+static void fill_settings(place_t *at, const n3_core_member_t *member, uint8_t *filled)
+{
+    for (; member != NULL && member->name != NULL; member++) {
+        const uint32_t value = word(at); /* the number, or how many */
+        if (member->form == N3_CORE_NUMBER) {
+            set_number(filled, member, value);
+        } else {
+            point(filled, member, values(at, value, member->kind), value);
+        }
+    }
+}
+
+/* What is kept as it is before the first tick, in `state`. */
+static void start_kept(place_t *at, const n3_core_member_t *member, uint8_t *state)
+{
+    for (; member != NULL && member->name != NULL; member++) {
+        uint32_t count;
+        const uint8_t *from = keep(at, member, &count);
+        const size_t bytes = (size_t)count * width[member->kind], room = (size_t)ROUNDED8(bytes);
+        memset(state, 0, room);
+        if (from != NULL) {
+            memcpy(state, from, bytes);
+        }
+        state += room;
+    }
+}
+
 /* The core's struct from the blob; what it keeps in `state` and what it gives in `units`, NULL while there is neither.
  * 0 when the blob ends early or late. */
 static int fill(const n3_core_t *core, const uint8_t *blob, size_t len, uint8_t *state, int32_t *units, uint8_t *filled,
                 sizes_t *sizes)
 {
-    const uint32_t settings = length(core->settings), keeps = length(core->keeps);
     place_t at;
-    uint32_t k, count;
+    uint32_t k;
     uint64_t given = 0;
     at.next = blob, at.left = len, at.broken = 0;
     memset(filled, 0, core->struct_bytes);
     memset(sizes, 0, sizeof *sizes);
     at.broken = word(&at) != FORMAT;
-    for (k = 0; k < keeps && !at.broken; k++) {
-        (void)keep(&at, &core->keeps[k], &count);
-        point(filled, &core->keeps[k], state == NULL ? NULL : state + sizes->kept, count);
-        sizes->kept += ROUNDED8((uint64_t)count * width[core->keeps[k].kind]);
-    }
+    sizes->kept = fill_kept(&at, core->keeps, state, filled);
     sizes->takes.height = word(&at), sizes->takes.width = word(&at), sizes->takes.channels = word(&at);
     sizes->takes.count = sizes->takes.height * sizes->takes.width * sizes->takes.channels;
     sizes->names = length(core->gives);
@@ -132,14 +168,7 @@ static int fill(const n3_core_t *core, const uint8_t *blob, size_t len, uint8_t 
         point(filled, &core->gives[k], units == NULL ? NULL : units + given, sizes->units[k]);
         given += sizes->units[k];
     }
-    for (k = 0; k < settings; k++) {
-        count = word(&at);
-        if (core->settings[k].form == N3_CORE_NUMBER) {
-            set_number(filled, &core->settings[k], count);
-        } else {
-            point(filled, &core->settings[k], values(&at, count, core->settings[k].kind), count);
-        }
-    }
+    fill_settings(&at, core->settings, filled);
     return !at.broken && at.left == 0;
 }
 
@@ -149,7 +178,7 @@ const char *n3_core_refusal(const n3_core_t *core, const uint8_t *blob, size_t l
     sizes_t sizes;
     uint32_t k;
     if (blob == NULL || ((uintptr_t)blob & 3u) != 0 || !fill(core, blob, len, NULL, NULL, (uint8_t *)filled, &sizes)) {
-        return "its settings are cut, damaged or of another version of n3";
+        return DAMAGED;
     }
     for (k = 0; k < sizes.names; k++) {
         if (sizes.units[k] == 0 || sizes.units[k] > N3_MAX_UNITS || sizes.largest[k] == 0 || sizes.largest[k] > INT32_MAX) {
@@ -195,20 +224,10 @@ int n3_core_open(const n3_core_t *core, void *params, const uint8_t *blob, size_
 void n3_core_start(const n3_core_t *core, const void *params, uint8_t *state)
 {
     const opened_t *opened = (const opened_t *)params;
-    const n3_core_member_t *member = core->keeps;
     place_t at;
     at.next = opened->blob, at.left = opened->len, at.broken = 0;
     (void)word(&at);
-    for (; member != NULL && member->name != NULL; member++) {
-        uint32_t count;
-        const uint8_t *from = keep(&at, member, &count);
-        const size_t bytes = (size_t)count * width[member->kind], room = (size_t)ROUNDED8(bytes);
-        memset(state, 0, room);
-        if (from != NULL) {
-            memcpy(state, from, bytes);
-        }
-        state += room;
-    }
+    start_kept(&at, core->keeps, state);
 }
 
 int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before,
@@ -241,4 +260,63 @@ int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input
         memcpy(after, state, (size_t)sizes.kept);
     }
     return N3_OK;
+}
+
+/* --- a critic: the same blob, without what a core takes and gives --------------------------------------------------- */
+
+static int fill_critic(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t *memory, uint8_t *filled,
+                       uint64_t *kept)
+{
+    place_t at;
+    at.next = blob, at.left = len, at.broken = 0;
+    memset(filled, 0, critic->struct_bytes);
+    at.broken = word(&at) != FORMAT;
+    *kept = fill_kept(&at, critic->keeps, memory, filled);
+    fill_settings(&at, critic->settings, filled);
+    return !at.broken && at.left == 0;
+}
+
+const char *n3_critic_refusal(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t n_reads, uint8_t n_acts)
+{
+    uint64_t filled[N3_CORE_MEMBERS * MEMBER_ROOM / 8], kept;
+    n3_told_t told;
+    if (blob == NULL || ((uintptr_t)blob & 3u) != 0 || !fill_critic(critic, blob, len, NULL, (uint8_t *)filled, &kept)) {
+        return DAMAGED;
+    }
+    if (kept > KEPT_MAX) {
+        return "it keeps an array of a size no device has";
+    }
+    memset(&told, 0, sizeof told);
+    told.n_reads = n_reads, told.n_acts = n_acts;
+    return critic->refusal(filled, &told);
+}
+
+int n3_critic_open(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t n_reads, uint8_t n_acts, size_t *bytes)
+{
+    uint64_t filled[N3_CORE_MEMBERS * MEMBER_ROOM / 8], kept;
+    if (n3_critic_refusal(critic, blob, len, n_reads, n_acts) != NULL) {
+        return N3_ERR_BUNDLE;
+    }
+    (void)fill_critic(critic, blob, len, NULL, (uint8_t *)filled, &kept);
+    *bytes = (size_t)kept;
+    return N3_OK;
+}
+
+void n3_critic_start(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t *memory)
+{
+    place_t at;
+    at.next = blob, at.left = len, at.broken = 0;
+    (void)word(&at);
+    start_kept(&at, critic->keeps, memory);
+}
+
+int n3_critic_judge(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t *memory, const n3_told_t *told)
+{
+    uint64_t filled[N3_CORE_MEMBERS * MEMBER_ROOM / 8], kept;
+    int side;
+    if (!fill_critic(critic, blob, len, memory, (uint8_t *)filled, &kept)) {
+        return 0;
+    }
+    side = critic->judge(filled, told);
+    return (side > 0) - (side < 0);
 }

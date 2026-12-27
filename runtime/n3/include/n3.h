@@ -73,6 +73,7 @@ extern "C" {
 #define N3_TAG_SAMPLER 15
 #define N3_TAG_DEVICE 16
 #define N3_TAG_ACT 17
+#define N3_TAG_REWARDS 18
 #define N3_TAG_PART 32 /* PART k of a device bundle is N3_TAG_PART + k (bundle.md, 17) */
 
 /* --- bundle --------------------------------------------------------------------------------------------- */
@@ -91,15 +92,18 @@ int n3_bundle_section(const uint8_t *bundle, size_t len, uint16_t tag, const uin
 #define N3_GRAPH_VERSION 2
 #define N3_OPS_VERSION 2 /* graphs that need operation sets up to this one run */
 
-/* A core, the computation of an intake as C of a project's own (n3_core.h), and the list of those a device has: the only
- * ones its bundle may name. */
+/* A core, the computation of an intake as C of a project's own, and a critic, what judges a reward, as C of its own too
+ * (n3_core.h); and the lists of those a device has: the only ones its bundle may name. */
 typedef struct n3_core n3_core_t;
+typedef struct n3_critic n3_critic_t;
 typedef struct {
     const n3_core_t *const *list;
     uint8_t count;
+    const n3_critic_t *const *critics;
+    uint8_t n_critics;
 } n3_cores_t;
 
-/* The cores compiled with this runtime (n3/cores): in the folder `n3 build` writes for a device, those its intakes run;
+/* The cores and critics compiled with this runtime (n3/cores): in the folder `n3 build` writes for a device, those it runs;
  * in n3's own, none. */
 extern const n3_cores_t n3_cores;
 
@@ -914,6 +918,42 @@ int n3_sampler_open(n3_sampler_t *sampler, const uint8_t *bundle, size_t len);
 /* The front's input byte for a reading, the reading clamped to the table's range; 0 for NULL. */
 uint8_t n3_sample(const n3_sampler_t *sampler, int32_t reading);
 
+/* --- the reward critic n3 ships (critics/reward.md): @experimental, all of it ------------------------------------ */
+
+#define N3_REWARD "reward" /* its name and version in a bundle (bundle.md, 19), where a project's critic has its own */
+#define N3_REWARD_VERSION 1
+#define N3_REWARD_MAX_INPUTS 31   /* readings and acts together (reward.md, 4) */
+#define N3_REWARD_MAX_HORIZON 12  /* S: a horizon of at most 4,096 ticks */
+#define N3_REWARD_READING_MAX 2097151 /* |x| <= 2^21 - 1 */
+#define N3_REWARD_REWARD_MAX 255
+#define N3_REWARD_DECLARED 1      /* own effects (reward.md, 3): 0 is unstated, and refused */
+#define N3_REWARD_LEARNED 2
+
+typedef struct {
+    uint8_t readings;   /* R */
+    uint8_t acts;       /* K, at least 1 */
+    uint8_t horizon;    /* S: a horizon of 2^S ticks */
+    uint8_t own_effect; /* N3_REWARD_DECLARED or N3_REWARD_LEARNED */
+    uint32_t declared[N3_REWARD_MAX_INPUTS]; /* declared only: per act, bit i set if it changes reading i; else 0 */
+} n3_reward_settings_t;
+
+typedef struct {
+    int64_t verdict;  /* Q20 of the reward's unit; 0 on a tick without one */
+    int64_t surprise; /* delta, Q20 */
+    int64_t value;    /* V after the tick, Q20 */
+    int8_t side;      /* +1 the output erred high, -1 low, 0 no lesson */
+    uint8_t judged;   /* 1 if a verdict was taken */
+    uint8_t lessons;  /* acts that gave a lesson */
+} n3_reward_report_t;
+
+typedef struct n3_reward n3_reward_t;
+
+int n3_reward_bytes(const n3_reward_settings_t *settings, size_t *bytes);
+int n3_reward_start(void *memory, size_t bytes, const n3_reward_settings_t *settings, n3_reward_t **critic);
+/* One tick (reward.md, 6): x[readings], the reward felt since the last call, c[acts] and s[acts]. */
+int n3_reward_step(n3_reward_t *critic, const int32_t *x, int32_t reward, const uint8_t *c, const int8_t *s,
+                   n3_reward_report_t *report);
+
 /* --- the device loop (bundle.md, 17; arithmetic.md, 16h) --------------------------------------------------------- */
 
 /* What the format counts, not a project's limits: 255 inputs, outputs and feedback sources each (bundle.md, 17). */
@@ -935,8 +975,8 @@ typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decis
 
 /* A device and its loop's state, laid out by n3_device_open in the block its firmware gives it: opaque, so that no
  * layout of n3's reaches a firmware (deployment.md, "A device's block"). Its calls are the ticking task's, but for
- * the feedback calls (_press, _reset, _forget, _target, _side) and an acting output's _taught and _reference: each
- * kind of them, for one source or output, may come from any one task or interrupt while the device ticks in another,
+ * the feedback calls (_press, _reset, _forget, _target, _side), _did and _reward, and an acting output's _taught and
+ * _reference: each kind of them, for one source, act, reward or output, may come from any one task or interrupt while the device ticks in another,
  * and is taken at the next tick or the one after, never lost or taken twice (arithmetic.md, 16d). */
 typedef struct n3_device n3_device_t;
 
@@ -951,7 +991,7 @@ typedef struct n3_device n3_device_t;
 
 /* What one tick of the loop did: stable fields only (16h, decision 75). Its arrays lie in the device's block, at the
  * bundle's sizes, and hold until the next tick. The experimental parts of the tick are read after it, through
- * n3_device_health, n3_device_window and n3_device_acting. */
+ * n3_device_health, n3_device_window, n3_device_acting and n3_device_rewards. */
 typedef struct {
     uint8_t night; /* 1 when a night ran before the tick */
     uint8_t n_nodes, n_readers, n_inputs, n_outputs, n_feedback;
@@ -978,7 +1018,7 @@ typedef struct {
 typedef struct {
     uint16_t refusal_bytes;
     uint8_t at;      /* what was checked when the call refused: N3_AT_*, N3_AT_NONE when it did not */
-    uint8_t part;    /* the part checked, by its row in the DEVICE section, or N3_NO_PART */
+    uint8_t part;    /* the part checked, by its row in the DEVICE section, or the reward, by its place; or N3_NO_PART */
     uint32_t offset; /* the byte of the bundle or the snapshot where what was checked starts */
 } n3_refusal_t;
 #define N3_REFUSAL_SIZES .refusal_bytes = sizeof(n3_refusal_t)
@@ -988,7 +1028,7 @@ typedef struct {
 #define N3_AT_HEAD 2         /* a bundle's head and its table of sections */
 #define N3_AT_DEVICE 3       /* its DEVICE section */
 #define N3_AT_PART 4         /* a part: its row and its PART section */
-#define N3_AT_WIRING 5       /* the reader each output and each feedback source names */
+#define N3_AT_WIRING 5       /* the reader each output, feedback source and reward names */
 #define N3_AT_HEALTH 6       /* health's settings for the device's nodes */
 #define N3_AT_MEMORY 7       /* the memory the parts need, laid out */
 #define N3_AT_SEAL 8         /* a snapshot that did not arrive whole: its magic, its length, its digest */
@@ -997,6 +1037,7 @@ typedef struct {
 #define N3_AT_SHAPE 11       /* the rest of a snapshot's head: its scope and length, its readers, health's nodes */
 #define N3_AT_READER 12      /* a reader's readout or statistics */
 #define N3_AT_DAYS 13        /* a local snapshot's days or own references */
+#define N3_AT_REWARD 14      /* a reward: its entry, and the critic that judges it */
 
 /* The block a device bundle (bundle.md, 17) needs, in bytes, with the cores its nodes may name: every check
  * n3_device_open makes, and nothing written. N3_ERR_BUNDLE for a bundle that cannot run, N3_ERR_UNSUPPORTED beyond what
@@ -1038,6 +1079,16 @@ int n3_device_feedback(n3_device_t *device, const char *name); /* @stable */
 int n3_device_target(n3_device_t *device, int feedback, int32_t value); /* @experimental */
 /* A side source's side: +1 its output erred high, -1 low; the last before a tick counts. */
 int n3_device_side(n3_device_t *device, int feedback, int side); /* @experimental */
+/* What the device did and what it felt, for the critic of a reward (critics/reward.md): an act's handle and a reward's, by
+ * name, N3_ERR_MISSING for one the device does not have. */
+int n3_device_act_index(const n3_device_t *device, const char *name);    /* @experimental */
+int n3_device_reward_index(const n3_device_t *device, const char *name); /* @experimental */
+/* The device did the act once, and its object lay where a higher value of the output would have done more of it (+1), or a
+ * lower one (-1), or the firmware does not know (0). Every call before a tick counts, the first 255 of an act. */
+int n3_device_did(n3_device_t *device, int act, int toward); /* @experimental */
+/* The device felt something good (above 0) or bad (below 0), -255 to 255 a call and a tick, whatever it is about. What is
+ * felt before a tick adds up. */
+int n3_device_reward(n3_device_t *device, int reward, int32_t felt); /* @experimental */
 /* Ends an acting output's teaching at the next tick (16l, taught). N3_ERR_MISSING for a name it does not have,
  * N3_ERR_ARGUMENT for an output that does not act. */
 int n3_device_taught(n3_device_t *device, const char *output); /* @experimental */
@@ -1096,15 +1147,21 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
 #define N3_OUTPUT_ACTS 1
 #define N3_OUTPUT_TAUGHT 2 /* its teaching ended before the tick */
 #define N3_OUTPUT_REFERENCED 4
+#define N3_OUTPUT_JUDGED 8 /* a reward's verdict moved its readout */
 typedef struct {
     const uint8_t *feedback;          /* per feedback source: N3_TOOK_TARGET, N3_TOOK_SIDE */
     const uint8_t *outputs;           /* per output: N3_OUTPUT_* */
     const n3_acting_report_t *acting; /* per output, zero for the outputs that decide */
 } n3_device_acting_report_t;
+typedef struct {
+    uint8_t n_rewards;
+    const n3_reward_report_t *rewards; /* in the bundle's order; of a project's critic, its side and whether it gave one */
+} n3_device_rewards_t;
 
 int n3_device_health(const n3_device_t *device, n3_health_report_t *health);                   /* @experimental */
 int n3_device_window(const n3_device_t *device, n3_health_window_t *window);                   /* @experimental */
 int n3_device_acting(const n3_device_t *device, n3_device_acting_report_t *acting);            /* @experimental */
+int n3_device_rewards(const n3_device_t *device, n3_device_rewards_t *rewards);                /* @experimental */
 /* n ticks were skipped (16d): 1 when a heartbeat is due at the next tick, else 0. */
 int n3_device_missed(n3_device_t *device, uint32_t n); /* @stable */
 

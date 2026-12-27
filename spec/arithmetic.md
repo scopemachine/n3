@@ -450,7 +450,8 @@ the state mutably; a state may move between threads but not be shared); in C it 
 may check (the owner task recorded, compared at each call, in debug builds).
 
 **Feedback from other tasks** (decision 84). One part of a device's state is handed over rather than owned: what its
-feedback calls give. A press, a reset or a forget of a source, a target or a side of a source, and a taught or a
+feedback calls give. A press, a reset or a forget of a source, a target or a side of a source, what was done of an act and
+what was felt of a reward *(experimental)*, and a taught or a
 reference of an output may come from any task or interrupt while the device ticks in another, provided each kind of
 call for one source or output comes from one task or interrupt at a time (a button's presses from its interrupt and
 the same source's resets from a task are two). Each kind of call for a source or output hands over through three
@@ -459,7 +460,9 @@ which the tick alone writes. A press, a forget and a taught carry no value: the 
 release, and the tick reads it with an acquire and takes the call when it is not the count it last took. A reset (its
 day), a target, a side and a reference (the input its look is at, 0 for every input) carry one: the caller makes the count odd, writes the value with a release and
 makes the count even with a release; the tick reads the count and the value, each with an acquire, then the count
-again, and takes the call only when both counts are equal, even and not the one it last took. So a call is taken by
+again, and takes the call only when both counts are equal, even and not the one it last took. What was done and felt adds up
+in one word instead, so that none of it is lost: the caller adds to it with a release, the tick takes the difference to
+what it took last, modulo 2^32, and an act done 255 times since that take is counted no further. So a call is taken by
 the next tick to read its count, or by the one after when a call with a value lands while that tick reads it; none is
 lost or taken twice, and a value is taken with the count its call gave. What 16h says of calls that pend still holds:
 presses of one source between two ticks count once, and the last reset day, target, side and reference count. Every other call
@@ -741,7 +744,8 @@ What a device does with its device bundle (`bundle.md`, 17), so that a firmware 
 whole number) or a **frame** (bytes of the input's shape, as a camera's picture; decision 71), an **action** per output
 (its decision, on a change; for an output that acts, its value every tick), and per feedback source a **press** ("the
 last decision was wrong", or names a class), a **target** ("the value should be this now") or a **side** ("it erred
-high", "it erred low"), as the DEVICE section says. The device keeps its tick counter t, from 0, and per output the
+high", "it erred low"), as the DEVICE section says. With rewards *(experimental; `bundle.md`, 19)*, it also says what the
+device **did** and what it **felt**. The device keeps its tick counter t, from 0, and per output the
 decision last acted on.
 
 **Sampling.** A node of a reading's input takes one byte, its SAMPLER table's entry for the reading, the reading
@@ -750,7 +754,13 @@ takes the frame's bytes as they are, the front's input of the same shape.
 
 **A tick**, in this order:
 
-1. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, corrects its
+1. **The readings.** Every input is read once: a frame filled once, the same bytes for each of its nodes.
+2. **The rewards** *(experimental)*, in the REWARDS section's order. Each reward's critic (`critics/reward.md`) is told this
+   tick's readings that it reads, in its order, each limited to ±(2^21 − 1); and, for each of its acts, how many times it
+   was done since the last tick, at most 255, and the sign of the sum of the directions given with them; and the sum of
+   what was felt since the last tick, limited to ±255. It judges: +1, its output erred high, −1, it erred low, 0, it does
+   not say. A side that is not 0 is taken at once by the output's reader, as a side source's is in step 3.
+3. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, corrects its
    output's reader: it names the source's class, or, for a source that names none, says "wrong" (16e; a natural
    reader folds and refits, 16f). Presses of one source between two ticks count once.
    **Forgets and resets** likewise, per source in the same order: a forget pends and takes its reader back to its
@@ -760,21 +770,26 @@ takes the frame's bytes as they are, the front's input of the same shape.
    changed the readout (a mistake, or a confirmation with a confirm step, 16e), and which forgets and resets were
    taken.
    **Targets and sides** likewise, per source in the same order, to an output that acts (16l): the last target given
-   since the last tick, and the last side. Then, per output that acts, a pending **taught** (it ends the teaching)
+   since the last tick, and the last side; but the side of an output that a reward has just moved in step 2 is not taken,
+   and goes. Then, per output that acts, a pending **taught** (it ends the teaching)
    and a pending **reference** (a copy's unit takes its own, 16l), each refused with nothing changed when
    16l refuses it. A forget or a reset for an output that acts is refused when it is called.
-2. **The night,** when the tick's now says it is due (16j), so a night that skipped ticks passed over runs at the
+4. **The night,** when the tick's now says it is due (16j), so a night that skipped ticks passed over runs at the
    next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
    those senders (a reader that acts takes a change up at once, 16l), then every natural reader's nightly refit
    (16f).
-3. **The parts,** as 16c: the Rhythm Machine's tick; every input read once (a frame filled once, the same bytes for
-   each of its nodes); every node, in ascending sender id, on its
+5. **The parts,** as 16c: the Rhythm Machine's tick; every node, in ascending sender id, on its
    sampled reading; health observes each node's code (16g); every reader on what the device sent the tick before
    (other than itself) and its nodes' codes (below); the transmissions; the heartbeat when one is due.
-4. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
+6. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
    differs from the one last acted on is acted on; each output that acts is acted on with its value, every tick.
    The action gets an `int32`: a class or a value.
-5. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick.
+7. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick, and so does
+   what was done and felt, which adds up. A critic's time is the ticks it was run, and it starts again with the device: no
+   snapshot keeps it.
+
+A critic is told what the sensors read, whatever health mutes: a mute says which nodes a reader hears, and a critic hears
+none.
 
 **What a device's own readers read of its nodes** *(experimental; decision 93)*. A reader reads the nodes of its own
 device from the device's memory, on every tick: for each such node its table names, the node's codes as the node's last
@@ -811,8 +826,10 @@ cores (`n3_cores_t`) is not sized: it is compiled with the runtime, from the sam
 
 **Experimental reads of the last tick**, valid until the next tick, through calls of their own: the last night's
 health report (16g), zero when no night ran at that tick or the device has no health; whether a window closed at
-that tick and, if so, its report (16g), zero when none did; and the acting bits, a byte per feedback source (target,
-side) and per output (acts, taught, referenced), with each acting output's report (16l), zero for outputs that decide. The device keeps the last
+that tick and, if so, its report (16g), zero when none did; the acting bits, a byte per feedback source (target,
+side) and per output (acts, taught, referenced, judged: a reward's verdict moved it), with each acting output's report
+(16l), zero for outputs that decide; and what each reward's critic said, all of it for n³'s own and for a project's its side.
+The device keeps the last
 tick's experimental parts in its block until the next tick.
 
 **Messages from other devices** *(experimental; decision 81)*. A reader's table, or a node's peer table, may name a
@@ -836,11 +853,13 @@ two sets of one project within radio reach are told apart by the firmware's tran
 refuse a bundle, in a refusal record the caller may give (or NULL), sized as the tick report is (its first field the
 size as compiled; a size below the record's at 1.0 is refused, `N3_ERR_ARGUMENT`, with nothing done): what was being
 checked, in the order checked: the call's own arguments (a NULL, the list of cores, a block too short or not aligned to
-8), the bundle's head and its table of sections, the DEVICE section, a part (its row and its PART section), the reader
-each output and each feedback source names, health's settings for the device's nodes, and the memory the parts need,
-laid out; the part, by its row in the DEVICE section, while a part was checked; and the byte of the bundle where what
+8), the bundle's head and its table of sections, the DEVICE section, a part (its row and its PART section), a reward (its
+entry and its critic), the reader each output, each feedback source and each reward names, health's settings for the device's nodes, and the memory the parts need,
+laid out; the part, by its row in the DEVICE section, while a part was checked, or the reward, by its place in the REWARDS
+section; and the byte of the bundle where what
 was checked starts: 0 for the call and the head, the DEVICE section's payload for that section, the wiring, health and
-the memory, and for a part its PART section's payload, or its row's byte when that section is missing. A call that
+the memory, for a part its PART section's payload, or its row's byte when that section is missing, and for a reward its
+entry. A call that
 does not refuse writes "nothing" and no part. Both calls give the same record for the same bundle, since
 `n3_device_open` checks what `n3_device_needs` checks first. So a firmware that cannot open a bundle can report which
 part to look at, and the host's `n3 inspect` and `n3 check` say why in words; the field a check reads is not named.

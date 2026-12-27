@@ -224,7 +224,7 @@ $ n3 try
 fan: 3 new devices, each taught in one world and asked in another
 output fan
   before teaching      right 75.5 % to 77.4 %
-  taught               6 presses
+  taught               3 to 5 presses
   after, elsewhere     right 98.0 % to 98.2 % of the time; the best single answer, always given, 52.6 % to 57.2 %
     when it is off  right 95.7 % to 96.6 %
     when it is on   right 100.0 %
@@ -233,8 +233,11 @@ kept through a restart: 108 bytes
 input temperature, held at one value: said to be stuck after 901 s (stated: 900 s)
 ```
 
-Now it is useful before the first press, and a few presses take it from 27 °C to where this person wants it. The first press
-counts whole, more than the start does, so the device can be wrong more often between that press and the next ones.
+Now it is useful before the first press, and a few presses take it from 27 °C to where this person wants it. The start
+counts as one press: the first real one shares with it, and does not wipe it.
+
+How sure you are, you say by the size: 256 ahead holds as a press does, and a start written at a quarter of that gives way
+sooner. Write it large when it is about right for most people, small when it is a guess.
 
 ## 6. Run the device yourself
 

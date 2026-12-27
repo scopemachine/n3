@@ -87,7 +87,7 @@ class Deciding:
     rebase_mean: np.ndarray         # int32 (features,)
     rebase_deviation: np.ndarray
     rebased: int
-    lessons: int = None             # a reader of corrections: the mistakes it was corrected on
+    lessons: int = None             # a reader of corrections: the lessons it holds (16e's n)
     counted: int = None
     classes: int = None
     n: np.ndarray = None            # uint32 (classes,)

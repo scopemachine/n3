@@ -591,7 +591,7 @@ typedef struct {
     int32_t *logits32; /* a decision over the bundle's readout, in int32 (arithmetic.md, section 7) */
     uint8_t *round; /* the rounds' heard bits and counts (n3_round_bytes of them) */
     uint8_t rebase_started;
-    uint32_t lessons; /* 16e's n: the mistakes a reader of corrections was corrected on */
+    uint32_t lessons; /* 16e's n: the lessons a reader of corrections holds, its starting readout as one */
 } n3_reader_state_t;
 
 /* What one tick did. @stable and frozen, as n3_report_t: an array of it sits in the device's tick report. */
@@ -636,7 +636,7 @@ int n3_reader_wrong(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t
  * and 52). Returns 1; day must be a whole number of presses per day, at least 1. A natural reader is reset with its
  * statistics: n3_natural_reset. */
 int n3_reader_reset(const n3_reader_t *reader, n3_reader_state_t *state, uint32_t day);
-/* A forget (arithmetic.md, 16e): the readout its bundle gave it and no lessons, as at the start. Returns 1; N3_ERR_MISSING for a
+/* A forget (arithmetic.md, 16e): the readout its bundle gave it and that one's count, as at the start. Returns 1; N3_ERR_MISSING for a
  * reader that does not learn. A natural reader's statistics are emptied apart: n3_natural_start. */
 int n3_reader_forget(const n3_reader_t *reader, n3_reader_state_t *state);
 

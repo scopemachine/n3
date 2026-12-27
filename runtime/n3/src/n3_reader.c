@@ -108,16 +108,20 @@ static int32_t saturated(int64_t value)
     return (int32_t)(value > W_MAX ? W_MAX : value < -W_MAX ? -W_MAX : value);
 }
 
+/* The bundle's readout, scaled up and saturated; it counts as one lesson, unless it is empty (16e). */
 static void starting_readout(const n3_reader_t *reader, n3_reader_state_t *state)
 {
-    const n3_receiver_t *r = &reader->receiver; /* the fitted readout, scaled up and saturated (16e) */
+    const n3_receiver_t *r = &reader->receiver;
     size_t k;
     uint8_t c;
+    state->lessons = 0;
     for (k = 0; k < (size_t)r->n_features * r->n_classes; k++) {
         state->weights[k] = saturated((int64_t)r->weights[k] * START_SCALE);
+        state->lessons |= r->weights[k] != 0;
     }
     for (c = 0; c < r->n_classes; c++) {
         state->bias[c] = saturated((int64_t)r->bias[c] * START_SCALE);
+        state->lessons |= r->bias[c] != 0;
     }
 }
 
@@ -484,7 +488,6 @@ int n3_reader_forget(const n3_reader_t *reader, n3_reader_state_t *state)
         return N3_ERR_MISSING; /* a reader that acts refuses a forget (16l) */
     }
     starting_readout(reader, state);
-    state->lessons = 0;
     return 1;
 }
 

@@ -251,6 +251,44 @@ def test_every_correction_turns_the_answer_however_many_came_before():
             assert reader.step([ports(x, 2 * t + 1)]).decision == right
 
 
+@pytest.mark.parametrize("rebase_shift, share", [(0, 1 / 2), (6, 2 ** -0.5)])
+def test_a_starting_readout_counts_as_one_lesson(rebase_shift, share):
+    """16e: the first lesson of a person weighs as the idea the reader started with, so it shares with it and does not drop it."""
+    reader = on_runtime(fed_parts([16] * 2, [0] * 2, Learning(rebase_shift=rebase_shift), weights=[[1, -1], [0, 0]]))
+    assert reader.lessons == 1
+    reader.step([ports([15, 0])])
+    x = reader.input
+    before, right = logits(reader, x), 1 - reader.decision
+    assert reader.correct(right) == 1 and reader.lessons == 2
+    assert (logits(reader, x)[right] - before[right]) / (T - before[right]) == pytest.approx(share, abs=0.01)
+
+
+@pytest.mark.parametrize("weights, bias, lessons", [
+    ([[0, 0]], [0, 0], 0), ([[0, -1]], [0, 0], 1), ([[0, 0]], [0, 1], 1)])
+def test_only_an_empty_readout_is_no_idea(weights, bias, lessons):
+    assert on_runtime(fed_parts([1], [0], weights=weights, bias=bias)).lessons == lessons
+
+
+def test_a_forget_goes_back_to_the_idea_and_its_weight():
+    reader = on_runtime(fed_parts([16], [0], weights=[[1, -1]]))
+    start = reader.readout
+    for t in range(5):
+        told(reader, [15], 1 - t % 2, t)
+    assert reader.lessons > 1
+    lib.n3_reader_forget(reader._reader, reader._state)
+    assert reader.lessons == 1 and (reader.readout.weights == start.weights).all()
+
+
+def test_one_press_moves_a_good_idea_and_keeps_the_rest_of_it():
+    """An idea of a border at 5 of 15, for a person whose border is at 7.5: one press at 7 leaves both ends as they were, where a
+    whole lesson would have made the press's answer the one everywhere."""
+    reader = on_runtime(fed_parts([32], [-256], weights=[[-5, 5]], bias=[-25, 25]))
+    assert [reader.step([ports([code], code)]).decision for code in range(16)] == [0] * 6 + [1] * 10
+    assert told(reader, [7], 0, 16) == 1
+    after = [reader.step([ports([code], 17 + code)]).decision for code in range(16)]
+    assert after[0] == after[7] == 0 and after[15] == 1
+
+
 def test_the_last_press_near_a_border_does_not_undo_what_was_taught():
     """A border at 7.5 of 15 on one feature, taught by whoever sees a wrong answer beside it, sixty times over: it stays there. A
     step that removed the whole error each time would leave it wherever the last press was."""

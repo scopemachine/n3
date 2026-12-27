@@ -194,7 +194,7 @@ static void test_a_reader_learns_only_from_its_mistakes(const char *root)
 
     len = load_bundle(root, "reader_v1", "resolver.n3b", replay_words, sizeof replay_words);
     CHECK(n3_reader_open(&reader, reader_bytes, len) == N3_OK);
-    CHECK(reader.learns && reader.rebase_shift == 8 && reader.step == 128);
+    CHECK(reader.learns && reader.rebase_shift == 8 && reader.step == 0);
     memset(&blank, 0, sizeof blank);
     CHECK(n3_reader_wrong(&reader, &blank, 0) == N3_ERR_STATE);
     CHECK(n3_reader_wrong(NULL, &blank, 0) == N3_ERR_ARGUMENT);
@@ -217,7 +217,8 @@ static void test_a_reader_learns_only_from_its_mistakes(const char *root)
     CHECK(n3_reader_correct(&reader, &state, 0, 0) == 0);
     CHECK(memcmp(snap_weights, state.weights, (size_t)reader.receiver.n_features * reader.receiver.n_classes * sizeof(int32_t)) == 0 &&
           memcmp(snap_bias, state.bias, (size_t)reader.receiver.n_classes * sizeof(int32_t)) == 0);
-    CHECK(n3_reader_wrong(&reader, &state, 0) == 1);
+    CHECK(state.lessons == 0);
+    CHECK(n3_reader_wrong(&reader, &state, 0) == 1 && state.lessons == 1); /* a mistake is a lesson */
     CHECK(memcmp(snap_weights, state.weights, (size_t)reader.receiver.n_features * reader.receiver.n_classes * sizeof(int32_t)) != 0 ||
           memcmp(snap_bias, state.bias, (size_t)reader.receiver.n_classes * sizeof(int32_t)) != 0);
     CHECK(state.bias[1] > snap_bias[1] && state.bias[0] <= snap_bias[0]);
@@ -253,8 +254,11 @@ static void test_a_confirmation_takes_the_confirm_step(const char *root)
     memcpy(snap_bias, state.bias, (size_t)reader.receiver.n_classes * sizeof(int32_t));
     CHECK(n3_reader_correct(&reader, &state, 0, 0) == 1);
     CHECK(state.bias[0] > snap_bias[0] && state.bias[1] == snap_bias[1]); /* toward class 0's target, 1 at its 0 */
-    CHECK(state.decision == 0);
+    CHECK(state.decision == 0 && state.lessons == 0);
 
+    learning[2] = 1;
+    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* a reader of corrections sizes its own steps */
+    learning[2] = 0;
     learning[4] = 1;
     learning[5] = 1; /* 257 */
     CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE);
@@ -337,8 +341,8 @@ static void test_a_natural_reader_keeps_its_statistics_and_refuses_misuse(const 
     learning[4] = 1;
     CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* nor a confirm step (decision 64) */
     learning[4] = 0;
-    learning[1] = N3_LEARN_CORRECTIONS;
-    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* corrections take one */
+    learning[1] = N3_LEARN_ACTS;
+    CHECK(n3_reader_open(&reader, data, len) == N3_ERR_BUNDLE); /* one that acts takes one, and an ACT section */
 }
 
 /* arithmetic.md, 16e and 16f (decisions 45 and 52): a reset scales the past to weigh one day of presses; for the
@@ -374,7 +378,8 @@ static void test_a_reset_scales_the_past_to_one_day_of_presses(const char *root)
     CHECK(n3_reader_wrong(&reader, &state, 0) == 1); /* the readout has moved from even */
     memcpy(snap_weights, state.weights, (size_t)reader.receiver.n_features * reader.receiver.n_classes * sizeof(int32_t));
     memcpy(snap_bias, state.bias, (size_t)reader.receiver.n_classes * sizeof(int32_t));
-    CHECK(n3_reader_reset(&reader, &state, 2) == 1);
+    state.lessons = 5;
+    CHECK(n3_reader_reset(&reader, &state, 2) == 1 && state.lessons == 3); /* rdiv(5, 2) */
     sets = (size_t)reader.receiver.n_features * reader.receiver.n_classes;
     CHECK(state.bias[0] == (snap_bias[0] >= 0 ? (snap_bias[0] + 1) / 2 : -((-snap_bias[0] + 1) / 2)));
     for (k = 0; k < sets; k++) {

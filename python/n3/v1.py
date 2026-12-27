@@ -9,7 +9,7 @@
     ops          n³'s operations, which an intake composes (n3.ops)
     ReaderV1     a reader type: the nodes it hears, how it learns, its readout before any feedback
     Natural      a reader that learns from every tick's statistics (decision 36)
-    Corrections  a reader that learns from its mistakes alone, by a step
+    Corrections  a reader that learns from its mistakes alone, by a step that n³ sizes
     ReaderBuild  what a reader type may depend on while it is built
     Critic       how a project judges a reward, in C of its own
     CriticBuild  what a critic may depend on while it is built
@@ -239,13 +239,10 @@ class Natural:
 
 @dataclass(frozen=True)
 class Corrections:
-    step: float                     # the share of the error a correction removes, 0 < step <= 1
     rebase_s: float = 0
     confirm_step: float = 0         # the share a press on a right decision removes (decision 64); 0: none
 
     def __post_init__(self):
-        if not 0 < self.step <= 1:
-            raise ValueError(f"a reader of corrections takes a step of 0 < step <= 1, not {self.step!r}")
         if not 0 <= self.confirm_step <= 1:
             raise ValueError(f"a reader of corrections takes a confirm step of 0 to 1, not {self.confirm_step!r}")
         Natural(self.rebase_s)
@@ -261,7 +258,7 @@ class ReaderBuild:
         self._standard_learning, self._features = standard_learning, features
 
     def standard_learning(self):
-        """n³'s choice (decision 36): Natural with kept bytes, Corrections by outputs.step without."""
+        """As outputs.learns states; or n³'s choice (decision 36), Natural with kept bytes and Corrections without."""
         return self._standard_learning()
 
     def features(self, node, readings):

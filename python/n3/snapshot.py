@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from n3.reader import ACTS, CORRECTIONS, NATURAL
+
 MAGIC, VERSION = b"n3sn", 2
 HEAD, DIGEST = 16, 32
 COPY, LOCAL = 0, 1
@@ -78,12 +80,14 @@ class Acting:
 
 @dataclass(frozen=True, eq=False)
 class Deciding:
-    """A reader that decides (16e, 16f): its readout and rebasing, and a natural reader's statistics (else None)."""
+    """A reader that decides (16e, 16f): its readout and rebasing, a reader of corrections' count, and a natural reader's
+    statistics (None for the others)."""
     w: np.ndarray                   # int32 (features, classes)
     b: np.ndarray                   # int32 (classes,)
     rebase_mean: np.ndarray         # int32 (features,)
     rebase_deviation: np.ndarray
     rebased: int
+    lessons: int = None             # a reader of corrections: the mistakes it was corrected on
     counted: int = None
     classes: int = None
     n: np.ndarray = None            # uint32 (classes,)
@@ -95,19 +99,19 @@ class Deciding:
 class _Layout:
     features: int
     classes: int
-    acts: bool
-    natural: bool
+    kind: int                       # LEARNING's (bundle.md, 15); None: it does not learn
+
+    acts = property(lambda self: self.kind == ACTS)
 
 
 def _layouts(device):
     """Each reader's shape, in the device's order (16i)."""
     from n3.bundle import read_bundle
-    from n3.reader import ACTS, NATURAL
     out = []
     for part in (p for p in device.parts if p.kind == "reader"):
         parts = read_bundle(part.bundle)
         kind = None if parts.learning is None else parts.learning.kind
-        out.append(_Layout(*parts.receiver.weights.shape, kind == ACTS, kind == NATURAL))
+        out.append(_Layout(*parts.receiver.weights.shape, kind))
     return out
 
 
@@ -158,7 +162,9 @@ def _read_deciding(r, layout):
     w, b = r.take("<i4", f * c).reshape(f, c), r.take("<i4", c)
     mean, deviation = r.take("<i4", f), r.take("<i4", f)
     rebased = r.bytes(4)[0]
-    if not layout.natural:
+    if layout.kind == CORRECTIONS:
+        return Deciding(w, b, mean, deviation, rebased, lessons=int(r.take("<u4")[0]))
+    if layout.kind != NATURAL:
         return Deciding(w, b, mean, deviation, rebased)
     counted, classes = r.bytes(2)
     if int(r.take("<u2")[0]) != d or classes != c:
@@ -167,7 +173,7 @@ def _read_deciding(r, layout):
     for k in range(c):
         n[k], sums[k] = r.take("<u4")[0], r.take("<i8", d)
         gram[k] = _whole(r.take("<i8", d * (d + 1) // 2), d)
-    return Deciding(w, b, mean, deviation, rebased, counted, classes, n, sums, gram)
+    return Deciding(w, b, mean, deviation, rebased, None, counted, classes, n, sums, gram)
 
 
 def readers(bundle, data):
@@ -197,6 +203,8 @@ def _acting_bytes(s):
 
 def _deciding_bytes(s):
     out = [_i4(s.w), _i4(s.b), _i4(s.rebase_mean), _i4(s.rebase_deviation), bytes([s.rebased, 0, 0, 0])]
+    if s.lessons is not None:
+        out.append(struct.pack("<I", s.lessons))
     if s.n is not None:
         out.append(struct.pack("<BBH", s.counted, s.classes, s.sums.shape[1]))
         out += [struct.pack("<I", int(s.n[k])) + np.asarray(s.sums[k], "<i8").tobytes() + _triangle(s.gram[k]).tobytes()
@@ -348,7 +356,7 @@ def _carried(state, place, size, spread):
         statistics = dict(counted=state.counted, classes=state.classes, n=state.n,
                           sums=_moved(state.sums, u, d, axis=1), gram=gram)
     return Deciding(_moved(state.w, place, size), state.b, _moved(state.rebase_mean, place, size), deviation,
-                    state.rebased, **statistics)
+                    state.rebased, state.lessons, **statistics)
 
 
 def carry(copy, old_bundle, new_bundle):

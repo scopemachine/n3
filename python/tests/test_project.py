@@ -88,17 +88,24 @@ def test_a_node_instance_is_refused_when_it_cannot_be_built(change, refused):
         parse(BOUNDARY + change)
 
 
-def test_an_input_may_name_its_recording_and_an_output_its_step():
-    d = parse(BOUNDARY.replace("stuck_after_s = 300", 'stuck_after_s = 300\nrecording = "light.txt"')
-              .replace("rebase_s = 0", "rebase_s = 0\nstep = 0.5"))
-    assert (d.input("light").recording, d.output("led").step) == ("light.txt", 0.5)
-    with pytest.raises(ValueError, match="step"):
-        parse(BOUNDARY.replace("rebase_s = 0", "rebase_s = 0\nstep = 1.5"))
+def test_an_input_may_name_its_recording():
+    d = parse(BOUNDARY.replace("stuck_after_s = 300", 'stuck_after_s = 300\nrecording = "light.txt"'))
+    assert d.input("light").recording == "light.txt"
+
+
+def test_an_output_that_decides_states_how_it_learns_and_no_step():
+    assert parse(BOUNDARY).output("led").learns is None
+    for how in ("natural", "corrections"):
+        assert parse(BOUNDARY.replace("rebase_s = 0", f'rebase_s = 0\nlearns = "{how}"')).output("led").learns == how
+    with pytest.raises(ValueError, match="learns must be one of"):
+        parse(BOUNDARY.replace("rebase_s = 0", 'rebase_s = 0\nlearns = "slowly"'))
+    with pytest.raises(ValueError, match="outputs.led.step is for an output that acts"):
+        parse(BOUNDARY.replace("rebase_s = 0", "rebase_s = 0\nstep = 0.5"))
 
 
 def test_an_output_may_state_its_confirm_step():
     assert parse(BOUNDARY).output("led").confirm_step == 0
-    d = parse(BOUNDARY.replace("rebase_s = 0", "rebase_s = 0\nstep = 0.5\nconfirm_step = 0.25"))
+    d = parse(BOUNDARY.replace("rebase_s = 0", "rebase_s = 0\nconfirm_step = 0.25"))
     assert d.output("led").confirm_step == 0.25
     for bad in ("-0.1", "1.5"):
         with pytest.raises(ValueError, match="confirm_step"):
@@ -166,14 +173,11 @@ def test_an_input_is_fitted_on_its_recording_file(tmp_path):
     text = "# the light, one reading a tick\n" + "\n".join(map(str, recording(3, 600))) + "\n\n"
     path = project(tmp_path, LEVEL.replace("import Reading", "import Reading  # a helper module may sit beside it"),
                    recording_text=text)
-    with pytest.raises(NotStated, match="step"):          # a reader of corrections needs its step
-        build_project(path)
-    path.write_text(path.read_text().replace("rebase_s = 0", "rebase_s = 0\nstep = 1"))
     (device,) = build_project(path)
     assert (device.name, device.device_id) == ("board", 1)
     assert [(p.name, p.sender_id) for p in (*device.nodes, *device.readers)] == [("light-slow", 2), ("led", 3)]
-    assert (device.readers[0].parts.learning.step, device.readers[0].parts.learning.confirm) == (256, 0)
-    path.write_text(path.read_text().replace("step = 1", "step = 1\nconfirm_step = 0.25"))
+    assert device.readers[0].parts.learning.confirm == 0
+    path.write_text(path.read_text().replace("rebase_s = 0", "rebase_s = 0\nconfirm_step = 0.25"))
     (device,) = build_project(path)
     assert device.readers[0].parts.learning.confirm == 64
     path.write_text(path.read_text().replace("kept_bytes = 0", "kept_bytes = 65536"))
@@ -194,7 +198,7 @@ def test_two_projects_with_modules_of_one_name_each_build_their_own(tmp_path):
     """A type is loaded from its own project's folder, though another project's module of its name was loaded."""
     (tmp_path / "a").mkdir()
     first = project(tmp_path / "a", LEVEL, recording_text="\n".join(map(str, recording(3, 600))) + "\n")
-    first.write_text(first.read_text().replace("rebase_s = 0", "rebase_s = 0\nstep = 1"))
+    first.write_text(first.read_text().replace("rebase_s = 0", "rebase_s = 0"))
     build_project(first)
     second = tmp_path / "b"
     second.mkdir()
@@ -238,7 +242,7 @@ def test_the_demo_built_from_its_files_equals_the_demo_built_by_hand():
                                  sampler=sampler))
             by_hand[name] = node_bundle(parts[-1])
     for output in ("night-light", "reading-light"):
-        by_hand[output] = reader_bundle(build.reader_parts(deployment, output, parts, ids[output], step=0))
+        by_hand[output] = reader_bundle(build.reader_parts(deployment, output, parts, ids[output]))
     assert device.bundles() == by_hand
     assert device.health.inputs == {ids[n.name]: n.input for n in deployment.nodes}
 
@@ -266,7 +270,6 @@ stuck_after_s = 300
 name = "scene"
 classes = ["off", "on"]
 rebase_s = 0
-step = 0.5
 [[feedback]]
 output = "scene"
 from = "button-1"
@@ -402,7 +405,7 @@ def test_a_project_with_an_output_that_acts_builds_its_reader_from_what_it_state
     ids = assign_ids(deployment)
     steer = next(p.parts for p in device.readers if p.name == "steer")
     quick = [p.parts for p in device.nodes if p.name.endswith("-quick")]
-    built = build.reader_parts(deployment, "steer", quick, ids["steer"], step=0)
+    built = build.reader_parts(deployment, "steer", quick, ids["steer"])
     assert reader_bundle(steer) == reader_bundle(built) and steer.act is not None
     assert steer.receiver.weights.shape[1] == 1 and not steer.receiver.weights.any()
     bundle = read_device_bundle(device.device_bundle())

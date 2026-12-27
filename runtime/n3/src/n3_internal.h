@@ -1,5 +1,5 @@
-/* Shared by the n3 sources: little-endian field readers, a bounds-checked cursor over a payload, rounding division
- * and the index into a matrix kept by its upper triangle. */
+/* Shared by the n3 sources: little-endian field readers, a bounds-checked cursor over a payload, rounding division,
+ * the integer square root and the index into a matrix kept by its upper triangle. */
 #ifndef N3_INTERNAL_H
 #define N3_INTERNAL_H
 
@@ -13,6 +13,25 @@ typedef char n3_requires_arithmetic_shift[((-1) >> 1) == -1 ? 1 : -1];
 static inline int64_t n3_rdiv(int64_t n, int64_t d)
 {
     return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
+}
+
+/* The integer square root (arithmetic.md, 13): the largest whole number whose square is at most `value`. */
+static inline uint64_t n3_isqrt(uint64_t value)
+{
+    uint64_t root = 0, bit = (uint64_t)1 << 62;
+    while (bit > value) {
+        bit >>= 2;
+    }
+    while (bit != 0) {
+        if (value >= root + bit) {
+            value -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return root;
 }
 
 /* What a front runs, a graph of n³'s operations (n3_graph.c) or a core (n3_core.c). `open` reads a 4-byte aligned blob,

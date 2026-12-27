@@ -55,7 +55,7 @@ def quarter(k):
 def reader_of(nodes):
     tables = tuple(SenderTable(n.policy.sender_id, group, *table_of(n.calibration)) for group, n in enumerate(nodes))
     return ReaderParts(Receiver(tables, np.zeros((UNITS, 2), np.int8), np.zeros(2, np.int32)),
-                       ResolverPolicy(READER, 1, 20, 20), Learning(rebase_shift=6, step=64))
+                       ResolverPolicy(READER, 1, 20, 20), Learning(rebase_shift=6))
 
 
 @pytest.fixture(scope="module")
@@ -242,7 +242,6 @@ stuck_after_s = 300
 name = "far"
 classes = ["left", "right"]
 rebase_s = 6.4
-step = 0.25
 reader = "readers:Everything"
 [[feedback]]
 output = "far"

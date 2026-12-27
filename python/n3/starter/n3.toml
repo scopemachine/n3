@@ -36,7 +36,9 @@ inputs = ["light"]
 outputs = ["lamp"]
 bytes = 32768                         # the memory n³ may take
 kept_bytes = 4096                     # what the firmware keeps through a restart. Above 0 it learns "natural": by what each
-                                      # answer has looked like. At 0, by steps on its mistakes, and the output states `step`
+                                      # answer has looked like. At 0 it learns "corrections": each press moves what is there.
+                                      # An output may state either, as learns = "corrections": spec/deployment.md, "Natural or
+                                      # corrections", says which suits what
 
 [[nodes]]
 name = "level"

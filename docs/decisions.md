@@ -1555,3 +1555,30 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     `test_trial.py`, and `tools/check_installed.sh` on the installed package. Vectors: none changes, and no rule does.
     serial-experiments: `long-life` (series 09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own
     image; no recorded result rests on this. `deployment.md`, "Trials".
+
+103. **A reader of corrections sizes its own step, and a project says how an output learns** (27 Dec 2026, for 0.5,
+    experimental; closes the corrections step of 53). Three changes. The step was a number each project had to state, and
+    it decided the outcome: in 102's test 0.5 was right on 96 % of unseen data and 1.0 on 68 %, and no rule said which to
+    take. It is now one over the mistakes corrected so far, so the last lesson does not undo the others, and never less
+    than what turns the answer at that moment, so a press always shows; `outputs.step` is left to the outputs that act.
+    `outputs.learns` states natural or corrections, which followed from `kept_bytes` in silence, and `n3 derive` says
+    which it is and why. A natural reader with a starting readout is refused, since its first refit would drop it.
+    Evidence, right on what was not taught, against fixed steps of 0.25, 0.5 and 1.0 (more is better). Nine made-up
+    worlds: ahead in eight (98 % against 92 to 94 on the lamp), level in the ninth, a device born right whose person
+    slips, with a worse worst life (83 against 95). Real light, light-habit's six labelled scenes: 97.2 against 94.7 to
+    95.4; its fifteen hours of days-2-03, four lives: 97.5 against 92.1 (1.0) and 95.1 (0.5), after 18 presses against 28
+    (fewer is better). Real motion, held's logs, 240 lives: **behind**, 95.1 against 96.5 and 96.6, with four or five
+    lessons a life; 2/(n + 1) gave back half a point there and lost it on the light, so it was not taken. Natural was
+    ahead on all three recordings (97.8, 98.1 and 100 %) and stays what a device that keeps bytes gets.
+    On a rebased reader the n-th lesson removes 1/√n: its inputs change their meaning, so older lessons weigh less. In
+    the wide rebased code of serial-experiments 05 (128 units, ten lives, 20 corrections a task a day) the tasks that
+    gain no class read 62.3 % with it, 63.0 at a fixed 0.1, 62.1 with 1/n and 53.4 with whole lessons; in a narrow code
+    it is level with the best over 6,000 ticks, and over 600 it is behind whole lessons, 86.7 against 90.3. Tested:
+    `test_reader.py`, `test_snapshot.py`, `test_project.py`, `test_cli.py`, `test_resolver.c`; on a board, not yet. The
+    count of lessons is in every snapshot. Vectors: `reader_v1`, `device_label_v1` and `device_large_v1` change.
+    serial-experiments: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image and
+    its reader acts, as do those of 09, 10, 12 and 13, whose step did not change. Resting on the fixed step, each in its
+    own float copy of 16e, so they stand for the rule they ran and are read again before they are used for this one: 03
+    stage 1, `derive`, `rounding` and `flicker` (a full step; `flicker` first, since it is about a border a press moves);
+    05's and 06's `corrections10` and `corrections100` (`awake`'s bar 4 on the full step in a wide code is what set the
+    rule here); 07 `reports` (a full step). 08 and 11 have no reader of corrections. `arithmetic.md` 16e and 16i; `bundle.md` 15; `deployment.md`; `defaults.md`.

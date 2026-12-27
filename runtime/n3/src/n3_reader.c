@@ -62,7 +62,7 @@ static int open_learning(n3_reader_t *reader, const uint8_t *bundle, size_t len)
         return N3_ERR_BUNDLE;
     }
     if (f[1] == N3_LEARN_CORRECTIONS
-            ? n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) > STEP_FULL ||
+            ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) > STEP_FULL ||
                   reader->receiver.n_features > N3_CORRECTION_FEATURES
         : f[1] == N3_LEARN_NATURAL
             ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > N3_NATURAL_FEATURES
@@ -360,26 +360,54 @@ n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t 
     return moment;
 }
 
-/* 16e's step: the readout at the moment's input moved toward class `right`. */
+/* How far `right` is from being decided: 0 when the readout decides it already. */
+static int64_t gap_to(const int64_t *logits, uint8_t classes, uint8_t right)
+{
+    int64_t gap = 0;
+    uint8_t c;
+    for (c = 0; c < classes; c++) {
+        if (c != right && logits[c] - logits[right] > gap) {
+            gap = logits[c] - logits[right];
+        }
+    }
+    return gap;
+}
+
+/* 16e's step: the lesson's share among those so far, one over their number, or over its root when rebased, and never less than
+ * what turns the answer. */
+static int64_t lesson_step(const n3_reader_t *reader, uint32_t lessons, int64_t gap)
+{
+    const int64_t share = rebases(reader) ? (int64_t)n3_isqrt((uint32_t)(STEP_FULL * STEP_FULL) / lessons)
+                                          : rounded_div(STEP_FULL, lessons);
+    const int64_t turns = STEP_FULL * gap / (TARGET + gap) + 2;
+    const int64_t step = share > turns ? share : turns;
+    return step < STEP_FULL ? step : STEP_FULL;
+}
+
+/* 16e's correction, or confirmation: the readout at the moment's input moved toward class `right`. */
 static int take_step(const n3_reader_t *reader, n3_reader_state_t *state, n3_moment_t moment, uint8_t right)
 {
-    const uint16_t step = moment.decision == right ? reader->confirm : reader->step;
     const uint8_t classes = reader->receiver.n_classes;
-    int64_t *logits = state->logits, den;
+    const int mistake = moment.decision != right;
+    int64_t *logits = state->logits, den, step = reader->confirm;
     uint8_t c;
     uint16_t j;
-    if (moment.decision == N3_NO_DECISION || step == 0) {
+    if (moment.decision == N3_NO_DECISION || (!mistake && step == 0)) {
         return 0;
     }
     reader_logits(reader, state, moment.input, logits);
+    if (mistake) {
+        state->lessons += state->lessons < UINT32_MAX;
+        step = lesson_step(reader, state->lessons, gap_to(logits, classes, right));
+    }
     den = (int64_t)STEP_FULL * size_of(reader, moment.input);
     for (c = 0; c < classes; c++) {
         const int64_t error = (c == right ? TARGET : 0) - logits[c];
         for (j = 0; j < reader->receiver.n_features; j++) {
             int32_t *w = &state->weights[(size_t)j * classes + c];
-            *w = saturated(*w + rounded_div((int64_t)step * moment.input[j] * error, den));
+            *w = saturated(*w + rounded_div(step * moment.input[j] * error, den));
         }
-        state->bias[c] = saturated(state->bias[c] + rounded_div((int64_t)step * X_BIAS * X_BIAS * error, den));
+        state->bias[c] = saturated(state->bias[c] + rounded_div(step * X_BIAS * X_BIAS * error, den));
     }
     return 1;
 }
@@ -442,6 +470,7 @@ int n3_reader_reset(const n3_reader_t *reader, n3_reader_state_t *state, uint32_
     for (c = 0; c < reader->receiver.n_classes; c++) {
         state->bias[c] = (int32_t)n3_rdiv(state->bias[c], day);
     }
+    state->lessons = (uint32_t)n3_rdiv(state->lessons, day);
     return 1;
 }
 
@@ -455,6 +484,7 @@ int n3_reader_forget(const n3_reader_t *reader, n3_reader_state_t *state)
         return N3_ERR_MISSING; /* a reader that acts refuses a forget (16l) */
     }
     starting_readout(reader, state);
+    state->lessons = 0;
     return 1;
 }
 

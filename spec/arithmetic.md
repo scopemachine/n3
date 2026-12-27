@@ -477,7 +477,8 @@ mistakes (decision 26; corrections alone, decision 36, until natural is specifie
 **State**, besides 16b's: the weights W[j][c] and biases B[c] (int32), which start as the RECEIVER readout's
 `weight × 2^14` and `bias × 2^14`, saturated to ±W_MAX; when rebased, a running mean m[j] and deviation d[j] per
 feature (int32, in 1/256 of a z unit), each kept with r more bits as a[j] and e[j] (int64), and whether they have
-started; the input x of its last decision, and that decision.
+started; the input x of its last decision, and that decision; and the count n of the mistakes corrected so far (uint32), 0
+at the start.
 
 ```
 W_MAX = 2^22;  T = 2^22 (the target logit);  X_BIAS = 64 (the bias's input: one standard deviation);  D_MIN = 4 × 256
@@ -505,9 +506,13 @@ about 2^(r − 1) below the features' own (half a deviation at r = 14), stopped 
 int64, and the decision is the lowest c with the largest logit.
 
 **A correction** names the right class k for the reader's last decision; for a two-class output, "wrong" names the
-other class. On a mistake, a decision neither k nor 255, it changes the readout by its step:
+other class. On a mistake, a decision neither k nor 255, it changes the readout by a step of its own size:
 
 ```
+n    = min(n + 1, 2^32 − 1)
+g    = max(0, the largest logit[c] of c ≠ k, less logit[k])           (int64: how far k is from being decided)
+part = rdiv(256, n) when not rebased (r = 0);  isqrt(65536 / n) when rebased       (in 1/256; `isqrt` is 13's)
+step = min(256, max(part, (256 × g) / (T + g) + 2))                    (in 1/256; `/` drops the fraction)
 S    = Σ over j of x[j]² + X_BIAS²                                   (int64)
 e[c] = T × [c = k] − logit[c]                                         (int64, for the last decision's x)
 W[j][c] = sat(W[j][c] + rdiv(step × x[j] × e[c], 256 × S))            (sat: to ±W_MAX)
@@ -516,11 +521,20 @@ B[c]    = sat(B[c]    + rdiv(step × X_BIAS² × e[c], 256 × S))     (the bias:
 
 `rdiv(n, d)` rounds half away from zero: `sign(n) × ((|n| + d / 2) / d)`. This is a normalised least-mean-squares step
 that removes `step / 256` of the error on that moment (mistake-driven, as the perceptron; the readers of
-serial-experiments `meaning`): with a step of 256 the corrected moment reads its right class at once.
+serial-experiments `meaning`).
+
+**The step's size** is n³'s, and no project states it. The first correction removes the whole error, the second half of
+its own, the n-th 1/n, so each lesson weighs in the readout as the ones before it and the last does not undo them: under a
+step that stays large, a press near a border moves the border past everything else that was taught. On a
+rebased reader the n-th removes 1/√n: what its inputs mean moves with its running statistics, so an older lesson is partly
+about something else by now and weighs less than a new one, but still counts. And no step is less than what it takes for
+the corrected moment to read its right class: a step s leaves k ahead of the others by `s × T − (1 − s) × g`, above 0 once
+s > g / (T + g), and the 2 leaves room for the rounding of the weights. So a press turns the answer at once, but where a
+weight is held at its bound, and what a person teaches after many lessons is still taken up.
 
 **A confirmation** (decision 64) is a correction naming the class the last decision already was (not 255). It takes
-the same step with the reader's confirm step (`bundle.md`, 15) in place of `step`, and with a confirm step of 0 it
-changes nothing. It moves every logit of the confirmed moment `confirm / 256` of the way to its target, so the
+the same change with the reader's confirm step (`bundle.md`, 15) in place of `step`, and with a confirm step of 0 it
+changes nothing; it is no lesson on a mistake, and n stays. It moves every logit of the confirmed moment `confirm / 256` of the way to its target, so the
 decision stays and its margin to the other classes grows, up to the target's.
 
 **A correction that comes late** *(experimental)*. A person speaks about a second after what they speak of, when a touch
@@ -553,6 +567,7 @@ step × X_BIAS² × e below 2^63, so every sum and product is int64. A bundle wi
 ```
 W[j][c] = rdiv(W[j][c], m)
 B[c]    = rdiv(B[c], m)
+n       = rdiv(n, m)
 ```
 
 The rebase means and the last decision are untouched, so the next tick decides from the scaled readout at once.
@@ -560,7 +575,7 @@ On a reader that learns by a step, a reset changes no decision by itself (every 
 presses that follow outweigh the past.
 
 **A forget** (decision 55) goes back to the readout the bundle gave: W and B as at the start (16e, the fitted readout
-scaled up and saturated), for a reader of either kind; a natural reader's statistics are emptied as at the start
+scaled up and saturated, and n = 0), for a reader of either kind; a natural reader's statistics are emptied as at the start
 (16f). The rebase means and the last decision are untouched. A reset keeps what was taught at a day's weight (the
 studied default, `reteach`), a forget keeps nothing; a device may offer both.
 
@@ -907,7 +922,7 @@ The bytes, little-endian:
 | 1 | the nodes health scores (0 without health) |
 | 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
 | 4 | the length of every byte before the digest |
-| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs, the input it looks at (0 every input, else one more than the first of the reader's groups that hear it) (1 byte each), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, nothing |
+| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs, the input it looks at (0 every input, else one more than the first of the reader's groups that hear it) (1 byte each), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, the count n of the mistakes corrected (uint32; 16e) |
 | local only | the device's days (16k) |
 | local only | per reader that acts, in the device's order, its unit's **own reference** (16l): whether it is set (1 byte, then 3 bytes 0), its mean M′ and deviation S′ (features int32 each) |
 | 32 | the SHA-256 of every byte before it |

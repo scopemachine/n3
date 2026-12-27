@@ -86,7 +86,7 @@ def test_a_natural_reader_reads_back_with_its_kind():
     assert back == natural(12) and back.kind == NATURAL and back.step == 0
 
 
-@pytest.mark.parametrize("bad", [dict(kind=NATURAL, step=1), dict(kind=2, step=0), dict(kind=0, step=0)])
+@pytest.mark.parametrize("bad", [dict(kind=NATURAL, step=1), dict(kind=2, step=0), dict(kind=0, step=1)])
 def test_a_kind_and_step_that_do_not_go_together_are_refused(bad):
     with pytest.raises(ValueError):
         Learning(**bad)

@@ -161,10 +161,10 @@ Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 77 (no tick mute
 One reader that learns (sender 25, task 1, `arithmetic.md`, 16e) of a light node, for 600 ticks. The
 node is node_state_v1's leaky bank (sender 4), built on this set's own light and sending every change of its codes
 (θ = 0), as a project of one device builds it. The reader starts from an empty two-class readout, rebases its input at
-shift 8 and takes half steps (128 of 256). It was run on the node's device (40), so it heard the node's ports messages
+shift 8, so that its n-th lesson removes 1/√n of its error (16e). It was run on the node's device (40), so it heard the node's ports messages
 the same tick (on 292 of the 600) and the device's heartbeat the tick after (16c). The presses are a user's who wants the LED on (class 1) while the
 light is below 100: when the reader was wrong, a press came before the next tick with a chance of 0.2. The reader
-reads "off" until the first press at tick 10, and is right on 93 % of the last third. The inputs are
+reads "off" until the first press at tick 10, takes 10 presses, and is right on 92 % of the last third. The inputs are
 procedural, so the set is shared under the spec's licence.
 
 The replay runs the reader on a device of its own (60) and gives it what it heard on device 40.
@@ -358,8 +358,8 @@ Left out (`settings.empty`): `nodes`, `heartbeat`, `acting`.
 
 Labelled presses and confirmations (`arithmetic.md`, 16e and 16h; `bundle.md`, 15 and 17; decisions 63 and 64):
 `tools/demo/labels.toml` built on a day of 600 ticks, two leaky-bank nodes (senders 2 and 3, one to a light sensor), a
-natural reader for `scene` (4: dark, dim, bright) and a reader of corrections for `night-light` (5: off, on; step 128,
-confirm step 64). Five feedback sources: `button-dark`,
+natural reader for `scene` (4: dark, dim, bright) and a reader of corrections for `night-light` (5: off, on; not
+rebased, so its steps shrink; confirm step 64). Five feedback sources: `button-dark`,
 `button-dim` and `button-bright` name their class of `scene`; `button-1` says "wrong" to `night-light`; `button-on`
 names its "on". 1,201 ticks: two days and the tick that runs the second night, no health. Before every 37th tick the
 button of the window's scene is pressed (below 1000 dark, from 2500 bright, dim between), so most of those presses

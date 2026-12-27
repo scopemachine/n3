@@ -17,11 +17,11 @@ from tests.test_project import BOUNDARY, LEVEL, NODE, recording
 TWO_NODES = NODE + NODE.replace("light-slow", "light-quick").replace("[6.4, 51.2]", "[0.2, 1.6]")
 
 
-def project(tmp_path, readers_py="", reader_line="", kept=0, step="step = 1"):
+def project(tmp_path, readers_py="", reader_line="", kept=0):
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "lights.py").write_text(textwrap.dedent(LEVEL))
     (tmp_path / "readers.py").write_text(textwrap.dedent(readers_py))
-    text = (BOUNDARY.replace("rebase_s = 0", f"rebase_s = 0\n{step}\n{reader_line}")
+    text = (BOUNDARY.replace("rebase_s = 0", f"rebase_s = 0\n{reader_line}")
             .replace("kept_bytes = 0", f"kept_bytes = {kept}") + TWO_NODES)
     (tmp_path / "n3.toml").write_text(text)
     for module in ("lights", "readers"):
@@ -83,29 +83,27 @@ LEARNS = """
     from n3.v1 import Corrections, Natural, ReaderV1
 
     class Learns(ReaderV1):
-        def __init__(self, kind, step=1.0, confirm=0.0):
-            self.kind, self.step, self.confirm = kind, step, confirm
+        def __init__(self, kind, confirm=0.0):
+            self.kind, self.confirm = kind, confirm
 
         def learning(self, build):
             if self.kind == "natural":
                 return Natural(rebase_s=0)
-            return Corrections(self.step, rebase_s=0, confirm_step=self.confirm)
+            return Corrections(rebase_s=0, confirm_step=self.confirm)
 """
 
 
 def test_a_reader_type_chooses_how_its_reader_learns(tmp_path):
-    line = 'reader = "readers:Learns"\nreader_args = { kind = "corrections", step = 0.5, confirm = 0.25 }'
+    line = 'reader = "readers:Learns"\nreader_args = { kind = "corrections", confirm = 0.25 }'
     _, reader = reader_of(project(tmp_path / "c", LEARNS, line, kept=65536))
-    assert (reader.learning.kind, reader.learning.step, reader.learning.confirm) == (CORRECTIONS, 128, 64)
+    assert (reader.learning.kind, reader.learning.confirm) == (CORRECTIONS, 64)
     line = 'reader = "readers:Learns"\nreader_args = { kind = "natural" }'
     _, reader = reader_of(project(tmp_path / "n", LEARNS, line, kept=65536))
     assert reader.learning.kind == NATURAL
     with pytest.raises(ValueError, match="kept_bytes"):
         reader_of(project(tmp_path / "z", LEARNS, line, kept=0))
-    with pytest.raises(ValueError, match="step"):
-        Corrections(1.5, rebase_s=0)
     with pytest.raises(ValueError, match="confirm"):
-        Corrections(0.5, rebase_s=0, confirm_step=1.5)
+        Corrections(confirm_step=1.5)
 
 
 def test_a_reader_type_may_start_its_readout(tmp_path):
@@ -169,4 +167,3 @@ def test_a_reader_type_must_be_a_reader_type(tmp_path):
     with pytest.raises(ValueError, match="ReaderV1"):
         reader_of(project(tmp_path, "class Plain:\n    pass\n", 'reader = "readers:Plain"'))
     assert issubclass(ReaderV1, object) and Natural(0).rebase_s == 0
-    assert np.isclose(Corrections(0.25, rebase_s=0).step, 0.25)

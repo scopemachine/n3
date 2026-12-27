@@ -312,20 +312,23 @@ def _standard_learning(deployment, output):
     if derive.reader_learning(deployment, output.name) == "natural":
         if output.confirm_step:
             raise ValueError(f"outputs.{output.name}.confirm_step: a natural reader takes no confirm step "
-                             "(decision 64); state it only where the device keeps no bytes")
+                             "(decision 64); state it with learns = \"corrections\"")
         return Natural(output.require("rebase_s", f"the rebasing of {output.name}'s reader"))
-    return Corrections(output.require("step", f"the reader of {output.name}, which learns from corrections"),
-                       output.require("rebase_s", f"the rebasing of {output.name}'s reader"), output.confirm_step)
+    return Corrections(output.require("rebase_s", f"the rebasing of {output.name}'s reader"), output.confirm_step)
 
 
-def _learning(chosen, tick_s, where):
+def _learning(chosen, output, tick_s, where):
     if not isinstance(chosen, (Natural, Corrections)):
         raise ValueError(f"{where}.learning gave a {type(chosen).__name__}, not Natural or Corrections")
+    kind = "natural" if isinstance(chosen, Natural) else "corrections"
+    if output.learns not in (None, kind):
+        raise ValueError(f"outputs.{output.name}.learns states {output.learns!r} and its reader type chose {kind!r}: "
+                         "leave one of them out")
     shift = derive.rebase_shift_for(chosen.rebase_s, tick_s, f"{where}'s rebase_s")
     if isinstance(chosen, Natural):
         return Learning.natural(shift)
     confirm = max(1, round(chosen.confirm_step * STEP_ONE)) if chosen.confirm_step else 0
-    return Learning(shift, max(1, round(chosen.step * STEP_ONE)), confirm=confirm)
+    return Learning(shift, confirm=confirm)
 
 
 class OnlyWhenBuilt(Exception):
@@ -355,7 +358,7 @@ def learning_of(deployment, folder, output):
     context = ReaderBuild(derive.tick_s(deployment), output.name, output.classes, dict.fromkeys(own),
                           lambda: _standard_learning(deployment, output), dict.fromkeys(others), unfitted._ask)
     context.units = unfitted
-    return _learning(reader.learning(context), derive.tick_s(deployment), where)
+    return _learning(reader.learning(context), output, derive.tick_s(deployment), where)
 
 
 def _heard(names, nodes, where):
@@ -424,9 +427,9 @@ def _reader(deployment, choice, nodes, sender_id):
     if not any(fb.output == output.name for fb in deployment.feedback):
         raise NotStated(f"feedback for {output.name}", "its reader's learning")
     if output.acts:     # the standard reader that acts (decision 65): a reader type chooses only what it hears
-        return build.reader_parts(deployment, output.name, heard, sender_id, step=0)
-    learning = _learning(choice.reader.learning(choice.context), derive.tick_s(deployment), where)
-    return build.reader_parts(deployment, output.name, heard, sender_id, step=0, learning=learning,
+        return build.reader_parts(deployment, output.name, heard, sender_id)
+    learning = _learning(choice.reader.learning(choice.context), output, derive.tick_s(deployment), where)
+    return build.reader_parts(deployment, output.name, heard, sender_id, learning=learning,
                               readout=choice.reader.readout(choice.context))
 
 

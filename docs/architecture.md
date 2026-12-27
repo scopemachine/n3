@@ -315,7 +315,8 @@ flowchart LR
   the day before's: a day's lag cost 1 to 2.3 points over a life in the drawn world, 4.4 in rendered pictures, 3 on a
   change's first day (`diagnosis`, `transfer`).
 - **Corrections on mistakes**: a correction is a mistake with a known answer, as the perceptron's; silence is no
-  update. Feedback goes to the reader, not the nodes: sent to the nodes it added little and moved them (decision 26).
+  update. Feedback goes to the reader, not the nodes: sent to the nodes it added little and moved them (decision 26). A
+  correction moves the readout by less as they add up (more slowly when rebased), and always enough to turn the answer (`arithmetic.md`, 16e).
 - **Natural** (decision 36; `arithmetic.md`, 16f), the default for decisions: statistics of the codes and the
   corrections, refitted at each correction and each night (decision 44), each class weighing what it weighed in youth,
   a new class an even share; no moments kept. Refitted at each press, a press shows the same day: the new classes'
@@ -839,7 +840,7 @@ class SlowViews(ReaderV1):
 | Member | What it gives | By default |
 | --- | --- | --- |
 | `hears(build)` | the names of the nodes it reads, each a group of its own, among its device's (experimental: and other devices') | every node on its device |
-| `learning(build)` | how it learns: `Natural(rebase_s)` or `Corrections(step, rebase_s)` | from `kept_bytes`, `outputs.rebase_s` and `outputs.step` |
+| `learning(build)` | how it learns: `Natural(rebase_s)` or `Corrections(rebase_s, confirm_step)` | from `outputs.learns`, or else `kept_bytes`, and `outputs.rebase_s` |
 | `readout(build)` | its readout before any feedback: weights (features × classes) and biases, as strong as a lesson at most | empty |
 
 `build` offers `tick_s`, the output's name and classes, its device's nodes by name, the other devices'

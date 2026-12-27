@@ -46,6 +46,11 @@ static int acting_reader(const n3_device_t *d, uint8_t k)
     return d->reader_hosts[k].acting != NOT_KEPT;
 }
 
+static int correcting_reader(const n3_device_t *d, uint8_t k)
+{
+    return d->readers[k].learns && d->readers[k].kind == N3_LEARN_CORRECTIONS;
+}
+
 static size_t readout_bytes(const n3_device_t *d, uint8_t k)
 {
     const size_t f = d->readers[k].receiver.n_features, c = d->readers[k].receiver.n_classes;
@@ -56,6 +61,9 @@ static size_t statistics_bytes(const n3_device_t *d, uint8_t k)
 {
     if (d->reader_hosts[k].kept != NOT_KEPT) {
         return n3_natural_snapshot_bytes(&d->readers[k]);
+    }
+    if (correcting_reader(d, k)) {
+        return sizeof d->reader_states[k].lessons;
     }
     return acting_reader(d, k) ? n3_rows_snapshot_bytes(&d->readers[k]) : 0u;
 }
@@ -236,6 +244,10 @@ static uint8_t *put_statistics(const n3_device_t *d, uint8_t k, uint8_t *at)
     if (d->reader_hosts[k].kept != NOT_KEPT) {
         return n3_natural_put(&d->natural[d->reader_hosts[k].kept], at);
     }
+    if (correcting_reader(d, k)) {
+        memcpy(at, &d->reader_states[k].lessons, sizeof d->reader_states[k].lessons);
+        return at + sizeof d->reader_states[k].lessons;
+    }
     return acting_reader(d, k) ? n3_rows_put(&d->rows[d->reader_hosts[k].acting], at) : at;
 }
 
@@ -251,6 +263,8 @@ static const uint8_t *get_statistics(n3_device_t *d, uint8_t k, const uint8_t *a
 {
     if (d->reader_hosts[k].kept != NOT_KEPT) {
         n3_natural_take(&d->readers[k], &d->natural[d->reader_hosts[k].kept], at);
+    } else if (correcting_reader(d, k)) {
+        memcpy(&d->reader_states[k].lessons, at, sizeof d->reader_states[k].lessons);
     } else if (acting_reader(d, k)) {
         n3_rows_take(&d->readers[k], &d->rows[d->reader_hosts[k].acting], at);
     }

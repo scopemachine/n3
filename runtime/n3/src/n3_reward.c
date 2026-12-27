@@ -105,24 +105,6 @@ static int64_t discounted(int64_t x, unsigned horizon)
     return x - rsh(x, horizon);
 }
 
-static int64_t isqrt(int64_t value)
-{
-    uint64_t n = (uint64_t)value, root = 0, bit = 1ull << 62;
-    while (bit > n) {
-        bit >>= 2;
-    }
-    while (bit != 0) {
-        if (n >= root + bit) {
-            n -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    return (int64_t)root;
-}
-
 static unsigned char *at(n3_reward_t *c, size_t offset)
 {
     return (unsigned char *)c + offset;
@@ -209,7 +191,7 @@ static void features(n3_reward_t *c, const layout_t *l, const int32_t *x, const 
             mean[i] = big * (1ll << centring);
             square[i] = 0;
         }
-        spread = isqrt(square[i]);
+        spread = (int64_t)n3_isqrt((uint64_t)square[i]);
         phi[i] = clamp((big - (mean[i] >> centring)) * UNIT / (spread > floor ? spread : floor), -PHI_MAX, PHI_MAX);
         mean[i] += big - (mean[i] >> centring);
         moved = big - (mean[i] >> centring);

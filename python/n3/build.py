@@ -96,10 +96,9 @@ def reader_table(calibration, sender_id=0, group=0):
     return SenderTable(sender_id, group, *table_of(read_floored(calibration)))
 
 
-def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=None, readout=None):
-    """`nodes`: the parts of the nodes it hears, each a group of its own in this order; `step`: in 1/256 of the error
-    a correction removes, the project's, for a reader of corrections. NotStated when nothing corrects the output.
-    Where its device keeps bytes the reader is natural (decision 36), and a natural reader needs them.
+def reader_parts(deployment, output_name, nodes, sender_id, *, learning=None, readout=None):
+    """`nodes`: the parts of the nodes it hears, each a group of its own in this order. NotStated when nothing corrects the
+    output. It learns as `derive.reader_learning` says, and a natural reader needs bytes its device keeps.
     `learning` (a Learning) and `readout` ((weights, bias)) stand in for the derived ones, for a reader type."""
     output = deployment.output(output_name)
     if not any(fb.output == output_name for fb in deployment.feedback):
@@ -113,7 +112,7 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
     if learning is None:
         shift = derive.rebase_shift(deployment, output_name)
         natural = derive.reader_learning(deployment, output_name) == "natural"
-        learning = Learning.natural(shift) if natural else Learning(shift, step)
+        learning = Learning.natural(shift) if natural else Learning(shift)
     learning = replace(learning, moments=derive.moments(deployment, output_name))
     _check_features(output_name, features, learning.kind)
     if learning.kind == NATURAL:
@@ -121,6 +120,10 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, step, learning=No
         if device is None or not device.kept_bytes:
             raise ValueError(f"{output_name}'s reader is natural, which a snapshot keeps; its device's kept_bytes is "
                              f"{0 if device is None or device.kept_bytes is None else device.kept_bytes}")
+        if readout is not None and any(np.any(part) for part in readout):
+            raise ValueError(f"{output_name}'s reader is natural and starts with a readout: its first refit, at the first press, is "
+                             "from the presses alone and would drop it (arithmetic.md, 16f). Learn from corrections, which move "
+                             "it (outputs.learns), or start empty")
     if readout is None:
         readout = np.zeros((features, classes), np.int8), np.zeros(classes, np.int32)
     weights, bias = (np.asarray(a) for a in readout)
@@ -159,7 +162,7 @@ def _check_features(output_name, features, kind):
     if features > most:
         raise ValueError(f"{output_name}'s reader would read {features} features from the nodes it hears; a reader of "
                          f"its kind reads at most {most} (arithmetic.md, 16e, 16f and 16l): hear fewer nodes"
-                         + (f", or keep no bytes, for a reader of corrections (at most {C.N3_CORRECTION_FEATURES})"
+                         + (f', or state learns = "corrections" for it (at most {C.N3_CORRECTION_FEATURES})'
                             if kind == NATURAL else ""))
 
 

@@ -22,8 +22,8 @@ digits follow the number of threads.
                units, a graph of every operation over signed values and every storage, and a camera node's views
   node_state_v1  360 ticks of one light node (sender 4) whose front keeps a state (a leaky bank), hearing a
                stranger
-  reader_v1    600 ticks of a reader (a reader that learns, sender 25) of a light node: rebased, half
-               steps, presses when it is wrong about "on while dim"
+  reader_v1    600 ticks of a reader (a reader that learns, sender 25) of a light node: rebased, each
+               lesson of 1/sqrt(n), presses when it is wrong about "on while dim"
   device_v1    the demo project (tools/demo) built on a day of 600 ticks and run through its device loop for three
                days and a tick: two light sensors, the lamp's dead (reading 0) from day 1.5 to day 2.5, presses on
                both buttons
@@ -479,7 +479,7 @@ def node_state_set():
 
 # --- a reader: a reader that learns from corrections (arithmetic.md, 16e) ----------------------------------------
 
-READER_ID, READER_SHIFT, READER_STEP, READER_PRESS, READER_DIM, READER_TICKS = 25, 8, 128, 0.2, 100, 600
+READER_ID, READER_SHIFT, READER_PRESS, READER_DIM, READER_TICKS = 25, 8, 0.2, 100, 600
 ONE_DEVICE_THETA = 0.0     # as a project of one device builds its nodes: every change is sent, so out is all a reader hears
 
 
@@ -493,7 +493,7 @@ def reader_set():
     table = SenderTable(NODE_ID, 0, *table_of(node_parts.calibration))
     units = len(table.gain)
     parts = ReaderParts(Receiver((table,), np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
-                          ResolverPolicy(READER_ID, TASK, 20, 20), Learning(READER_SHIFT, READER_STEP))
+                          ResolverPolicy(READER_ID, TASK, 20, 20), Learning(READER_SHIFT))
     # The node and its reader on one device, as a project hosts them. The user wants the LED on while the light is dim
     # and presses, with a chance a tick, when it is wrong; the set gives the reader what it heard there (the node's
     # message of the tick, the device's heartbeat of the tick before) and the presses as ops.
@@ -513,7 +513,7 @@ def reader_set():
     settings = {"mute": NODE_ID, "device": READER_DEVICE}
     write_vectors(OUT / "reader_v1", "resolver", given, settings, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
-        reader=f"rebase shift {READER_SHIFT}, step {READER_STEP}/256, from an empty readout; presses (op 4) when wrong "
+        reader=f"rebase shift {READER_SHIFT}, from an empty readout; presses (op 4) when wrong "
                f"about 'on while dim' (below {READER_DIM}), with a chance of {READER_PRESS} a tick",
         node="a graph of the leaky-bank light node (node_state_v1's bank), theta 0, on the reader's device 40: its ports "
              "messages in slot 0, the device's heartbeat of the tick before in slot 1"))

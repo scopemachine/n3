@@ -42,7 +42,7 @@ one unit learnt; bodies and messages between devices; and health shaped by what 
 
 ## Open work
 
-- **Derived settings** (decision 53): front time constants and jitter, the encoding sampler, the corrections step, the
+- **Derived settings** (decision 53): front time constants and jitter, the encoding sampler, the
   rebase time and the heard set, from the needs a project states. Until then a project states them.
 - **Standard parts:** random features and the standard samplers, with `propose`; a sampler for frames; the input kinds
   an intake can serve (`front.md`, 7).

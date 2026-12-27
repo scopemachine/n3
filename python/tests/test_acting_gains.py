@@ -163,7 +163,7 @@ def test_with_nothing_usable_heard_there_is_no_last_input():
 
 
 def test_a_reader_that_does_not_act_has_neither_gains_nor_a_last_input():
-    parts = replace(acting_parts(classes=2), learning=Learning(4, 128), act=None)
+    parts = replace(acting_parts(classes=2), learning=Learning(4), act=None)
     plain = Reader(reader_to_bundle(parts))
 
     with pytest.raises(N3Error):

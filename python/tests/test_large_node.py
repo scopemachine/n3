@@ -218,7 +218,9 @@ def test_a_node_of_1024_units_holds_the_worst_its_bundle_allows():
         assert node._state.alarms[0].seen == passes
 
 
-def test_a_node_of_1025_units_is_refused():
+def test_a_node_of_1025_units_is_refused(monkeypatch):
+    """By the runtime too, whoever built the bundle: here a builder that does not check (n3.node does)."""
+    monkeypatch.setattr("n3.node._check_ports", lambda ports, segments: None)
     with pytest.raises(ValueError, match="UNSUPPORTED"):
         on_runtime(plain((1025,))[0])
     with pytest.raises(ValueError, match="UNSUPPORTED"):

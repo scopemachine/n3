@@ -5,8 +5,10 @@ import pytest
 from n3.front import run_front
 from n3.plugins.conv import PORT_COLUMNAR, PORT_WIDE, export_node
 from n3.message import KIND_PORTS, SENDER_NODE, Header, parse_message
-from n3.node import build_node, node_codes, node_messages, real_values
+from n3.node import assemble_node, build_node, node_codes, node_messages, real_values
 from n3.plugins import leaky_bank
+from n3.v1 import FrontV1, ops
+from tests.helpers import light, on_runtime
 from tests.test_plugin_conv import random_trunk, smooth_images
 
 
@@ -57,3 +59,30 @@ def test_segments_must_cover_every_port():
     bank, segments = leaky_bank_front()
     with pytest.raises(ValueError, match="segments"):
         build_node(bank, segments[:2], np.zeros((10, 1, 1, 1), np.uint8))
+
+
+class Scales(FrontV1):
+    """One input told in `count` real scales of its own, over `units` units each."""
+
+    def __init__(self, count, units=1):
+        self.count, self.shape = count, (1, units, 1)
+
+    def build(self, x):
+        return {"all": ops.concat([ops.scale(x, k) for k in range(self.count)])}
+
+
+def built(front):
+    experience = np.repeat(light(400, seed=2).reshape(-1, 1, 1, 1), front.shape[1], axis=2)
+    return on_runtime(assemble_node(build_node(*front.make(), experience), experience, 4, SENDER_NODE))
+
+
+def test_a_port_of_more_scales_than_a_node_carries_is_refused_where_it_is_built():
+    assert len(built(Scales(4)).code) == 4
+    with pytest.raises(ValueError, match="port 1 .*5 scales.*at most 4"):
+        built(Scales(5))
+
+
+def test_a_node_of_more_units_than_a_node_carries_is_refused_where_it_is_built():
+    assert len(built(Scales(2, units=512)).code) == 1024
+    with pytest.raises(ValueError, match="1026 units.*at most 1024"):
+        built(Scales(2, units=513))

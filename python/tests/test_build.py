@@ -172,6 +172,23 @@ def test_the_step_is_the_projects_and_must_fit_the_bundle():
         reader_parts(parse(READERS), "led", [built_node()], sender_id=21, step=0)
 
 
+def test_a_born_readout_is_what_the_reader_starts_with_or_is_refused():
+    """A lesson pushes as far as a bias of 256 does (arithmetic.md, 16e: T), and the runtime keeps no more: past it a
+    reader would start with less than its type gave."""
+    node = built_node()
+    weights = np.zeros((len(node.calibration.mean), 2), np.int8)
+    weights[0] = (-128, 127)
+
+    def born(*bias):
+        return on_runtime(reader_parts(parse(READERS), "led", [node], sender_id=21, step=128,
+                                       readout=(weights, np.array(bias)))).readout
+    most, half = born(256, -256), born(128, -128)
+    assert (most.bias == 2 * half.bias).all() and (most.weights[0] * 256 == most.bias[0] * weights[0]).all()
+    for bias in ((257, 0), (0, -257)):
+        with pytest.raises(ValueError, match="led.*bias.*-256 to 256"):
+            born(*bias)
+
+
 def test_a_reader_built_so_learns_on_when_dim_from_presses_on_its_nodes_device():
     """Not rebased (the level itself is what the LED answers), a full step: presses when it is wrong, at most one
     tick in ten; it follows within a few."""

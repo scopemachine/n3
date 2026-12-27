@@ -111,7 +111,7 @@ Then per segment (`arithmetic.md`, section 6):
 | 1 | shift |
 | 3 | reserved = 0 |
 
-A port has at least 1 unit, and a node at most 1,024 over all its ports (`arithmetic.md`, 12; `N3_ERR_UNSUPPORTED`
+A port has 1 to 4 segments and at least 1 unit, and a node at most 1,024 over all its ports (`arithmetic.md`, 12; `N3_ERR_UNSUPPORTED`
 beyond). A node with a port of more than 255 units, or whose ports message is longer than a radio frame's 250 bytes, is
 read by its own device's readers only (`arithmetic.md`, 11 and 16h; decision 93); with a PEERS section it is refused
 (`N3_ERR_BUNDLE`).

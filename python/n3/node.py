@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from n3._native import C
 from n3.alarm import AlarmParams, fit_level, score_shift
 from n3.calibration import publish
 from n3.front import Front, run_front
@@ -28,14 +29,25 @@ class Node:
 
 def build_node(front, segments, experience_u8, clip_percentile=99.9):
     """Calibrate any front's ports on its own unlabelled experience, run in order from a fresh state: `segments` per
-    declared port, as its plug-in's export gives them."""
+    declared port, as its plug-in's export gives them. Refused past what the runtime opens (bundle.md, 3)."""
     if len(segments) != len(front.declared.ports):
         raise ValueError(f"segments for {len(segments)} ports, but the front declares {len(front.declared.ports)}")
-    values = [units * unit_scales(per_port) for units, per_port in zip(run_front(front, experience_u8), segments)]
+    _check_ports(front.declared.ports, segments)
+    values = [of_port * unit_scales(per_port) for of_port, per_port in zip(run_front(front, experience_u8), segments)]
     calibrations = tuple(fit_calibration(v, clip_percentile) for v in values)
     ports = tuple(fit_port_code(port.port_id, per_port, cal.scale)
                   for port, per_port, cal in zip(front.declared.ports, segments, calibrations))
     return Node(front, ports, calibrations, tuple(tuple(per_port) for per_port in segments))
+
+
+def _check_ports(ports, segments):
+    for port, per_port in zip(ports, segments):
+        if len(per_port) > C.N3_MAX_SEGMENTS:
+            raise ValueError(f"port {port.port_id} is told in {len(per_port)} scales (its segments); a port holds at most "
+                             f"{C.N3_MAX_SEGMENTS}: units of a like size may share one")
+    units = sum(port.units for port in ports)
+    if units > C.N3_MAX_UNITS:
+        raise ValueError(f"the front gives {units} units; a node holds at most {C.N3_MAX_UNITS}, over all its ports")
 
 
 def unit_scales(segments):

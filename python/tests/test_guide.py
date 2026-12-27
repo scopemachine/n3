@@ -1,5 +1,6 @@
 """docs/guide.md is enough alone (tools/guide.py plays it): every file and output in it is what n³ does now, what it shows is
 what it claims, and its firmware runs from the folder its build writes."""
+import os
 import re
 import subprocess
 import sys
@@ -21,7 +22,10 @@ def played(tmp_path_factory):
 
 
 def test_the_guide_says_what_n3_does_now(played):
-    assert played[1] == SAID, "tools/guide.py --write, and read what changed"
+    now, said = played[1], SAID
+    if os.environ.get("N3_LIB_DIR", "").endswith("lib-sanitised"):          # its guard bytes make every block larger
+        now, said = (re.sub(r"block of [\d,]+ bytes", "block", text) for text in (now, said))
+    assert now == said, "tools/guide.py --write, and read what changed"
 
 
 def test_what_the_guide_shows_is_what_it_claims(played):

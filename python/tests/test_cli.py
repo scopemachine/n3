@@ -1,6 +1,7 @@
 """The n3 command: what n³ derives from a project's file, what a bundle holds, the golden vectors on either runtime,
 and a project's bundles built and checked."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,57 @@ def test_derive_shows_what_n3_derives_from_the_file(capsys):
 def test_derive_takes_every_project_here_that_builds(project, capsys):
     """The vectors are built from these files, so derive has nothing to refuse in them."""
     assert main(["derive", str(project)]) == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("project, built", [("n3", "device_v1"), ("labels", "device_label_v1"), ("act", "device_act_v1")])
+def test_derive_says_each_reader_learns_as_its_bundle_does(project, built, capsys):
+    """The two commands on one project: `labels` has an output whose reader type chooses corrections on a device that keeps
+    bytes, `act` one that acts."""
+    assert main(["inspect", str(VECTORS / built / "device.n3b")]) == 0
+    in_bundle = dict(re.findall(r"decides (\S+): .* senders, (.*)", capsys.readouterr().out))
+    assert main(["derive", str(DEMO.parent / f"{project}.toml")]) == 0
+    derived = dict(re.findall(r"output (\S+): (.*), (?:not rebased|rebase shift \d+)", capsys.readouterr().out))
+    assert derived == in_bundle and len(derived) == 2
+
+
+def test_inspect_does_not_call_a_reader_that_acts_one_of_corrections(capsys):
+    """A press corrects a decision; an output that acts is moved by targets, sides and rewards (arithmetic.md, 16l)."""
+    assert main(["inspect", str(VECTORS / "device_act_v1" / "device.n3b")]) == 0
+    steer, = (line for line in capsys.readouterr().out.splitlines() if "decides steer" in line)
+    assert "acts, a target's step 128" in steer and "corrections" not in steer
+
+
+def _with_reader(folder, body):
+    """A project of one output whose reader type's `learning` is `body`, on a device that keeps bytes."""
+    (folder / "taught.py").write_text("from n3.v1 import Corrections, Natural, ReaderV1\n\n\nclass Taught(ReaderV1):\n"
+                                      f"    def learning(self, build):\n        return {body}\n")
+    sys.modules.pop("taught", None)
+    toml = folder / "n3.toml"
+    toml.write_text((BOUNDARY + NODE).replace("rebase_s = 0", 'rebase_s = 0\nreader = "taught"')
+                    .replace("kept_bytes = 0", "kept_bytes = 65536"))
+    return str(toml)
+
+
+def test_derive_takes_the_rebasing_from_the_reader_type_too(tmp_path, capsys):
+    """51.2 s of 100 ms ticks are 2^9, whatever outputs.rebase_s says for the standard reader."""
+    assert main(["derive", _with_reader(tmp_path, "Natural(rebase_s=51.2)")]) == 0
+    assert "output led: learns natural, rebase shift 9" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("asks", ["build.units['light-slow'] > 4", "sum(build.units.values()) > 4",
+                                  "build.features('light-slow', [0]).any()"])
+def test_derive_says_when_only_the_build_can_tell_how_a_reader_learns(asks, tmp_path, capsys):
+    """Units and features come of fitting the nodes, which derive does not do; it neither guesses nor calls it a fault."""
+    assert main(["derive", _with_reader(tmp_path, f"Natural() if {asks} else Corrections(0.5)")]) == 0
+    out = capsys.readouterr().out
+    assert "output led: how it learns is chosen when it is built" in out and "natural" not in out and "corrections" not in out
+
+
+def test_derive_names_the_step_a_reader_of_corrections_lacks_as_the_build_does(tmp_path, capsys):
+    toml = tmp_path / "n3.toml"
+    toml.write_text(BOUNDARY + NODE)      # its device keeps no bytes
+    assert main(["derive", str(toml)]) == 1
+    assert "outputs.led.step is not stated" in capsys.readouterr().out
 
 
 def test_derive_names_what_is_not_stated_and_fails(tmp_path, capsys):

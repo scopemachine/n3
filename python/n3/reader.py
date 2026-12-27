@@ -33,6 +33,10 @@ class Learning:
         if self.kind not in (CORRECTIONS, NATURAL, ACTS):
             raise ValueError(f"a learning kind of 0 (corrections), 1 (natural) or 2 (acts), not {self.kind}")
 
+    def __str__(self):
+        return {NATURAL: "learns natural", CORRECTIONS: f"learns from corrections, step {self.step}",
+                ACTS: f"acts, a target's step {self.step}"}[self.kind]
+
     @classmethod
     def natural(cls, rebase_shift=0):
         return cls(rebase_shift, 0, NATURAL)

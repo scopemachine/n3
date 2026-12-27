@@ -259,7 +259,8 @@ itself is n³'s standard reader.
 `other_nodes` of the project's other devices, each node's `units`, `standard_learning()`, and `features(node, readings)`:
 what a reader hears of a node over readings (or frames) of the node's input, run in order from a fresh state, one row per
 reading and one number per unit, in 1/64 of the unit's usual spread, before any rebasing (`arithmetic.md`, 7b). A type works
-its starting readout out from them. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
+its starting readout out from them. `n3 derive` asks a type how it learns without fitting its nodes: one that looks at
+their units or features to choose is said to choose when it is built. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
 For an output that acts, a reader type chooses only the nodes it hears (`hears`): its reader is n³'s reader that acts
 (`arithmetic.md`, 16l; decision 65), built from the output's keys.
 

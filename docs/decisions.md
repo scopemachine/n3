@@ -1582,3 +1582,30 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     stage 1, `derive`, `rounding` and `flicker` (a full step; `flicker` first, since it is about a border a press moves);
     05's and 06's `corrections10` and `corrections100` (`awake`'s bar 4 on the full step in a wide code is what set the
     rule here); 07 `reports` (a full step). 08 and 11 have no reader of corrections. `arithmetic.md` 16e and 16i; `bundle.md` 15; `deployment.md`; `defaults.md`.
+
+104. **A starting readout counts as one lesson, and its size says how sure it is** (27 Dec 2026, for 0.5, experimental;
+    completes 103). The first correction removed the whole error, so a device born with an idea lost it at the first
+    press: a language model's plant, right on 61 % of an unseen world untaught, was at 57 % after one press and needed
+    five. The count of lessons now starts at 1 where the bundle's readout is not empty, and goes back there at a forget;
+    an empty readout is as in 103. Right in an unseen world (more is better), before and with the rule. That plant after
+    one press: 57 and 99 %, 99 at the end with both, after five presses and one. The guide's fan, 12 lives: 69 and 94 %
+    after one press, 97 and 98 at the end. Where the wish is not far from the idea, another plant ends at 99 and 97.5 %.
+    **Behind** where the idea is all wrong: that fan ends at 58 and 57 %, after 14 presses and 22 (fewer is better).
+    Considered and not taken: a key for how many lessons the idea is worth, since nobody starting a project knows the
+    number, as with `step`; an idea worth more, 3 lessons to any number, which gains little more when it is right and
+    ends at 48 to 52 % when it is wrong; a weight the device works out, since at the first press all it knows of the
+    idea is how sure it was there, which the least step already uses. What its author does know, whether it is about
+    right for most people or a guess, they say by the readout's size. Six lives each, in full and at a quarter: the fan
+    98 and 92 % when the idea is right, 60 and 79 when it is all wrong. The creature of `raised-by-you`, whose reflexes
+    are there to be taught over, takes 5, 4 and 2 words for its three lessons in full and 3, 3 and 1 at a quarter,
+    against 2, 3 and 1 before the rule: it writes them at a quarter when it moves to this. The evidence of 103 read
+    again: in the wide rebased code of serial-experiments 05, whose readers start from the youth fit, it is level (62.0
+    % on the tasks that gain no class, with and without it, ten lives). Its plant born with an idea is level (98.3 %);
+    born right, with a person who slips, level too (95.9 and 96.0 % over 120 lives, 13 and 11 of them below 90), and
+    there a fixed 0.25 stays ahead (98.6, one below 90). Tested: `test_reader.py`; `device_label_v1`'s night light
+    starts with an idea, so the vectors hold the rule in C and Python; on a board, not yet. Vectors: `device_label_v1`
+    changes. serial-experiments: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own
+    image and its reader acts, as do those of 09, 10, 12 and 13. 03 and 07 start from an empty readout: unaffected. 05's
+    and 06's `corrections10` and `corrections100` start from the youth fit, in a float copy of 16e with fixed steps:
+    they stand for the rule they ran, and are read again before they are used for this one, as 103 already says. 08 and
+    11 have no reader of corrections. `arithmetic.md` 16e; `deployment.md`, "Natural or corrections"; `defaults.md`.

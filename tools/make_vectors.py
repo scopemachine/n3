@@ -914,7 +914,7 @@ def device_label_set():
         data="procedural (tools/make_vectors.py, readings)",
         device=f"tools/demo/labels.toml built on a day of {DEVICE_DAY} ticks: two leaky-bank graph nodes; scene (dark, "
                f"dim, bright) on a natural reader, its button for the window's scene (edges {list(SCENE_EDGES)}) "
-               f"pressed every {LABEL_PRESSES[0]} ticks; night-light on a reader of corrections that confirms, "
+               f"pressed every {LABEL_PRESSES[0]} ticks; night-light on a reader of corrections that starts with an idea and confirms, "
                f"\"wrong\" every {LABEL_PRESSES[1]} ticks and \"on\" every {LABEL_PRESSES[2]} while dark"))
     out = run_device(bundles, given, {}, RUNTIME)
     decided = out["decisions"][:, 0]
@@ -924,6 +924,11 @@ def device_label_set():
           f"{np.bincount(decided[decided != NO_SENDER], minlength=3).tolist()}, right "
           f"{float((decided == scene).mean()):.0%}", flush=True)
     assert set(decided.tolist()) >= {0, 1, 2} and 0 < right.sum() < len(right)
+    untaught = slice(0, np.flatnonzero(presses[:, 3:].any(1))[0])
+    night, its_scene = out["decisions"][untaught, 1], scene[untaught]
+    print(f"  night-light before its first press: on {night[its_scene == 0].mean():.0%} of the dark ticks, "
+          f"{night[its_scene == 2].mean():.0%} of the bright ones", flush=True)
+    assert night[its_scene == 0].mean() > 0.9 and night[its_scene == 2].mean() < 0.1            # its idea, before anyone taught it
 
 
 DAY_DEMO = DEMO.with_name("day.toml")

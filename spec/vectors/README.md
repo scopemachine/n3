@@ -359,8 +359,8 @@ Left out (`settings.empty`): `nodes`, `heartbeat`, `acting`.
 Labelled presses and confirmations (`arithmetic.md`, 16e and 16h; `bundle.md`, 15 and 17; decisions 63 and 64):
 `tools/demo/labels.toml` built on a day of 600 ticks, two leaky-bank nodes (senders 2 and 3, one to a light sensor), a
 natural reader for `scene` (4: dark, dim, bright) and a reader of corrections for `night-light` (5: off, on; not
-rebased, so its steps shrink; confirm step 64). Five feedback sources: `button-dark`,
-`button-dim` and `button-bright` name their class of `scene`; `button-1` says "wrong" to `night-light`; `button-on`
+rebased, so its steps shrink; confirm step 64; its starting readout says on when it is dark, and counts as one lesson).
+Five feedback sources: `button-dark`, `button-dim` and `button-bright` name their class of `scene`; `button-1` says "wrong" to `night-light`; `button-on`
 names its "on". 1,201 ticks: two days and the tick that runs the second night, no health. Before every 37th tick the
 button of the window's scene is pressed (below 1000 dark, from 2500 bright, dim between), so most of those presses
 come on a right decision and change nothing; `button-1` before every 97th tick; `button-on` before every 61st while the

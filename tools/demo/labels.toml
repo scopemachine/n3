@@ -1,7 +1,7 @@
 # The demo's board taught by labelled presses (spec/deployment.md, feedback.class; decision 63): the same light
 # sensors and node types as n3.toml, a three-class output with a button per class on a natural reader, and a
-# two-class output with a "wrong" button and a button that names "on", on a reader of corrections. Built by
-# tools/make_vectors.py into device_label_v1.
+# two-class output with a "wrong" button and a button that names "on", on a reader of corrections that starts with an
+# idea, on when it is dark. Built by tools/make_vectors.py into device_label_v1.
 
 project = "n3-demo-labels"
 format = 0

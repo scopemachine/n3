@@ -319,7 +319,7 @@ low.
 
 ## 19. REWARDS (tag 18) *(experimental)*
 
-In a device bundle whose project states rewards, and only there: what the device feels about its outputs that act, and the
+In a device bundle whose project states rewards, and only there: what the device feels about its outputs, and, for one that acts, the
 critic that judges it (`critics/reward.md`; `arithmetic.md`, 16h). A runtime that does not read it opens the rest.
 
 | Size | Field |
@@ -332,11 +332,11 @@ Then each reward:
 | Size | Field |
 | --- | --- |
 | 32 | its name |
-| 32 | its critic's name: `reward`, n³'s own, or that of a project's critic |
+| 32 | its critic's name: `reward`, n³'s own, or that of a project's critic; for an output that decides `outcome`, which is no critic but the rule of `arithmetic.md`, 16n |
 | 2 | the critic's version (uint16): 1 for n³'s own; of a project's, its C as it stood when it was built (`front.md`, 1) |
 | 1 | the index of the output it judges |
 | 1 | the readings it reads, R, 0 to 255 |
-| 1 | its acts, K, 1 to 255 |
+| 1 | its acts, K, 1 to 255; 0 for `outcome` |
 | 3 | reserved = 0 |
 | 4 | the settings' length L, a multiple of 4 (uint32) |
 | R, padded with zeros to a multiple of 4 | the index of each input it reads, in the order its critic is told them |
@@ -347,9 +347,13 @@ Then each reward:
 reserved = 0 (2), and, when it is declared, a uint32 per act whose bit i says that the act changes reading i. Those of a
 project's critic are what a core's are (`front.md`, 8), without what it takes and gives: what it keeps, then its settings.
 
+**The settings of `outcome`**, version 1, which reads nothing and has no acts: the window L in ticks (uint32, 1 to 2^16), then, for each feedback source of its output,
+in the DEVICE section's order, what its word is worth (uint32, 1 to 1,023).
+
 Refused: no reward; a name empty, too long or not padded with zeros; two rewards, or two acts of the device, with one name;
-two rewards of one output; an output the device does not have, or whose reader decides, or whose ACT section has no side
-step; an input the device does not have, a frame's, or one read twice; no act; a reserved byte that is not 0; settings the
+two rewards of one output; an output the device does not have, or whose ACT section has no side
+step; `outcome` for an output that acts, or any other for one that decides; `outcome` with a reader that is natural, rebased, has a confirm step or
+reads more than 256 features, or with a window or a worth out of range; an input the device does not have, a frame's, or one read twice; no act, but for `outcome`; a reserved byte that is not 0; settings the
 critic refuses. A critic the device does not have, by its name and version, is refused as unsupported
 (`N3_ERR_UNSUPPORTED`).
 

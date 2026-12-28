@@ -810,7 +810,8 @@ takes the frame's bytes as they are, the front's input of the same shape.
    times it was done since the last tick, at most 255, and the sign of the sum of the directions given with them; and
    the sum of what was felt since the last tick, limited to ±255; and the ticks skipped just before this one (16j). It
    judges: +1, its output erred high, −1, it erred low, 0, it does not say. A side that is not 0 is taken at once by the
-   output's reader, as a side source's is in step 3.
+   output's reader, as a side source's is in step 3. A reward for an output that decides has no critic: its reader takes
+   what was done, what was felt (limited to ±255 a tick, as above) and what another class would have brought, and judges its open moments (16n).
 3. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, corrects its
    output's reader: it names the source's class, or, for a source that names none, says "wrong" (16e; a natural
    reader folds and refits, 16f), about the last decision, or, for a source that comes late, about what stood out most
@@ -820,7 +821,7 @@ takes the frame's bytes as they are, the front's input of the same shape.
    presses (16e and 16f's reset); for one source, the forget first, then the reset, then the press. Which gesture
    asks for which is the firmware's. The tick's report says, per feedback source, which presses were taken and which
    changed the readout (a mistake, or a confirmation with a confirm step, 16e), and which forgets and resets were
-   taken.
+   taken. An output with a reward takes its presses as 16n says.
    **Targets and sides** likewise, per source in the same order, to an output that acts (16l): the last target given
    since the last tick, and the last side; but the side of an output that a reward has just moved in step 2 is not taken,
    and goes. Then, per output that acts, a pending **taught** (it ends the teaching)
@@ -936,7 +937,7 @@ The bytes, little-endian:
 | 1 | the nodes health scores (0 without health) |
 | 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
 | 4 | the length of every byte before the digest |
-| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs, the input it looks at (0 every input, else one more than the first of the reader's groups that hear it) (1 byte each), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, the count n of its lessons (uint32; 16e) |
+| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs, the input it looks at (0 every input, else one more than the first of the reader's groups that hear it) (1 byte each), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, the count n of its lessons (uint32; 16e), and, where its output has a reward (16n), then U (features × classes int32), A (classes int64), the usual q (features int32) and whether it has started (1 byte, then 3 bytes 0); its open moments are not kept, so what follows a restart judges nothing chosen before it |
 | local only | the device's days (16k) |
 | local only | per reader that acts, in the device's order, its unit's **own reference** (16l): whether it is set (1 byte, then 3 bytes 0), its mean M′ and deviation S′ (features int32 each) |
 | 32 | the SHA-256 of every byte before it |
@@ -1474,6 +1475,159 @@ device cannot send while it runs, a computer gives by playing those again.
 
 Not yet: what is inside n³'s own operations between a graph's input and its units; a natural reader's statistics (16f);
 health's scores, which the nightly report gives (16g).
+
+## 16n. A reward for an output that decides *(experimental)*
+
+A press says which class was right. A **reward** says only how things went, good or bad, often late, and about nothing
+in particular. An output that decides, in a project that states a reward for it (`deployment.md`, `[[rewards]]`), learns
+from one what each of its classes is **worth**: how much is felt, in all, in the time after choosing it at a moment like
+this one. It then decides the class worth most, what people taught it counted beside.
+
+Without a reward stated nothing in this section runs, and the output decides and learns as 16e says, bit for bit.
+
+```
+ONE = 2^16       one unit of reward, on the scale of a logit (so 16e's T is 64 units)
+RATE = 26        the share of its error a judged moment removes, in 1/256
+TOLD = 128       the same, for what another class would have brought
+G_MAX = 1023     the most one moment is judged by, good or bad
+Q_STEP = 32      how far the usual moves a tick, in 1/256 of an input's unit
+O = 8            the moments it holds open at most
+W_MAX = 2^24;  B_MAX = 2^40;  X_BIAS = 64 (16e's)
+```
+
+**State**, besides 16e's for a reader of corrections: the worth's readout U[j][c] (int32) and A[c] (int64), which start
+as the RECEIVER readout's `weight × 2^14` and `bias × 2^14`; the readout W and B of what was said, which here starts
+empty; the **usual** q[j] (int32, in 1/256 of an input's unit) and whether it has started; and up to O **open moments**,
+each with its input x, its class c, its S (below), what was felt since (int32), the ticks since (uint32), whether the
+choice was carried out and whether its moment is passing. It reads at most 256 features.
+
+A starting readout is a guess about what is worth choosing, so it is the worth that starts from it: what is felt then
+corrects it. It is on the same scale as the reward, so a habit that rewards should be able to undo is written small
+beside them.
+
+**Its decision** replaces 16e's: the lowest c with the largest
+
+```
+worth[c] = A[c] + Σ over j of U[j][c] × x[j]
+said[c]  = B[c] + Σ over j of W[j][c] × x[j]
+logit[c] = worth[c] + said[c]                                         (int64)
+```
+
+**What was done with it.** The firmware may say, between two ticks, what became of the last decision (`n3_device_done`):
+the class that was done in its place, since only some could be done or it tried another, or 255, nothing: the output was
+not free to choose, because what it chose before was still being carried out. When it says nothing, what was decided was
+done. A choice followed by a tick that is 255 was **carried out** (a jump, a move in a game); one that was not is only
+**held** (staying).
+
+**Each tick**, in the device's step 2 (16h), with the last tick's input x and what was done, c:
+
+```
+(1) when c is not 255 and the reader decided:
+      F = x[j] × 256;  q[j] = F the first time, else q[j] + clamp(F − q[j], −Q_STEP, Q_STEP)
+      δ[j] = x[j] − rdiv(q[j], 256);   S = Σ over j of δ[j]² + X_BIAS²
+      the newest open moment m, when it is only held:
+          m.c = c:   S > m.S and not passing:  m is about this tick instead: its x and S, nothing felt, 0 ticks
+                     S < m.S / 4:              m is passing
+                     (and no moment opens)
+          m.c ≠ c:   it changed its mind: m is dropped, not judged
+      otherwise, or once m is dropped: a moment opens with x, c, S, nothing felt, 0 ticks; beyond O the oldest is dropped
+    when c is 255: the newest open moment was carried out
+(2) what was felt since the last tick is added to every open moment, and the ticks since to its ticks
+(3) every moment whose ticks reach the window L is judged, the oldest first, and closes
+```
+
+So a moment is about where the choice stood out most, as a late word is (16e); a jump is judged by all that follows it,
+even once the device is free to choose again; and staying that ended in a jump is not judged, since what followed was
+the jump's.
+
+**A judged moment** moves the worth of its class, at its input, towards what was felt:
+
+```
+g = clamp(felt, −G_MAX, G_MAX)
+e = g × ONE − worth[c]                                                (at m.x, with the worth as it is now)
+move(U, A, m.x, c, e, RATE)
+
+move(R, b, x, c, e, step):
+    μ[j] = rdiv(q[j], 256);  δ[j] = x[j] − μ[j];  S = Σ over j of δ[j]² + X_BIAS²       (the usual as it is now)
+    R[j][c] = sat(R[j][c] + rdiv(step × δ[j] × e, 256 × S))                             (sat: to ±W_MAX)
+    b[c]    = sat(b[c] − Σ over j of ΔR[j][c] × μ[j] + rdiv(step × X_BIAS² × e, 256 × S))     (sat: to ±B_MAX)
+```
+
+What was felt beyond G_MAX counts as G_MAX: "at least this much". A project whose rewards reach it over a window says
+them in a larger unit.
+
+**What is always there takes almost none of a lesson.** `move` is 16l's step: a weight moves by how far its feature is
+from the usual, not by what it reads. The usual here is the level a feature has **most of the time while the output
+chooses**, not its mean: it goes one small step a tick towards the feature, so to its middle value, and a brief event
+does not move it however strong. A mean is never quite the level at rest, so the quiet moments teach the weights; and a
+usual that also counted the ticks when it could not choose would call its ordinary place unusual, once it is away often.
+Without this rule a hit is blamed on the ground it stood on, and a device ends by fearing everything.
+
+**What another class would have brought.** Who avoids a thing never finds out that it has become harmless. When the
+firmware knows (the ball the fly jumped from never came), it says so: `n3_device_would`, a class and an amount, what
+would have been felt had that class been chosen. It is about the newest open moment that was carried out, so it must
+come within the window; with none, nothing changes. It is taken before (3):
+
+```
+e = clamp(amount, −G_MAX, G_MAX) × ONE − worth[class];   move(U, A, m.x, class, e, TOLD)
+```
+
+It says a fact about the world, so it moves the worth, and what is felt later can undo it.
+
+**What a person says** is kept apart, in W and B, and **counts as much as its source is stated to be worth**, w units of
+reward (`feedback.worth`). A press names a class k, or "wrong", which here may be said with any number of classes: then
+k is the best of the others by `logit`. It is about the last decision, or the moment 16e picks for a source that comes
+late; what was done there does not change that. In place of 16e's step:
+
+```
+r    = the class c ≠ k with the largest said[c], the lowest of equals
+miss = w × ONE − (said[k] − said[r])
+when miss > 0:   h = miss >> 1;   move(W, B, x, k, h, 256);   move(W, B, x, r, −h, 256)
+```
+
+So what was said comes to lead by w at that moment, at once, and saying it again adds nothing. Who wins when a person
+and what is felt disagree is then the project's to state, in one number: a word worth less than what it goes against
+gives way as that is felt; one worth more holds, also after the person is gone and it has become wrong, until someone
+unsays it. No value is assumed.
+
+**A confirm step, the count n and a rebase shift** are not used: such an output states no `confirm_step` and no
+`rebase_s`, and is not natural.
+
+**Forgets and resets.** A forget takes U and A back to the bundle's readout and empties W and B; the usual stays, the
+open moments are dropped. A reset scales W and B alone: it makes the words that follow outweigh those before, and what a
+class is worth is no word.
+
+**Skipped ticks** pass time for the open moments, so a window that ends within them ends; what was felt across them is
+told at the next tick, and counts for every moment still open before it. They do not move the usual. So a firmware ends an episode, a game won or lost, by telling what was
+felt and skipping L ticks: every choice of it is judged by its end, and none by the next one's.
+
+**Bounds.** With |x| ≤ 511, |δ| ≤ 1022 and 256 features, |worth| and |said| stay below 2^42, |e| below 2^43, S below
+2^29 and `step × δ × e` below 2^61: every sum and product is int64.
+
+**Seen from inside** (16m). `weighed` and `always` are of the logit, U + W and A + B, and `n3_device_seen_output_said`
+gives the part of them that was said, so "why" can tell what it learnt itself from what it was told. For what a reward
+taught (`n3_device_seen_reward`), of the last moment judged at the last tick: how many ticks ago it was, its class, what
+was felt, and what that class was thought to be worth there before and after; and how many were judged. Lent the room of
+a word (16m), the device also writes what the moment weighed before and after.
+
+**What it rests on.** Tried outside n³ before this was written, in whole numbers as above, on 12 lives not used to
+choose anything (mistakes in the last ten balls, fewer is better), in one made-up world played with a fly's own cells'
+readings:
+
+| World | It makes | Never learning |
+| --- | --- | --- |
+| Two choices, food felt late, told when nothing came | 0.2; and 0.0 after the side that hits is swapped | 3.8; and 5.2 |
+| The same, told nothing | 0.3; and 2.7 after the swap | |
+| Four choices, 320 balls | 2.6 (a perfect fly: about 1.2) | 6.1 |
+
+And tic tac toe with no teacher, three moves in ten at random: 90.9 % of the positions keep their worth after 15,000
+games, the worst of three 89.4 (more is better; 58.7 never learning). A word worth half of a hit is obeyed in 6 of 10
+balls against it, one worth as much or more in all.
+
+**Not tried:** a real sensor; a feature that rests at two levels; many different words on one output, each of which
+takes its whole step; two rewards for one output, which a bundle refuses. **Known limits:** a window much longer than
+the time between two moments counts the next one's consequences too, and learns more slowly; and left alone, it recovers
+slowly from having learnt to avoid what became harmless.
 
 ## 17. Not yet specified
 

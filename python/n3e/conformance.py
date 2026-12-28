@@ -454,8 +454,8 @@ def _check_front_set(folder, manifest, runtime):
 
 # --- reward: the critic n³ ships, beside the runtime (spec/critics/reward.md) ------------------------------------
 # Per case: <case>.settings, int32: R, K, S, the own effect (1 declared, 2 learned), each act's declared bits;
-# <case>.given, int32, a row a tick: the reward, R readings, K counts, K directions; <case>.reports, int64, a row a
-# tick: side, judged, lessons, verdict, surprise, value.
+# <case>.given, int32, a row a tick: the reward, R readings, K counts, K directions, the ticks skipped before it;
+# <case>.reports, int64, a row a tick: side, judged, lessons, verdict, surprise, value.
 
 REWARD_FIELDS = 6
 
@@ -477,12 +477,12 @@ def reward_settings_of(row):
 def run_reward(settings, given):
     """Each tick's report as a row, from a fresh critic."""
     critic, r, k = Critic(settings), settings.readings, settings.acts
-    rows = [critic.step(g[1:1 + r], g[0], g[1 + r:1 + r + k], g[1 + r + k:]) for g in np.asarray(given).tolist()]
+    rows = [critic.step(g[1:1 + r], g[0], g[1 + r:1 + r + k], g[1 + r + k:-1], g[-1]) for g in np.asarray(given).tolist()]
     return np.array(rows, "<i8").reshape(len(rows), REWARD_FIELDS)
 
 
 def write_reward_vectors(folder, cases, provenance=None):
-    """cases: (name, Settings, given rows T x (1 + R + 2K)). The set's files and its manifest, as write_vectors's with
+    """cases: (name, Settings, given rows T x (2 + R + 2K)). The set's files and its manifest, as write_vectors's with
     a file per case and array."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)

@@ -58,8 +58,8 @@ class Stated:
     gives: dict
     keeps: dict
     settings: dict
-    fades: dict = None              # {what it keeps: seconds, or None where it stays}; None for a critic, whose all stays
-    tick_s: float = None
+    fades: dict                     # {what it keeps: seconds, or None where it stays}
+    tick_s: float
 
 
 @dataclass(frozen=True)
@@ -108,6 +108,20 @@ class _Own:
 
     def load(self, library):
         self._record = _native.add_core(library, self.symbol, self.record)
+
+    def kept(self, blob):
+        """[(a member it keeps, how many, the share of it a skipped tick leaves in 1/2^32 or None where it stays)], in order,
+        as its blob says (_kept)."""
+        found, at = [], 4                                               # after FORMAT
+        for member in self.keeps:
+            (count, says), share = struct.unpack_from("<2I", blob, at), None
+            at += 8
+            if says & FADES:
+                (share,), at = struct.unpack_from("<I", blob, at), at + 4
+            if says & STARTS:
+                at += -(-count * member.kind().itemsize // 4) * 4
+            found.append((member, count, share))
+        return found
 
     def _under(self, struct_):
         """What runs it, written under its own C so that one compiler sees both."""
@@ -162,20 +176,6 @@ class Core(_Own):
 
     def refusal(self, blob):
         return self._refusal(lib.n3_core_refusal, blob)
-
-    def kept(self, blob):
-        """[(a member it keeps, how many, the share of it a skipped tick leaves in 1/2^32 or None where it stays)], in order,
-        as the blob of its front says (_kept)."""
-        found, at = [], 4                                               # after FORMAT
-        for member in self.keeps:
-            (count, says), share = struct.unpack_from("<2I", blob, at), None
-            at += 8
-            if says & FADES:
-                (share,), at = struct.unpack_from("<I", blob, at), at + 4
-            if says & STARTS:
-                at += -(-count * member.kind().itemsize // 4) * 4
-            found.append((member, count, share))
-        return found
 
 
 class Critic(_Own):
@@ -268,9 +268,9 @@ def _blob(core, path, stated, largest):
 
 def _kept(core, path, stated):
     data, kept = struct.pack("<I", FORMAT), _matched(core, path, stated, "keeps")
-    shares = {} if stated.fades is None else _shares(stated)
+    shares = _shares(stated)
     for member, value in kept:
-        starts, share = _starts(f"{stated.who} keeps {member.name!r}, which", member, value), shares.get(member.name)
+        starts, share = _starts(f"{stated.who} keeps {member.name!r}, which", member, value), shares[member.name]
         given, fades = bool(starts.any()), share is not None
         data += struct.pack("<2I", len(starts), STARTS * given | FADES * fades)
         data += (struct.pack("<I", share) if fades else b"") + (_padded(starts) if given else b"")

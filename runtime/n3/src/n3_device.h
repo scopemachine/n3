@@ -196,8 +196,9 @@ int n3_dev_reward_clashes(const n3_reward_entry_t *entry, uint8_t place, const u
 /* The bytes its critic keeps, once its settings are checked; and the critic started in them (`memory` and its bytes set). */
 int n3_dev_critic_bytes(const n3_reward_entry_t *entry, const n3_cores_t *cores, size_t *bytes);
 int n3_dev_reward_start(n3_device_reward_t *reward, const n3_reward_entry_t *entry, const n3_cores_t *cores);
-/* Every reward judged, on this tick's readings, and its side given to its output's reader (16h). */
-void n3_dev_judge(n3_device_t *d);
+/* Every reward judged, on this tick's readings, the ticks skipped before it told, and its side given to its output's reader
+ * (16h). */
+void n3_dev_judge(n3_device_t *d, uint32_t skipped);
 int n3_dev_name_valid(const uint8_t *name);
 
 /* The nodes health scores: none before commissioning is stated. */

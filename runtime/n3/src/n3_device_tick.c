@@ -474,7 +474,7 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
     }
     (void)n3_rhythm_tick(&device->rhythm, &at);
     sample_inputs(device, &at);
-    n3_dev_judge(device);
+    n3_dev_judge(device, at.skipped);
     take_feedback(device);
     if (at.night) {
         run_night(device, report);

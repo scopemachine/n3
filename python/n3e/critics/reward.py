@@ -6,6 +6,7 @@ critic.
     derive(delay_s, tick_s)   the horizon S for a reward felt up to delay_s seconds late (reward.md, 3)
     Settings, Critic, Report  a critic in memory this module holds, one step a tick; Settings.stated, from a project's words
     OWN_EFFECTS               how a project states the acts' own effect on the readings: declared or learned
+    kept(blob), usual(blob)   how long what such a critic holds lasts: its echoes, and what is usual to it
 
 A refused call raises n3e.runtime's N3Error, with nothing changed. Its vector sets are the kind `reward` of
 n3e.conformance (spec/vectors/reward_v1).
@@ -35,6 +36,18 @@ def derive(delay_s, tick_s):
         raise ValueError(f"reward critic: a delay of {ticks} ticks needs a horizon of 2^{horizon}, "
                          f"beyond 2^{C.N3_REWARD_MAX_HORIZON}")
     return horizon
+
+
+def kept(blob):
+    """{an echo of a critic of these settings, as a bundle holds them: the share of it a skipped tick leaves, in 1/2^32}
+    (reward.md, 6, "After a gap")."""
+    horizon = blob[0]
+    return {"the marks of": MARK_KEEP << 24, "the trace of": round((1 - 2 ** -horizon) ** 2 * 2 ** 16) << 16}
+
+
+def usual(blob):
+    """{what is usual to it: over how many ticks} (reward.md, 3)."""
+    return {"what is usual to": 2 ** (blob[0] + 3), "the usual surprise of": 2 ** (blob[0] + 5)}
 
 
 @dataclass(frozen=True)
@@ -106,8 +119,9 @@ class Critic:
         self._c, self._s = ffi.new("uint8_t[]", settings.acts), ffi.new("int8_t[]", settings.acts)
         self._report = ffi.new("n3_reward_report_t *")
 
-    def step(self, readings, reward, counts, directions):
-        """This tick's raw readings, the reward felt since the last call, each act's count and direction."""
+    def step(self, readings, reward, counts, directions, skipped=0):
+        """This tick's raw readings, the reward felt since the last call, each act's count and direction, and the ticks
+        skipped just before it."""
         s = self.settings
         if len(readings) != s.readings or len(counts) != s.acts or len(directions) != s.acts:
             raise N3Error(C.N3_ERR_ARGUMENT,
@@ -119,7 +133,7 @@ class Critic:
             self._s[k] = _within(direction, 128, "a direction")
         x = self._x if s.readings else ffi.NULL
         _check(lib.n3_reward_step(self._critic[0], x, _within(reward, 2 ** 31, "the reward"), self._c, self._s,
-                                  self._report), "n3_reward_step")
+                                  _within(skipped, 2 ** 32, "ticks skipped", low=0), self._report), "n3_reward_step")
         r = self._report
         return Report(r.side, r.judged, r.lessons, r.verdict, r.surprise, r.value)
 

@@ -875,8 +875,9 @@ n3_device_did(device, near, +1);        /* something was near, on the side a hig
 n3_device_reward(device, bumper, -1);   /* a bump: which of the things done it is about, nobody says */
 ```
 
-What judges is n³'s critic, unless the reward names one of the project's own (`critic = "critics/bumps"`): a class that says
-what its C keeps and is told, and the C beside it, as an intake with a core has (14.3), which ends in `N3_CRITIC`.
+What judges is n³'s critic, unless the reward names one of the project's own (`critic = "critics/bumps"`): a class that
+says what its C keeps, how fast that fades over ticks the device skips, and what it is told, and the C beside it, as an
+intake with a core has (14.3), which ends in `N3_CRITIC`.
 
 ### 14.4 The operations
 

@@ -29,6 +29,7 @@ static int32_t reads[2];
 static uint8_t done[2];
 static int8_t toward[2];
 static uint32_t heard;
+static uint32_t left; /* of what it kept, as this tick finds it */
 
 static int ear_judge(const void *own, const n3_told_t *now)
 {
@@ -38,6 +39,7 @@ static int ear_judge(const void *own, const n3_told_t *now)
     for (k = 0; k < 2; k++) {
         reads[k] = now->reads[k], done[k] = now->done[k], toward[k] = now->toward[k];
     }
+    left = ear->ticks.at[0];
     heard = ++ear->ticks.at[0];
     return now->felt != 0 ? (int)ear->says : 0;
 }
@@ -105,12 +107,17 @@ static int32_t read_sensed(void *context)
     return sensed[(uintptr_t)context];
 }
 
+static void open_here(const n3_cores_t *with)
+{
+    CHECK(n3_device_open(block, TEST_DEVICE_BYTES, bundle, bundle_len, with, &device, NULL) == N3_OK);
+    CHECK(n3_device_input(device, "light-left", read_sensed, (void *)(uintptr_t)0) == N3_OK &&
+          n3_device_input(device, "light-right", read_sensed, (void *)(uintptr_t)1) == N3_OK);
+}
+
 static void open_with_ear(void)
 {
     with_reward("ear", 3, says_high, 4);
-    CHECK(n3_device_open(block, TEST_DEVICE_BYTES, bundle, bundle_len, &cores, &device, NULL) == N3_OK);
-    CHECK(n3_device_input(device, "light-left", read_sensed, (void *)(uintptr_t)0) == N3_OK &&
-          n3_device_input(device, "light-right", read_sensed, (void *)(uintptr_t)1) == N3_OK);
+    open_here(&cores);
     CHECK(n3_device_act_index(device, "near") == NEAR && n3_device_act_index(device, "far") == FAR &&
           n3_device_reward_index(device, "bumper") == 0);
 }
@@ -135,6 +142,64 @@ static void test_it_is_told_this_ticks_readings_and_what_came_since_the_last(voi
     sensed[1] = -7;
     tick();
     CHECK(heard == 2 && reads[0] == -7 && done[NEAR] == 0 && done[FAR] == 0 && toward[FAR] == 0 && told.felt == 0);
+}
+
+/* The ticks skipped just before a tick are told on that tick, however many times they were said. */
+static void test_it_is_told_the_ticks_skipped_just_before(void)
+{
+    open_with_ear();
+    CHECK(n3_device_missed(device, 5) >= N3_OK && n3_device_missed(device, 2) >= N3_OK);
+    tick();
+    CHECK(told.skipped == 7);
+    tick();
+    CHECK(told.skipped == 0);
+    CHECK(n3_device_missed(device, UINT32_MAX) >= N3_OK && n3_device_missed(device, 9) >= N3_OK);
+    tick();
+    CHECK(told.skipped == UINT32_MAX);
+}
+
+/* n³'s own, on a device: two that lived the same, one through a gap, say other things of the tick after it. */
+static void test_n3s_own_is_told_of_them_too(void)
+{
+    static const uint32_t stated[] = {(1u << 8) | 2u, 0, 0}; /* horizon 2, declared: no act changes a reading */
+    int64_t surprise[2];
+    uint32_t skipped;
+    int t;
+    with_reward(N3_REWARD, N3_REWARD_VERSION, stated, 3);
+    for (skipped = 0; skipped < 2; skipped++) {
+        n3_device_rewards_t said;
+        open_here(&n3_cores);
+        for (t = 0; t < 40; t++) {
+            sensed[0] = t % 7, sensed[1] = t % 5;
+            CHECK(n3_device_reward(device, 0, 20) == N3_OK);
+            tick();
+        }
+        CHECK(skipped == 0 || n3_device_missed(device, 1000) >= N3_OK);
+        tick();
+        CHECK(n3_device_rewards(device, &said) == N3_OK);
+        surprise[skipped] = said.rewards[0].surprise;
+    }
+    CHECK(surprise[0] != surprise[1] && surprise[1] < 0); /* nothing felt, and all of the good expected was long ago */
+}
+
+/* What it keeps fades as its settings say, after it has judged the tick that tells of the gap. */
+static void test_what_a_projects_critic_keeps_fades_once_it_has_judged(void)
+{
+    static const uint32_t halves[] = {2, 1, 2, 0x80000000u, 1}; /* one number, from 0, that fades to a half a tick; says */
+    int t;
+    with_reward("ear", 3, halves, 5);
+    open_here(&cores);
+    for (t = 0; t < 8; t++) {
+        tick();
+    }
+    CHECK(left == 7 && heard == 8);
+    CHECK(n3_device_missed(device, 2) >= N3_OK);
+    tick();
+    CHECK(left == 8 && heard == 9); /* what it was told of came before the gap */
+    tick();
+    CHECK(left == 2);               /* 9 / 2 / 2 */
+    tick();
+    CHECK(left == 3);               /* and with no gap nothing fades */
 }
 
 static void test_what_is_past_the_most_a_critic_is_told_is_that_most(void)
@@ -298,6 +363,9 @@ int main(int argc, char **argv)
     plain_len = load_bundle(argc > 1 ? argv[1] : "../spec/vectors", SET, "device.n3b", plain_words, 4u * WORDS);
     CHECK(plain_len % 4u == 0 && plain_len + 256u < 4u * WORDS);
     test_it_is_told_this_ticks_readings_and_what_came_since_the_last();
+    test_it_is_told_the_ticks_skipped_just_before();
+    test_n3s_own_is_told_of_them_too();
+    test_what_a_projects_critic_keeps_fades_once_it_has_judged();
     test_what_is_past_the_most_a_critic_is_told_is_that_most();
     test_counters_that_wrap_tell_the_same();
     test_what_it_says_is_in_the_tick_that_felt_it();

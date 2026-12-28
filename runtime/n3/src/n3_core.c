@@ -126,14 +126,13 @@ static void set_number(uint8_t *filled, const n3_core_member_t *member, uint32_t
     }
 }
 
-/* What the blob says is kept, each array of it in `state` (NULL while there is none), and the bytes of them all. `may`: what
- * it may say of one. */
-static uint64_t fill_kept(place_t *at, const n3_core_member_t *member, uint32_t may, uint8_t *state, uint8_t *filled)
+/* What the blob says is kept, each array of it in `state` (NULL while there is none), and the bytes of them all. */
+static uint64_t fill_kept(place_t *at, const n3_core_member_t *member, uint8_t *state, uint8_t *filled)
 {
     uint64_t bytes = 0;
     for (; member != NULL && member->name != NULL && !at->broken; member++) {
         const kept_t kept = keep(at, member);
-        at->broken |= (kept.says & ~may) != 0;
+        at->broken |= (kept.says & ~(STARTS | FADES)) != 0;
         point(filled, member, state == NULL ? NULL : state + bytes, kept.count);
         bytes += ROUNDED8((uint64_t)kept.count * width[member->kind]);
     }
@@ -212,7 +211,7 @@ static int fill(const n3_core_t *core, const uint8_t *blob, size_t len, uint8_t 
     uint64_t given = 0;
     memset(filled, 0, core->struct_bytes);
     memset(sizes, 0, sizeof *sizes);
-    sizes->kept = fill_kept(&at, core->keeps, STARTS | FADES, state, filled);
+    sizes->kept = fill_kept(&at, core->keeps, state, filled);
     sizes->takes.height = word(&at), sizes->takes.width = word(&at), sizes->takes.channels = word(&at);
     sizes->takes.count = sizes->takes.height * sizes->takes.width * sizes->takes.channels;
     sizes->names = length(core->gives);
@@ -324,7 +323,7 @@ static int fill_critic(const n3_critic_t *critic, const uint8_t *blob, size_t le
 {
     place_t at = place_in(blob, len);
     memset(filled, 0, critic->struct_bytes);
-    *kept = fill_kept(&at, critic->keeps, STARTS, memory, filled); /* what a critic keeps stays */
+    *kept = fill_kept(&at, critic->keeps, memory, filled);
     fill_settings(&at, critic->settings, filled);
     return !at.broken && at.left == 0;
 }
@@ -369,5 +368,9 @@ int n3_critic_judge(const n3_critic_t *critic, const uint8_t *blob, size_t len, 
         return 0;
     }
     side = critic->judge(filled, told);
+    if (told->skipped != 0) {
+        place_t at = place_in(blob, len);
+        fade_kept(&at, critic->keeps, told->skipped, memory);
+    }
     return (side > 0) - (side < 0);
 }

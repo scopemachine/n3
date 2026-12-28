@@ -217,7 +217,7 @@ places their names, for a person or a tool to read what a device shows (`arithme
 | `nodes` | in ascending sender id: `name`, `sender`, `input`; `gives`, `[name, how many units]` in order, as the intake's `runs` or `gives` states them; `keeps`, for each thing a core keeps its `name`, `at` which byte of the state, `count`, `type` (`u8` to `i64`) and `fades_s` (null: it stays). What n³'s own operations keep has no name |
 | `outputs` | in the bundle's order: `name`, whether it `acts`, its `columns` (its classes, or `value` alone), and what its reader `hears`: the features in order, for each node, or nodes read as one, its `nodes` and what each `gives` |
 | `feedback`, `acts`, `rewards` | the names by which each is told, with the `output` it is about and a source's `kind` |
-| `paces` | how long everything in it lasts, shortest first: `what`, in words, `kind` (`echo`, `usual` or `time`, 16j) and `seconds`: the tick, a look at each input slower than it, each echo an intake keeps, how far back each late source reaches, the trace of an output that acts, each output's usual where it is rebased, the heartbeat, the day. What was learnt has no pace. For a person to see at a glance what a pause of a given length takes from the device, and what it leaves |
+| `paces` | how long everything in it lasts, shortest first: `what`, in words, `kind` (`echo`, `usual` or `time`, 16j) and `seconds`: the tick, a look at each input slower than it, each echo an intake keeps, how far back each late source reaches, the trace of an output that acts, the marks and the trace of a reward's critic, what is usual to it and how surprised it usually is, or what a project's own keeps that fades, each output's usual where it is rebased, the heartbeat, the day. What was learnt has no pace. For a person to see at a glance what a pause of a given length takes from the device, and what it leaves |
 
 In Python, `n3e.seen.names` gives it from a build, and `n3e.seen.record(loop, names)` a device's last tick in those names.
 
@@ -341,6 +341,7 @@ The class runs while the project is built, never on a device; n³ creates it wit
 | --- | --- | --- |
 | `core` | yes | the name of the C file beside the class, which declares an `N3_CRITIC` |
 | `settings`, `keeps` | when the C has some | as an intake's |
+| `fades` | with `keeps` | as an intake's: how fast each thing it keeps fades over skipped ticks, once the tick that tells of them has been judged |
 
 `build` (`n3e.v1.CriticBuild`) offers what they may depend on: `tick_s`, and what the reward states: `reads`, each reading's
 range by its name, `acts`, `delay_s` and `changes` (`None` where not stated).

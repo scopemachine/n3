@@ -523,11 +523,13 @@ inputs are procedural, so the set is shared under the spec's licence.
 | `no-readings` | 0 readings, 1 act, S = 1, declared; 400 ticks | the marks alone |
 | `widest` | 30 readings, 1 act, S = 12, declared over all 30; 200 ticks | every input at its bounds or jumping across them, in blocks of 50 ticks |
 | `edges` | 2 readings, 2 acts, S = 1, learned; 600 ticks | the bounds again, past the warm-up, so lessons come of them |
+| `gaps` | as `learned`; 1,500 ticks | the same kind of world, one tick in eight told of ticks skipped just before it: 1 to 3, 20, 200, or 2^31 − 1 |
+| `gaps-edges` | as `edges`; 600 ticks | the bounds, with the same gaps |
 
 Per case, T ticks, R readings and K acts:
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
 | `<case>.settings.bin` | int32 | 4 + K | R, K, S, the own effect (1 declared, 2 learned), then a bit per reading each act declares (0 when learned) |
-| `<case>.given.bin` | int32 | T × (1 + R + 2K) | A row a tick: the reward, the readings, the counts, the directions |
+| `<case>.given.bin` | int32 | T × (2 + R + 2K) | A row a tick: the reward, the readings, the counts, the directions, the ticks skipped just before it |
 | `<case>.reports.bin` | int64 | T × 6 | A row a tick: the side, 1 if a verdict was taken, the lessons, the verdict, the surprise δ and the value V (the last three in 2^−20 of the reward's unit) |

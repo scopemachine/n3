@@ -200,8 +200,8 @@ static int32_t clamped(int32_t x, int32_t most)
     return x < -most ? -most : x > most ? most : x;
 }
 
-/* What was sensed at this tick, and done and felt since the last. */
-static n3_told_t tell(n3_device_t *d, n3_device_reward_t *r)
+/* What was sensed at this tick, and done and felt since the last, which `skipped` ticks came after. */
+static n3_told_t tell(n3_device_t *d, n3_device_reward_t *r, uint32_t skipped)
 {
     const n3_device_buffers_t *b = &d->buffers;
     n3_told_t told;
@@ -219,24 +219,25 @@ static n3_told_t tell(n3_device_t *d, n3_device_reward_t *r)
     told.done = b->told_done;
     told.toward = b->told_toward;
     told.felt = clamped((int32_t)n3_tally_take(&r->felt), N3_REWARD_REWARD_MAX);
+    told.skipped = skipped;
     told.n_reads = r->n_reads;
     told.n_acts = r->n_acts;
     return told;
 }
 
-void n3_dev_judge(n3_device_t *d)
+void n3_dev_judge(n3_device_t *d, uint32_t skipped)
 {
     uint8_t w;
     for (w = 0; w < d->n_rewards; w++) {
         n3_device_reward_t *r = &d->rewards[w];
         n3_reward_report_t *report = &d->buffers.judged[w];
         const uint8_t k = d->outputs[r->output].reader, a = d->reader_hosts[k].acting;
-        const n3_told_t told = tell(d, r);
+        const n3_told_t told = tell(d, r, skipped);
         if (r->critic != NULL) {
             report->side = (int8_t)n3_critic_judge(r->critic, r->settings, r->settings_bytes, r->memory, &told);
             report->judged = report->side != 0;
         } else {
-            (void)n3_reward_step(r->own, told.reads, told.felt, told.done, told.toward, report);
+            (void)n3_reward_step(r->own, told.reads, told.felt, told.done, told.toward, told.skipped, report);
         }
         if (report->side != 0 &&
             n3_acting_side(&d->readers[k], &d->reader_states[k], &d->acting[a], report->side) == 1) {

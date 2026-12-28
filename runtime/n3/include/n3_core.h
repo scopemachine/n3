@@ -50,7 +50,7 @@ typedef struct { const int32_t *at; uint32_t count; } n3_i32s_t;
 typedef struct { const uint32_t *at; uint32_t count; } n3_u32s_t;
 
 /* What it keeps from one tick to the next: as the last tick left it, or, when ticks were skipped, nearer to what it started
- * from, as fast as its intake states (`fades`; spec/arithmetic.md, 16j). */
+ * from, as fast as its class states (`fades`; spec/arithmetic.md, 16j). A critic's fades after the tick that tells of them. */
 typedef struct { int8_t *at; uint32_t count; } n3_kept_i8s_t;
 typedef struct { uint8_t *at; uint32_t count; } n3_kept_u8s_t;
 typedef struct { int16_t *at; uint32_t count; } n3_kept_i16s_t;
@@ -80,6 +80,7 @@ typedef struct {
     const int8_t *toward; /* per act: +1 its object lay where a higher value of the output would have done more of it, -1 a
                            * lower one, 0 not known */
     int32_t felt;         /* above 0 good, below 0 bad, -255 to 255; 0 nothing */
+    uint32_t skipped;     /* the ticks that did not run just before this one: what was done and felt came before them */
     uint8_t n_reads, n_acts;
 } n3_told_t;
 

@@ -47,7 +47,8 @@ digits follow the number of threads.
                2 acts, S = 2; each act lowers the readings it declares, the first good and the second bad, felt 0
                to 3 ticks late; two acts on a tick, counts of 2, every direction), learned (4 readings, 3 acts,
                S = 3, the own effect learned), no-readings (marks alone), widest (30 readings, S = 12, the inputs
-               at their bounds) and edges (2 readings, 2 acts, S = 1, learned, the bounds past the warm-up)
+               at their bounds), edges (2 readings, 2 acts, S = 1, learned, the bounds past the warm-up), and gaps and
+               gaps-edges (learned's and edges' kinds of ticks, one in eight told of skipped ones)
 """
 import datetime
 import os
@@ -1274,8 +1275,16 @@ def reward_world(settings, ticks, seed):
             pending[due] = pending.get(due, 0) + (60 if act == 0 else -40) * int(counts[act])
         reward = int(np.clip(pending.pop(t, 0), -REWARD_MAX, REWARD_MAX))
         directions = rng.integers(-1, 2, k)
-        rows.append([reward, *np.round(readings).astype(int), *counts, *directions])
+        rows.append([reward, *np.round(readings).astype(int), *counts, *directions, 0])
     return np.array(rows, int)
+
+
+def with_gaps(rows, seed):
+    """The same ticks, one in eight told of ticks skipped just before it: a few, a sleep, or a time without end."""
+    rng = np.random.default_rng(seed)
+    lengths = rng.choice([1, 2, 3, 20, 200, 2 ** 31 - 1], len(rows), p=[0.3, 0.2, 0.2, 0.15, 0.1, 0.05])
+    rows[:, -1] = np.where(rng.random(len(rows)) < 1 / 8, lengths, 0)
+    return rows
 
 
 def reward_extremes(settings, ticks, seed):
@@ -1289,7 +1298,7 @@ def reward_extremes(settings, ticks, seed):
                     else rng.integers(-READING_MAX, READING_MAX + 1, r))
         counts = rng.choice([0, 255], k) if wild else (rng.random(k) < 0.2).astype(int)
         reward = int(rng.choice([-REWARD_MAX, REWARD_MAX])) if wild else int(rng.integers(-REWARD_MAX, REWARD_MAX + 1))
-        rows.append([reward, *readings, *counts, *rng.integers(-1, 2, k)])
+        rows.append([reward, *readings, *counts, *rng.integers(-1, 2, k), 0])
     return np.array(rows, int)
 
 
@@ -1303,9 +1312,11 @@ def reward_set():
              ("learned", learned, reward_world(learned, 1500, 2)),
              ("no-readings", alone, reward_world(alone, 400, 3)),
              ("widest", widest, reward_extremes(widest, 200, 4)),
-             ("edges", edges, reward_extremes(edges, 600, 5))]
+             ("edges", edges, reward_extremes(edges, 600, 5)),
+             ("gaps", learned, with_gaps(reward_world(learned, 1500, 6), 7)),
+             ("gaps-edges", edges, with_gaps(reward_extremes(edges, 600, 8), 9))]
     write_reward_vectors(OUT / "reward_v1", cases, provenance(
-        data="procedural (tools/make_vectors.py, reward_world and reward_extremes)",
+        data="procedural (tools/make_vectors.py, reward_world, reward_extremes and with_gaps)",
         arithmetic="spec/critics/reward.md"))
     print(f"reward_v1: {', '.join(f'{name} ({len(given)} ticks)' for name, _, given in cases)}", flush=True)
 

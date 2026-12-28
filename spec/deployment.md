@@ -194,7 +194,7 @@ else of n³'s:
 | `<device>.json` | the names of what is inside it (below) |
 | `device.toml` | the device's name and `bytes`, for `N3_DEVICE_BYTES`; not written when the project states no `bytes` |
 | `LICENSE`, `NOTICE` | n³'s |
-| `written-by-n3.txt` | the files n³ wrote here |
+| `written-by-n3.txt` | the files n³ wrote here, and the `.wasm` compiled from them for a page |
 
 - **A build is whole or not at all**: a project one of whose devices cannot be written has none written.
 - **The folder is n³'s to rewrite, and only what n³ wrote in it.** A build replaces the files its list names, writes only

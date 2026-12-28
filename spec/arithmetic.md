@@ -1586,28 +1586,49 @@ e = clamp(amount, −G_MAX, G_MAX) × ONE − worth[class];   move(U, A, m.x, cl
 
 It says a fact about the world, so it moves the worth, and what is felt later can undo it.
 
-**What a person says** is kept apart, in W and B, and **counts as much as its source is stated to be worth**, w units of
-reward (`feedback.worth`). A press names a class k, or "wrong", which here may be said with any number of classes: then
-k is the best of the others by `logit`. It is about the last decision, or the moment 16e picks for a source that comes
-late; what was done there does not change that. In place of 16e's step:
+**What a person says** is kept apart, in W and B. A press names a class k, or "wrong", which here may be said with any number of
+classes: then k is the best of the others by `logit`. It is about the last decision, or the moment 16e picks for a source that
+comes late; what was done there does not change that. In place of 16e's step, with w the units of reward its source is stated to
+be worth (`feedback.worth`), × ONE, and d what the readout decides at that moment now:
 
 ```
-miss = w × ONE − (said[k] − the largest said[c], c ≠ k)
-when miss > 0:   top = said[k] + (miss >> 1);   move(W, B, x, k, miss >> 1, 256)
-                 every c ≠ k with said[c] > top − w × ONE:   move(W, B, x, c, top − w × ONE − said[c], 256)
+k = d:    nothing changes
+k ≠ d:    gap = the largest said[c], c ≠ k, less said[k]
+          gap ≤ 0 (nothing was said against it there):   lead = w
+          gap > 0 (it goes against what was said there):
+              n    = min(n + 1, 2^32 − 1)
+              g    = logit[d] − logit[k]                              (how far k is from being decided)
+              step = min(256, max(rdiv(256, n + 1), (256 × g) / (w + g) + 2))          (in 1/256; `/` drops the fraction)
+              want = rdiv(step × (w + g), 256) − g                    (how far ahead of the others k would come to be)
+              lead = min(w, want + the largest worth[c], c ≠ k, less worth[k])
+          miss = lead + gap
+          when miss > 0:   top = said[k] + (miss >> 1);   to[k] = top;   to[c] = min(said[c], top − lead), c ≠ k
+                           mean = rdiv(Σ to[c], n_classes)
+                           every class c:   move(W, B, x, c, to[c] − mean − said[c], 256)
 ```
 
-So what was said comes to lead every other class by w at that moment, at once and exactly, and saying it again adds nothing.
-However often people change their minds, what was said there stays within w / 2 of nothing. Who wins when a person
-and what is felt disagree is then the project's to state, in one number: a word worth less than what it goes against
-gives way as that is felt; one worth more holds, also after the person is gone and it has become wrong, until someone
-unsays it. No value is assumed.
+So what was said comes to lead every other class by `lead` at that moment, at once and exactly:
 
-**A confirm step, the count n and a rebase shift** are not used: such an output states no `confirm_step` and no
+- **It corrects a mistake**, as 16e's: what the output does right already needs no word, and one said there changes nothing.
+- **A word about something new counts in full**, w. **One that goes against what was said there shares with those before it**: the
+  first that does brings half of what it misses, the n-th 1 / (n + 1), and none less than turns the answer. Two things that look
+  alike and are named in turns so settle between them, where whole steps would undo each other for ever.
+- **It counts as much as its source is worth**: no word brings what was said at its moment to lead by more than w. So who wins when
+  a person and what is felt disagree is the project's to state, in one number. A word worth less than what it goes against is not
+  obeyed, or gives way as that is felt; one worth more holds, also after the person is gone and it has become wrong, until
+  someone unsays it. No value is assumed.
+- **It only tells the classes apart**: the mean, taken off, changes no difference. However often people change their minds about one
+  moment, and whatever is felt meanwhile, no two classes stand more than w apart there by what was said, nor any of them w from
+  nothing (w / 2 with two classes); without it they would all sink together, to their bounds.
+
+n is the count of 16e's place, of the words that went against others: 0 at the start whatever the bundle's readout holds, kept in a
+snapshot, and back to 0 by a forget.
+
+**A confirm step and a rebase shift** are not used: such an output states no `confirm_step` and no
 `rebase_s`, and is not natural.
 
-**Forgets and resets.** A forget takes U and A back to the bundle's readout and empties W and B; the usual stays, the
-open moments are dropped. A reset scales W and B alone: it makes the words that follow outweigh those before, and what a
+**Forgets and resets.** A forget takes U and A back to the bundle's readout and empties W, B and n; the usual stays, the
+open moments are dropped. A reset scales W, B and n alone, as 16e's: it makes the words that follow outweigh those before, and what a
 class is worth is no word.
 
 **Skipped ticks** pass time for the open moments, so a window that ends within them ends; what was felt across them is
@@ -1640,9 +1661,17 @@ and told through the device's own calls, keeps 89.8 % over nine such lives (87.9
 90.2 on the same nine; and against that rule n³'s C gave the same weights at every one of 120,000 steps at random. A word worth half of a hit is obeyed in 6 of 10
 balls against it, one worth as much or more in all.
 
-**Not tried:** a real sensor; a feature that rests at two levels; many different words on one output, each of which
-takes its whole step; two rewards for one output, which a bundle refuses. **Known limits:** a window much longer than
-the time between two moments counts the next one's consequences too, and learns more slowly; and left alone, it recovers
+By words, on 36 lives of the same fly on n³ itself, with a word worth 350 where a hit costs 250: what hits from one side is let touch in
+all of 20 balls after 1 to 7 words, the other side still jumped from in 96 %. What comes slowly is harmless and what comes fast is not, which
+look much alike: right in 95 and 81 % after about 5 words when it is told after it felt what came of it, and in 80 and 86 % after about 11
+when told before (a coin gives 50; words that each take their whole step, 46 to 49 and 57 after 30). Any worth from 300 to 500 gives about the
+same, outside n³.
+
+**Not tried:** a real sensor; a feature that rests at two levels; two rewards for one output, which a bundle refuses.
+**Known limits:** a word that takes another back at the same moment does little more than turn the answer, so what is felt may turn it
+again, and then it is said again; a word said before what followed is judged corrects the same mistake as that will, and both count; by words
+alone, with nothing felt of them, two things that look alike are told apart less well than by 16e (72 % against 88, outside n³); a window
+much longer than the time between two moments counts the next one's consequences too, and learns more slowly; and left alone, it recovers
 slowly from having learnt to avoid what became harmless.
 
 ## 17. Not yet specified

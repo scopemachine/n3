@@ -339,6 +339,12 @@ static void test_what_would_have_come_is_about_nothing_once_the_window_ended(voi
 
 /* --- what a person says ------------------------------------------------------------------------------------------------ */
 
+static uint32_t next_random(uint32_t *seed)
+{
+    *seed = *seed * 1664525u + 1013904223u;
+    return *seed >> 8;
+}
+
 static int told(int16_t ball, uint8_t right, uint16_t units)
 {
     const int16_t input[2] = {ball, GROUND};
@@ -384,19 +390,125 @@ static void test_a_word_counts_as_much_as_its_source_is_worth(void)
     }
 }
 
-static void test_the_last_word_holds(void)
+/* The same where another had said "jump" before: what stands against it does not make a word count for more. */
+static void test_a_word_against_another_counts_for_no_more(void)
 {
-    int k;
+    static const uint16_t units[] = {5, 20};
+    int k, which;
+    for (which = 0; which < 2; which++) {
+        born();
+        rests(100);
+        CHECK(told(BALL, JUMP, units[which]) == 1);
+        for (k = 0; k < 100; k++) {
+            meets(STAY, -10);
+            rests(20);
+        }
+        CHECK(told(BALL, STAY, units[which]) == 1 && leads(BALL, STAY) <= units[which]);
+        CHECK((decides(BALL) == STAY) == (which == 1));
+    }
+}
+
+static void test_what_it_does_right_needs_no_word(void)
+{
     born();
     rests(100);
-    CHECK(told(BALL, JUMP, 20) == 1 && decides(BALL) == JUMP);
-    CHECK(told(BALL, HIDE, 20) == 1 && decides(BALL) == HIDE);
-    CHECK(told(BALL, STAY, 20) == 1 && decides(BALL) == STAY && leads(BALL, STAY) == 20);
-    for (k = 1; k < 300; k++) {
-        CHECK(told(BALL, (uint8_t)(k % 3), 20) == 1); /* however often people change their minds */
+    CHECK(decides(BALL) == STAY && told(BALL, STAY, 20) == 0 && leads(BALL, STAY) == 0);
+    CHECK(told(BALL, JUMP, 20) == 1 && leads(BALL, JUMP) == 20 && decides(BALL) == JUMP);
+    CHECK(told(BALL, JUMP, 1000) == 0 && leads(BALL, JUMP) == 20);
+}
+
+/* Someone who hits says "stay" each time it does not, after another had it jump. Worth half a hit, it is let near at first and
+ * then no more, however often it is said; worth two, it stays a friend. */
+static void test_what_is_felt_wins_over_a_word_worth_less(void)
+{
+    static const uint16_t units[] = {5, 20};
+    int k, which;
+    for (which = 0; which < 2; which++) {
+        int first = 0, last = 0;
+        born();
+        rests(100);
+        CHECK(told(BALL, JUMP, units[which]) == 1 && decides(BALL) == JUMP);
+        for (k = 0; k < 200; k++) {
+            uint8_t chosen;
+            (void)told(BALL, STAY, units[which]);
+            chosen = decides(BALL);
+            first += k < 3 && chosen == STAY;
+            last += k >= 100 && chosen == STAY;
+            meets(chosen, chosen == STAY ? -10 : 0);
+            rests(20);
+        }
+        CHECK(first == 3 && last == (which == 1 ? 100 : 0));
     }
-    CHECK(near(logit_at(BALL, STAY), -10, 0.01) && near(logit_at(BALL, HIDE), 10, 0.01));
-    CHECK(near(logit_at(0, STAY), logit_at(0, JUMP), 3)); /* of the ball, not of everywhere */
+}
+
+/* However often people change their minds, and with what is felt changing under them: the last word holds where it is worth
+ * more, and what was said stays within its bounds. */
+static void test_the_last_word_holds(void)
+{
+    uint32_t seed = 3;
+    int k;
+    uint8_t c;
+    born();
+    rests(100);
+    CHECK(told(BALL, JUMP, 20) == 1 && told(BALL, HIDE, 20) == 1 && told(BALL, STAY, 20) == 1 && decides(BALL) == STAY);
+    for (k = 1; k < 30000; k++) {
+        const uint8_t right = (uint8_t)(next_random(&seed) % 3u);
+        if (k > 300) { /* what each is worth there, as long rewards could have brought it */
+            worth.bias[k % 3] = ((int64_t)(next_random(&seed) % 9u) - 4) * N3_WORTH_ONE;
+        }
+        (void)told(BALL, right, 20);
+        CHECK(decides(BALL) == right);
+        for (c = 0; c < 3; c++) {
+            CHECK(near(logit_at(BALL, c), worth_at(BALL, c), 2.0 / 3 * 20 + 0.01));
+        }
+    }
+    for (c = 0; c < 3; c++) {
+        CHECK(near(logit_at(0, c), worth_at(0, c), 3)); /* of the ball, not of everywhere */
+    }
+}
+
+/* The slow is seen at 60 to 200 and is let near, the fast at 210 to 350 and is jumped from. */
+static int16_t a_ball(uint32_t *seed, uint8_t kind)
+{
+    return (int16_t)((kind == STAY ? 60u : 210u) + next_random(seed) % 141u);
+}
+
+/* Two things that look alike, each named where it is wrong: they settle. */
+static void test_words_about_things_alike_settle_between_them(void)
+{
+    uint32_t seed = 1;
+    int life, k, right = 0;
+    for (life = 0; life < 50; life++) {
+        born();
+        rests(100);
+        for (k = 0; k < 60; k++) {
+            const uint8_t kind = (uint8_t)(next_random(&seed) % 2u);
+            (void)told(a_ball(&seed, kind), kind, 100);
+        }
+        for (k = 0; k < 40; k++) {
+            right += decides(a_ball(&seed, (uint8_t)(k % 2))) == k % 2;
+        }
+    }
+    printf("test_worth: two things alike, told apart in %d of 2000\n", right);
+    CHECK(right >= 1700);
+}
+
+/* The count that shares a word's step is of those that went against others: one about something new counts in full however many
+ * did. It stops at its largest, and the share is then the least, which still turns the answer. */
+static void test_only_words_that_go_against_others_are_counted(void)
+{
+    born();
+    rests(100);
+    CHECK(told(BALL, JUMP, 20) == 1 && state.lessons == 0);
+    state.lessons = 1000;
+    CHECK(told(-BALL, HIDE, 20) == 1 && leads(-BALL, HIDE) == 20 && state.lessons == 1000);
+    state.lessons = 0;
+    CHECK(told(BALL, STAY, 20) == 1 && state.lessons == 1);
+    CHECK(told(BALL, STAY, 20) == 0 && state.lessons == 1);
+    state.lessons = UINT32_MAX;
+    CHECK(told(BALL, JUMP, 20) == 1 && state.lessons == UINT32_MAX && decides(BALL) == JUMP);
+    CHECK(n3_reader_reset(&reader, &state, 10) == 1 && state.lessons == 429496730u);
+    CHECK(n3_reader_forget(&reader, &state) == 1 && state.lessons == 0);
 }
 
 /* "Wrong" says which it is not: it is then the best of the others. */
@@ -449,7 +561,7 @@ static void test_a_reset_is_of_what_was_said_alone(void)
     }
     felt = worth_at(BALL, JUMP);
     CHECK(told(BALL, HIDE, 40) == 1 && n3_reader_reset(&reader, &state, 10) == 1);
-    CHECK(worth_at(BALL, JUMP) == felt && near(logit_at(BALL, HIDE), 2, 0.01)); /* half of the lead of 40, a tenth of it */
+    CHECK(worth_at(BALL, JUMP) == felt && near(leads(BALL, HIDE), 4, 0.01));
 }
 
 /* --- its edges ----------------------------------------------------------------------------------------------------------- */
@@ -472,12 +584,6 @@ static void test_who_can_learn_so(void)
     CHECK(!n3_worth_fits(&other));
     other = reader, other.learns = 0;
     CHECK(!n3_worth_fits(&other));
-}
-
-static uint32_t next_random(uint32_t *seed)
-{
-    *seed = *seed * 1664525u + 1013904223u;
-    return *seed >> 8;
 }
 
 /* The largest inputs, all at once and against the usual, the largest rewards, wishes and words: what it keeps stays within
@@ -531,7 +637,12 @@ int main(void)
     test_what_would_have_come_undoes_half_of_a_fear_that_has_become_wrong();
     test_what_would_have_come_is_about_nothing_once_the_window_ended();
     test_a_word_counts_as_much_as_its_source_is_worth();
+    test_a_word_against_another_counts_for_no_more();
+    test_what_it_does_right_needs_no_word();
+    test_what_is_felt_wins_over_a_word_worth_less();
     test_the_last_word_holds();
+    test_words_about_things_alike_settle_between_them();
+    test_only_words_that_go_against_others_are_counted();
     test_wrong_means_the_best_of_the_others();
     test_it_starts_from_its_bundles_readout_and_what_it_feels_corrects_it();
     test_a_reset_is_of_what_was_said_alone();

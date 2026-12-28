@@ -81,7 +81,7 @@ static void test_the_slice_reproduces_the_golden_vectors(void)
     CHECK(front.declared.ports[0].units == COLUMNAR && front.declared.ports[1].units == WIDE && ports.units == FEATURES);
     CHECK(front.declared.scratch_bytes == 2964 && n3_message_size(&ports) == MESSAGE); /* the largest activation map */
     CHECK(receiver.n_features == FEATURES && receiver.n_classes == CLASSES && receiver.n_senders == SENDERS);
-    CHECK(n3_front_run(&front, inputs[0][0], scratch, front.declared.scratch_bytes - 1, NULL, NULL, units) == N3_ERR_BUFFER);
+    CHECK(n3_front_run(&front, inputs[0][0], 0, scratch, front.declared.scratch_bytes - 1, NULL, NULL, units) == N3_ERR_BUFFER);
 
     for (e = 0; e < EVENTS; e++) {
         CHECK(n3_receiver_begin(&receiver, &round, sums, round_memory, sizeof round_memory) == N3_OK);
@@ -92,7 +92,7 @@ static void test_the_slice_reproduces_the_golden_vectors(void)
             header.sequence = (uint16_t)(65530 + e);
             header.kind = N3_KIND_PORTS;
             header.trace_id = (uint16_t)(e * 257);
-            CHECK(n3_front_run(&front, inputs[e][s], scratch, sizeof scratch, NULL, NULL, units) == N3_OK);
+            CHECK(n3_front_run(&front, inputs[e][s], 0, scratch, sizeof scratch, NULL, NULL, units) == N3_OK);
             for (j = 0, same = 1; j < COLUMNAR; j++) {
                 same &= units[j] == columnar[e][s][j];
             }

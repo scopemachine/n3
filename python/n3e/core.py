@@ -4,7 +4,7 @@ member, what it is told, keeps and gives (n3_core.h); the class says how many an
 each other, writes under the C what runs it, compiles that here under the warnings a firmware's build has, for this process's
 runtime, and hands the same files to the firmware (n3e.firmware).
 
-  Stated                    what a class states: the shape it takes, and gives, keeps and settings by name
+  Stated                    what a class states: the shape it takes, and gives, keeps, settings and fades by name
   core_at(path)             the core in that file, compiled: its name and version, its members, and its files
   critic_at(path)           the critic in that file, likewise
   compiled(name, version)   the one a bundle's front names, when this process compiled it
@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from n3e import _native
+from n3e import _native, derive
 from n3e._native import C, ffi, lib
 from n3e.critics import reward
 from n3e.front import check_name, make_front, run_front
@@ -33,7 +33,8 @@ from n3e.graph import GRAPH
 WARNINGS = ("-std=c99", "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wstrict-prototypes", "-Wcast-qual",
             "-Wconversion", "-Werror")                                  # runtime/Makefile's
 LARGEST = 2 ** 31 - 1
-FORMAT = 1                              # of the blob (n3_core.c)
+FORMAT = 2                              # of the blob (n3_core.c)
+STARTS, FADES = 1, 2                    # what the blob says of an array kept (n3_core.c)
 PARTS = ("settings", "keeps", "gives")
 _NUMBERS = {f"{letter}{bits}": np.dtype(f"{letter}{bits // 8}").type for bits in (8, 16, 32, 64) for letter in "iu"}
 _TYPES = {                              # of a member of its struct: which part of the core it is, the form, the number
@@ -57,6 +58,8 @@ class Stated:
     gives: dict
     keeps: dict
     settings: dict
+    fades: dict = None              # {what it keeps: seconds, or None where it stays}; None for a critic, whose all stays
+    tick_s: float = None
 
 
 @dataclass(frozen=True)
@@ -161,12 +164,17 @@ class Core(_Own):
         return self._refusal(lib.n3_core_refusal, blob)
 
     def kept(self, blob):
-        """[(a member it keeps, how many)], in order, as the blob of its front says (_kept)."""
+        """[(a member it keeps, how many, the share of it a skipped tick leaves in 1/2^32 or None where it stays)], in order,
+        as the blob of its front says (_kept)."""
         found, at = [], 4                                               # after FORMAT
         for member in self.keeps:
-            count, stated = struct.unpack_from("<2I", blob, at)
-            at += 8 + (-(-count * member.kind().itemsize // 4) * 4 if stated else 0)
-            found.append((member, count))
+            (count, says), share = struct.unpack_from("<2I", blob, at), None
+            at += 8
+            if says & FADES:
+                (share,), at = struct.unpack_from("<I", blob, at), at + 4
+            if says & STARTS:
+                at += -(-count * member.kind().itemsize // 4) * 4
+            found.append((member, count, share))
         return found
 
 
@@ -259,11 +267,31 @@ def _blob(core, path, stated, largest):
 
 
 def _kept(core, path, stated):
-    data = struct.pack("<I", FORMAT)
-    for member, value in _matched(core, path, stated, "keeps"):
-        starts = _starts(f"{stated.who} keeps {member.name!r}, which", member, value)
-        data += struct.pack("<2I", len(starts), bool(starts.any())) + (_padded(starts) if starts.any() else b"")
+    data, kept = struct.pack("<I", FORMAT), _matched(core, path, stated, "keeps")
+    shares = {} if stated.fades is None else _shares(stated)
+    for member, value in kept:
+        starts, share = _starts(f"{stated.who} keeps {member.name!r}, which", member, value), shares.get(member.name)
+        given, fades = bool(starts.any()), share is not None
+        data += struct.pack("<2I", len(starts), STARTS * given | FADES * fades)
+        data += (struct.pack("<I", share) if fades else b"") + (_padded(starts) if given else b"")
     return data
+
+
+def _shares(stated):
+    """{what it keeps: the share of it a skipped tick leaves, None where it stays} (arithmetic.md, 16j)."""
+    who, fades = stated.who, stated.fades
+    if not isinstance(fades, dict):
+        raise ValueError(f"{who}: fades states each thing it keeps by its name, {{name: seconds}}, not {fades!r}")
+    for name in fades:
+        if name not in stated.keeps:
+            raise ValueError(f"{who} fades {name!r}, which it does not keep")
+    for name in stated.keeps:
+        if name not in fades:
+            raise ValueError(f"{who} keeps {name!r}, and its fades does not say what becomes of it over ticks that are skipped: "
+                             f"the seconds after which about a third of it is left, 0 when it is gone after one tick, None when "
+                             f"it stays")
+    return {name: None if seconds is None else derive.share_kept(seconds, stated.tick_s, f"{who} fades {name!r}")
+            for name, seconds in fades.items()}
 
 
 def _set(core, path, stated):

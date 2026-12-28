@@ -10,6 +10,7 @@ class Holds(Intake):
     takes = Frame("touch", (1, PADS, 1))
     gives = {"pressure": PADS, "held": PADS}
     keeps = {"ticks": PADS}
+    fades = {"ticks": 1}                 # a pad held before a moment nobody saw is held still; before a long one, who knows
     core = "holds.c"
 
     def __init__(self, longest_s):

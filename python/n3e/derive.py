@@ -11,6 +11,7 @@ behaviour stands.
 """
 import math
 from dataclasses import dataclass, replace
+from numbers import Real
 
 from n3e.deployment import NotStated
 from n3e.policy import DEFAULT_THETA
@@ -18,6 +19,7 @@ from n3e.reader import MOMENTS_MAX, SHIFT_MAX
 
 WINDOW_MIN, HOLD_MIN = 4, 2
 STUCK_TICKS_MAX = 65535         # the bundle's field (bundle.md, section 6)
+SHARE_ONE = 1 << 32             # the whole of what an echo was, a tick before (arithmetic.md, 16j)
 DAY_S = 86_400                  # a day, from one night to the next (arithmetic.md, 16g)
 
 
@@ -75,6 +77,22 @@ def stuck_ticks(seconds, tick_length_s):
 def late_ticks(delay_s, tick_length_s):
     """The whole ticks that cover the longest a press comes after what it is about (arithmetic.md, 16e)."""
     return math.ceil(delay_s / tick_length_s - 1e-9)
+
+
+def share_kept(seconds, tick_length_s, where):
+    """The share of an echo that a skipped tick leaves, in 1/2^32, so that about a third of it, 1/e, is left after `seconds`
+    (arithmetic.md, 16j); 0: none."""
+    if isinstance(seconds, bool) or not isinstance(seconds, Real) or not 0 <= seconds < math.inf:
+        raise ValueError(f"{where} in a number of seconds, 0 or more, or None when it stays, not {seconds!r}")
+    if seconds > tick_length_s * SHARE_ONE:
+        raise ValueError(f"{where} in {seconds} s, more than the {tick_length_s * SHARE_ONE:g} s a share counts in ticks of "
+                         f"{tick_length_s} s; None: it stays")
+    return min(round(SHARE_ONE * math.exp(-tick_length_s / seconds)), SHARE_ONE - 1) if seconds else 0
+
+
+def seconds_kept(share, tick_length_s):
+    """share_kept, read back, to the four digits a person looks at."""
+    return float(f"{-tick_length_s / math.log(share / SHARE_ONE):.4g}") if share else 0.0
 
 
 def moments(deployment, output_name):

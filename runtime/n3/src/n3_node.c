@@ -789,8 +789,8 @@ int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t 
     }
     /* The state after the step goes to the scratch's first buffer, kept on success (front.md, 6). */
     room = (size_t)state_room(front);
-    status = noted(state, n3_front_run(front, input, scratch + room, scratch_len - room, state->front_state, scratch,
-                                       state->units));
+    status = noted(state, n3_front_run(front, input, now->skipped, scratch + room, scratch_len - room, state->front_state,
+                                       scratch, state->units));
     if (status == N3_OK) {
         status = n3_ports_encode(&node->ports, state->units, front->units, state->codes, node->units);
     }

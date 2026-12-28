@@ -81,9 +81,13 @@ the bundle and never travels.
 
 - **A fresh state** is written when a front becomes the node's active front: when the node starts, and when a new bundle
   brings a new front. A graph's is all 0; a core's, the values its `keeps` states.
+- **Over skipped ticks an echo fades** *(experimental)*: what a core keeps goes toward its fresh value, each array at the pace
+  its intake states, or stays where it states none (`arithmetic.md`, 16j), before the step reads it. Of what a graph keeps, a mean
+  stays, and `delay` counts the ticks (`ops.md`, 7.11).
 - **A step is committed whole.** The front reads the state before and writes the state after into a second buffer;
   n³ keeps the state after only when the step's units pass (section 4). A failed step leaves the state as it was, as
-  it leaves the rest of the node.
+  it leaves the rest of the node; when ticks had been skipped just before it, that gap is lost to the front, and its echoes go on from
+  before it.
 
 A front with no state declares 0 state bytes; nothing above applies to it.
 
@@ -138,7 +142,7 @@ version to state. n³ does the rest:
   of another type, are refused by name when the project is built.
 - **It gives the core its identity**: the file's name (`-` for `_`), and as version the first two bytes of the SHA-256 of its
   files, so that C that changed is another core and no firmware runs a bundle built for other C than its own. The blob
-  holds the format, what is kept, taken, given and set, in the struct's order (`runtime/n3/src/n3_core.c`). The struct is filled
+  holds the format, what is kept and how fast it fades, what is taken, given and set, in the struct's order (`runtime/n3/src/n3_core.c`). The struct is filled
   from it before every tick; what is kept lies in the front's state, each array on a multiple of 8 bytes. A unit past its
   name's largest is given as the largest; a unit below 0 fails the step (section 4).
 - **On the builder's machine** it compiles the core, from its own file and the headers beside it that it includes, with that

@@ -13,8 +13,9 @@ A record is whole numbers, texts, true, false and None, as JSON holds them:
 """
 import numpy as np
 
-from n3e import _native
+from n3e import _native, derive
 from n3e.graph import GRAPH
+from n3e.reader import TRACE_KEPT
 from n3e.runtime import NO_DECISION, C
 
 FORMAT = 1
@@ -25,25 +26,48 @@ def names(device):
         "format": FORMAT, "device": device.name, "tick_us": device.tick_us,
         "inputs": [{"name": name, "shape": list(shape) if kind else None}
                    for name, kind, shape in zip(device.inputs, device.inputs_kinds, device.inputs_shapes)],
-        "nodes": [{"name": part.name, "sender": part.sender_id, "input": part.input, "gives": _gives(part), "keeps": _keeps(part)}
+        "nodes": [{"name": part.name, "sender": part.sender_id, "input": part.input, "gives": _gives(part),
+                   "keeps": _keeps(part, _seconds(device, 1))}
                   for part in sorted(device.nodes, key=lambda part: part.sender_id)],
         "outputs": [{"name": part.name, "acts": part.parts.act is not None, "columns": list(part.columns), "hears": _hears(part)}
                     for part in device.readers],
         "feedback": [{"name": source.name, "kind": source.kind, "output": device.outputs[source.output]}
                      for source in device.feedback],
         "acts": list(dict.fromkeys(act for reward in device.rewards for act in reward.acts)),
-        "rewards": [{"name": reward.name, "output": device.outputs[reward.output]} for reward in device.rewards]}
+        "rewards": [{"name": reward.name, "output": device.outputs[reward.output]} for reward in device.rewards],
+        "paces": _paces(device)}
 
 
 def _gives(node):
     return [[name, units] for name, units in node.gives]
 
 
-def _keeps(node):
+def _seconds(device, ticks):
+    return ticks * device.tick_us / 1_000_000
+
+
+def _paces(device):
+    """What in it lasts a time of its own, shortest first: what a pause takes from it, and what it leaves (16j)."""
+    tick_s = _seconds(device, 1)
+    trace_s = derive.seconds_kept(derive.SHARE_ONE // 256 * TRACE_KEPT, tick_s)
+    heartbeat = min(part.parts.policy.heartbeat_ticks for part in (*device.nodes, *device.readers))
+    paces = [("a tick", "time", tick_s), ("a heartbeat", "time", _seconds(device, heartbeat))]
+    paces += [(f"{node.name} keeps {kept['name']}", "echo", kept["fades_s"]) for node in device.nodes
+              for kept in _keeps(node, tick_s) if kept["fades_s"] is not None]
+    paces += [(f"{source.name} reaches back", "echo", _seconds(device, source.late)) for source in device.feedback if source.late]
+    paces += [(f"the trace of {part.name}", "echo", trace_s) for part in device.readers if part.parts.act is not None]
+    paces += [(f"what is usual to {part.name}", "usual", _seconds(device, 1 << part.parts.learning.rebase_shift))
+              for part in device.readers if part.parts.learning.rebase_shift]
+    paces += [("a day", "time", _seconds(device, device.day_ticks))] if device.day_ticks else []
+    return [dict(zip(("what", "kind", "seconds"), pace)) for pace in sorted(paces, key=lambda pace: pace[2])]
+
+
+def _keeps(node, tick_s):
     """What n³'s own operations keep has no names (16m, "Not yet")."""
     front, kept, at = node.parts.front, [], 0
-    for member, count in [] if front.runs is GRAPH else front.runs.kept(front.blob):
-        kept.append({"name": member.name, "at": at, "count": count, "type": member.short})
+    for member, count, share in [] if front.runs is GRAPH else front.runs.kept(front.blob):
+        kept.append({"name": member.name, "at": at, "count": count, "type": member.short,
+                     "fades_s": None if share is None else derive.seconds_kept(share, tick_s)})
         at += _rounded8(count * member.kind().itemsize)
     return kept
 

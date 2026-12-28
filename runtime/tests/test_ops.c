@@ -34,7 +34,7 @@ static void run_case(const char *root, const char *set, const char *runs, uint16
     CHECK(count > 0 && count * input_bytes == given_len && expected_len == count * front.units * 4u);
     CHECK(n3_front_start(&front, before, sizeof state_a) == N3_OK);
     for (n = 0; n < count && expected_len == count * front.units * 4u; n++) {
-        CHECK(n3_front_run(&front, (const uint8_t *)given_words + n * input_bytes, scratch, sizeof scratch, before, after,
+        CHECK(n3_front_run(&front, (const uint8_t *)given_words + n * input_bytes, 0, scratch, sizeof scratch, before, after,
                            units) == N3_OK);
         for (j = 0; j < front.units; j++, at++) {
             same &= units[j] == expected[at];

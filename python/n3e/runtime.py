@@ -38,7 +38,7 @@ def _bundle_bytes(bundle, what):
 @dataclass(frozen=True)
 class Now:
     """A tick's now (arithmetic.md, 16j): the tick t, its place in the day, whether the night is due before the
-    tick's parts and whether the tick before was skipped."""
+    tick's parts and how many ticks were skipped just before it."""
     tick: int
     day: int = 0
     night: int = 0
@@ -309,7 +309,7 @@ class Reader:
         acting = None
         if self.acts:
             tick = ffi.new("n3_acting_report_t *")
-            _check(lib.n3_acting_tick(self._reader, self._state, self._acting, tick), "n3_acting_tick")
+            _check(lib.n3_acting_tick(self._reader, self._state, self._acting, now, tick), "n3_acting_tick")
             acting = ActingReport(tick.value, tick.phase, bool(tick.gate_open), bool(tick.usable))
         return ReaderReport(report.decision, report.role, report.used, report.sent,
                               _bytes(report.card, C.N3_CARD_BYTES), _bytes(self._out, written[0]), acting)
@@ -1086,8 +1086,9 @@ class _FrontRun:
     def run(self, x):
         return self.step(x, self.start())[0]
 
-    def step(self, x, state):
-        """Inputs run in order from `state`: per port, int32 units (n, units); and the state after."""
+    def step(self, x, state, skipped=0):
+        """Inputs run in order from `state`, the first after `skipped` ticks that did not run: per port, int32 units
+        (n, units); and the state after."""
         frames = np.ascontiguousarray(x, np.uint8).reshape(len(x), -1)
         if len(state) != self.state_bytes:
             raise ValueError(f"a state of {self.state_bytes} bytes, not {len(state)}")
@@ -1095,7 +1096,7 @@ class _FrontRun:
         ffi.memmove(before, state, len(state))
         rows = np.empty((len(frames), self._front.units), np.int32)
         for n, frame in enumerate(frames):
-            _check(lib.n3_front_run(self._front, ffi.from_buffer("uint8_t[]", frame), self._scratch,
+            _check(lib.n3_front_run(self._front, ffi.from_buffer("uint8_t[]", frame), 0 if n else skipped, self._scratch,
                                     len(self._scratch), before, after, self._units), "n3_front_run")
             rows[n] = np.frombuffer(ffi.buffer(self._units, 4 * self._front.units), np.int32)
             before, after = after, before

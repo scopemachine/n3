@@ -131,8 +131,16 @@ def test_the_rhythm_hands_every_tick_its_now():
     nows = [rhythm.tick() for _ in range(5)]
     assert [(n.tick, n.day, n.night, n.skipped) for n in nows] == [(k, k, 0, 0) for k in range(4)] + [(4, 0, 1, 0)]
     rhythm.missed(5)
-    assert (lambda n: (n.tick, n.day, n.night, n.skipped))(rhythm.tick()) == (10, 2, 1, 1)
-    assert rhythm.nights == 2
+    assert (lambda n: (n.tick, n.day, n.night, n.skipped))(rhythm.tick()) == (10, 2, 1, 5)
+    assert rhythm.nights == 2 and rhythm.tick().skipped == 0
+
+
+def test_a_gap_told_in_pieces_is_one_gap_and_one_too_long_to_count_is_the_longest_there_is():
+    rhythm, longest = RhythmMachine(40, 3, 20, {1: SENDER_NODE}), 2 ** 32 - 1
+    rhythm.missed(5), rhythm.missed(7)
+    assert rhythm.tick().skipped == 12
+    rhythm.missed(longest), rhythm.missed(5)
+    assert rhythm.tick().skipped == longest
 
 
 def test_missed_ticks_count_as_silence_and_advance_the_devices_time():

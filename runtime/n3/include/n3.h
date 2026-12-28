@@ -145,10 +145,11 @@ int n3_front_from_blob(n3_front_t *front, const char *name, uint16_t version, co
 int n3_front_start(const n3_front_t *front, uint8_t *state, size_t state_len);
 
 /* One step from the state `before`, writing the state `after` (each the declared state bytes, apart; NULL for a front
- * that keeps none): front->units units into `units`, every port in declared order. The caller keeps `after` only when
+ * that keeps none): front->units units into `units`, every port in declared order. `skipped`: the ticks skipped since the
+ * step before, over which what it keeps of what just happened fades (arithmetic.md, 16j). The caller keeps `after` only when
  * the step returns N3_OK. N3_ERR_BUFFER if the scratch is smaller than declared; N3_ERR_FRONT if the step fails or a
  * unit lies outside its port's range (arithmetic.md, section 4). */
-int n3_front_run(const n3_front_t *front, const uint8_t *input, uint8_t *scratch, size_t scratch_len,
+int n3_front_run(const n3_front_t *front, const uint8_t *input, uint32_t skipped, uint8_t *scratch, size_t scratch_len,
                  const uint8_t *before, uint8_t *after, int32_t *units);
 
 /* arithmetic.md, section 2. */
@@ -360,11 +361,12 @@ int n3_liveness_link_alarm(const n3_liveness_t *senders, size_t count, size_t in
 #define N3_HEARTBEAT_BYTES(n) (N3_HEADER_BYTES + 1 + N3_ENTRY_BYTES * (n)) /* protocol.md, section 5 */
 
 /* A tick's now, from the device's Rhythm Machine (arithmetic.md, 16j): the tick t, the place in the day (after the
- * night), 1 when the night is due before this tick's parts, 1 when the tick before was skipped. A part on its own is
+ * night), 1 when the night is due before this tick's parts, the ticks skipped just before this one. A part on its own is
  * given one by its caller, t from 0 a tick. */
 typedef struct {
     uint32_t tick, day;
-    uint8_t night, skipped;
+    uint8_t night;
+    uint32_t skipped;
 } n3_now_t;
 
 /* A sender's own counts: the ticks lived (t + 1 of its last tick: uptime), its sequence number, and the messages its
@@ -384,9 +386,9 @@ uint16_t n3_counters_transmitted(n3_counters_t *counters, int counted); /* retur
  * n3_rhythm_heartbeat with every hosted sender's card, once for each of its n3_rhythm_frames. */
 typedef struct {
     uint32_t ticks, missed; /* the device's ticks, skipped ones included; the ticks it skipped */
+    uint32_t skipped; /* those of them since the last tick, at most 2^32 - 1 */
     uint32_t day_ticks, day, nights; /* the day's length (0: no day), the place in it, the nights run */
     uint16_t sequence, trace;
-    uint8_t skipped;
     uint8_t device_id, heartbeat_ticks, period_tenths, count;
     uint8_t *ids, *types, *silent, *spoke; /* each `count` bytes of the memory n3_rhythm_start was given */
 } n3_rhythm_t;
@@ -404,7 +406,8 @@ int n3_rhythm_tick(n3_rhythm_t *rhythm, n3_now_t *now); /* starts a device tick:
 int n3_rhythm_transmitted(n3_rhythm_t *rhythm, uint8_t sender_id); /* N3_ERR_MISSING if the device does not host it */
 int n3_rhythm_end_tick(n3_rhythm_t *rhythm); /* 1 when a heartbeat is due, else 0 */
 /* n ticks were skipped (arithmetic.md, 16d and 16j): t, the place in the day, every silent count and the count of
- * missed ticks advance by n; no sender ticks. 1 when a heartbeat is due (send it at the next tick), else 0. */
+ * missed ticks advance by n; no sender ticks, and the next tick's now says how many. 1 when a heartbeat is due (send it at
+ * the next tick), else 0. */
 int n3_rhythm_missed(n3_rhythm_t *rhythm, uint32_t n);
 /* The frames one heartbeat takes: N3_HEARTBEAT_ENTRIES senders each; 0 for no rhythm. */
 uint8_t n3_rhythm_frames(const n3_rhythm_t *rhythm);
@@ -758,8 +761,9 @@ int n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows, void *memory, size
 /* Whether rows can be this reader's (16l, "Across restarts"): N3_OK, N3_ERR_STATE, or N3_ERR_MISSING for a reader
  * that does not act. */
 int n3_rows_check(const n3_reader_t *reader, const n3_rows_t *rows);
-/* The tick's value, after n3_reader_step on the same state (16l): its input, the gate, the value, the trace. */
-int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting,
+/* The tick's value, after n3_reader_step on the same state and now (16l): the trace over skipped ticks, the input, the gate,
+ * the value, the trace. */
+int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_now_t *now,
                    n3_acting_report_t *report);
 /* A target for the last tick's input: a row while teaching, a step at once while acting. 1 when it was taken, 0 when
  * the last tick heard nothing usable; N3_ERR_ARGUMENT for a value outside the range. */
@@ -902,7 +906,7 @@ int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_n
  * `memory` (`bytes` long, at least this many) with n3_natural_start's checks and guarantees. */
 size_t n3_health_work_bytes(const n3_health_t *health);
 int n3_health_work_start(n3_health_work_t *work, const n3_health_t *health, void *memory, size_t bytes);
-/* One tick: codes[k], node k's z (its units), at `now` (its place in the day, whether the tick before was skipped);
+/* One tick: codes[k], node k's z (its units), at `now` (its place in the day, whether any was skipped before it);
  * N3_ERR_ARGUMENT, with nothing changed, for a code beyond ±511. */
 int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *now);
 /* The night: scores, flags, mutes and reinstates; the next day starts. The device then mutes and unmutes the senders

@@ -764,6 +764,7 @@ class Holds(Intake):
     takes = Frame("touch", (1, 4, 1))
     gives = {"pressure": 4, "held": 4}
     keeps = {"ticks": 4}
+    fades = {"ticks": 1}             # seconds: over ticks the device skips, a third of it is left after one
     core = "holds.c"
 
     def __init__(self, longest_s):
@@ -809,7 +810,7 @@ N3_CORE(holds_t) holds_core = {
 | `takes` | yes | the input it accepts: a kind and a range, or a kind and a shape; `n3 build` refuses an instance on any other input |
 | `sample(reading)` | yes, for a scalar input | the byte it computes on for one reading; n³ tabulates it over the whole range into a table sampler, so any Python function can be a node's encoding and the device runs one integer lookup |
 | `runs(x, build)` | yes, or `core` | its computation, composed of n³'s operations |
-| `core`, with `gives`, `settings` and `keeps` | yes, or `runs` | its computation in C, and by name what the C gives, is told and keeps |
+| `core`, with `gives`, `settings`, `keeps` and `fades` | yes, or `runs` | its computation in C, and by name what the C gives, is told and keeps, and how fast what it keeps fades over ticks the device skips |
 | `experience(build)` | no | what the node is fitted on; by default the recordings of its input, sampled |
 
 The sampler belongs to the node: the node's codes and calibration are fitted on sampled readings, so a node is built

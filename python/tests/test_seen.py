@@ -192,12 +192,24 @@ def test_the_sums_are_the_decision_on_every_device_of_the_vectors(which):
 def test_the_names_cover_all_that_is_inside(pads, tmp_path):
     names = seen.names(pads)
     assert names["nodes"] == [{"name": "holds", "sender": 2, "input": "pads", "gives": [["pressure", 4], ["held", 4]],
-                               "keeps": [{"name": "ticks", "at": 0, "count": 4, "type": "u16"}]}]
+                               "keeps": [{"name": "ticks", "at": 0, "count": 4, "type": "u16", "fades_s": 1.0}]}]
     assert names["outputs"] == [{"name": "lamp", "columns": ["off", "on"], "acts": False,
                                  "hears": [{"nodes": ["holds"], "gives": [["pressure", 4], ["held", 4]]}]}]
     assert json.loads(json.dumps(names)) == names
     driver = seen.names(build("driver", tmp_path))
     assert [r["name"] for r in driver["rewards"]] == ["bumper"] and driver["acts"] == ["near"]
+
+
+def test_its_paces_say_what_a_pause_takes_and_what_it_leaves(tmp_path):
+    """Everything in it that lasts a time of its own, shortest first, by the names its project gave."""
+    late = seen.names(build("project", tmp_path / "late", **{'from = "button"': 'from = "button"\ndelay_s = 3',
+                                                            "rebase_s = 0": "rebase_s = 100"}))
+    paces = [(pace["what"], pace["kind"], pace["seconds"]) for pace in late["paces"]]
+    assert paces == [("a tick", "time", 0.1), ("holds keeps ticks", "echo", 1.0), ("a heartbeat", "time", 2.0),
+                     ("button reaches back", "echo", 3.0), ("what is usual to lamp", "usual", 102.4), ("a day", "time", 86400.0)]
+    acts = {pace["what"]: pace for pace in seen.names(build("driver", tmp_path / "acts"))["paces"]}
+    assert acts["the trace of wheel"]["kind"] == "echo" and 0.9 < acts["the trace of wheel"]["seconds"] < 1
+    assert "what is usual to lamp" not in {pace["what"] for pace in seen.names(build("project", tmp_path / "now"))["paces"]}
 
 
 def test_what_is_asked_of_a_place_that_is_not_there_is_refused(pads):

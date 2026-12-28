@@ -221,7 +221,7 @@ int n3_front_start(const n3_front_t *front, uint8_t *state, size_t state_len)
     return N3_OK;
 }
 
-int n3_front_run(const n3_front_t *front, const uint8_t *input, uint8_t *scratch, size_t scratch_len,
+int n3_front_run(const n3_front_t *front, const uint8_t *input, uint32_t skipped, uint8_t *scratch, size_t scratch_len,
                  const uint8_t *before, uint8_t *after, int32_t *units)
 {
     const uint32_t state_bytes = front != NULL ? front->declared.state_bytes : 0;
@@ -239,8 +239,8 @@ int n3_front_run(const n3_front_t *front, const uint8_t *input, uint8_t *scratch
     if (state_bytes == 0) {
         before = after = NULL;
     }
-    status = front->core == NULL ? n3_graph_step(front->params, input, scratch, before, after, units)
-                                 : n3_core_step(front->core, front->params, input, scratch, before, after, units);
+    status = front->core == NULL ? n3_graph_step(front->params, input, skipped, scratch, before, after, units)
+                                 : n3_core_step(front->core, front->params, input, skipped, scratch, before, after, units);
     if (status != N3_OK) {
         return N3_ERR_FRONT;
     }

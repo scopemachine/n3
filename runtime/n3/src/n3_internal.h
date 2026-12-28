@@ -15,6 +15,25 @@ static inline int64_t n3_rdiv(int64_t n, int64_t d)
     return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
 }
 
+/* arithmetic.md, 16j: an echo that keeps `share` a tick (in 1/2^32, below one): the share it keeps over n skipped ticks. */
+static inline uint64_t n3_share_over(uint32_t share, uint32_t n)
+{
+    uint64_t left = (uint64_t)1 << 32, power = share;
+    for (; n > 0; n >>= 1) {
+        if (n & 1u) {
+            left = (left * power) >> 32;
+        }
+        power = (power * power) >> 32;
+    }
+    return left;
+}
+
+/* And how far from its start it still is, after having been `far` from it: (far x share) >> 32, the product whole. */
+static inline uint64_t n3_faded(uint64_t far, uint64_t share)
+{
+    return (far >> 32) * share + (((far & UINT32_MAX) * share) >> 32);
+}
+
 /* The integer square root (arithmetic.md, 13): the largest whole number whose square is at most `value`. */
 static inline uint64_t n3_isqrt(uint64_t value)
 {
@@ -37,16 +56,17 @@ static inline uint64_t n3_isqrt(uint64_t value)
 /* What a front runs, a graph of n³'s operations (n3_graph.c) or a core (n3_core.c). `open` reads a 4-byte aligned blob,
  * which outlives the front, into `params` (N3_FRONT_PARAMS_BYTES, aligned to 8) and gives what it declares: N3_ERR_BUNDLE
  * for a malformed one, N3_ERR_UNSUPPORTED for one beyond this runtime. `start` writes a fresh state of the declared bytes.
- * `step` turns the input's bytes into the units of every port, in order, from the state `before` into the state `after`
- * (NULL when it keeps none; no alignment); it writes only `scratch`, `after` and `units`. */
+ * `step` turns the input's bytes into the units of every port, in order, from the state `before`, after `skipped` ticks that
+ * did not run (16j), into the state `after` (NULL when it keeps none; no alignment); it writes only `scratch`, `after` and
+ * `units`. */
 int n3_graph_open(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
 void n3_graph_start(const void *params, uint8_t *state);
-int n3_graph_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
-                  int32_t *units);
+int n3_graph_step(const void *params, const uint8_t *input, uint32_t skipped, uint8_t *scratch, const uint8_t *before,
+                  uint8_t *after, int32_t *units);
 int n3_core_open(const n3_core_t *core, void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
 void n3_core_start(const n3_core_t *core, const void *params, uint8_t *state);
-int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before,
-                 uint8_t *after, int32_t *units);
+int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint32_t skipped, uint8_t *scratch,
+                 const uint8_t *before, uint8_t *after, int32_t *units);
 
 /* A project's critic, from a 4-byte aligned blob that outlives it (n3_core.c): checked, giving the bytes it keeps, which its
  * caller holds, aligned to 8; those bytes as before the first tick; and a tick's side, +1, -1 or 0. */

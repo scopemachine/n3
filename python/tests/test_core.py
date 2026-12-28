@@ -36,7 +36,7 @@ def intake(folder, source, name="held", **stated):
     return made
 
 
-HELD = dict(gives={"pressure": 4, "held": 4}, keeps={"ticks": 4}, settings={"longest": 60})
+HELD = dict(gives={"pressure": 4, "held": 4}, keeps={"ticks": 4}, fades={"ticks": 1}, settings={"longest": 60})
 HELD_C = HOLDS_C.replace("holds", "held")
 PRESSED = np.zeros((40, 1, 4, 1), np.uint8)
 PRESSED[:30] = 200
@@ -126,7 +126,8 @@ N3_CORE(every_t) every_core = {.step = step};
 
 def every_kind(folder, **stated):
     return intake(folder, EVERY_C, "every", **{**dict(takes=Frame("touch", (2, 3, 1)), settings=EVERY, gives={"same": 8, "ticks": 2},
-                                                      keeps={"far": [5_000_000_000], "near": [0, 0, -3]}), **stated})
+                                                      keeps={"far": [5_000_000_000], "near": [0, 0, -3]}, fades={"far": None, "near": 2.5}),
+                                             **stated})
 
 
 def test_every_kind_of_number_reaches_the_c_and_what_it_keeps_starts_as_stated(tmp_path):
@@ -183,7 +184,10 @@ N3_CORE(many_t) many_core = {{.step = step}};
     ({"settings": {"longest": 0.5}}, "longest.*whole"), ({"settings": {"longest": 2 ** 31}}, "longest.*int32.*2147483648"),
     ({"settings": {"longest": [1, 2]}}, "longest.*a number in the core"), ({"settings": 3}, "settings.*name"),
     ({"keeps": {"ticks": [0, 0, 0, 65536]}}, "ticks.*uint16"), ({"keeps": {"ticks": 0}}, "ticks.*at least 1"),
-    ({"keeps": {"ticks": 3}}, "held.c refuses.*every pad")])
+    ({"keeps": {"ticks": 3}}, "held.c refuses.*every pad"),
+    ({"fades": None}, "Made keeps 'ticks'.*fades.*seconds.*0.*None"), ({"fades": {}}, "Made keeps 'ticks'.*fades"),
+    ({"fades": {"ticks": 1, "more": 1}}, "Made fades 'more', which it does not keep"), ({"fades": 1}, "fades.*name"),
+    *(({"fades": {"ticks": wrong}}, "fades 'ticks'.*seconds") for wrong in (-1, "1", True, float("nan"), float("inf")))])
 def test_what_the_class_and_its_c_do_not_agree_on_is_said_by_name(tmp_path, stated, refused):
     with pytest.raises(ValueError, match=refused):
         intake(tmp_path, HELD_C, **{**HELD, **stated}).front(AT).make()
@@ -213,6 +217,14 @@ def test_c_that_n3_cannot_run_is_told_what_is_wrong(tmp_path, old, new, refused)
     assert HELD_C.count(old) == 1
     with pytest.raises(ValueError, match=refused):
         intake(tmp_path, HELD_C.replace(old, new), **HELD).front(AT).make()
+
+
+def test_what_nothing_reads_is_refused():
+    """n³'s own operations say themselves what a gap does to them (ops.md)."""
+    class Steady(Slow):
+        fades = {"level": 1}
+    with pytest.raises(ValueError, match="Steady states fades, which only a core in C reads"):
+        Steady().front(AT)
 
 
 def test_a_core_that_does_nothing_on_a_tick_is_refused(tmp_path):

@@ -296,6 +296,9 @@ a quarter of an hour on: on, thermometer stuck
 - **A restart.** The snapshot is what was learnt, sealed. It belongs to its bundle: after a change to the project it is refused,
   and the device starts from its first idea. The smoothed views are not in it, so the first decisions after a restart may
   differ until they settle.
+- **A pause.** When the board slept, or your loop stood still, say how many ticks passed just before the next one,
+  `device.missed(n)` (in C `n3_device_missed`): what was only just happening fades, what is usual and what was learnt stay, and
+  the clock moves on. A press given before that tick is still about what came before the pause.
 - **A broken sensor.** A reading that stays the very same for `stuck_after_s` raises a flag, which is all n³ does by itself:
   what to do about it is yours. If your sensor may rest at one value and be well, as a light sensor does in the dark, state
   that as `rest = [low, high]` on its input. A sensor that fails without getting stuck is the work of `[health]`, a nightly

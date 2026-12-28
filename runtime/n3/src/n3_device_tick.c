@@ -403,7 +403,7 @@ static void sample_inputs(n3_device_t *d)
 }
 
 /* Each output's decision, acted on when it changes; an output that acts takes its value every tick. */
-static void act_on_outputs(n3_device_t *d)
+static void act_on_outputs(n3_device_t *d, const n3_now_t *at)
 {
     n3_device_buffers_t *b = &d->buffers;
     uint8_t k;
@@ -413,7 +413,7 @@ static void act_on_outputs(n3_device_t *d)
         b->decisions[k] = decision;
         if (a != NOT_KEPT) {
             if (b->reader_status[r] == N3_OK) {
-                (void)n3_acting_tick(&d->readers[r], &d->reader_states[r], &d->acting[a], &b->acting[k]);
+                (void)n3_acting_tick(&d->readers[r], &d->reader_states[r], &d->acting[a], at, &b->acting[k]);
             } else {
                 b->acting[k].value = d->acting[a].value;
             }
@@ -468,7 +468,7 @@ static int do_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
     }
     step_readers(device, &at);
     send_frames(device, report);
-    act_on_outputs(device);
+    act_on_outputs(device, &at);
     memset(device->inbox_len, 0, 2u * (size_t)device->n_remote);
     device->now ^= 1u;
     return N3_OK;

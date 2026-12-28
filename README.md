@@ -71,6 +71,7 @@ class Holds(Intake):                                # intakes/holds.py, which n3
     takes = Frame("touch", (1, 4, 1))
     gives = {"pressure": 4, "held": 4}
     keeps = {"ticks": 4}
+    fades = {"ticks": 1}                            # over ticks the board skips: a third of it is left after 1 s
     settings = {"longest": 60}
     core = "holds.c"                                # one struct with these names, and a function that does a tick
 ```

@@ -3,13 +3,17 @@ and keep, what each thing weighed in its outputs, and what its words were about,
 
   names(device)           a DeviceBuild -> the names of what is inside it, as n3 build writes them beside its bundle
   record(loop, names)     a DeviceLoop's last tick, in those names; the page's Device.seen() (runtime/web/n3.js) gives the same
+  why(weighing)           of an output in a record: what weighed most in its decision, against the class it nearly was
+  changed(word)           of a word in a record: what it changed in how its moment is decided, on a loop told to watch()
 
 A record is whole numbers, texts, true, false and None, as JSON holds them:
 
   nodes.<node>            looked: whether its input was read on that tick; gives.<name>: its units; keeps.<name>: what its core keeps
-  outputs.<output>        decided: its class, "value" for an output that acts, None when it heard nothing usable
+  outputs.<output>        columns: its classes in order, "value" alone for an output that acts
+                          decided: one of them, None when it heard nothing usable
                           weighed.<node>.<name>[unit][column], always.<column>, sums.<column>: arithmetic.md, 16m
-  words.<press source>    took, learnt; ago: how many ticks before; was, named: classes, None when there is none
+  words.<press source>    took, learnt; ago: how many ticks before; was, named: classes, None when there is none; of a source
+                          watched, before and after: its moment as an output, None when it took no press about one
 """
 import numpy as np
 
@@ -20,6 +24,7 @@ from n3e.reader import TRACE_KEPT
 from n3e.runtime import NO_DECISION, C
 
 FORMAT = 1
+SURE = 1 << 22                          # the lead a lesson aims to give the class it names (16e)
 
 
 def names(device):
@@ -126,9 +131,12 @@ def _split(values, gives):
 
 
 def _output(loop, output):
-    decided, weighed, always = loop.seen_output(output["name"])
+    return _weighing(output, *loop.seen_output(output["name"]))
+
+
+def _weighing(output, decided, weighed, always):
     columns = output["columns"]
-    return {"decided": None if decided == NO_DECISION else columns[decided],
+    return {"columns": columns, "decided": None if decided == NO_DECISION else columns[decided],
             "weighed": _weighed(weighed.tolist(), output["hears"]),
             "always": dict(zip(columns, always.tolist())),
             "sums": dict(zip(columns, (weighed.sum(axis=0) + always).tolist()))}
@@ -141,7 +149,76 @@ def _weighed(rows, hears):
 
 
 def _word(loop, source, names):
-    took, ago, was, named = loop.seen_word(loop.feedback(source["name"]))
-    columns = next(output["columns"] for output in names["outputs"] if output["name"] == source["output"])
-    return {"took": bool(took & C.N3_TOOK_PRESS), "learnt": bool(took & C.N3_TOOK_LEARNT), "ago": ago,
+    place = loop.feedback(source["name"])
+    took, ago, was, named = loop.seen_word(place)
+    output = next(output for output in names["outputs"] if output["name"] == source["output"])
+    columns, change = output["columns"], loop.seen_change(place)
+    word = {"took": bool(took & C.N3_TOOK_PRESS), "learnt": bool(took & C.N3_TOOK_LEARNT), "ago": ago,
             "was": None if was == NO_DECISION else columns[was], "named": None if named == NO_DECISION else columns[named]}
+    if change is not None:
+        word |= {when: None if was == NO_DECISION else _weighing(output, int(np.argmax(weighed.sum(axis=0) + always)), weighed, always)
+                 for when, (weighed, always) in zip(("before", "after"), change)}
+    return word
+
+
+# --- two readings of it (16m) ------------------------------------------------------------------------------------------
+
+def why(weighing):
+    """None for an output that decided nothing. `over`: the class it nearly was, None for an output that acts; `by`: how far ahead
+    of it; `always`: how much of that is there on any moment. `parts`, the one that weighed most first: `by`, for what was
+    decided when above 0, unit by unit in `units`; `without`: what it would have been had that read as it usually does."""
+    decided, sums = weighing["decided"], weighing["sums"]
+    if decided is None:
+        return None
+    over = _first_largest([column for column in weighing["columns"] if column != decided], sums)
+    parts = []
+    for node, name, rows in _named_rows(weighing):
+        units = _towards(decided, over, rows)
+        left = {column: total - sum(row[column] for row in rows) for column, total in sums.items()}
+        parts.append({"node": node, "name": name, "by": sum(units), "units": units,
+                      "without": left[decided] if over is None else _first_largest(weighing["columns"], left)})
+    return {"decided": decided, "over": over, "by": _lead(decided, over, sums), "always": _lead(decided, over, weighing["always"]),
+            "parts": sorted(parts, key=_most(lambda part: part["by"]))}
+
+
+def changed(word):
+    """None for a word about no moment. How far the class `named` is ahead of `over`, the one it was, at the word's moment: `before`
+    the word and `after`; `always` and each of `parts`, the one that moved most first, the same way."""
+    if "before" not in word:
+        raise ValueError("what a word changed is kept by a loop told to watch() before the word")
+    before, after, named, over = (word[key] for key in ("before", "after", "named", "was"))
+    if before is None:
+        return None
+    if over == named:                                                    # it found the decision right
+        over = why(before)["over"]
+    parts = []
+    for (node, name, rows), (_, _, rows_after) in zip(_named_rows(before), _named_rows(after)):
+        units = [_towards(named, over, rows), _towards(named, over, rows_after)]
+        parts.append({"node": node, "name": name, "before": sum(units[0]), "after": sum(units[1]), "units": units})
+    return {"named": named, "over": over, "before": _lead(named, over, before["sums"]), "after": _lead(named, over, after["sums"]),
+            "always": [_lead(named, over, when["always"]) for when in (before, after)],
+            "parts": sorted(parts, key=_most(lambda part: part["after"] - part["before"]))}
+
+
+def _named_rows(weighing):
+    """(node, name, its units as {column: what it weighed}) of all it hears, in order."""
+    return [(node, name, [dict(zip(weighing["columns"], row)) for row in units])
+            for node, gives in weighing["weighed"].items() for name, units in gives.items()]
+
+
+def _most(size):
+    """The largest first, for or against; those alike by their names."""
+    return lambda part: (-abs(size(part)), part["node"], part["name"])
+
+
+def _lead(column, over, values):
+    return values[column] - (0 if over is None else values[over])
+
+
+def _towards(column, over, rows):
+    return [_lead(column, over, row) for row in rows]
+
+
+def _first_largest(columns, values):
+    """The first column of the largest value, as a reader decides; None of none."""
+    return max(columns, key=values.get, default=None)

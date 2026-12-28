@@ -1714,3 +1714,21 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     run this critic, from n³'s copies they are pinned to, and neither tells of skipped ticks, so every recorded result
     stands. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
     `critics/reward.md` 2, 6, 9 and 11; `arithmetic.md` 16h and 16j; `deployment.md`, "Critics".
+110. **Why it decided that, and what a word changed** (28 Dec 2026, for 0.5, experimental; the second step of 106's). A
+    device already showed all that weighed in a decision, but nothing said how to read it, and what a word changed was
+    gone once it was taken. **Two readings, the same in Python and in a page.** *Why*: the class it nearly was, how far
+    ahead of it, how much each name spoke for or against, and what it would have decided had that name read as usual, so
+    which names the decision hung on. *Changed*: the moment a word was about, weighed just before it and just after,
+    name by name. Both are of the sums it decides by, in whole numbers, so neither is an estimate. **A watcher lends the
+    room** for what a word changed (`n3_device_watch_word`): two weighings are more than a device should give unasked,
+    and one nobody watches does nothing more. Watched or not, it decides and learns the same, bit for bit. **What it
+    gives.** In `not-a-threat`'s page the bars live as the ball comes: a new fly jumps by one giant fibre; one taught
+    that a side is a friend feels that fibre as before, and the cells that see the ball grow on that side hold it back.
+    No device computes the readings, it only gives the numbers. **It says nothing of time**: a record is one tick, so
+    what came first, which word taught a weight and what order the reader felt are open. With hundreds of names the sums
+    are as exact and say little. **It costs** 8 bytes of block a feedback source (4 in a page), 16 in the guide's two
+    devices. Tested: `test_seen_why.py`; the room lent and taken back, in C; 400 weighings read alike in Python and
+    JavaScript, and three pages of 600 ticks. The ESP32-S3's and the micro:bit's firmware build, on a board not yet run.
+    No rule changes, and no vector. serial-experiments: every recorded result stands, since nothing there is decided or
+    learnt otherwise. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
+    `arithmetic.md` 16m; `deployment.md`, "The names of what is inside" and "What a page serves".

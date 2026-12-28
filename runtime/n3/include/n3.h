@@ -1183,8 +1183,8 @@ int n3_device_acting(const n3_device_t *device, n3_device_acting_report_t *actin
 int n3_device_rewards(const n3_device_t *device, n3_device_rewards_t *rewards);                /* @experimental */
 
 /* --- seen from inside (arithmetic.md, 16m) ------------------------------------------------------------------------
- * Of the last tick, for a watcher. These calls only read: a device watched and one never watched do the same, bit for bit.
- * What they point at lies in the device's block and stands until the next tick or load. */
+ * Of the last tick, for a watcher: a device watched and one never watched do the same, bit for bit. What the calls point at
+ * lies in the device's block and stands until the next tick or load. */
 typedef struct {
     const int32_t *units;  /* what its front gave, every port in order, before it was coded */
     const uint8_t *keeps;  /* its front's state; of a core's, each array on a multiple of 8, in the order of its struct */
@@ -1213,6 +1213,11 @@ int n3_device_seen_node(const n3_device_t *device, uint8_t node, n3_seen_node_t 
 int n3_device_seen_output(const n3_device_t *device, uint8_t output, n3_seen_output_t *seen, int64_t *weighed,
                           size_t n); /* @experimental */
 int n3_device_seen_word(const n3_device_t *device, uint8_t feedback, n3_seen_word_t *seen); /* @experimental */
+/* Lends the device room for what each press of a source changes: when it takes one, it writes there what the moment the
+ * press was about weighed before it, then what it weighs after, each as n3_device_seen_output gives them; zeros for a press
+ * about no moment. `n` is 2 x (features + 1) x columns, of the output the source corrects. The room is the device's to write
+ * until it is taken back (`room` NULL, `n` 0) or the device is opened again. N3_ERR_ARGUMENT for a source of targets or sides. */
+int n3_device_watch_word(n3_device_t *device, uint8_t feedback, int64_t *room, size_t n); /* @experimental */
 /* n ticks were skipped (16d): 1 when a heartbeat is due at the next tick, else 0. */
 int n3_device_missed(n3_device_t *device, uint32_t n); /* @stable */
 

@@ -60,6 +60,7 @@ typedef struct {
 typedef struct {
     n3_handoff_t call;          /* the source's own: a press, a target or a side, from any one task each (16d) */
     n3_handoff_t forget, reset; /* a press source's, a reset carrying its day */
+    int64_t *watched;           /* what a watcher lent for what its presses change (16m), or NULL */
     uint8_t output;
     uint8_t named; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
     uint8_t kind;  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
@@ -158,6 +159,8 @@ struct n3_device {
 /* Shared by the device's sources: opening (n3_device_open.c), the calls (n3_device.c), the tick and the snapshot. */
 int n3_dev_usable(const n3_device_t *device);
 int n3_dev_guarded(const n3_device_t *device, int status); /* a call's status, after a test build looks at the guards */
+/* What each feature of reader k weighs at a moment, then what always does (16m), zeros at none: the end of what it wrote. */
+int64_t *n3_dev_weigh(const n3_device_t *device, uint8_t k, const n3_moment_t *moment, int64_t *weighed);
 int n3_dev_find_name(const uint8_t *names, uint8_t count, size_t stride, const char *name);
 /* What a check of a bundle or a snapshot looks at, where a refusal stops (arithmetic.md, 16h and 16i). */
 static inline void n3_dev_checking(n3_refusal_t *at, uint8_t what, uint8_t part, size_t offset)

@@ -1,13 +1,15 @@
 // The golden vectors of the device loop (spec/vectors/device_*) on n³ compiled to WebAssembly, through n3.js: the same given,
-// the same out, byte for byte. The rest of the sets hold parts of n³ that a page never calls alone.
+// the same out, byte for byte. The rest of the sets hold parts of n³ that a page never calls alone. And n3.js's readings of what it
+// sees, why and changed, against n3e.seen's.
 //
 //   node tools/web_vectors.mjs <a page's folder>           after tools/web_vectors.py; a page of a project with no C of its own
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const root = new URL("../", import.meta.url), page = pathToFileURL(`${resolve(process.argv[2])}/`);
-const { Device } = await import(new URL("n3.js", page));
+const { Device, changed, why } = await import(new URL("n3.js", page));
 const wasm = await WebAssembly.compile(readFileSync(new URL(readdirSync(page).find((name) => name.endsWith(".wasm")), page)));
 const TYPES = { u1: Uint8Array, "<i4": Int32Array, "<u4": Uint32Array, "<u2": Uint16Array };
 const TAUGHT = 1, REFERENCE = 2, COPY = 2;                               // n3e.conformance's bits
@@ -36,7 +38,8 @@ async function differing(name) {
   const names = JSON.parse(readFileSync(new URL(`out/web/vectors/${name}.json`, root)));
   const told = { wasm, bundle: readFileSync(new URL("device.n3b", folder)), names };
   const at = (what, t) => given[what]?.row(t) ?? [];
-  let device = await Device.open(told), saves = 0, kept;
+  const opened = async () => { const one = await Device.open(told); one.watch(); return one; };
+  let device = await opened(), saves = 0, kept;
   const wrong = new Set(), compare = (what, t, got) => {
     if (!given[what].leftOut && !bytesOf(got).equals(bytesOf(given[what].row(t)))) wrong.add(what);
   };
@@ -48,7 +51,7 @@ async function differing(name) {
     }
     const restarts = at("restarts", t)[0];
     if (restarts) {
-      device = await Device.open(told);
+      device = await opened();
       if (!device.load(restarts === COPY ? kept.copy : kept.local)) throw new Error(`${name}: a snapshot is refused`);
     }
     if (at("skipped", t)[0]) device.missed(at("skipped", t)[0]);
@@ -88,5 +91,10 @@ for (const name of sets) {
   failed ||= wrong.length > 0;
   console.log(`${name}: ${wrong.length ? wrong.join(", ") : "ok"}`);
 }
+const readings = JSON.parse(readFileSync(new URL("out/web/readings.json", root)));
+const misread = readings.findIndex(({ word, why: reasons, changed: moved }) => !isDeepStrictEqual(why(word.before), reasons) ||
+  (moved !== null && !isDeepStrictEqual(changed(word), moved)));
+failed ||= misread >= 0;
+console.log(`why and changed, on ${readings.length} weighings: ${misread < 0 ? "ok" : `they part at ${misread}`}`);
 console.log(`compared: ${COMPARED.join(", ")}; not the callbacks' values, nor health's nightly and window reports, which n3.js does not give`);
 process.exit(sets.length && !failed ? 0 : 1);

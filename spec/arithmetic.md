@@ -1381,13 +1381,15 @@ target and a side were taken, and whether a refit ran or was refused.
 
 ## 16m. Seen from inside *(experimental)*
 
-What a device lets a watcher see of its last tick: what each node gave and keeps, what each of a reader's features weighed in
-its output, and what a word was about. It is for a person, or a tool of theirs, to see why it did what it did
-(decision 106).
+What a device lets a watcher see of its last tick: what each node gave and keeps, what each of a reader's features
+weighed in its output, what a word was about and what it changed. It is for a person, or a tool of theirs, to see why it
+did what it did (decisions 106 and 110).
 
-**Watching changes nothing.** Every call here only reads. A device watched on every tick and one never watched give the same
-decisions and the same snapshot, bit for bit. What is there to see lies where the tick left it, so a device nobody watches
-does nothing more for it, but for a word: what it was about is noted when it is taken, in 4 bytes per feedback source.
+**Watching changes nothing.** A device watched on every tick and one never watched give the same decisions and the same
+snapshot, bit for bit. What is there to see lies where the tick left it, so a device nobody watches does nothing more
+for it, but for a word: what it was about is noted when it is taken, in 4 bytes per feedback source. What a word changed
+is gone once it is taken, and takes more room than a device should give unasked, so whoever wants it kept lends the room
+(below).
 
 **What is seen stands until the next tick**, or until what the device learnt is replaced (`n3_device_load`).
 
@@ -1423,8 +1425,44 @@ class ahead by T is as sure as a lesson makes it. A readout that does not learn 
 | named | the class the word named; for "wrong", the other than `was`; 255 when `was` is 255 and it names none |
 
 A press whose `was` is what it named found the reader right already, and changed nothing (or confirmed it, 16e). A source that
-took no press, and a target or a side, has `ago` 0, `was` and `named` 255. What the word moved is the difference of the readouts
-before and after it, which a snapshot, or what the same moment weighs, shows.
+took no press, and a target or a side, has `ago` 0, `was` and `named` 255.
+
+**What a word changed** is what the moment it was about weighed just before the word and what it weighs just after:
+`weighed` and `always` as an output's above, both with that moment's x, each with the readout then. A watcher lends the
+device the room (`n3_device_watch_word`, a press source and 2 × (features + 1) × classes int64: before, then after), and
+the device writes it when it takes a press of that source, whatever else happened to the reader on that tick. The sums
+before decide `was`. The sums after decide `named` where a mistake was corrected (16e), unless a weight is held at its
+bound; a natural reader (16f) weighs the word among all it was taught, and one need not turn it. A press about no moment
+writes zeros. A source nobody lent room does nothing more than note its 4 bytes. The room is the device's to write until
+it is taken back (NULL and 0) or the device is opened again.
+
+A correction moves a weight by as much as its feature stood out at that moment (16e), so what read as usual then is as
+it was: the word is about what was unusual.
+
+**Two readings of these numbers**, the same wherever they are computed (`n3e.seen`, `n3.js`); no device computes them.
+They are of a weighing, an output's or a word's before or after, and in whole numbers, like it.
+
+*Why it decided that* sets the class decided, c, against its rival r, the lowest of the other classes with the largest
+sum:
+
+```
+by         = sum[c] − sum[r]
+always     = always[c] − always[r]
+by[g]      = Σ over the units j of the name g of weighed[j][c] − weighed[j][r]
+without[g] = the lowest class of the largest sum, once what g weighed is taken from every sum
+```
+
+`by = always + Σ by[g]`. The names come from the one that weighed most, for or against, to the one that weighed least
+(alike: in the order of the names): above 0 it spoke for the class decided, below 0 for its rival. A feature that reads
+as usual is 0 (16e), so `always` is what the reader leans to on a moment like any other, and `without[g]` is what it
+would have decided on this one had g read as usual. Where that is another class, the decision hung on g. It may hang on
+several names, or on none, as when two say the same. An output that acts has no rival: `by` is its y, and `without[g]`
+is y less by[g].
+
+*What the word changed* sets the class it named against the one it was, at the same moment, before and after: `by`,
+`always` and each `by[g]` twice, the names from the one that moved most to the one that moved least. `by` is at most 0
+before a mistake is corrected, and at least 0 after it where the word turned the decision. A word that named what was
+decided already is set against its rival before the word.
 
 **By name.** The bundle names a device's inputs, outputs and feedback sources; its nodes, what they give and what they keep
 are places in it. The names are the host's: `n3 build` writes them beside the bundle (`deployment.md`, "The names of what is

@@ -32,6 +32,7 @@ def test_the_page_is_a_folder_a_page_serves_and_goes_with_the_next_build_without
     assert ("compile.sh" in capsys.readouterr().out) != COMPILES
     assert (folder / "page" / "board.n3b").read_bytes() == (folder / "board.n3b").read_bytes()
     assert (folder / "page" / "board.json").read_bytes() == (folder / "board.json").read_bytes()
+    (folder / "page" / "board.wasm").touch()                # there too where compile.sh was run by hand
     assert main(["build", str(project / "n3.toml")]) == 0
     assert not (folder / "web").exists() and not (folder / "page").exists() and (folder / "board.json").is_file()
 
@@ -42,6 +43,14 @@ def test_a_wasm_of_an_older_build_does_not_stay_beside_a_newer_bundle(project, m
     older.write_bytes(b"older")
     monkeypatch.setattr(shutil, "which", lambda tool: None)
     assert main(["build", str(project / "n3.toml"), "--web"]) == 0 and not older.exists()
+
+
+def test_a_wasm_that_is_the_projects_own_is_not_written_over(project, capsys):
+    page = project / "out" / "board" / "page"
+    page.mkdir(parents=True)
+    (page / "board.wasm").write_bytes(b"the project's")
+    assert main(["build", str(project / "n3.toml"), "--web"]) == 1 and "board.wasm" in capsys.readouterr().out
+    assert files(project / "out") == {"board/page/board.wasm"} and (page / "board.wasm").read_bytes() == b"the project's"
 
 
 @pytest.mark.parametrize("name", ["project", "driver"])

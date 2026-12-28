@@ -26,12 +26,12 @@ _COMPILE = "web/compile.sh"
 
 def write(folders, web=False):
     shared = _n3s_c()
-    planned = [(folder, {**shared, **_own_c(device), **_block(device), **named_bundle(device), **(_page(device) if web else {})})
-               for folder, device in folders]
-    for folder, files in planned:
-        _refuse_what_is_not_n3s(folder, files)
-    for folder, files in planned:
-        _replace(folder, files)
+    planned = [(folder, {**shared, **_own_c(device), **_block(device), **named_bundle(device), **(_page(device) if web else {})},
+                {f"page/{device.name}.wasm"} if web else set()) for folder, device in folders]
+    for folder, files, compiled in planned:
+        _refuse_what_is_not_n3s(folder, files.keys() | compiled)
+    for folder, files, compiled in planned:
+        _replace(folder, files, compiled)
 
 
 def _n3s_c():
@@ -94,10 +94,7 @@ def _block(device):
 
 
 def compile_page(folder):
-    """The .wasm of the page/ that `write` wrote, and True; or, where there is no clang for it, no .wasm and False: one of an
-    older build would run other C than the bundle beside it asks for."""
-    for older in (folder / "page").glob("*.wasm"):
-        older.unlink()
+    """The .wasm of the page/ that `write` wrote, and True; or, where there is no clang for it, False."""
     if not all(map(shutil.which, ("sh", "clang", "wasm-ld"))):
         return False
     ran = subprocess.run(["sh", str(folder / _COMPILE)], capture_output=True, text=True, check=False)
@@ -108,16 +105,17 @@ def compile_page(folder):
 
 # --- the folder ----------------------------------------------------------------------------------------------------
 
-def _refuse_what_is_not_n3s(folder, files):
-    for path in sorted(files.keys() - _written_before(folder)):
+def _refuse_what_is_not_n3s(folder, paths):
+    for path in sorted(paths - _written_before(folder)):
         if (folder / path).exists():
             raise ValueError(f"{folder / path} is there and n3 build did not write it: move it, or name another folder")
 
 
-def _replace(folder, files):
-    """`files` (path -> bytes) in `folder` in place of those n³ wrote before, each written only when it changed."""
+def _replace(folder, files, compiled):
+    """`files` (path -> bytes) in `folder` in place of those n³ wrote before, each written only when it changed. `compiled`: what
+    is compiled from them there, listed as n³'s too; an older one goes, since it runs other C than the new bundle asks for."""
     before = _written_before(folder)
-    _name(folder, before | files.keys())                                 # first, so that a build cut short can go on
+    _name(folder, before | files.keys() | compiled)                      # first, so that a build cut short can go on
     for path, data in files.items():
         _write(folder / path, data)
     for path in before - files.keys():
@@ -125,7 +123,7 @@ def _replace(folder, files):
         with suppress(OSError):                                          # a folder goes with the last file in it
             for emptied in (folder / path).relative_to(folder).parents:
                 (folder / emptied).rmdir()
-    _name(folder, files.keys())
+    _name(folder, files.keys() | compiled)
 
 
 def _written_before(folder):

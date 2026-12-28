@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from n3.runtime import N3_ERR_UNSUPPORTED, Health, N3Error
+from n3e.runtime import N3_ERR_UNSUPPORTED, Health, N3Error
 
 Q16 = 1 << 16
 

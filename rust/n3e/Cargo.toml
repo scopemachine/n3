@@ -1,0 +1,35 @@
+[package]
+name = "n3e"
+version.workspace = true
+description = "n³, an engine for local adaptive systems, from Rust: its C runtime's public face, safe and without allocation"
+links = "n3"
+readme = "README.md"
+keywords = ["adaptive", "learning", "embedded", "sensors", "robotics"]
+categories = ["embedded", "no-std::no-alloc", "science::robotics"]
+repository.workspace = true
+edition.workspace = true
+license.workspace = true
+# runtime/ is a link to the repository's: the published crate carries the C it compiles, and nothing else of it. The tests
+# read the repository's vectors, so they stay here.
+include = [
+    "/build.rs",
+    "/src",
+    "/README.md",
+    "/LICENSE",
+    "/NOTICE",
+    "/runtime/n3/include",
+    "/runtime/n3/src",
+    "/runtime/n3/cores",
+    "/runtime/ports/n3_port",
+]
+
+[dependencies]
+defmt = { version = "1", optional = true }
+
+[build-dependencies]
+bindgen = "0.72"
+cc = "1"
+
+[features]
+# Error and Port printable in a board's defmt log.
+defmt = ["dep:defmt"]

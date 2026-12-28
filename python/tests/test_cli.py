@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from n3.cli import main
+from n3e.cli import main
 from tests.test_project import BOUNDARY, LEVEL, NODE
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -53,7 +53,7 @@ def test_inspect_does_not_call_a_reader_that_acts_one_of_corrections(capsys):
 
 def _with_reader(folder, body):
     """A project of one output whose reader type's `learning` is `body`, on a device that keeps bytes."""
-    (folder / "taught.py").write_text("from n3.v1 import Corrections, Natural, ReaderV1\n\n\nclass Taught(ReaderV1):\n"
+    (folder / "taught.py").write_text("from n3e.v1 import Corrections, Natural, ReaderV1\n\n\nclass Taught(ReaderV1):\n"
                                       f"    def learning(self, build):\n        return {body}\n")
     sys.modules.pop("taught", None)
     toml = folder / "n3.toml"
@@ -123,15 +123,15 @@ def test_inspect_says_what_a_bundle_holds(capsys):
 
 def test_inspect_in_a_fresh_process_reads_a_graph_bundle(tmp_path):
     """A subprocess shares no imports with this process, so no other test can have registered `graph` for it."""
-    from n3.bundle import write_bundle
-    from n3.policy import Policy
+    from n3e.bundle import write_bundle
+    from n3e.policy import Policy
     from tests.test_bundle import parts as bundle_parts
 
     front, ports, _ = bundle_parts()
     board = tmp_path / "board.n3b"
     board.write_bytes(write_bundle(front=front, ports=ports, policy=Policy(4, 1, 20, 20, 1234)))
     env = {**os.environ, "PYTHONPATH": str(ROOT / "python") + os.pathsep + os.environ.get("PYTHONPATH", "")}
-    ran = subprocess.run([sys.executable, "-m", "n3", "inspect", str(board)],
+    ran = subprocess.run([sys.executable, "-m", "n3e", "inspect", str(board)],
                          capture_output=True, text=True, env=env, check=False)
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert "front graph 2" in ran.stdout

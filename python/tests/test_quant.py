@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from n3.quant import mbqm, quantize_multiplier, round_half_away
+from n3e.quant import mbqm, quantize_multiplier, round_half_away
 
 
 def spec_mbqm(x, m, s):

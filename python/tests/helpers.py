@@ -5,13 +5,13 @@ from functools import lru_cache
 
 import numpy as np
 
-import n3.graph  # noqa: F401  (the operations every front here runs on)
-from n3.alarm import AlarmParams
-from n3.message import SENDER_NODE
-from n3.node import assemble_node, build_node, node_messages
-from n3.parts import PEER_GROUP
-from n3.intakes.leaky_bank import leaky_bank_front
-from n3.intakes.conv import export_node
+import n3e.graph  # noqa: F401  (the operations every front here runs on)
+from n3e.alarm import AlarmParams
+from n3e.message import SENDER_NODE
+from n3e.node import assemble_node, build_node, node_messages
+from n3e.parts import PEER_GROUP
+from n3e.intakes.leaky_bank import leaky_bank_front
+from n3e.intakes.conv import export_node
 from tests.test_conv import random_trunk, smooth_images
 
 SENDER, PEERS, PARTNER = 1, (2, 3), 9
@@ -78,10 +78,10 @@ def same_kind(parts, sender_id):
 
 
 def on_runtime(parts):
-    """A node or a reader on the runtime (n3.runtime), opened from the bundle of its parts."""
-    from n3 import runtime
-    from n3.parts import ReaderParts, reader_to_bundle as reader_bundle
-    from n3.parts import node_to_bundle as node_bundle
+    """A node or a reader on the runtime (n3e.runtime), opened from the bundle of its parts."""
+    from n3e import runtime
+    from n3e.parts import ReaderParts, reader_to_bundle as reader_bundle
+    from n3e.parts import node_to_bundle as node_bundle
     if isinstance(parts, ReaderParts):
         return runtime.Reader(reader_bundle(parts))
     return runtime.Node(node_bundle(parts))

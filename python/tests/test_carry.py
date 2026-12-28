@@ -6,11 +6,11 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-from n3.bundle import read_bundle, read_device_bundle
-from n3.cli import main
-from n3.project import build_project
-from n3.runtime import DeviceLoop
-from n3.snapshot import Acting, Deciding, carry, copy_of, readers
+from n3e.bundle import read_bundle, read_device_bundle
+from n3e.cli import main
+from n3e.project import build_project
+from n3e.runtime import DeviceLoop
+from n3e.snapshot import Acting, Deciding, carry, copy_of, readers
 from tests.test_project import DEMO, recording
 
 RECORDINGS = {"light-left": recording(1), "light-right": recording(2), "light-middle": recording(3)}

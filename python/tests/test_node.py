@@ -2,12 +2,12 @@
 import numpy as np
 import pytest
 
-from n3.front import run_front
-from n3.intakes.conv import PORT_COLUMNAR, PORT_WIDE, export_node
-from n3.message import KIND_PORTS, SENDER_NODE, Header, parse_message
-from n3.node import assemble_node, build_node, node_codes, node_messages, real_values
-from n3.intakes.leaky_bank import leaky_bank_front
-from n3 import ops
+from n3e.front import run_front
+from n3e.intakes.conv import PORT_COLUMNAR, PORT_WIDE, export_node
+from n3e.message import KIND_PORTS, SENDER_NODE, Header, parse_message
+from n3e.node import assemble_node, build_node, node_codes, node_messages, real_values
+from n3e.intakes.leaky_bank import leaky_bank_front
+from n3e import ops
 from tests.helpers import PROBE_BANK, light, on_runtime
 from tests.test_conv import random_trunk, smooth_images
 

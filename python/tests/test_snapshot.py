@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from n3.cli import main
-from n3.runtime import DeviceLoop, N3Error, Reader
-from n3.snapshot import HEAD, Snapshot, carry, check, copy_of, readers
+from n3e.cli import main
+from n3e.runtime import DeviceLoop, N3Error, Reader
+from n3e.snapshot import HEAD, Snapshot, carry, check, copy_of, readers
 from tests.test_acting import DEVICE_V1, WHEEL, acting_device, run, wired_loop
 
 DIGEST = 32

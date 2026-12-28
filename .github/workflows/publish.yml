@@ -1,0 +1,30 @@
+name: Publish to PyPI
+
+# Runs when a person publishes the release release.yml drafted, and sends to PyPI the very files that release holds, so what
+# was read is what is installed. PyPI trusts this workflow in the environment `pypi` and nothing else: there is no password
+# or token to keep. The environment has a required reviewer, who approves each version: PyPI never takes one twice.
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  pypi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Take the release's files, whole
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir release
+          (cd release && sha256sum --check --strict SHA256SUMS)
+          mkdir dist
+          mv release/n3e-*.whl release/n3e-*.tar.gz dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

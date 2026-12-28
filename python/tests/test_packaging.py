@@ -6,27 +6,29 @@ import sys
 import tomllib
 from pathlib import Path
 
-import n3._native
-import n3.cli
-from n3._native import _find_lib_dir
-from n3.cli import main
+import n3e
+import n3e._native
+import n3e.cli
+from n3e._native import _find_lib_dir
+from n3e.cli import main
 
 ROOT = Path(__file__).resolve().parents[2]
 _PEP440_STAGES = {"alpha": "a", "beta": "b", "rc": "rc"}
 
 
-def test_the_package_is_n3_engine_with_the_n3_command():
+def test_the_package_is_n3e_with_the_n3_command():
+    """What is installed is what is imported, so whoever meets `import n3e` finds it by that name; `n3` on PyPI is another's."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
     project = pyproject["project"]
-    assert project["name"] == "n3-engine"
-    assert project["scripts"] == {"n3": "n3.cli:main"}
+    assert project["name"] == "n3e" == n3e.__name__
+    assert project["scripts"] == {"n3": "n3e.cli:main"}
     assert {"numpy", "cffi"} <= {required.split(";")[0].split(">")[0].split("=")[0].strip()
                                  for required in project["dependencies"]}
 
 
 def test_importing_the_runtime_without_its_library_says_how_to_provide_one(tmp_path):
     env = {**os.environ, "PYTHONPATH": str(ROOT / "python"), "N3_LIB_DIR": str(tmp_path)}
-    ran = subprocess.run([sys.executable, "-c", "import n3._native"], capture_output=True, text=True,
+    ran = subprocess.run([sys.executable, "-c", "import n3e._native"], capture_output=True, text=True,
                          env=env, check=False)
     assert ran.returncode != 0
     assert "N3_LIB_DIR" in ran.stderr and "make -C runtime lib" in ran.stderr
@@ -42,6 +44,15 @@ def test_license_is_spdx_with_its_files_and_scipy_is_the_fit_extra():
              for required in pyproject["project"]["dependencies"]}
     assert "scipy" not in names
     assert "scipy" in pyproject["project"]["optional-dependencies"]["fit"][0]
+
+
+def test_the_oldest_versions_the_package_takes_are_those_ci_tries():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    tried = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    oldest = project["requires-python"].removeprefix(">=")
+    (line,) = [line for line in tried.splitlines() if f'python: "{oldest}"' in line]
+    for required in project["dependencies"] + project["optional-dependencies"]["fit"]:
+        assert required.replace(">=", "==") in line
 
 
 def assert_places_agree(root):
@@ -66,22 +77,22 @@ def test_every_place_stating_the_version_agrees():
 
 
 def test_the_library_folder_is_named_env_first_then_the_checkout_then_the_package(tmp_path):
-    checkout, installed = tmp_path / "repo", tmp_path / "site-packages" / "n3"
+    checkout, installed = tmp_path / "repo", tmp_path / "site-packages" / "n3e"
     (checkout / "runtime").mkdir(parents=True)
     (checkout / "runtime" / "Makefile").touch()
-    (checkout / "python" / "n3").mkdir(parents=True)
+    (checkout / "python" / "n3e").mkdir(parents=True)
     (installed / "_lib").mkdir(parents=True)
-    assert _find_lib_dir(str(tmp_path / "elsewhere"), checkout / "python" / "n3", checkout) \
+    assert _find_lib_dir(str(tmp_path / "elsewhere"), checkout / "python" / "n3e", checkout) \
         == (tmp_path / "elsewhere", False)
-    assert _find_lib_dir(None, checkout / "python" / "n3", checkout) \
+    assert _find_lib_dir(None, checkout / "python" / "n3e", checkout) \
         == (checkout / "out" / "c-build" / "lib", True)
-    (checkout / "python" / "n3" / "_lib").mkdir()
-    assert _find_lib_dir(None, checkout / "python" / "n3", checkout)[1] is True
+    (checkout / "python" / "n3e" / "_lib").mkdir()
+    assert _find_lib_dir(None, checkout / "python" / "n3e", checkout)[1] is True
     assert _find_lib_dir(None, installed, tmp_path / "site-packages") == (installed / "_lib", False)
     assert _find_lib_dir("", installed, tmp_path / "site-packages") == (installed / "_lib", False)
 
 
 def test_check_without_sets_and_without_a_vectors_folder_fails_instead_of_passing(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(n3.cli, "VECTORS", tmp_path / "no-vectors")
+    monkeypatch.setattr(n3e.cli, "VECTORS", tmp_path / "no-vectors")
     assert main(["check"]) == 1
     assert "no vector sets" in capsys.readouterr().out

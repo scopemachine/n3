@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from n3 import conformance, reader
+from n3e import conformance, reader
 
 C = Path(__file__).resolve().parents[2] / "runtime"
 

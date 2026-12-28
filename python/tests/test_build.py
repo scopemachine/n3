@@ -4,19 +4,19 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.alarm import AlarmParams
-from n3.build import health_settings, node_parts, reader_parts
-from n3.runtime import Device
-from n3.calibration import read_floored, table_of
-from n3.deployment import NotStated, parse
-from n3.derive import alarm_for_reaction
-from n3.node import build_node
-from n3.intakes.leaky_bank import leaky_bank_front
-from n3.policy import DEFAULT_HEARTBEAT_TICKS
-from n3.reader import CORRECTIONS, NATURAL, Learning
-from n3.runtime import NO_DECISION, SENT_NOTHING, SENT_PORTS
-from n3.parts import reader_from_bundle as reader_from_bundle
-from n3.parts import reader_to_bundle as reader_to_bundle
+from n3e.alarm import AlarmParams
+from n3e.build import health_settings, node_parts, reader_parts
+from n3e.runtime import Device
+from n3e.calibration import read_floored, table_of
+from n3e.deployment import NotStated, parse
+from n3e.derive import alarm_for_reaction
+from n3e.node import build_node
+from n3e.intakes.leaky_bank import leaky_bank_front
+from n3e.policy import DEFAULT_HEARTBEAT_TICKS
+from n3e.reader import CORRECTIONS, NATURAL, Learning
+from n3e.runtime import NO_DECISION, SENT_NOTHING, SENT_PORTS
+from n3e.parts import reader_from_bundle as reader_from_bundle
+from n3e.parts import reader_to_bundle as reader_to_bundle
 from tests.helpers import PROBE_BANK, light, on_runtime
 
 DEPLOYMENT = """

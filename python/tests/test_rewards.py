@@ -9,12 +9,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import firmware
-from n3.bundle import DeviceFeedback, DeviceReward, read_device_bundle, write_device_bundle
-from n3.critics.reward import Critic, Settings
-from n3.deployment import NotStated, parse
-from n3.project import build_project
-from n3.runtime import C, DeviceLoop, N3Error
+from n3e import firmware
+from n3e.bundle import DeviceFeedback, DeviceReward, read_device_bundle, write_device_bundle
+from n3e.critics.reward import Critic, Settings
+from n3e.deployment import NotStated, parse
+from n3e.project import build_project
+from n3e.runtime import C, DeviceLoop, N3Error
 from tests.test_acting import ROBOT, WHEEL, acting_device, run, wired_loop
 
 OUTSIDE = Path(__file__).resolve().parent / "outside"
@@ -212,8 +212,8 @@ def test_a_reward_no_device_can_judge_is_refused(wrong):
 
 def test_a_reward_needs_the_step_its_output_is_moved_by():
     device = read_device_bundle(rewarded())
-    from n3.bundle import read_bundle
-    from n3.parts import ReaderParts, reader_to_bundle
+    from n3e.bundle import read_bundle
+    from n3e.parts import ReaderParts, reader_to_bundle
     wheel = next(p for p in device.parts if p.kind == "reader" and p.index == 1)
     read = read_bundle(wheel.bundle)
     still = reader_to_bundle(ReaderParts(read.receiver, read.resolver, read.learning, replace(read.act, side_step=0)))

@@ -6,11 +6,11 @@ import textwrap
 import numpy as np
 import pytest
 
-from n3.deployment import parse
-from n3.project import build_project
-from n3.reader import CORRECTIONS, NATURAL
-from n3.runtime import Device
-from n3.v1 import Corrections, Natural, ReaderV1
+from n3e.deployment import parse
+from n3e.project import build_project
+from n3e.reader import CORRECTIONS, NATURAL
+from n3e.runtime import Device
+from n3e.v1 import Corrections, Natural, ReaderV1
 from tests.helpers import on_runtime
 from tests.test_project import BOUNDARY, LEVEL, NODE, recording
 
@@ -47,13 +47,13 @@ def test_an_output_may_name_its_reader_type_and_arguments():
 
 
 def test_with_no_reader_type_an_output_gets_the_standard_reader(tmp_path):
-    plain, typed = project(tmp_path / "a"), project(tmp_path / "b", "from n3.v1 import ReaderV1\n\nclass Same(ReaderV1):\n"
+    plain, typed = project(tmp_path / "a"), project(tmp_path / "b", "from n3e.v1 import ReaderV1\n\nclass Same(ReaderV1):\n"
                                                                     "    pass\n", 'reader = "readers:Same"')
     assert reader_of(plain)[0].bundles() == reader_of(typed)[0].bundles()
 
 
 SLOW = """
-    from n3.v1 import ReaderV1
+    from n3e.v1 import ReaderV1
 
     class Slow(ReaderV1):
         def __init__(self, suffix="-slow"):
@@ -74,13 +74,13 @@ def test_a_reader_type_chooses_the_nodes_its_reader_hears(tmp_path):
 @pytest.mark.parametrize("hears, refused", [("[]", "at least one"), ('["light-slow", "light-slow"]', "once"),
                                             ('["sound"]', "sound")])
 def test_a_reader_that_hears_no_node_of_its_device_is_refused(tmp_path, hears, refused):
-    readers = f"from n3.v1 import ReaderV1\n\nclass Odd(ReaderV1):\n    def hears(self, build):\n        return {hears}\n"
+    readers = f"from n3e.v1 import ReaderV1\n\nclass Odd(ReaderV1):\n    def hears(self, build):\n        return {hears}\n"
     with pytest.raises(ValueError, match=refused):
         reader_of(project(tmp_path, readers, 'reader = "readers:Odd"'))
 
 
 LEARNS = """
-    from n3.v1 import Corrections, Natural, ReaderV1
+    from n3e.v1 import Corrections, Natural, ReaderV1
 
     class Learns(ReaderV1):
         def __init__(self, kind, confirm=0.0):
@@ -109,7 +109,7 @@ def test_a_reader_type_chooses_how_its_reader_learns(tmp_path):
 def test_a_reader_type_may_start_its_readout(tmp_path):
     readers = """
         import numpy as np
-        from n3.v1 import ReaderV1
+        from n3e.v1 import ReaderV1
 
         class Started(ReaderV1):
             def __init__(self, rows=None):
@@ -126,7 +126,7 @@ def test_a_reader_type_may_start_its_readout(tmp_path):
 
 
 FORESEES = """
-    from n3.v1 import ReaderV1
+    from n3e.v1 import ReaderV1
 
     foreseen = {}
 

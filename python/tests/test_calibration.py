@@ -2,10 +2,10 @@
 import numpy as np
 import pytest
 
-from n3.calibration import (FRAGMENT_UNITS, POW, Published, apply_fragment, fragments, parse_fragment, publish,
+from n3e.calibration import (FRAGMENT_UNITS, POW, Published, apply_fragment, fragments, parse_fragment, publish,
                             read_floored, table_of)
-from n3.message import KIND_CALIBRATION, SENDER_NODE, Calibration, Header, fit_calibration
-from n3.receiver import SenderTable, sender_table, standardise
+from n3e.message import KIND_CALIBRATION, SENDER_NODE, Calibration, Header, fit_calibration
+from n3e.receiver import SenderTable, sender_table, standardise
 
 HEADER = Header(5, SENDER_NODE, 0, KIND_CALIBRATION, 0)
 

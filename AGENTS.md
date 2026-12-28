@@ -48,16 +48,16 @@ beside it, when n³'s operations are not enough, a core in C of the same name** 
 There is no other way in: what a part would need besides (packing its settings, laying out its state, compiling, listing it
 in the firmware) is `n3 build`'s work, and nothing is registered.
 
-- Before adding code to base n³ (`python/n3/`, `runtime/n3/` or `spec/`), ask whether it names one intake. If it does, it
+- Before adding code to base n³ (`python/n3e/`, `runtime/n3/` or `spec/`), ask whether it names one intake. If it does, it
   belongs in that intake's own file or in the project that uses it. Example: conv's trunk export and its activation
-  scales live in `n3.intakes.conv`, not in `n3.node`.
+  scales live in `n3e.intakes.conv`, not in `n3e.node`.
 - A project's own source never names a file that the build has yet to write, nor states a thing twice where n³ can read it
   once. `python/tests/outside/project` is a project as one outside n³ would be.
-- What n³ ships has the shape a project's own has: its intakes are files of `python/n3/intakes/`, which a project names as
+- What n³ ships has the shape a project's own has: its intakes are files of `python/n3e/intakes/`, which a project names as
   `n3/intakes/<name>`. Theirs are of n³'s operations (decisions 51, 57 and 99), with their rule in `spec/fronts/<name>.md`.
 - A new interface is tested with a part defined in the test itself, built as an outside one would be:
   `python/tests/outside/project`, whose intake has a core, in `test_core.py`, `test_firmware.py` and
-  `rust/n3/tests/built.rs`, and `python/tests/outside/driver`, whose reward has a critic, in `test_rewards.py`. Those tests show an outside part gets through the build, the bundle and the firmware's folder,
+  `rust/n3e/tests/built.rs`, and `python/tests/outside/driver`, whose reward has a critic, in `test_rewards.py`. Those tests show an outside part gets through the build, the bundle and the firmware's folder,
   and answers there as the builder said.
 - Vector sets are found by their folder. Python checks every set in `spec/vectors`; in C, `test_ops <vectors root>
   <set>` runs any front's own vectors, `test_node <vectors root> <set>` any node set and `test_reward <vectors root>
@@ -92,8 +92,8 @@ in the firmware) is `n3 build`'s work, and nothing is registered.
 - **Spec before implementation.** A rule that a device computes goes into `spec/` before anyone implements it, in
   integers only.
 - **Bit for bit.** Every runtime and binding gives the same result for every input, checked against the golden vectors
-  in `spec/vectors/`. The one runtime is the C runtime; Python reaches it through `n3.runtime`
-  (the private binding `n3._native` underneath), and the harness is `check_vectors(folder, runtime)`.
+  in `spec/vectors/`. The one runtime is the C runtime; Python reaches it through `n3e.runtime`
+  (the private binding `n3e._native` underneath), and the harness is `check_vectors(folder, runtime)`.
 - **Pre-alpha, no version bumps** (decision 19). Formats change in place, and the vectors are regenerated in place.
   - A refactor leaves every output unchanged bit for bit. To check one, regenerate the vectors into `out/` and compare
     with `spec/vectors/`: only the manifests' dates and draft labels may differ.
@@ -156,15 +156,15 @@ bundles it did not build.
 
 | Where | What is checked |
 | --- | --- |
-| Bundles (`n3_*_open`, `n3.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, the runtime's limits (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**, so that no int32 sum can overflow (`arithmetic.md`, sections 7 and 12); a node of at most 1,024 units, for the same reason, and one no radio frame carries (section 11) without peers |
-| Fronts (`n3_front_open`, `n3_front_run`, `n3.front`) | It runs n³'s operations or a core the runtime was built with (`N3_ERR_UNSUPPORTED` otherwise), a well-formed name, the blob's SHA-256, a header equal to what the blob declares, declarations within the contract (including state bytes). At every step, each unit must lie within its port's declared range. A front that breaks this fails the step (`N3_ERR_FRONT`), never the runtime. The node's card then flags the front until the node changes front (`front.md`, 4) |
-| A core and its intake (`n3.core`, `n3_core.c`, `n3.firmware`) | One `N3_CORE` declared under the file's name, a struct whose every member is of a type n³ fills, and a `.step`; the same names in the class and the struct, each value one its number holds; settings the core does not refuse; it compiles from its own file and headers under n³'s warnings. In C: a blob read within its length, sizes a device has, no unit below 0. The folder for a firmware: every device's whole before any is written, no file the build did not write overwritten, nothing outside the folder removed whatever its list says |
+| Bundles (`n3_*_open`, `n3e.bundle.read_bundle`) | Magic, version, section lengths, alignment, shapes that fit together, the runtime's limits (`N3_ERR_UNSUPPORTED`), means within the range of z, projection shifts, and **every bias against its accumulator**, so that no int32 sum can overflow (`arithmetic.md`, sections 7 and 12); a node of at most 1,024 units, for the same reason, and one no radio frame carries (section 11) without peers |
+| Fronts (`n3_front_open`, `n3_front_run`, `n3e.front`) | It runs n³'s operations or a core the runtime was built with (`N3_ERR_UNSUPPORTED` otherwise), a well-formed name, the blob's SHA-256, a header equal to what the blob declares, declarations within the contract (including state bytes). At every step, each unit must lie within its port's declared range. A front that breaks this fails the step (`N3_ERR_FRONT`), never the runtime. The node's card then flags the front until the node changes front (`front.md`, 4) |
+| A core and its intake (`n3e.core`, `n3_core.c`, `n3e.firmware`) | One `N3_CORE` declared under the file's name, a struct whose every member is of a type n³ fills, and a `.step`; the same names in the class and the struct, each value one its number holds; settings the core does not refuse; it compiles from its own file and headers under n³'s warnings. In C: a blob read within its length, sizes a device has, no unit below 0. The folder for a firmware: every device's whole before any is written, no file the build did not write overwritten, nothing outside the folder removed whatever its list says |
 | Messages (`n3_message_check`, `n3_receiver_hear`, `n3_calibration_read`) | Length, kind, port sections, unit counts against the sender's table. Anything malformed is `N3_ERR_MESSAGE`, anything unusable `N3_ERR_IGNORED`. Functions that walk a message check it first themselves |
 | The tick (`n3_node_step`, or `n3_node_sense`, `_listen` and `_finish`; `NodeRuntime`) | Arguments before anything changes; buffer sizes; the state's start mark; the three calls in their order, a tick opened once and finished once (`N3_ERR_STATE`); NULL slots in the heard list are skipped; the frame's shape and type (Python) |
 | Maintenance (`mute`, `unmute`, `recalibrate`, `publish`) | Arguments and state; senders the node does not listen to (`N3_ERR_MISSING`) |
-| Heartbeats (`n3_heartbeat_check`, `n3.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, an exact length of 9 + 18 n bytes, no sender listed twice. A node or reader reads entries only from a checked heartbeat |
-| A device bundle (`n3_device_needs`, `n3_device_open`, `n3.bundle.read_device_bundle`) | The block the caller gives: shorter than the bundle needs (`N3_ERR_BUFFER`) or not aligned to 8 (`N3_ERR_ARGUMENT`), refused with nothing written and `*device` unchanged; counts within the format's limits (`N3_ERR_UNSUPPORTED` beyond them), names of 1 to 31 bytes padded with zeros and distinct, parts in ascending sender id and none the device's, every output decided by exactly one reader, every PART a valid bundle of its kind and its sender, every node with its SAMPLER; the refusal record, when given, says what was checked, the part and the byte (16h) |
-| A snapshot (`n3_device_snapshot`, `n3_device_load`, `DeviceLoop.snapshot`, `DeviceLoop.load`, `n3.snapshot`) | A scope of 0 or 1 and an `out` long enough (`N3_ERR_ARGUMENT`). A load of either scope checks, before anything is taken: the length, the SHA-256 of the whole, the magic, the version, the scope, the reader and node counts, the bundle's fingerprint, every readout's weights, biases and rebasing within their ranges and its zeros, every reader's statistics of their shape and within 16f's and 16l's bounds, and for a local snapshot every field of the days within what health's record can give (`arithmetic.md`, 16i and 16k). A refused snapshot changes nothing, and the refusal record, when given, says which check stopped it (16i). The statistics a device refits from live in the device, empty at open; the refit refuses a solve that leaves its bound (16f) |
+| Heartbeats (`n3_heartbeat_check`, `n3e.rhythm.parse_heartbeat`) | Kind, a count of 1 to 13, an exact length of 9 + 18 n bytes, no sender listed twice. A node or reader reads entries only from a checked heartbeat |
+| A device bundle (`n3_device_needs`, `n3_device_open`, `n3e.bundle.read_device_bundle`) | The block the caller gives: shorter than the bundle needs (`N3_ERR_BUFFER`) or not aligned to 8 (`N3_ERR_ARGUMENT`), refused with nothing written and `*device` unchanged; counts within the format's limits (`N3_ERR_UNSUPPORTED` beyond them), names of 1 to 31 bytes padded with zeros and distinct, parts in ascending sender id and none the device's, every output decided by exactly one reader, every PART a valid bundle of its kind and its sender, every node with its SAMPLER; the refusal record, when given, says what was checked, the part and the byte (16h) |
+| A snapshot (`n3_device_snapshot`, `n3_device_load`, `DeviceLoop.snapshot`, `DeviceLoop.load`, `n3e.snapshot`) | A scope of 0 or 1 and an `out` long enough (`N3_ERR_ARGUMENT`). A load of either scope checks, before anything is taken: the length, the SHA-256 of the whole, the magic, the version, the scope, the reader and node counts, the bundle's fingerprint, every readout's weights, biases and rebasing within their ranges and its zeros, every reader's statistics of their shape and within 16f's and 16l's bounds, and for a local snapshot every field of the days within what health's record can give (`arithmetic.md`, 16i and 16k). A refused snapshot changes nothing, and the refusal record, when given, says which check stopped it (16i). The statistics a device refits from live in the device, empty at open; the refit refuses a solve that leaves its bound (16f) |
 | The device loop (`n3_device_tick`, `DeviceLoop`) | Every input wired before a tick (`N3_ERR_STATE`); a feedback handle within range, and of the call's kind (a press, a target or a side); `taught` and a reference only for an output that acts, a reference at one input only at an input its reader hears; a feedback source of the wrong kind for its output in the DEVICE section (`N3_ERR_BUNDLE`); a refused part's tick sends nothing and the rest of the tick runs; an acting reader's block within 16l's bounds, or the whole load is refused |
 | A reader that acts (`n3_acting_*`, `n3_rows_check`, `Reader`) | An ACT section only beside LEARNING's kind acts, with a gate's window, one class, an empty readout and at most 256 features; a range within ±32,767, a safe value within it, a slew and a side step within it (`N3_ERR_BUNDLE`); a target within the range, a side of ±1, taught only while teaching and with rows, a reference only while acting, at one input only with the reference set and at a group it has; kept rows of its shape and within what folds give (`arithmetic.md`, 16l), or they start empty; a refit that leaves its bounds is refused and the readout kept |
 | The reader (`n3_reader_open`, `n3_reader_step`, `n3_reader_step_own`, `Reader`) | A RECEIVER section with classes, and a RESOLVER section with heartbeat ticks ≥ 1; its senders and their kept messages in memory its caller gives, sized by `n3_reader_state_bytes`; arguments and the state's start mark, as for a node; a node's codes from memory only for a sender of its table with as many units; at most 4 known readers, kept in a fixed array; a reader of corrections reads at most 4,096 features, a natural one 128 (`N3_ERR_BUNDLE`) |
@@ -183,6 +183,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | Golden vectors | `make -C runtime test`, `pytest python/tests` (the C runtime, directly and through the binding) | Any difference from the vectors, bit for bit |
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a front's set that differs through the binding |
+| The Rust crate | `rust_package` in `tools/check.sh` | A crate that does not build from its published files alone: `n3e` carries the runtime's C (`include` in its manifest) |
 | The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
 | The guide | `python/tests/test_guide.py`; `tools/guide.py --write` puts in what its commands print now, to be read before it is kept | A step of `docs/guide.md` that no longer builds, prints something else or no longer shows what it claims |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
@@ -194,13 +195,13 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the graph's parser and kernels are reached), 3,000 damaged reader bundles of each kind (an acting one ticked, given targets and sides, taught and refitted), for two devices (`device_v1`'s, and `device_act_v1`'s with an output that acts), each given presses, targets, sides, taught and references between ticks: 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged snapshots of each scope (half resealed, so a good digest hides the damage, a third of the local ones damaged in the days alone) taken back or refused with nothing changed; 300 sets of natural statistics within their bounds but of no rows taken back through a snapshot and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
 | Fuzzing, long | `make -C runtime fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
 | Static analysis | `make -C runtime analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, uninitialised values, on every path |
-| Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Wconversion -Werror` (the address and undefined-behaviour builds without `-Wsign-conversion`, which their instrumentation misfires) | Questionable code does not build, such as a value narrowed unsaid (an explicit cast is not looked at) |
+| Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Wconversion -Werror` (the address and undefined-behaviour builds without `-Wsign-conversion`, which their instrumentation misfires) | Questionable code does not build, such as a value narrowed unsaid (an explicit cast is not looked at). Where someone else compiles it, installing the Python package or using the Rust crates, a warning stops nothing (`setup.py`, `rust/.cargo/config.toml`) |
 
 ## Running
 
 Everything runs in a podman image (`localhost/n3-env`: a public Python image plus a C toolchain and
 `tools/requirements.txt`), without network. Without podman, run the same commands directly, with `PYTHONPATH=python`
-and Python (numpy, cffi, pytest, scipy), gcc and make. `tools/run.sh` puts `python/` on the Python path; `n3._native`
+and Python (numpy, cffi, pytest, scipy), gcc and make. `tools/run.sh` puts `python/` on the Python path; `n3e._native`
 builds the shared library it loads (`make -C runtime lib`, into
 `out/`) on first use.
 
@@ -210,8 +211,8 @@ tools/check.sh                                                 # every check bel
 tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
 tools/run.sh sanitised tools/test_sanitised.sh                 # the same tests, the C library under the sanitisers
 tools/run.sh c_tests make -C runtime test                      # also: make -C runtime analyze, make -C runtime fuzz
-tools/run.sh check python -m n3 check                          # the vectors on the C runtime, through the binding
-tools/run.sh derive python -m n3 derive tools/demo/n3.toml    # what n³ derives from a project's file
+tools/run.sh check python -m n3e check                          # the vectors on the C runtime, through the binding
+tools/run.sh derive python -m n3e derive tools/demo/n3.toml    # what n³ derives from a project's file
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
 tools/run.sh demo python tools/demo.py                         # the demo board, seeds 1-4, both faults (about 6 min)
@@ -261,18 +262,18 @@ spec/        arithmetic.md, protocol.md, bundle.md, front.md (the front's contra
 runtime/     the C runtime: n3/ (include/n3.h, include/n3_core.h for a project's cores and critics, src/, cores/, empty here and a
              device's in the folder n3 build writes, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what every
              OS's port shares; n3_freertos), tests/, Makefile, n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
-python/n3/   the builder: v1 (Intake, ReaderV1, Critic), project (a project built from its files, its device bundles),
+python/n3e/   the builder: v1 (Intake, ReaderV1, Critic), project (a project built from its files, its device bundles),
              intakes/ (the intakes n³ ships: conv, leaky_bank, which a project names as n3/intakes/<name>; their rules in
              spec/fronts/), critics/ (reward, n³'s own critic by itself and its settings, its rule in spec/critics/),
              deployment, derive, build, node, bundle, quant, layout, front, message, calibration; core (C of a
              project's own, a core or a critic: read, compiled, run), firmware (the folder a build writes for a device);
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
-             the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3); the harness: conformance;
+             the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3e); the harness: conformance;
              host tools: recorder
 python/tests/
-rust/        the Rust binding over the C runtime: n3 (the public face, as n3.runtime is in Python: safe, no
-             allocation), n3-sys (underneath, as n3._native: the runtime built for the target, with the device's block from N3_PROJECT and N3_DEVICE, its
-             bindings generated from n3.h), n3-check (vector cases through n3, no allocation, host and boards),
+rust/        the Rust binding over the C runtime: n3e (the public face, as n3e.runtime is in Python: safe, no
+             allocation; n3e::sys underneath, as n3e._native: the runtime built for the target, with the device's block from N3_PROJECT and
+             N3_DEVICE, its bindings generated from n3.h), n3e-check (vector cases through n3e, no allocation, host and boards; not published),
              apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Containerfile, data.py, accuracy_slice.py, make_vectors.py,
@@ -280,7 +281,8 @@ tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Container
              same board taught by labelled presses),
              serial_log.py, soak_report.py, viewer/; set_version.py (a release number in every place that states it,
              each in its tool's notation); freeze_formats.py (a release's formats kept for every later runtime,
-             spec/frozen/); check_installed.sh (the installed package) and release_tarball.sh
+             spec/frozen/); build_wheel.sh (a release's wheel, for the machine's processor) and
+             check_installed.sh (the package, installed), and release_tarball.sh
              with check_tarball.sh (the release's source tarball)
 out/         logs and generated files (not versioned)
 ```
@@ -301,6 +303,10 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
 - A release is cut when `next` merges into `main` and `main` is tagged; the next `next` starts from that tag. Release
   numbers follow `docs/ROADMAP.md`, "Releases and the stable boundary": 0.N until 1.0 (decision 87). A release is
   named by what it holds, so the branch is named `next`, not by a number.
+- A tag drafts the release (`release.yml`): wheels, sources, checksums. Publishing the draft starts `publish.yml`, which sends
+  the same files to PyPI once a reviewer of the environment `pypi` approves. A version sent there is never replaced: a mistake
+  is yanked, and the next number released. The Rust crate goes to crates.io from the tag, by hand:
+  `cd rust && cargo publish -p n3e`.
 - At 1.0, `main` becomes `stable`. When a stable release is replaced, the one before keeps a branch of its own for its
   fixes, named by its number (`1.0.y`, as Linux's stable trees are), and the documents call it `oldstable`.
 - CI runs on pushes to `main` and `next`, except a push that only changes documents (`paths-ignore` in `ci.yml`), and on

@@ -4,15 +4,15 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.bundle import read_bundle
-from n3.calibration import table_of
-from n3._native import lib
-from n3.message import KIND_PORTS, SENDER_NODE, Header, build_message
-from n3.policy import ResolverPolicy
-from n3.reader import NATURAL, Learning
-from n3.receiver import Receiver, SenderTable
-from n3.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
-from n3.runtime import NO_DECISION
+from n3e.bundle import read_bundle
+from n3e.calibration import table_of
+from n3e._native import lib
+from n3e.message import KIND_PORTS, SENDER_NODE, Header, build_message
+from n3e.policy import ResolverPolicy
+from n3e.reader import NATURAL, Learning
+from n3e.receiver import Receiver, SenderTable
+from n3e.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
+from n3e.runtime import NO_DECISION
 from tests.helpers import bank_demo, light, on_runtime
 
 READER, SENDER = 21, 4
@@ -418,7 +418,7 @@ def test_a_reader_learns_on_when_dark_from_presses():
 def test_a_reader_on_its_nodes_device_keeps_a_silent_node_fresh_through_the_devices_heartbeat():
     """arithmetic.md 16c: a device's components hear its heartbeat the tick after, as any listener does; a node that
     stays silent in steady light is still read."""
-    from n3.runtime import Device
+    from n3e.runtime import Device
     node_parts = light_node()
     node, reader = on_runtime(node_parts), on_runtime(reader_parts(node_parts))
     device = Device(40, nodes=[node], readers=[reader])

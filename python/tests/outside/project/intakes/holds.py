@@ -1,7 +1,7 @@
 """How hard each pad is pressed, and for how long it has been held."""
 import numpy as np
 
-from n3.v1 import Frame, Intake
+from n3e.v1 import Frame, Intake
 
 PADS = 4
 

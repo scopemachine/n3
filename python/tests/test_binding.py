@@ -1,5 +1,5 @@
-"""The binding under n3.runtime: n3._native declares n3.h to cffi, so it is checked against what the
-compiler makes of that header, and n3.runtime is then checked against the golden vectors."""
+"""The binding under n3e.runtime: n3e._native declares n3.h to cffi, so it is checked against what the
+compiler makes of that header, and n3e.runtime is then checked against the golden vectors."""
 import json
 import shutil
 import subprocess
@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import _native, runtime
-from n3.conformance import check_vectors
+from n3e import _native, runtime
+from n3e.conformance import check_vectors
 
 COMMITTED = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 SETS = sorted(p.parent.name for p in COMMITTED.glob("*/manifest.json"))

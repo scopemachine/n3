@@ -5,11 +5,11 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.bundle import DeviceBundle, DeviceFeedback, DevicePart, read_bundle, read_device_bundle, write_device_bundle
-from n3.parts import ReaderParts, reader_to_bundle
-from n3.policy import ResolverPolicy
-from n3.reader import ACTS, Act, Learning
-from n3.receiver import Receiver, SenderTable
+from n3e.bundle import DeviceBundle, DeviceFeedback, DevicePart, read_bundle, read_device_bundle, write_device_bundle
+from n3e.parts import ReaderParts, reader_to_bundle
+from n3e.policy import ResolverPolicy
+from n3e.reader import ACTS, Act, Learning
+from n3e.receiver import Receiver, SenderTable
 
 UNITS = 8
 
@@ -89,8 +89,8 @@ def test_a_side_needs_a_side_step():
 
 # --- the reader that acts on the runtime (arithmetic.md, 16l) ------------------------------------------------------
 
-from n3.message import KIND_PORTS, SENDER_NODE, Header, build_message   # noqa: E402
-from n3.runtime import N3Error, Reader   # noqa: E402
+from n3e.message import KIND_PORTS, SENDER_NODE, Header, build_message   # noqa: E402
+from n3e.runtime import N3Error, Reader   # noqa: E402
 
 SENDERS, PER = (4, 5), 4                    # two senders, a group each (two inputs), four units each
 SCALE = 16                                  # feature = SCALE x (code - 8): codes 0-15 give -128 to 112
@@ -377,8 +377,8 @@ def test_a_reader_that_acts_refuses_a_press_a_reset_and_a_forget():
         with pytest.raises(N3Error):
             call()
     with pytest.raises(N3Error):
-        from n3.runtime import lib
-        from n3._native import _check
+        from n3e.runtime import lib
+        from n3e._native import _check
         _check(lib.n3_reader_forget(reader._reader, reader._state), "n3_reader_forget")
 
 
@@ -527,9 +527,9 @@ def test_a_looks_end_restarts_the_trace():
 
 from pathlib import Path   # noqa: E402
 
-import n3.graph   # noqa: E402,F401  (the fronts device_v1's nodes run)
-from n3.bundle import read_bundle as _read   # noqa: E402
-from n3.runtime import DeviceLoop   # noqa: E402
+import n3e.graph   # noqa: E402,F401  (the fronts device_v1's nodes run)
+from n3e.bundle import read_bundle as _read   # noqa: E402
+from n3e.runtime import DeviceLoop   # noqa: E402
 
 DEVICE_V1 = Path(__file__).resolve().parents[2] / "spec" / "vectors" / "device_v1" / "device.n3b"
 WHEEL = Act(-500, 500, 0, 60, 30)
@@ -807,7 +807,7 @@ def test_a_look_with_no_reference_to_scale_to_takes_the_reference_itself():
 
 # --- an output that acts in the deployment file (deployment.md) -----------------------------------------------------
 
-from n3.deployment import NotStated, parse   # noqa: E402
+from n3e.deployment import NotStated, parse   # noqa: E402
 
 ROBOT = """
 project = "robot"
@@ -887,7 +887,7 @@ def test_a_target_or_a_side_for_an_output_that_decides_is_refused():
 
 
 def test_the_build_makes_a_reader_that_acts_from_what_the_project_states():
-    from n3 import build
+    from n3e import build
     from tests.test_reader import light_node
     d, node = parse(ROBOT), light_node()
     parts = build.reader_parts(d, "steer", [node], 7)

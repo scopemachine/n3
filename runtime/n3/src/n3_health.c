@@ -1,5 +1,5 @@
 /* Health on the device: the nightly score, the report and the mute (spec/arithmetic.md, section 16g;
- * python/n3/health.py). Symmetric matrices are kept by their upper triangle; L, below the diagonal, by the same index. */
+ * python/n3e/health.py). Symmetric matrices are kept by their upper triangle; L, below the diagonal, by the same index. */
 #include <string.h>
 
 #include "n3_internal.h"

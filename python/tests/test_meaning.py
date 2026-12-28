@@ -5,13 +5,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import n3.graph  # noqa: F401  (the operations every front here runs on)
-from n3 import ops
-from n3.bundle import is_device_bundle, read_bundle, read_device_bundle
-from n3.calibration import Published, table_of
-from n3.front import make_front, run_front
-from n3.graph import GRAPH
-from n3.receiver import Z_LIMIT, SenderTable, standardise
+import n3e.graph  # noqa: F401  (the operations every front here runs on)
+from n3e import ops
+from n3e.bundle import is_device_bundle, read_bundle, read_device_bundle
+from n3e.calibration import Published, table_of
+from n3e.front import make_front, run_front
+from n3e.graph import GRAPH
+from n3e.receiver import Z_LIMIT, SenderTable, standardise
 
 VECTORS = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 MEAN_STEPS, CODE_MAX = 16, 15                # a published mean is in 1/16 of a code

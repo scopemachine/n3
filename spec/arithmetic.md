@@ -8,7 +8,7 @@ checked on hardware; a change is recorded and regenerates the vectors in place. 
 deviation and cross-modal distance (section 12), mute and unmute (13), liveness (15) and the reader (16b, until the
 first project uses it); everything else is stable.
 
-Every rule here is normative: the Python reference (`python/n3`), the C runtime and the Rust crate must give the
+Every rule here is normative: the Python reference (`python/n3e`), the C runtime and the Rust crate must give the
 same integers for the same bundle and input. `spec/vectors/` holds the golden vectors that check it.
 
 Conventions: integers are two's complement; `>>` on a signed value is an arithmetic shift (rounds toward −∞);

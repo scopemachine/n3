@@ -6,12 +6,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.bundle import read_bundle, write_bundle
-from n3.front import Unsupported
-from n3.message import fit_port_code
-from n3.receiver import Receiver, SenderTable
-from n3.intakes.conv import PORT_COLUMNAR, PORT_WIDE
-from n3.parts import node_from_bundle as from_bundle, node_to_bundle as to_bundle
+from n3e.bundle import read_bundle, write_bundle
+from n3e.front import Unsupported
+from n3e.message import fit_port_code
+from n3e.receiver import Receiver, SenderTable
+from n3e.intakes.conv import PORT_COLUMNAR, PORT_WIDE
+from n3e.parts import node_from_bundle as from_bundle, node_to_bundle as to_bundle
 from tests.helpers import bank_demo
 from tests.test_conv import tiny_front
 
@@ -35,7 +35,7 @@ def test_a_bundle_reads_back_what_was_written():
 
 
 def test_a_policy_reads_back_with_its_stuck_rule():
-    from n3.policy import Policy
+    from n3e.policy import Policy
     for policy in (Policy(4, 1, 20, 20, 1234), Policy(4, 1, 20, 20, 1234, 2, stuck_ticks=3000, rest_low=0,
                                                        rest_high=2)):
         assert read_bundle(write_bundle(policy=policy)).policy == policy
@@ -186,7 +186,7 @@ def test_a_stateful_front_reads_back():
 
 def test_a_nodes_reserved_bytes_stay_zero():
     """protocol.md, 1 and 5: the header's byte 4, the node card's bytes 2, 3 and 10 and its flags 3 and 4."""
-    from n3.runtime import Node
+    from n3e.runtime import Node
     parts, experience = bank_demo()
     node = Node(to_bundle(parts))
     reports = [node.step(x) for x in experience[:200]]

@@ -4,7 +4,7 @@ Status: draft 0 (21 Nov 2026; the rest of the boundary 29 Nov 2026), written wit
 `bundle.md`): it may change with the next project, without a version bump (decision 19).
 
 A project states what it needs in one file, the deployment file (`n3.toml` by convention), in its own repository; n³'s
-tools derive the project's settings and bundles from it (`python/n3/deployment.py`, `python/n3/derive.py`). n³ owns
+tools derive the project's settings and bundles from it (`python/n3e/deployment.py`, `python/n3e/derive.py`). n³ owns
 the rules and their parameters; the project owns the values (decision 21). The device never reads this file: it gets
 the results, in its bundles.
 
@@ -96,7 +96,7 @@ on a device that keeps no bytes for its rows (16l keeps them, decision 65); a
 device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
 none. A node whose front runs a core the runtime was not built with is refused when its bundle is opened
 (`front.md`, 4). A node's name stated twice, or also an output's or a device's; a node on an input that is not
-stated; a type that names no file. When a project is built (`n3.project`): a file that is not there, or holds no
+stated; a type that names no file. When a project is built (`n3e.project`): a file that is not there, or holds no
 intake (no reader type), or several and no class named; an instance whose intake does not take its input's kind and
 range; a sample outside 0 to 255.
 
@@ -131,7 +131,7 @@ alone, and a project may keep it in a table of its own.
 | An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`); for an output that acts, the gate's window |
 | How far back a press reaches | `feedback.delay_s`, the tick length | ⌈delay_s ÷ tick length⌉ ticks, refused beyond 255; its output's reader keeps the most its sources reach (`arithmetic.md`, 16e: per tick, two bytes a feature and eight more) (`derive.late_ticks`) |
 | An output that acts | `outputs.range`, `safe`, `slew_per_s`, the `side_step` of its side source or its reward, the tick length | the ACT section (`bundle.md`, 18): the range and safe value as stated, the slew a tick, the side step rounded (0 with neither); the reader starts empty and teaching (16l) |
-| A reward's critic, n³'s own | `rewards.delay_s`, `reads`, `acts`, `changes`, the tick length | the horizon, the smallest power of two at least twice the longest delay in ticks, and the own effect (`critics/reward.md`, 3; `n3.critics.reward.derive`); refused beyond 31 readings and acts together, or a horizon of 4,096 ticks |
+| A reward's critic, n³'s own | `rewards.delay_s`, `reads`, `acts`, `changes`, the tick length | the horizon, the smallest power of two at least twice the longest delay in ticks, and the own effect (`critics/reward.md`, 3; `n3e.critics.reward.derive`); refused beyond 31 readings and acts together, or a horizon of 4,096 ticks |
 | A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
 | A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
 | Ids | the devices, `[[nodes]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its nodes in the order of `[[nodes]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
@@ -139,7 +139,7 @@ alone, and a project may keep it in a table of its own.
 | A node's input bytes | the intake's `sample`, `inputs.range`, `inputs.shape` | for readings, the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`); for a frame, its bytes as they are, with no table |
 | A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); the readers decide (`build.node_parts`) |
 | A node's send threshold θ | the devices; from the project: the nodes each reader type hears | 0 on a project of one device (decision 55) and for a node that a reader of another device hears (decision 88); n³'s default elsewhere (`defaults.md`); set once every reader type has said what it hears, before the alarm's rate is measured (`derive.send_theta`, `project.build_project`) |
-| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3.intakes.leaky_bank.derived_shifts`), when its instance states none; other fronts open (`defaults.md`, Deriving settings) |
+| Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3e.intakes.leaky_bank.derived_shifts`), when its instance states none; other fronts open (`defaults.md`, Deriving settings) |
 | Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the intake's `sample()` |
 | Corrections step | the lessons so far, a starting readout as one, how far the right class is from being decided | the device's own, at each correction (`arithmetic.md`, 16e) |
 | Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
@@ -205,7 +205,7 @@ else of n³'s:
 ## Intakes
 
 **An intake is how a project takes in what a sensor says**: what it takes, what it computes of it, and what it grows up on.
-It is a Python class (decision 47; `docs/architecture.md`, 14.3) that inherits `n3.v1.Intake`, and all a project adds to n³
+It is a Python class (decision 47; `docs/architecture.md`, 14.3) that inherits `n3e.v1.Intake`, and all a project adds to n³
 for a new kind of node. It runs while the project is built, never on a device. n³ creates one object per instance, with
 the instance's `args`, and reads:
 
@@ -223,7 +223,7 @@ the instance's `args`, and reads:
 `takes`, `core`, `gives`, `settings` and `keeps` are attributes, of the class or set by its `__init__`; the last three may be
 methods of `build` instead. An intake that states both `runs` and `core`, or neither, is refused.
 
-`build` (`n3.v1.Build`) offers what an intake may depend on: `tick_s`, `reaction_s` (`needs.reaction_s`, `None` when not
+`build` (`n3e.v1.Build`) offers what an intake may depend on: `tick_s`, `reaction_s` (`needs.reaction_s`, `None` when not
 stated), the instance's `input` and `recording()`; `shift_for(seconds)`, the `shift` of `ops.leaky` whose memory is nearest
 to that time; and `file(name)`, a file its arguments name, from the project's folder. For a project's own tests,
 `try_on(inputs, tick_s)` gives what the intake answers, by name, on readings or frames run in order from the start.
@@ -239,13 +239,13 @@ Python for it.
 | `type` | Takes | Arguments | What it computes |
 | --- | --- | --- | --- |
 | `n3/intakes/leaky_bank` | any reading, on a linear scale of its range | `time_constants_s`, seconds, fastest first; when not stated, derived from `needs.reaction_s` (below, "Derived settings"), refused without it. `jitter_s`, seconds; none when not stated | the level, how far it stands above and below its slower means, its jitter (`fronts/leaky-bank.md`) |
-| `n3/intakes/conv` | any frame of one channel | `trunk`, required: the file of the trained layers (`n3.intakes.conv.save_trunk`). `pools`, a 2 × 2 max pool after each layer or not, `[true, true]` when not stated. `act_percentile`, 100 when not stated (`fronts/conv.md`, 5) | the last layer's map and each layer's sums (`fronts/conv.md`) |
+| `n3/intakes/conv` | any frame of one channel | `trunk`, required: the file of the trained layers (`n3e.intakes.conv.save_trunk`). `pools`, a 2 × 2 max pool after each layer or not, `[true, true]` when not stated. `act_percentile`, 100 when not stated (`fronts/conv.md`, 5) | the last layer's map and each layer's sums (`fronts/conv.md`) |
 
 One that is nearly what a project needs is inherited: `class Dark(LeakyBank)` with a `sample` of its own keeps the rest.
 
 ## Reader types
 
-A reader type is a Python class (decision 48; `docs/architecture.md`, 14.3b) that inherits `n3.v1.ReaderV1`, in a
+A reader type is a Python class (decision 48; `docs/architecture.md`, 14.3b) that inherits `n3e.v1.ReaderV1`, in a
 file of the project that an output's `reader` names. It runs while the project is built, never on a device, and
 configures a reader whose rule the runtimes have (`arithmetic.md`, 16e and 16f). Every member is optional; `ReaderV1`
 itself is n³'s standard reader.
@@ -256,7 +256,7 @@ itself is n³'s standard reader.
 | `learning(build)` | `Natural(rebase_s)` or `Corrections(rebase_s, confirm_step)`: refused when the output has no feedback, when `outputs.learns` states the other, and for a natural reader whose statistics do not fit its device's `kept_bytes` | `build.standard_learning()`: as `outputs.learns` states, or natural with kept bytes and corrections without (decision 36), rebased by `outputs.rebase_s` |
 | `readout(build)` | `(weights, bias)`: int8 features × classes and, per class, a whole number of -256 to 256, its readout before any feedback; a bias beyond that is refused, since the reader would start with it cut (`arithmetic.md`, 16e). Refused with a natural reader: its first refit, at the first press, is from its statistics alone and would drop it | empty |
 
-`build` (`n3.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `nodes` by name, the
+`build` (`n3e.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `nodes` by name, the
 `other_nodes` of the project's other devices, each node's `units`, `standard_learning()`, and `features(node, readings)`:
 what a reader hears of a node over readings (or frames) of the node's input, run in order from a fresh state, one row per
 reading and one number per unit, in 1/64 of the unit's usual spread, before any rebasing (`arithmetic.md`, 7b). A type works
@@ -293,7 +293,7 @@ taught over.
 
 *(experimental)* A critic judges a reward: from what was sensed, done and felt, which way its output erred
 (`critics/reward.md`). A reward that names none has n³'s own. One of the project's own is a Python class that inherits
-`n3.v1.Critic`, in a file that `rewards.critic` names, with its computation in C beside it (`critics/reward.md`, 11).
+`n3e.v1.Critic`, in a file that `rewards.critic` names, with its computation in C beside it (`critics/reward.md`, 11).
 The class runs while the project is built, never on a device; n³ creates it with the reward's `critic_args`, and reads:
 
 | Member | Required | What it gives |
@@ -301,13 +301,13 @@ The class runs while the project is built, never on a device; n³ creates it wit
 | `core` | yes | the name of the C file beside the class, which declares an `N3_CRITIC` |
 | `settings`, `keeps` | when the C has some | as an intake's |
 
-`build` (`n3.v1.CriticBuild`) offers what they may depend on: `tick_s`, and what the reward states: `reads`, each reading's
+`build` (`n3e.v1.CriticBuild`) offers what they may depend on: `tick_s`, and what the reward states: `reads`, each reading's
 range by its name, `acts`, `delay_s` and `changes` (`None` where not stated).
 
 ## Trials
 
 *(experimental)* `n3 new <folder>` writes a small project that builds and tries as it is; `n3 try [n3.toml]` plays a trial to a
-project's device on a computer, on n³'s own runtime. A trial is a Python class that inherits `n3.v1.Trial`, in a file of the
+project's device on a computer, on n³'s own runtime. A trial is a Python class that inherits `n3e.v1.Trial`, in a file of the
 project's, `trial.py` unless `--trial` names another. It takes no key in the project's file and nothing of it reaches a device:
 
 | Member | Required | What it gives |

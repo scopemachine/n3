@@ -17,14 +17,13 @@ PEP440_STAGES = {"alpha": "a", "beta": "b", "rc": "rc"}
 
 # Each place is the text around the version (two groups, the version between them) in a notation of the number.
 OWN_VERSION_LINE = r'^(version = ")[^"]+(")$'
-OWN_CRATE_IN_LOCK = r'(name = "(?:n3|n3-check|n3-sys|n3-microbit)"\nversion = ")[^"]+(")'
+OWN_CRATE_IN_LOCK = r'(name = "n3e(?:-check|-microbit)?"\nversion = ")[^"]+(")'
 PATH_DEPENDENCY = r'(\bversion = ")[^"]+(", path = )'
 PLACES = (
     ("pyproject.toml", "python", (OWN_VERSION_LINE,)),
     ("runtime/n3/CMakeLists.txt", "numbers", (r"(project\(n3 VERSION )\S+( LANGUAGES)",)),
     ("rust/Cargo.toml", "cargo", (OWN_VERSION_LINE,)),
-    ("rust/n3/Cargo.toml", "cargo", (PATH_DEPENDENCY,)),
-    ("rust/n3-check/Cargo.toml", "cargo", (PATH_DEPENDENCY,)),
+    ("rust/n3e-check/Cargo.toml", "cargo", (PATH_DEPENDENCY,)),
     ("rust/apps/microbit/Cargo.toml", "cargo", (OWN_VERSION_LINE, PATH_DEPENDENCY)),
     ("rust/Cargo.lock", "cargo", (OWN_CRATE_IN_LOCK,)),
     ("rust/apps/microbit/Cargo.lock", "cargo", (OWN_CRATE_IN_LOCK,)),

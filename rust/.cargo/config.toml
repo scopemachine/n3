@@ -1,2 +1,6 @@
 [build]
 target-dir = "../out/rust"
+
+# In this repository a warning of n³'s C stops the build; in someone else's, whose compiler may warn of more, it does not.
+[env]
+CFLAGS = "-Werror"

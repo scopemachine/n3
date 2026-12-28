@@ -5,19 +5,19 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.calibration import table_of
-from n3.runtime import Device
-from n3.health import HealthSettings
-from n3.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
-from n3.policy import ResolverPolicy
-from n3.reader import Learning
-from n3.receiver import Receiver, SenderTable, decide, pool
-from n3.parts import ReaderParts
-from n3.runtime import NO_DECISION
-from n3.rhythm import NodeCard, parse_heartbeat
-from n3.parts import VALID_PEER
-from n3.intakes.leaky_bank import leaky_bank_front
-from n3.runtime import SENT_NOTHING, SENT_PORTS
+from n3e.calibration import table_of
+from n3e.runtime import Device
+from n3e.health import HealthSettings
+from n3e.message import KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header
+from n3e.policy import ResolverPolicy
+from n3e.reader import Learning
+from n3e.receiver import Receiver, SenderTable, decide, pool
+from n3e.parts import ReaderParts
+from n3e.runtime import NO_DECISION
+from n3e.rhythm import NodeCard, parse_heartbeat
+from n3e.parts import VALID_PEER
+from n3e.intakes.leaky_bank import leaky_bank_front
+from n3e.runtime import SENT_NOTHING, SENT_PORTS
 from tests.helpers import PEERS, SENDER, bank_demo, demo, light, on_runtime, same_kind
 from tests.test_conv import smooth_images
 from tests.test_resolver import codes_of, reader_parts

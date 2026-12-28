@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 
-from n3.message import Calibration, fit_calibration
-from n3.receiver import Receiver, SenderTable, decide, fit_readout, pool, quantise_readout, sender_table, standardise
+from n3e.message import Calibration, fit_calibration
+from n3e.receiver import Receiver, SenderTable, decide, fit_readout, pool, quantise_readout, sender_table, standardise
 
 
 def table(sender_id, group, gain, offset):

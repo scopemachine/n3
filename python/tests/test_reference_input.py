@@ -6,11 +6,11 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.bundle import read_bundle, read_device_bundle, write_device_bundle
-from n3.parts import ReaderParts, reader_to_bundle
-from n3.receiver import Receiver
-from n3.runtime import C, N3Error
-from n3.snapshot import Acting, readers
+from n3e.bundle import read_bundle, read_device_bundle, write_device_bundle
+from n3e.parts import ReaderParts, reader_to_bundle
+from n3e.receiver import Receiver
+from n3e.runtime import C, N3Error
+from n3e.snapshot import Acting, readers
 from tests.test_acting import (PER, acting_device, features, heard, look_codes, looked, random_codes, run, teach,
                                two_inputs, wired_loop)
 from tests.test_snapshot import resealed, sections

@@ -1609,3 +1609,23 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     and 06's `corrections10` and `corrections100` start from the youth fit, in a float copy of 16e with fixed steps:
     they stand for the rule they ran, and are read again before they are used for this one, as 103 already says. 08 and
     11 have no reader of corrections. `arithmetic.md` 16e; `deployment.md`, "Natural or corrections"; `defaults.md`.
+
+105. **The packages are `n3e`, in Python and in Rust, ready to install** (27 Dec 2026, for 0.5). `n3` is another project's
+    on PyPI and on crates.io, so what is installed and what the code names is `n3e` in both languages: `pip install n3e`
+    and `import n3e`, `cargo add n3e` and `use n3e::...`. The command `n3`, `n3.toml`, the C (`n3.h`, `n3_*`) and the
+    `n3/intakes/...` types keep their names. No old name is kept: a project changes its imports when its pin moves.
+    **Python.** A wheel for x86-64 and one for 64-bit ARM, for Linux with glibc 2.17 or newer, so nothing is compiled at
+    install; elsewhere the sources compile, with no warning stopping them. It takes Python 3.11 and numpy 1.26.4 or newer,
+    where it asked for the versions it happened to be checked with (3.13, 2.5.4): the suite passes on 3.11 with numpy
+    1.26.4 and 2.0.2 and on 3.14 with 2.5.5, and CI runs the two ends. `publish.yml` sends a release's own files to PyPI
+    once a reviewer approves. **Rust.** The crates `n3` and `n3-sys` are one, `n3e`, with the C as its headers declare it
+    in `n3e::sys`; it carries n³'s C, which was read from outside its folder, so it builds from its published files alone,
+    and `tools/check.sh` holds it to that. `n3-check` and `n3-microbit`, not published, are `n3e-check` and
+    `n3e-microbit`. Considered and not taken: `n3-engine` over `n3-sys`, which beside crates.io's `n3`, a 2D graphics
+    engine, would read as parts of it; `n3e-sys` apart, a second name and a second version to keep in step, for users
+    who are not there; a package `n3e` used as `n3`, two names for one thing. Tried from outside the repository: the
+    wheel on Python 3.11 and 3.14 with no compiler, and the crate in a project of its own, where `n3 new`'s lamp learns
+    from two presses. Not yet: the ARM wheel and the new workflows, which CI runs first; macOS and Windows. Nothing is
+    published by this decision. serial-experiments: no rule or vector changes, and the C only in its comments, so every recorded result stands.
+    `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image; the series import `n3`
+    until their pin moves, and then `n3e`.

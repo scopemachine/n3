@@ -1,17 +1,17 @@
-"""arithmetic.md section 16: a node's tick, end to end, on the runtime (n3.runtime, from the node's bundle)."""
+"""arithmetic.md section 16: a node's tick, end to end, on the runtime (n3e.runtime, from the node's bundle)."""
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from n3.front import start_front, step_front
-from n3.message import KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, Header, build_message, parse_message
-from n3.monitor import input_hash
-from n3.intakes.conv import PORT_COLUMNAR, PORT_WIDE
-from n3.rhythm import FLAG_CALIBRATING, FLAG_PEER, FLAG_STUCK, Entry, NodeCard, build_heartbeat
-from n3 import runtime
-from n3.parts import VALID_CROSS, VALID_PEER, node_from_bundle as from_bundle, node_to_bundle as to_bundle
-from n3.runtime import SENT_NOTHING, SENT_PORTS
+from n3e.front import start_front, step_front
+from n3e.message import KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, Header, build_message, parse_message
+from n3e.monitor import input_hash
+from n3e.intakes.conv import PORT_COLUMNAR, PORT_WIDE
+from n3e.rhythm import FLAG_CALIBRATING, FLAG_PEER, FLAG_STUCK, Entry, NodeCard, build_heartbeat
+from n3e import runtime
+from n3e.parts import VALID_CROSS, VALID_PEER, node_from_bundle as from_bundle, node_to_bundle as to_bundle
+from n3e.runtime import SENT_NOTHING, SENT_PORTS
 from tests.helpers import PARTNER, PEERS, SENDER, bank_demo, demo, heard_for, light, noisy, on_runtime
 from tests.test_conv import smooth_images
 

@@ -1,7 +1,7 @@
 """How far the road ahead is clear."""
 import numpy as np
 
-from n3.v1 import Intake, Reading, ops
+from n3e.v1 import Intake, Reading, ops
 
 
 class Road(Intake):

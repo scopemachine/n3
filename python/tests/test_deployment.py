@@ -1,7 +1,7 @@
 """spec/deployment.md: what a project states, read by n³'s tools; the project's own keys are left alone."""
 import pytest
 
-from n3.deployment import FORMAT, MovedKey, NotStated, parse
+from n3e.deployment import FORMAT, MovedKey, NotStated, parse
 
 LIGHT = """
 project = "light-habit"

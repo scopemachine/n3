@@ -10,18 +10,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import build
-from n3.bundle import Sampler
-from n3.calibration import Published, table_of
-from n3.deployment import NotStated, load, parse
-from n3.front import run_front
-from n3.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
-from n3.node import build_node
-from n3.project import assign_ids, build_project, sample_table
-from n3.receiver import SenderTable
-from n3.parts import reader_to_bundle as reader_bundle
-from n3.parts import node_to_bundle as node_bundle
-from n3.v1 import Build, Intake, Reading
+from n3e import build
+from n3e.bundle import Sampler
+from n3e.calibration import Published, table_of
+from n3e.deployment import NotStated, load, parse
+from n3e.front import run_front
+from n3e.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
+from n3e.node import build_node
+from n3e.project import assign_ids, build_project, sample_table
+from n3e.receiver import SenderTable
+from n3e.parts import reader_to_bundle as reader_bundle
+from n3e.parts import node_to_bundle as node_bundle
+from n3e.v1 import Build, Intake, Reading
 
 DEMO = Path(__file__).resolve().parents[2] / "tools" / "demo"
 SENSORS = ("light-window", "light-lamp")
@@ -161,8 +161,8 @@ def project(tmp_path, nodes_py, toml_extra=NODE, recording_text=None):
 
 
 LEVEL = """
-    from n3.intakes.leaky_bank import LeakyBank
-    from n3.v1 import Reading
+    from n3e.intakes.leaky_bank import LeakyBank
+    from n3e.v1 import Reading
 
     class Level(LeakyBank):
         takes = Reading("photoresistor", (0, 4095))
@@ -217,7 +217,7 @@ def test_a_project_without_a_recording_says_what_is_missing(tmp_path):
 @pytest.mark.parametrize("change, refused", [
     (LEVEL.replace('Reading("photoresistor"', 'Reading("camera"'), "reads camera"),
     (LEVEL.replace("(0, 4095))", "(0, 1023))"), "reads"),
-    (LEVEL.replace("class Level(LeakyBank)", "class Level"), "inheriting n3.v1.Intake"),
+    (LEVEL.replace("class Level(LeakyBank)", "class Level"), "inheriting n3e.v1.Intake"),
 ])
 def test_a_type_that_does_not_fit_its_instance_is_refused(tmp_path, change, refused):
     with pytest.raises(ValueError, match=refused):
@@ -294,7 +294,7 @@ args = { time_constants_s = [0.2, 1.6] }
 """
 
 CAMS = """
-    from n3.v1 import Frame, Intake, ops
+    from n3e.v1 import Frame, Intake, ops
 
     class Mean(Intake):
         takes = Frame("camera", (8, 8, 3))
@@ -342,7 +342,7 @@ def test_a_frame_project_builds_two_camera_nodes_and_one_light_node(tmp_path):
 
 def test_an_intake_of_readings_without_a_sample_is_refused_by_name(tmp_path):
     bare = """
-    from n3.v1 import Intake, Reading
+    from n3e.v1 import Intake, Reading
 
     class Bare(Intake):
         takes = Reading("photoresistor", (0, 4095))
@@ -398,7 +398,7 @@ def test_a_partial_frame_recording_is_refused_at_build(tmp_path):
 def test_a_project_with_an_output_that_acts_builds_its_reader_from_what_it_states():
     """tools/demo/act.toml: steer acts (decision 65) on the quicker views its reader type hears, night-light decides;
     the device bundle carries each source's kind."""
-    from n3.bundle import read_device_bundle
+    from n3e.bundle import read_device_bundle
     recordings = {"light-left": recording(1), "light-right": recording(2)}
     (device,) = build_project(DEMO / "act.toml", recordings=recordings, day_ticks=600)
     deployment = load(DEMO / "act.toml")
@@ -443,7 +443,7 @@ commissioning_s = 604800
 """
 
 CAMERA_NODE = """
-    from n3.v1 import Frame, Intake, ops
+    from n3e.v1 import Frame, Intake, ops
     import numpy as np
 
     class Wide(Intake):
@@ -489,7 +489,7 @@ kept_bytes = 131072
     reader = device.readers[0].parts.receiver
     assert (len(reader.group_sizes), sum(reader.group_sizes), len(reader.senders)) == (9, 144, 9)
 
-    from n3.runtime import DeviceLoop
+    from n3e.runtime import DeviceLoop
     loop = DeviceLoop(device.device_bundle())
     loop.frame("camera", lambda: camera_big(1, seed=5)[0].reshape(14, 14, 3))
     loop.output("wheel", lambda value: None)

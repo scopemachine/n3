@@ -21,7 +21,7 @@ A reader type names the nodes it reads (`deployment.md`, reader types). `build.n
 `build.other_nodes` are those of the project's other devices, and a reader may take any subset of them:
 
 ```python
-from n3.v1 import ReaderV1
+from n3e.v1 import ReaderV1
 
 HEARS = {0: (), 1: (0,), 2: (1,)}      # device k hears the nodes of the devices listed: here a one-way chain
 

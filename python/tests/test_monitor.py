@@ -1,8 +1,8 @@
 """arithmetic.md section 12: novelty, peer deviation and the cross-modal projection."""
 import numpy as np
 
-from n3.monitor import Novelty, Projection, cca, fit_novelty, fit_projections, novelty, project, squared_distance
-from n3.quant import quantize_multiplier
+from n3e.monitor import Novelty, Projection, cca, fit_novelty, fit_projections, novelty, project, squared_distance
+from n3e.quant import quantize_multiplier
 
 
 def test_novelty_is_the_integer_formula():

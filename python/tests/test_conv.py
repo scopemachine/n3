@@ -5,8 +5,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.front import run_front
-from n3.intakes.conv import (PORT_COLUMNAR, PORT_WIDE, ConvLayer, ConvParams, conv_front, float_ports, load_trunk,
+from n3e.front import run_front
+from n3e.intakes.conv import (PORT_COLUMNAR, PORT_WIDE, ConvLayer, ConvParams, conv_front, float_ports, load_trunk,
                      port_segments, quantise, real_ports, save_trunk)
 
 

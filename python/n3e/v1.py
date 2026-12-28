@@ -220,15 +220,18 @@ class Critic:
 
       settings  {name: a number or an array}: what it is told once
       keeps     {name: how many}, from 0, or {name: an array}, from its values: what it keeps from one tick to the next
+      fades     {name: seconds}, for each thing it keeps, as an intake's: how fast it fades over ticks the device skips, once
+                the tick that tells of them has been judged
 
     Each is an attribute, of the class or set by __init__, or a method of the build."""
     core = None
-    settings = keeps = None
+    settings = keeps = fades = None
 
     def judging(self, build):
         """(its C, compiled; its settings as a bundle holds them)."""
         from n3e.core import Stated, judging
-        stated = Stated(type(self).__name__, (), {}, _part(self.keeps, build), _part(self.settings, build))
+        stated = Stated(type(self).__name__, (), {}, *(_part(getattr(self, part), build) for part in ("keeps", "settings", "fades")),
+                        tick_s=build.tick_s)
         return judging(_beside(self), stated, len(build.reads), len(build.acts))
 
 

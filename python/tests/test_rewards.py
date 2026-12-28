@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3e import firmware
+from n3e import firmware, seen
 from n3e.bundle import DeviceFeedback, DeviceReward, read_device_bundle, write_device_bundle
 from n3e.critics.reward import Critic, Settings
 from n3e.deployment import NotStated, parse
@@ -41,6 +41,11 @@ def lights(seed=3):
     return walk.astype(int)
 
 
+def skip(loop, ticks):
+    if ticks:
+        loop.missed(ticks)
+
+
 def taught(bundle, sensed):
     """A device taught to follow the first light, then left to act for a while."""
     loop, clock, _ = wired_loop(bundle)
@@ -66,8 +71,9 @@ def happenings(ticks, seed=4):
 
 def test_the_critic_in_the_device_moves_the_output_as_one_beside_it_does_through_the_side_door():
     """Before rewards were a device's, a firmware ran the critic itself and handed its side over by n3_device_side: the
-    device's own does the same, tick for tick, in what it judges, acts and learns."""
+    device's own does the same, tick for tick, in what it judges, acts and learns, ticks skipped or not."""
     sensed, (done, felt) = lights(), happenings(600)
+    gaps = np.random.default_rng(5).choice([0, 0, 0, 0, 0, 0, 1, 3, 40], 600).tolist()
     inside, clock = taught(rewarded(), sensed)
     outside, beside = taught(acting_device(), sensed)
     critic, line = Critic(LEARNED), outside.feedback("line")
@@ -81,9 +87,11 @@ def test_the_critic_in_the_device_moves_the_output_as_one_beside_it_does_through
         inside.reward(reward, felt[t])
         counts = [sum(act == k for act, _ in done[t]) for k in range(2)]
         toward = [int(np.sign(sum(s for act, s in done[t] if act == k))) for k in range(2)]
-        report = critic.step(sensed[clock[0], :2], felt[t], counts, toward)
+        report = critic.step(sensed[clock[0], :2], felt[t], counts, toward, gaps[t])
         if report.side:
             outside.side(line, report.side)
+        skip(inside, gaps[t])
+        skip(outside, gaps[t])
         (mine,), (its,) = run(inside, clock, 1), run(outside, beside, 1)
         assert mine.rewards["bumper"] == report and mine.acting["wheel"] == its.acting["wheel"]
         assert ("wheel" in mine.judged) == ("line" in its.sides)
@@ -125,18 +133,16 @@ def test_what_is_felt_before_a_tick_adds_up_and_is_cut_at_the_most_a_critic_take
     assert felt(-200, -200) == felt(-255) and felt(255, 255, 255) == felt(255)
 
 
-def test_ticks_that_were_skipped_lose_nothing_that_was_done_or_felt():
-    sensed = lights()
-    loop, clock = taught(rewarded(), sensed)
+@pytest.mark.parametrize("skipped", [0, 3, 10 ** 6])
+def test_ticks_that_were_skipped_lose_nothing_that_was_done_or_felt(skipped):
+    """The first thing it ever felt, so all of the verdict is what was felt: -9, near where a higher value goes."""
+    loop, clock = taught(rewarded(), lights())
     loop.did(0, 1)
     loop.reward(0, -9)
-    loop.missed(3)
+    skip(loop, skipped)
     (after,) = run(loop, clock, 1)
-    other, at = taught(rewarded(), sensed)
-    other.did(0, 1)
-    other.reward(0, -9)
-    (without,) = run(other, at, 1)
-    assert after.rewards == without.rewards and after.rewards["bumper"].surprise != 0
+    assert after.rewards["bumper"].verdict == -9 << 19 and after.rewards["bumper"].side == 1      # horizon 1: half, in 2^-20
+    assert after.judged == ("wheel",)
 
 
 def test_a_reading_past_what_a_critic_takes_is_its_most():
@@ -326,6 +332,45 @@ def test_a_projects_critic_judges_from_what_was_done_felt_and_sensed(driver):
     assert felt.rewards["bumper"].side == -1 and felt.judged == ("wheel",)
 
 
+@pytest.mark.parametrize("skipped, side", [(0, 1), (1, 1), (2, 0), (50, 0)])
+def test_a_projects_critic_is_told_of_a_gap_and_judges_by_the_time_that_passed(driver, skipped, side):
+    """It waits 0.3 s, three ticks: something is near, and the bump comes 2 + `skipped` ticks after it was told."""
+    (device,) = build_project(driver / "n3.toml")
+    loop, clock = driving(device)
+    loop.did(loop.act_index("near"), 1)
+    run(loop, clock, 1)
+    skip(loop, skipped)
+    run(loop, clock, 1)                                             # told of the gap, with nothing to judge
+    loop.reward(loop.reward_index("bumper"), -1)
+    assert run(loop, clock, 1)[0].rewards["bumper"].side == side
+
+
+def test_a_bump_told_as_a_gap_ends_is_about_what_was_near_before_it(driver):
+    (device,) = build_project(driver / "n3.toml")
+    loop, clock = driving(device)
+    loop.did(loop.act_index("near"), 1)
+    run(loop, clock, 1)
+    loop.reward(loop.reward_index("bumper"), -1)
+    loop.missed(1000)
+    assert run(loop, clock, 1)[0].rewards["bumper"].side == 1
+
+
+def test_what_a_projects_critic_keeps_fades_as_its_class_states(driver):
+    """Which way what was near lay, +1 or -1, is gone after a tick when it is stated to last none."""
+    stating = driver / "critics" / "bumps.py"
+    stating.write_text(stating.read_text().replace('"near": None', '"near": 0'))
+    (device,) = build_project(driver / "n3.toml")
+    loop, clock = driving(device)
+    for skipped, side in ((0, 1), (1, 0)):
+        loop.did(loop.act_index("near"), 1)
+        run(loop, clock, 1)
+        skip(loop, skipped)
+        run(loop, clock, 1)
+        loop.reward(loop.reward_index("bumper"), -1)
+        assert run(loop, clock, 1)[0].rewards["bumper"].side == side
+    assert {"what": "bumper keeps near", "kind": "echo", "seconds": 0.0} in seen.names(device)["paces"]
+
+
 def test_its_c_goes_into_the_firmware_and_the_firmware_opens_the_bundle_with_it(driver, tmp_path):
     from tests.test_firmware import compiled
     (device,) = build_project(driver / "n3.toml")
@@ -351,12 +396,14 @@ int main(int argc, char **argv)
 @pytest.mark.parametrize("change, message", [
     (("n3.toml", "waits_s = 0.3", "waits_s = 0"), "at least one tick"),
     (("n3.toml", 'reads = ["whisker-left", "whisker-right"]', 'reads = ["whisker-left"]'), "left whisker"),
-    (("critics/bumps.py", '"since": 1', '"until": 1'), "since"),
+    (("critics/bumps.py", '"left": 1', '"until": 1'), "left"),
     (("critics/bumps.py", '"waits"', '"wait"'), "waits"),
+    (("critics/bumps.py", '    fades = {"near": None, "left": None}\n', ""), "fades does not say"),
+    (("critics/bumps.py", '"near": None', '"near": -1'), "fades 'near' in a number of seconds"),
     (("critics/bumps.c", "N3_CRITIC(bumps_t) bumps_critic", "N3_CRITIC(bumps_t) judge"), "bumps_critic"),
     (("critics/bumps.c", ".judge = bumps_judge,", ""), "judge"),
-    (("critics/bumps.c", "    n3_kept_u16s_t since;", "    n3_kept_u16s_t since;\n    n3_units_t out;"), "n3_units_t"),
-    (("critics/bumps.c", "return told->felt < 0 ? *near : 0;", "return told->feels;"), "does not compile"),
+    (("critics/bumps.c", "    n3_kept_u32s_t left;", "    n3_kept_u32s_t left;\n    n3_units_t out;"), "n3_units_t"),
+    (("critics/bumps.c", "side = told->felt < 0 && *left > 0 ? *near : 0;", "side = told->feels;"), "does not compile"),
 ])
 def test_what_a_critic_and_its_class_do_not_agree_on_is_told_by_name(driver, change, message):
     file, old, new = change
@@ -373,6 +420,11 @@ def test_n3s_own_critic_needs_how_late_a_reward_is_felt(driver):
     (device,) = build_project(driver / "n3.toml")
     assert device.rewards[0].critic == "reward" and device.critics == ()
     assert run(*driving(device), 1)[0].rewards["bumper"].judged in (0, 1)
+    paces = {pace["what"]: (pace["kind"], pace["seconds"]) for pace in seen.names(device)["paces"]}
+    marks, trace = paces["the marks of bumper"], paces["the trace of bumper"]
+    assert marks[0] == trace[0] == "echo"                           # a mark lasts some 10 ticks; a bump comes 10 ticks late at
+    assert marks[1] == pytest.approx(1, abs=0.1) and trace[1] == pytest.approx(1.6, abs=0.1)    # most: its horizon is 32
+    assert paces["what is usual to bumper"] == ("usual", 25.6) and paces["the usual surprise of bumper"] == ("usual", 102.4)
     (driver / "n3.toml").write_text(text.replace("delay_s = 1\n", ""))
     with pytest.raises(NotStated, match="rewards.bumper.delay_s"):
         build_project(driver / "n3.toml")

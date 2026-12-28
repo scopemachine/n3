@@ -805,11 +805,12 @@ takes the frame's bytes as they are, the front's input of the same shape.
 1. **The readings.** Every input is read once: a frame filled once, the same bytes for each of its nodes. An input with
    a pace of its own *(experimental; 16j)* is read on the ticks of its looks, and between them its reading is the last
    one.
-2. **The rewards** *(experimental)*, in the REWARDS section's order. Each reward's critic (`critics/reward.md`) is told this
-   tick's readings that it reads, in its order, each limited to ±(2^21 − 1); and, for each of its acts, how many times it
-   was done since the last tick, at most 255, and the sign of the sum of the directions given with them; and the sum of
-   what was felt since the last tick, limited to ±255. It judges: +1, its output erred high, −1, it erred low, 0, it does
-   not say. A side that is not 0 is taken at once by the output's reader, as a side source's is in step 3.
+2. **The rewards** *(experimental)*, in the REWARDS section's order. Each reward's critic (`critics/reward.md`) is told
+   this tick's readings that it reads, in its order, each limited to ±(2^21 − 1); and, for each of its acts, how many
+   times it was done since the last tick, at most 255, and the sign of the sum of the directions given with them; and
+   the sum of what was felt since the last tick, limited to ±255; and the ticks skipped just before this one (16j). It
+   judges: +1, its output erred high, −1, it erred low, 0, it does not say. A side that is not 0 is taken at once by the
+   output's reader, as a side source's is in step 3.
 3. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, corrects its
    output's reader: it names the source's class, or, for a source that names none, says "wrong" (16e; a natural
    reader folds and refits, 16f), about the last decision, or, for a source that comes late, about what stood out most
@@ -836,8 +837,7 @@ takes the frame's bytes as they are, the front's input of the same shape.
    differs from the one last acted on is acted on; each output that acts is acted on with its value, every tick.
    The action gets an `int32`: a class or a value.
 7. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick, and so does
-   what was done and felt, which adds up. A critic's time is the ticks it was run, and it starts again with the device: no
-   snapshot keeps it.
+   what was done and felt, which adds up. A critic starts again with the device: no snapshot keeps it.
 
 A critic is told what the sensors read, whatever health mutes: a mute says which nodes a reader hears, and a critic hears
 none.
@@ -1030,7 +1030,7 @@ means is each rule's:
 | health's day (16g) | they did not happen: not observed, and the tick after them pairs with nothing; the day still ends at D |
 | a node's stuck count (12b), alarm windows (12), every running mean (16e, 16l; `ops.md`, 7.6) | they did not happen: the counts are of ticks run |
 | a late word's moments (16e) | the time passed: they count |
-| what an intake's C keeps, the trace of 16l *(experimental)* | an echo fades over them (below) |
+| what an intake's C keeps, the trace of 16l, a critic's marks and trace *(experimental)* | an echo fades over them (below) |
 
 **Time nobody saw** *(experimental)*. Ticks are skipped because one overran, because a board slept, because a page stood still
 between two tries. For what the device holds they are all one case, told by one number, how many, and what a gap does to a
@@ -1038,9 +1038,9 @@ thing follows from what the thing is:
 
 | What the device holds | For example | In a gap |
 | --- | --- | --- |
-| **an echo** of what just happened | an intake's answer to a flash, the picture before this one, the moments a late word can be about (16e), the trace of an output that acts (16l) | it fades at its own pace, as it would have with nothing more to feed it |
-| **what is usual**, gathered from what was seen | a `leaky` mean, a rebased reader's means, a gate's, an alarm's levels, health's sums | nothing was seen, so nothing changes |
-| **what was learnt** | a readout, its lessons and statistics, a reference | it stays until it is taught otherwise |
+| **an echo** of what just happened | an intake's answer to a flash, the picture before this one, the moments a late word can be about (16e), the trace of an output that acts (16l), the marks a critic has of what the device did | it fades at its own pace, as it would have with nothing more to feed it |
+| **what is usual**, gathered from what was seen | a `leaky` mean, a rebased reader's means, a gate's, a critic's, an alarm's levels, health's sums | nothing was seen, so nothing changes |
+| **what was learnt** | a readout, its lessons and statistics, a reference, a critic's weights | it stays until it is taught otherwise |
 | **a time to keep** | the heartbeat, the night, how old a message is | the clock went on, so it counts |
 
 So a device that slept five seconds has calmed down, knows the room as it did, has kept its lessons, and is five seconds nearer
@@ -1077,8 +1077,10 @@ since its cells were still answering the last ball; 6 words and no such jump whe
 What a firmware owes is the number. One that stood still and cannot know how long says its best guess: too small leaves echoes, too large
 only ages what was heard and brings the night nearer.
 
-Not yet: a reward's critic, whose time is still the ticks it ran, so that a gap leaves its marks as they were
-(`critics/reward.md`, 2).
+**What was done and felt before the gap ends is about what came before it** too: a reward's critic judges it on its
+marks as they were, takes no change in the readings over the gap for news of an act, and values what comes next by the
+time that passed (`critics/reward.md`, 6, "After a gap"); then its marks and its trace fade. A project's own critic is
+told how many ticks were skipped, and its class states how fast what it keeps fades (`critics/reward.md`, 11).
 
 **A sense's own pace** *(experimental)*. A sensor may be slower than its device: a camera gives 25 pictures a second to
 a device that ticks every 10 ms, a thermometer takes two seconds to measure again. Its project says how often it has

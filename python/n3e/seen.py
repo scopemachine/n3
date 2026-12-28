@@ -14,6 +14,7 @@ A record is whole numbers, texts, true, false and None, as JSON holds them:
 import numpy as np
 
 from n3e import _native, derive
+from n3e.critics import reward as n3s_critic
 from n3e.graph import GRAPH
 from n3e.reader import TRACE_KEPT
 from n3e.runtime import NO_DECISION, C
@@ -61,10 +62,23 @@ def _paces(device):
               for kept in _keeps(device, node) if kept["fades_s"] is not None]
     paces += [(f"{source.name} reaches back", "echo", _seconds(device, source.late)) for source in device.feedback if source.late]
     paces += [(f"the trace of {part.name}", "echo", trace_s) for part in device.readers if part.parts.act is not None]
+    paces += [pace for reward in device.rewards for pace in _critic_paces(device, reward, tick_s)]
     paces += [(f"what is usual to {part.name}", "usual", _seconds(device, 1 << part.parts.learning.rebase_shift))
               for part in device.readers if part.parts.learning.rebase_shift]
     paces += [("a day", "time", _seconds(device, device.day_ticks))] if device.day_ticks else []
     return [dict(zip(("what", "kind", "seconds"), pace)) for pace in sorted(paces, key=lambda pace: pace[2])]
+
+
+def _critic_paces(device, reward, tick_s):
+    """n³'s own critic, or what one of the project's keeps by name."""
+    if reward.critic == n3s_critic.NAME:
+        return [*((f"{echo} {reward.name}", "echo", derive.seconds_kept(share, tick_s))
+                  for echo, share in n3s_critic.kept(reward.settings).items()),
+                *((f"{what} {reward.name}", "usual", _seconds(device, ticks))
+                  for what, ticks in n3s_critic.usual(reward.settings).items())]
+    critic = next(critic for critic in device.critics if critic.name == reward.critic)
+    return [(f"{reward.name} keeps {member.name}", "echo", derive.seconds_kept(share, tick_s))
+            for member, _, share in critic.kept(reward.settings) if share is not None]
 
 
 def _keeps(device, node):

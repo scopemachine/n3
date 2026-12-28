@@ -964,9 +964,10 @@ typedef struct n3_reward n3_reward_t;
 
 int n3_reward_bytes(const n3_reward_settings_t *settings, size_t *bytes);
 int n3_reward_start(void *memory, size_t bytes, const n3_reward_settings_t *settings, n3_reward_t **critic);
-/* One tick (reward.md, 6): x[readings], the reward felt since the last call, c[acts] and s[acts]. */
+/* One tick (reward.md, 6): x[readings], the reward felt since the last call, c[acts] and s[acts], and how many ticks were
+ * skipped just before it: what was done and felt came before them, and what it keeps fades over them. */
 int n3_reward_step(n3_reward_t *critic, const int32_t *x, int32_t reward, const uint8_t *c, const int8_t *s,
-                   n3_reward_report_t *report);
+                   uint32_t skipped, n3_reward_report_t *report);
 
 /* --- the device loop (bundle.md, 17; arithmetic.md, 16h) --------------------------------------------------------- */
 

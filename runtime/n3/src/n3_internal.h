@@ -34,6 +34,13 @@ static inline uint64_t n3_faded(uint64_t far, uint64_t share)
     return (far >> 32) * share + (((far & UINT32_MAX) * share) >> 32);
 }
 
+/* The same of a number that starts from 0, on either side of it. */
+static inline int64_t n3_faded_signed(int64_t value, uint64_t share)
+{
+    const int64_t left = (int64_t)n3_faded((uint64_t)(value < 0 ? -value : value), share);
+    return value < 0 ? -left : left;
+}
+
 /* When a sense is looked at (arithmetic.md, 16j): one tick in `every`, from 1; `since`, the ticks after its last look. */
 typedef struct {
     uint16_t every, since;

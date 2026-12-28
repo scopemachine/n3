@@ -1694,3 +1694,23 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     is as it was, and no other vector changes. serial-experiments: no project there states a pace, so every recorded
     result stands. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
     `arithmetic.md` 16g, 16h and 16j; `bundle.md` 17; `deployment.md`, "Keys".
+109. **A reward's critic counts the time of a gap** (28 Dec 2026, for 0.5, experimental; the third step of 107's). A
+    critic turns a good or a bad, felt late, into which way the output erred. It took the tick after a gap for the very
+    next one, so where a creature woke counted as news of what it ate before it slept. Now it is told how many ticks
+    were skipped. What was done is judged on its marks alone, as they were; the readings' change over the gap is no
+    news of an act and teaches no own effect; what comes after is worth less by the time that passed; then the marks
+    and the trace fade. Means, weights and the usual surprise stay. A project's own critic is told the same number and
+    its class states how fast what it keeps fades, as an intake's does. **What it gives.** Series 10's creature, 12
+    lives of 20,000 ticks with the critic in the device, good meals less bad ones in 1,000 ticks (more is better): with
+    a gap at each meal and a project that states, wrongly, that a meal changes no smell, 3.4 to 12.9, better in every
+    life, and verdicts right from 64.5 to 100 %; with one tick in ten overrunning, 14.4 to 18.1. Stated right, or
+    learned, no difference beyond chance. **Considered and not taken:** to learn nothing over a gap, as if the critic
+    had started again: as right just after it, and 85.8 % against 93.4 on the other verdicts, since a device that
+    overruns often learns from ever fewer of its ticks. **It costs** a project's critic that states `keeps` a line that
+    states `fades`, and a caller of `n3_reward_step` the number; `n3_told_t` gains `skipped`. With no tick skipped
+    every bit is as it was: the reports of `reward_v1`'s five cases did not change, its given rows gain a column, and
+    two cases with gaps are new. The C is held to a second model in Python on 180 recorded lives and 90 extreme ones.
+    On a board, not yet: the ESP32-S3's and the micro:bit's firmware build. serial-experiments: only series 09 and 10
+    run this critic, from n³'s copies they are pinned to, and neither tells of skipped ticks, so every recorded result
+    stands. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
+    `critics/reward.md` 2, 6, 9 and 11; `arithmetic.md` 16h and 16j; `deployment.md`, "Critics".

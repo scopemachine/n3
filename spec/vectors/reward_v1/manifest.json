@@ -22,13 +22,21 @@
    {
     "name": "edges",
     "ticks": 600
+   },
+   {
+    "name": "gaps",
+    "ticks": 1500
+   },
+   {
+    "name": "gaps-edges",
+    "ticks": 600
    }
   ]
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-25",
-  "data": "procedural (tools/make_vectors.py, reward_world and reward_extremes)",
+  "date": "2026-12-28",
+  "data": "procedural (tools/make_vectors.py, reward_world, reward_extremes and with_gaps)",
   "arithmetic": "spec/critics/reward.md",
   "pipeline": "int8"
  },
@@ -45,9 +53,9 @@
    "dtype": "<i4",
    "shape": [
     1200,
-    8
+    9
    ],
-   "sha256": "4da6b305a4af64034af9d95f29cffde5824d936af4feb181400da5db7c76854c"
+   "sha256": "4ca1bfe406fe9a1ea7e553018afc7df125cb3144b1601e05e09852201bd27a36"
   },
   "declared.reports": {
    "dtype": "<i8",
@@ -68,9 +76,9 @@
    "dtype": "<i4",
    "shape": [
     1500,
-    11
+    12
    ],
-   "sha256": "df48b67d147d1645d8e3de4f71a37ebe1440d87c55ee73f2864a8135a92495af"
+   "sha256": "1b8e3feaed18552c9c06ac51d9400c8b4b1f848276c0b9b722b73d4c49f7db05"
   },
   "learned.reports": {
    "dtype": "<i8",
@@ -91,9 +99,9 @@
    "dtype": "<i4",
    "shape": [
     400,
-    3
+    4
    ],
-   "sha256": "75888b8680bfeb38d8c92b869a9a3374eb24efa6075c44723e5056b4eecd13fa"
+   "sha256": "2fcd35841dc48f17dff6665eb671e473c1c89e2e305b11b2b9fa107979687516"
   },
   "no-readings.reports": {
    "dtype": "<i8",
@@ -114,9 +122,9 @@
    "dtype": "<i4",
    "shape": [
     200,
-    33
+    34
    ],
-   "sha256": "b583c0c25b765c30ce3c3c7296b8d7cb3caf27674a750934ec0cc6b01b338acf"
+   "sha256": "220a51427123a60b425284f38bb5423086b1d1755d3f245cb184c6862d92bd8a"
   },
   "widest.reports": {
    "dtype": "<i8",
@@ -137,9 +145,9 @@
    "dtype": "<i4",
    "shape": [
     600,
-    7
+    8
    ],
-   "sha256": "ab51f313e1fc9d993035547501cd1b4128fba65959e4189bdc043a96dd9b3d50"
+   "sha256": "bf99773620a1c13f824f05c5a308536db6a6f41ce5a55d427f1271a475dd7dc8"
   },
   "edges.reports": {
    "dtype": "<i8",
@@ -148,6 +156,52 @@
     6
    ],
    "sha256": "f12f25586d23464bf33e7cd65a55950e5fcbe61c4eefd17fd0e9f8389d409085"
+  },
+  "gaps.settings": {
+   "dtype": "<i4",
+   "shape": [
+    7
+   ],
+   "sha256": "cfec890abfeb5d3e0bec3fdfbfec6e9e445b12d09e1f9d75c6d3659af1660fcc"
+  },
+  "gaps.given": {
+   "dtype": "<i4",
+   "shape": [
+    1500,
+    12
+   ],
+   "sha256": "7c4d792e637b998ed3bbd057a5e0f3090516ef647848d38229d6eccd55165432"
+  },
+  "gaps.reports": {
+   "dtype": "<i8",
+   "shape": [
+    1500,
+    6
+   ],
+   "sha256": "bf3cf2dc5aacbd305e8b1704c473f87a504c6baa24a092dab728ee18fcbf38f2"
+  },
+  "gaps-edges.settings": {
+   "dtype": "<i4",
+   "shape": [
+    6
+   ],
+   "sha256": "89a6feae2a40717a2f33336a12e8f72ee5ec2685f91351967dfa928fad2fdfe3"
+  },
+  "gaps-edges.given": {
+   "dtype": "<i4",
+   "shape": [
+    600,
+    8
+   ],
+   "sha256": "0a7184bbae0e17842e19357e21531a54bc68c3488fbadf1f4f480c83788c6551"
+  },
+  "gaps-edges.reports": {
+   "dtype": "<i8",
+   "shape": [
+    600,
+    6
+   ],
+   "sha256": "ee2aa3947d80bbf0269e573cdf2e2673779c263d01a87061338406bc8688412b"
   }
  }
 }

@@ -467,8 +467,7 @@ static void fade_trace(const n3_reader_t *reader, n3_acting_t *acting, uint32_t 
     const uint64_t share = n3_share_over((uint32_t)TRACE << 24, skipped);
     uint16_t j;
     for (j = 0; j < reader->receiver.n_features; j++) {
-        const int32_t trace = acting->trace[j], left = (int32_t)n3_faded((uint64_t)(trace < 0 ? -trace : trace), share);
-        acting->trace[j] = trace < 0 ? -left : left;
+        acting->trace[j] = (int32_t)n3_faded_signed(acting->trace[j], share);
     }
 }
 

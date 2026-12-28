@@ -273,6 +273,45 @@ fn presses_that_name_their_class_decide_as_the_vectors() {
     }
 }
 
+/// arithmetic.md, 16n: device_outcome_v1 as far as its first restart, a lamp that learns from what is felt after what it did.
+#[test]
+fn an_output_that_decides_learns_from_what_is_felt_as_the_vectors() {
+    let set = |name| set_vector("device_outcome_v1", name);
+    let whole = |name| set(name).as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b)).collect::<Vec<_>>();
+    let (readings, felt, would) = (whole("readings.bin"), whole("felt.bin"), whole("would.bin"));
+    let (presses, done, decisions) = (set("presses.bin"), set("done.bin"), set("decisions.bin"));
+    let (skipped, restarts) = (whole("skipped.bin"), set("restarts.bin"));
+    let bundle = Words::of("device_outcome_v1");
+    let (mut room, mut block) = (zeroed::<DeviceRoom>(), block_for(&bundle));
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
+    let (light, lamp) = (device.input("light-window").unwrap(), device.output("lamp").unwrap());
+    let buttons = ["button-off", "button-full"].map(|name| device.feedback(name).unwrap());
+    let comfort = device.reward_index("comfort").unwrap();
+    let mut judged = 0;
+    for t in 0..restarts.iter().position(|&r| r != 0).unwrap() {
+        device.set(light, readings[t]);
+        if skipped[t] != 0 {
+            device.missed(skipped[t] as u32).unwrap();
+        }
+        for (k, button) in buttons.iter().enumerate().filter(|(k, _)| presses[2 * t + k] != 0) {
+            device.press(*button).unwrap_or_else(|e| panic!("button {k}: {e:?}"));
+        }
+        if done[t] != 0 {
+            device.done(lamp, (done[t] != NO_DECISION).then(|| done[t] - 1)).unwrap();
+        }
+        if would[2 * t] != 0 {
+            device.would(lamp, would[2 * t] as u8 - 1, would[2 * t + 1]).unwrap();
+        }
+        device.reward(comfort, felt[t]).unwrap();
+        let tick = device.tick().unwrap();
+        assert_eq!(tick.decision(lamp), (decisions[t] != NO_DECISION).then_some(decisions[t]), "tick {t}");
+        judged += usize::from(tick.judged(lamp));
+    }
+    assert!(judged > 100);
+    assert_eq!(device.done(lamp, Some(3)), Err(Error::Argument));
+    assert_eq!(device.would(lamp, 0, 1024), Err(Error::Argument));
+}
+
 /// arithmetic.md 16i, "A snapshot" (decision 69): what one unit learnt, taken whole by another of its bundle.
 #[test]
 fn a_snapshot_carries_what_one_unit_learnt_to_another() {

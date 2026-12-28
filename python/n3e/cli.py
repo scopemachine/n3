@@ -73,6 +73,8 @@ def _learns(deployment, folder, output):
         learning = learning_of(deployment, folder, output)
     except OnlyWhenBuilt:
         return "how it learns is chosen when it is built, from its nodes (n3 inspect says it of the bundle)"
+    if not output.acts and deployment.reward_of(output.name) is not None:
+        return f"learns what each class is worth from what it feels ({deployment.reward_of(output.name).name}), and from words"
     rebased = f"rebase shift {learning.rebase_shift}" if learning.rebase_shift else "not rebased"
     return f"{learning}, {rebased}{_why(deployment, output)}"
 
@@ -149,9 +151,19 @@ def _describe_device(device):
     lines += [f"  feedback {f.name} corrects {device.outputs[f.output]}"
               + ("" if f.names is None else f", naming class {f.names}")
               + (f", up to {f.late} ticks late" if f.late else "") for f in device.feedback]
-    lines += [f"  reward {r.name} judges {device.outputs[r.output]} by the critic {r.critic} {r.version}, from {len(r.reads)} "
-              f"readings and the acts {', '.join(r.acts)}" for r in device.rewards]
+    lines += [_describe_reward(device, r) for r in device.rewards]
     return "\n".join(lines)
+
+
+def _describe_reward(device, r):
+    from n3e.critics import outcome
+    if r.critic == outcome.NAME:
+        settings = outcome.Settings.read(r.settings)
+        words = [f"{f.name} {worth}" for f, worth in zip((f for f in device.feedback if f.output == r.output), settings.worths)]
+        return (f"  reward {r.name} says what each class of {device.outputs[r.output]} is worth, within {settings.window} ticks"
+                + (f"; a word counts: {', '.join(words)}" if words else ""))
+    return (f"  reward {r.name} judges {device.outputs[r.output]} by the critic {r.critic} {r.version}, from {len(r.reads)} "
+              f"readings and the acts {', '.join(r.acts)}")
 
 
 def inspect_command(args):

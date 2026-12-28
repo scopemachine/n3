@@ -4,7 +4,7 @@
 //   node out/<device>/web/check.mjs
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { Device, changed, why } from "../page/n3.js";
+import { Device, changed, taught, why } from "../page/n3.js";
 
 const page = new URL("../page/", import.meta.url), read = (name) => readFileSync(new URL(name, page));
 const base = readdirSync(page).find((name) => name.endsWith(".n3b")).slice(0, -".n3b".length);
@@ -43,7 +43,8 @@ const differs = life.ticks.findIndex(({ moment, told, digest }, t) => {
   const refused = told.flatMap((said, k) => (tell(said) ? [] : [k])), start = performance.now();
   const does = device.tick(moments[moment]);
   spent += performance.now() - start;
-  const seen = device.seen(), did = { does, sent: device.sent().map(hex), refused, seen, why: each(seen.outputs, why), changed: each(seen.words, changed) };
+  const seen = device.seen(), did = { does, sent: device.sent().map(hex), refused, seen, why: each(seen.outputs, why), changed: each(seen.words, changed),
+    taught: each(seen.rewards, taught) };
   if (t % life.snapshotEvery === life.snapshotEvery - 1) did.learnt = hex(device.snapshot());
   return createHash("sha256").update(canonical(did)).digest("hex").slice(0, digest.length) !== digest;
 });

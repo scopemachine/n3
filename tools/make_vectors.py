@@ -43,6 +43,9 @@ digits follow the number of threads.
   device_large_v1  tools/demo/large.toml for 121 ticks: a node of 512 units, which no radio frame carries (its message
                would be 266 bytes), beside a small light node, and a reader of corrections that reads both from the
                device's memory (decision 93); short, for the board's flash
+  device_outcome_v1  tools/demo/outcome.toml for 1,201 ticks: a lamp of three classes that learns from what is felt two ticks
+               after what it did, often busy, sometimes doing something else, told now and then what another class would have
+               brought, and contradicted by two buttons; a restart, a copy and skipped ticks
   reward_v1    the reward critic's cases (spec/critics/reward.md), each from a fresh critic: declared (3 readings,
                2 acts, S = 2; each act lowers the readings it declares, the first good and the second bad, felt 0
                to 3 ticks late; two acts on a tick, counts of 2, every direction), learned (4 readings, 3 acts,
@@ -66,7 +69,7 @@ from n3e.conformance import (CALL_REFERENCE, CALL_TAUGHT, NOT_ACTED, RESTART_COP
                             NO_SENDER, OP_MUTE, OP_NIGHT, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_TARGET, OP_SIDE,
                             OP_TAUGHT, OP_REFERENCE, OP_REFERENCE_INPUT, run_acting,
                             DAMAGED, FLAGGED, MUTED, NAMED, UNMUTED_TONIGHT, heard_messages, liveness_events, run_device, run_health,
-                            run_liveness, run_node, run_reader, run_slice, slots, write_reward_vectors, write_vectors)
+                            run_liveness, run_node, run_reader, run_slice, slots, write_reward_vectors, write_vectors, give_outcomes)
 from n3e.front import make_front, run_front, write_vectors as write_front_vectors
 from n3e.graph import GRAPH
 from n3e.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
@@ -1251,6 +1254,92 @@ def device_large_set():
     assert not sent[:, 0].any() and sent[:, 1].any()
 
 
+OUTCOME_DEMO = DEMO.with_name("outcome.toml")
+OUTCOME_TICKS, OUTCOME_LATE, OUTCOME_FELT = 1201, 2, 8
+OUTCOME_SAVES, OUTCOME_RESTARTS = (500, 800, 1090), {840: RESTART_OWN, 1100: RESTART_COPY}
+OUTCOME_SKIPPED, OUTCOME_CONTRADICTED = {700: 2, 900: 40}, 1000            # from here on "off" is said where full is liked
+
+
+def outcome_life(bundle, light, liked, rng):
+    """What a lamp is given as conformance.run_device gives it, and what it decides: busy on half its ticks, doing another class on
+    one in twenty, liked or not two ticks after what it did."""
+    ticks = len(light)
+    given = {"readings": light[:, None].astype(np.int32), "presses": np.zeros((ticks, 2), np.uint8),
+             "felt": np.zeros((ticks, 1), np.int32), "done": np.zeros((ticks, 1), np.uint8), "would": np.zeros((ticks, 1, 2), np.int32),
+             **{name: np.zeros(ticks, dtype) for name, dtype in (("saves", np.uint8), ("restarts", np.uint8), ("skipped", np.uint32))}}
+    given["saves"][list(OUTCOME_SAVES)] = 1
+    for name, at in (("restarts", OUTCOME_RESTARTS), ("skipped", OUTCOME_SKIPPED)):
+        given[name][list(at)] = list(at.values())
+    did, decided, now, kept = np.full(ticks, NO_DECISION), np.full(ticks, NO_DECISION), [0], {}
+
+    def opened():
+        loop = RUNTIME.device_loop(bundle)
+        loop.input("light-window", lambda: int(light[now[0]]))
+        loop.output("lamp", lambda value: None)
+        return loop
+
+    loop = opened()
+    for t in range(ticks):
+        now[0] = t
+        if given["saves"][t]:
+            kept = {RESTART_OWN: loop.snapshot("local"), RESTART_COPY: loop.snapshot("copy")}
+        if given["restarts"][t]:
+            loop = opened()
+            loop.load(kept[given["restarts"][t]])
+        if given["skipped"][t]:
+            loop.missed(int(given["skipped"][t]))
+        if t > 0 and not given["restarts"][t]:
+            _outcome_told(given, t, liked[t - 1], rng)
+            said = given["done"][t, 0]
+            did[t - 1] = decided[t - 1] if said == 0 else NO_DECISION if said == NO_DECISION else said - 1
+        if t >= OUTCOME_LATE and did[t - OUTCOME_LATE] != NO_DECISION:
+            given["felt"][t, 0] = OUTCOME_FELT if did[t - OUTCOME_LATE] == liked[t - OUTCOME_LATE] else -OUTCOME_FELT
+        for source in np.flatnonzero(given["presses"][t]):
+            loop.press(int(source))
+        give_outcomes(loop, given, t)
+        decided[t] = loop.tick().decisions[0]
+    return given, decided
+
+
+def _outcome_told(given, t, liked, rng):
+    """What is said before tick t of what it decided on the last one, where `liked` was the class to choose."""
+    chance = rng.random()
+    given["done"][t, 0] = NO_DECISION if chance < 0.5 else 1 + rng.integers(3) if chance < 0.55 else 0
+    if given["done"][t, 0] == 0 and rng.random() < 0.05:
+        given["would"][t, 0] = 1 + liked, OUTCOME_FELT
+    if t >= OUTCOME_CONTRADICTED:
+        given["presses"][t, 0] = liked == 2 and rng.random() < 0.1
+    elif liked != 1 and rng.random() < 0.02:
+        given["presses"][t, liked // 2] = 1
+
+
+def device_outcome_set():
+    """A reward for an output that decides through the device loop (arithmetic.md, 16n): the lamp full while the window is dark, dim
+    between and off while it is bright is what is liked; nobody has to say so, and what the buttons say, near the end that full
+    is wrong, is worth more than what is felt."""
+    from n3e.project import build_project
+    rng = np.random.default_rng(27)
+    (built,) = build_project(OUTCOME_DEMO, recordings={"light-window": readings(2 * DEVICE_DAY, rng)[:, 0]}, day_ticks=DEVICE_DAY)
+    bundles, light = {"device.n3b": built.device_bundle()}, readings(OUTCOME_TICKS, rng)[:, 0]
+    liked = 2 - np.searchsorted(SCENE_EDGES, light, side="right")
+    given, decided = outcome_life(bundles["device.n3b"], light, liked, rng)
+    write_vectors(OUT / "device_outcome_v1", "device", given, LEFT_OUT_TIME, bundles, provenance(
+        data="procedural (tools/make_vectors.py, readings)",
+        device=f"tools/demo/outcome.toml built on a day of {DEVICE_DAY} ticks: a leaky-bank graph node of one light sensor and a lamp "
+               f"of three classes on a reader of corrections with a reward; {OUTCOME_FELT} felt {OUTCOME_LATE} ticks after a liked class "
+               f"was done, -{OUTCOME_FELT} after another; from tick {OUTCOME_CONTRADICTED} \"off\" is said where full is liked"))
+    out = run_device(bundles, given, LEFT_OUT_TIME)
+    assert (out["decisions"][:, 0] == decided).all()
+    right, before, dark = decided == liked, slice(OUTCOME_SAVES[0], OUTCOME_CONTRADICTED), liked == 2
+    always = max(np.bincount(liked[before], minlength=3)) / (before.stop - before.start)
+    late = np.arange(OUTCOME_TICKS) >= OUTCOME_TICKS - 100
+    print(f"device_outcome_v1: {OUTCOME_TICKS} ticks, bundle {len(bundles['device.n3b']):,} B, local snapshots {out['local'].shape}; "
+          f"{int(given['presses'].sum())} presses; the liked class on {right[:100].mean():.0%} of the first 100 ticks and on "
+          f"{right[before].mean():.0%} of {before.start} to {before.stop - 1}, where one class always would be right on {always:.0%}; "
+          f"in the dark at the end, off on {(decided[late & dark] == 0).mean():.0%}", flush=True)
+    assert right[before].mean() > always + 0.1
+
+
 # --- the reward critic's vectors (spec/critics/reward.md) ------------------------------------------------------------
 
 REWARD_MAX, READING_MAX = 255, 2 ** 21 - 1
@@ -1340,4 +1429,5 @@ if __name__ == "__main__":
     device_act_set()
     device_frame_set()
     device_large_set()
+    device_outcome_set()
     reward_set()

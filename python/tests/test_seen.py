@@ -166,6 +166,10 @@ def test_watching_changes_nothing(pads):
     assert watched.loop.snapshot() == alone.loop.snapshot()
 
 
+def lead(sums, column):
+    return sums[column] - np.delete(sums, column).max()
+
+
 class Watched(DeviceLoop):
     """A device looked into on every tick, whose decisions must be what it shows, and its words what they turned."""
 
@@ -182,7 +186,10 @@ class Watched(DeviceLoop):
                 assert was == NO_DECISION and not before.any() and not after.any() or was == int(np.argmax(before))
                 learnt = took & C.N3_TOOK_LEARNT
                 assert learnt or np.array_equal(before, after)
-                assert not learnt or self.learns(source) != CORRECTIONS or named == int(np.argmax(after))
+                if learnt and any(reward.output == source.output for reward in self.bundle.rewards):
+                    assert lead(after, named) > lead(before, named)            # weighed against what it felt, it may still lose (16n)
+                else:
+                    assert not learnt or self.learns(source) != CORRECTIONS or named == int(np.argmax(after))
         for k, output in enumerate(self.bundle.outputs):
             decided, weighed, always = self.seen_output(output)
             sums = weighed.sum(axis=0) + always
@@ -195,7 +202,6 @@ class Watched(DeviceLoop):
         for k in range(len(tick.nodes)):
             self.seen_node(k)
         return tick
-
 
     def learns(self, source):
         part = next(p for p in self.bundle.parts if p.kind == "reader" and p.index == source.output)

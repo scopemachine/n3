@@ -40,6 +40,7 @@
 #define TAKEN 8     /* presses, learnt, resets, forgets, targets, sides, taught, referenced */
 #define ACT_REPORT 8 /* the value (int32), the phase, the gate open, the tick usable, a zero byte */
 #define MAX_TICKS 3600
+#define MAX_FELT 1201 /* the ticks of the biggest set with a reward */
 #define MAX_SOURCES 5
 #define MAX_NIGHTS 6
 #define MAX_SAVES 5
@@ -77,7 +78,7 @@ static n3_device_acting_report_t tick_acting;
 static n3_health_report_t tick_health;
 static n3_health_window_t tick_window;
 static int tick_window_closed;
-static size_t now_tick, frame_stride;
+static size_t now_tick, frame_stride, reading_stride = INPUTS;
 static int32_t acted[OUTPUTS];
 
 static int open_on(unit_t *u, const uint8_t *data)
@@ -104,41 +105,47 @@ typedef struct {
     const char *inputs[INPUTS], *outputs[OUTPUTS], *sources[MAX_SOURCES];
     uint8_t kinds[MAX_SOURCES];
     size_t frame; /* a tick's bytes of all its frame inputs */
+    size_t rewards; /* of outputs that decide (16n) */
 } set_t;
 
 static const set_t device_v1 = {SET, TICKS, INPUTS, OUTPUTS, FEEDBACK, NIGHTS, 0, 0, 0, NODES, NODES, READERS, 0, 1,
                                 {"light-window", "light-lamp"}, {"night-light", "reading-light"},
-                                {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0};
+                                {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0, 0};
 static const set_t device_time_v1 = {"device_time_v1", 3600, INPUTS, OUTPUTS, FEEDBACK, 6, 5, 20236, 20128, 0, NODES,
                                      READERS, 0, 0, {"light-window", "light-lamp"},
                                      {"night-light", "reading-light"}, {"button-1", "button-2"},
-                                     {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0};
+                                     {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0, 0};
 static const set_t device_label_v1 = {"device_label_v1", 1201, INPUTS, OUTPUTS, 5, 0, 0, 0, 0, 2, 2, READERS, 0, 1,
                                       {"light-window", "light-lamp"}, {"scene", "night-light"},
                                       {"button-dark", "button-dim", "button-bright", "button-1", "button-on"},
                                       {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS,
-                                       N3_FEEDBACK_PRESS}, 0};
+                                       N3_FEEDBACK_PRESS}, 0, 0};
 static const set_t device_act_v1 = {"device_act_v1", 2820, INPUTS, OUTPUTS, 3, 4, 3, 12108, 11868, 0, NODES, READERS, 0, 1,
                                     {"light-left", "light-right"}, {"steer", "night-light"},
                                     {"hand", "line", "button-1"},
-                                    {N3_FEEDBACK_TARGET, N3_FEEDBACK_SIDE, N3_FEEDBACK_PRESS}, 0};
+                                    {N3_FEEDBACK_TARGET, N3_FEEDBACK_SIDE, N3_FEEDBACK_PRESS}, 0, 0};
 static const set_t device_day_v1 = {"device_day_v1", 1801, INPUTS, OUTPUTS, FEEDBACK, 3, 0, 0, 0, 0, NODES, READERS, 6, 0,
                                     {"light-window", "light-lamp"}, {"night-light", "reading-light"},
-                                    {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0};
+                                    {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0, 0};
 /* The lamp's sensor looked at on one tick in two (arithmetic.md, 16j). */
 static const set_t device_pace_v1 = {"device_pace_v1", 2401, INPUTS, OUTPUTS, FEEDBACK, 1, 0, 0, 0, 0, NODES, READERS, 13, 0,
                                      {"light-window", "light-lamp"}, {"night-light", "reading-light"},
-                                     {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0};
+                                     {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0, 0};
 static const set_t device_frame_v1 = {"device_frame_v1", 601, INPUTS, 1, 1, 0, 0, 0, 0, 0, 3, 1, 0, 1,
-                                      {"camera", "light"}, {"scene"}, {"button-1"}, {N3_FEEDBACK_PRESS}, 192};
+                                      {"camera", "light"}, {"scene"}, {"button-1"}, {N3_FEEDBACK_PRESS}, 192, 0};
 /* A node of 512 units, which no radio frame carries, beside a small one (decision 93). */
 static const set_t device_large_v1 = {"device_large_v1", 121, INPUTS, 1, 1, 0, 0, 0, 0, 0, 2, 1, 0, 0,
-                                      {"camera", "light"}, {"side"}, {"button-1"}, {N3_FEEDBACK_PRESS}, 128};
+                                      {"camera", "light"}, {"side"}, {"button-1"}, {N3_FEEDBACK_PRESS}, 128, 0};
+
+/* An output that decides and learns from what is felt after (16n), through a restart and a copy. */
+static const set_t device_outcome_v1 = {"device_outcome_v1", 1201, 1, 1, 2, 0, 3, 396, 384, 0, 1, 1, 0, 0,
+                                        {"light-window"}, {"lamp"}, {"button-off", "button-full"},
+                                        {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0, 1};
 
 /* Every file of the biggest set, so one buffer set serves all; taken by take_set_buffers(). */
-static int32_t *given_readings, *given_values;
+static int32_t *given_readings, *given_values, *given_felt, *given_would;
 static uint32_t *given_skipped;
-static uint8_t *given_frames, *given_presses, *given_calls, *given_saves, *given_restarts;
+static uint8_t *given_frames, *given_presses, *given_calls, *given_saves, *given_restarts, *given_done;
 static uint8_t *want_decisions, *want_acting, *want_nodes, *want_readers, *want_heartbeat;
 static int32_t *want_acted, *want_nights;
 static uint16_t *want_taken;
@@ -156,6 +163,9 @@ static void take_set_buffers(void)
     TEST_TAKE(given_calls, MAX_TICKS * OUTPUTS);
     TEST_TAKE(given_saves, MAX_TICKS);
     TEST_TAKE(given_restarts, MAX_TICKS);
+    TEST_TAKE(given_felt, MAX_FELT);
+    TEST_TAKE(given_done, MAX_FELT * OUTPUTS);
+    TEST_TAKE(given_would, MAX_FELT * OUTPUTS * 2);
     TEST_TAKE(want_decisions, MAX_TICKS * OUTPUTS);
     TEST_TAKE(want_acting, MAX_TICKS * OUTPUTS * ACT_REPORT);
     TEST_TAKE(want_nodes, MAX_TICKS * NODES * NODE_REPORT);
@@ -170,7 +180,7 @@ static void take_set_buffers(void)
 
 static int32_t read_given(void *context)
 {
-    return given_readings[now_tick * INPUTS + (size_t)(uintptr_t)context];
+    return given_readings[now_tick * reading_stride + (size_t)(uintptr_t)context];
 }
 
 /* A frame input's fill: this tick's bytes for it, at its offset in the concatenated frames. */
@@ -255,6 +265,7 @@ static void load_set(const char *root, const set_t *s)
     load_file(root, s->name, "readings.bin", given_readings, t * s->n_inputs * 4);
     CHECK(t * s->frame <= MAX_FRAMES);
     frame_stride = s->frame;
+    reading_stride = s->n_inputs;
     load_optional(root, s, "frames.bin", given_frames, t * s->frame);
     load_file(root, s->name, "presses.bin", given_presses, t * s->feedback);
     load_optional(root, s, "values.bin", given_values, t * s->feedback * 4);
@@ -262,6 +273,10 @@ static void load_set(const char *root, const set_t *s)
     load_optional(root, s, "saves.bin", given_saves, t);
     load_optional(root, s, "restarts.bin", given_restarts, t);
     load_optional(root, s, "skipped.bin", given_skipped, t * 4);
+    CHECK(s->rewards == 0 || t <= MAX_FELT);
+    load_optional(root, s, "felt.bin", given_felt, t * s->rewards * 4);
+    load_optional(root, s, "done.bin", given_done, s->rewards ? t * s->n_outputs : 0);
+    load_optional(root, s, "would.bin", given_would, s->rewards ? t * s->n_outputs * 2 * 4 : 0);
     load_file(root, s->name, "decisions.bin", want_decisions, t * s->n_outputs);
     load_file(root, s->name, "acted.bin", want_acted, t * s->n_outputs * 4);
     load_file(root, s->name, "taken.bin", want_taken, t * TAKEN * 2);
@@ -324,6 +339,26 @@ static void give_feedback(const set_t *s, size_t t)
         if (given_calls[t * s->n_outputs + k] & CALL_REFERENCE) {
             CHECK(n3_device_reference(device, s->outputs[k]) == N3_OK);
         }
+    }
+}
+
+/* done.bin: 0 where nothing is said, 255 where nothing was done, else the class done, plus 1; would.bin: 0 or a class plus 1, and
+ * what it would have brought. */
+static void give_outcomes(const set_t *s, size_t t)
+{
+    size_t k;
+    for (k = 0; s->rewards != 0 && k < s->n_outputs; k++) {
+        const uint8_t done = given_done[t * s->n_outputs + k];
+        const int32_t *would = given_would + (t * s->n_outputs + k) * 2;
+        if (done != 0) {
+            CHECK(n3_device_done(device, (int)k, done == N3_NO_DECISION ? done : (uint8_t)(done - 1)) == N3_OK);
+        }
+        if (would[0] != 0) {
+            CHECK(n3_device_would(device, (int)k, (uint8_t)(would[0] - 1), would[1]) == N3_OK);
+        }
+    }
+    for (k = 0; k < s->rewards; k++) {
+        CHECK(n3_device_reward(device, (int)k, given_felt[t * s->rewards + k]) == N3_OK);
     }
 }
 
@@ -488,6 +523,7 @@ static void replay(const char *root, const set_t *s, unsigned wrap_quarters)
             CHECK(n3_device_missed(device, given_skipped[t]) >= 0);
         }
         give_feedback(s, t);
+        give_outcomes(s, t);
         CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
         CHECK(n3_device_acting(device, &tick_acting) == N3_OK);
         CHECK(n3_device_health(device, &tick_health) == N3_OK);
@@ -1718,7 +1754,8 @@ static void test_what_a_word_changed_goes_to_the_room_lent_for_it(void)
 static void test_every_set_lives_across_the_tick_counters_wrap_as_from_0(const char *root)
 {
     const set_t *const sets[] = {&device_v1, &device_time_v1, &device_label_v1,
-                                 &device_day_v1, &device_pace_v1, &device_act_v1, &device_frame_v1, &device_large_v1};
+                                 &device_day_v1, &device_pace_v1, &device_act_v1, &device_frame_v1, &device_large_v1,
+                                 &device_outcome_v1};
     size_t k;
     unsigned quarters;
     for (k = 0; k < sizeof sets / sizeof sets[0]; k++) {
@@ -1769,6 +1806,7 @@ int main(int argc, char **argv)
     test_a_device_says_which_inputs_its_next_tick_reads();
     replay(root, &device_act_v1, 0);
     CHECK(needs_now() != need_v1);
+    replay(root, &device_outcome_v1, 0);
     replay(root, &device_frame_v1, 0);
     replay(root, &device_large_v1, 0);
     test_a_node_no_frame_carries_is_on_the_radio_by_its_card_alone();

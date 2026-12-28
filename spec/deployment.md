@@ -61,13 +61,14 @@ the results, in its bundles.
 | `feedback.side_step` | number > 0, in the output's unit; required for a side source | how far a side moves the output on its recent inputs (a simulated robot: a twentieth of its range) | the ACT section's side step, rounded, at least 1 |
 | `feedback.class` | text: one of its output's classes | what a press from this source says: "it should be this class now"; not stated, a press says "wrong", which names the other class of an output of two | the correction a press makes (`arithmetic.md`, 16h) |
 | `feedback.delay_s` *(experimental)* | number ≥ 0; 0 when not stated | the longest a press comes after what it is about (a person speaks about a second after a touch or a clap: 2). It is then about what stood out most in that time. For things that are brief: where a condition lasts, as the dusk does, leave it out | how far back a press reaches, and what the reader keeps for it (`arithmetic.md`, 16e) |
-| `[[rewards]]` *(experimental)* | table per reward | what the device feels about an output that acts, good or bad, late and about nothing in particular (`critics/reward.md`) | how that output learns without a person |
+| `feedback.worth` *(experimental)* | whole number, 1 to 1,023, in units of reward; required for a press on an output with a reward, refused elsewhere | how much what this source says counts against what is felt. Less than what it may go against: what is felt wins in time. More: the word holds until it is unsaid, also once it is wrong | what a word is brought to lead by (`arithmetic.md`, 16n) |
+| `[[rewards]]` *(experimental)* | table per reward | what the device feels about an output, good or bad, late and about nothing in particular: which way one that acts erred (`critics/reward.md`), or what each class of one that decides is worth (`arithmetic.md`, 16n) | how that output learns without a person |
 | `rewards.name` | text, required, unique | the name the firmware gives it by (`n3_device_reward`) | finding it |
-| `rewards.output` | text, required: a stated output that acts, with no other reward | the output it is about | |
-| `rewards.side_step` | number > 0, in the output's unit, required | how far one verdict moves the output on its recent inputs; the same as its side source's, when it has one | the ACT section's side step, rounded, at least 1 |
-| `rewards.acts` | list of 1 to 255 texts, unique over the device's rewards, required | what the device does that it may come to feel ("ate", "near"), by the names the firmware tells them by (`n3_device_did`) | its critic's acts, in this order |
+| `rewards.output` | text, required: a stated output, with no other reward | the output it is about. For one that decides, state `name`, `output` and `delay_s` alone | |
+| `rewards.side_step` | number > 0, in the output's unit, required for an output that acts | how far one verdict moves the output on its recent inputs; the same as its side source's, when it has one | the ACT section's side step, rounded, at least 1 |
+| `rewards.acts` | list of 1 to 255 texts, unique over the device's rewards, required for an output that acts | what the device does that it may come to feel ("ate", "near"), by the names the firmware tells them by (`n3_device_did`) | its critic's acts, in this order |
 | `rewards.reads` | list of the device's inputs of readings, each once, of a range within ±(2^21 − 1); none when not stated | what tells how things stand, and so what is coming | its critic's readings, in this order |
-| `rewards.delay_s` | number ≥ 0 | the longest it is felt after the act | the horizon of n³'s critic (`critics/reward.md`, 3), which needs it |
+| `rewards.delay_s` | number ≥ 0; above 0 and required for an output that decides | the longest it is felt after the act; for an output that decides, the time over which a choice is judged by all that is felt: long enough for its consequences to come, and shorter than the usual time from one moment to the next | the horizon of n³'s critic (`critics/reward.md`, 3), which needs it; the window (`arithmetic.md`, 16n) |
 | `rewards.changes` | table: per act, the list of the readings of `reads` that it changes itself, `[]` for none | what is no news about the world, since the device did it (what was eaten smells no more); not stated, n³'s critic learns it | the own effect (`critics/reward.md`, 3) |
 | `rewards.critic` | text: a type's file (below, "Naming a type"), `critics/bumps` | what judges it (below, "Critics"); n³'s own critic when not stated | building it |
 | `rewards.critic_args` | table | the arguments a project's critic takes, by name | building it |
@@ -90,7 +91,8 @@ naming a class its output does not have, or with no class for an output of more 
 acts without `range`, `safe` or a `rebase_s` above 0, or with `classes` or `confirm_step`; `range`, `safe` or
 `slew_per_s` on an output that decides; a press on an output that acts, a target or a side on one that decides; a
 side without `side_step`, two sides for one output, or `class` or `delay_s` on a target or a side; a reward for an output that is not
-stated or does not act, a second one for an output, one whose `side_step` is not its output's side source's, one that reads
+stated, a second one for an output, one for an output that decides with any key but `name`, `output` and `delay_s`, or whose output states `rebase_s` above 0,
+a `confirm_step` or `learns = "natural"`, a press on such an output without `worth`, `worth` on any other, one whose `side_step` is not its output's side source's, one that reads
 a frame, another device's input or a range too wide, an act stated twice, `changes` that leaves an act out or names what the
 reward does not read, or `critic_args` without a `critic`; an output that acts
 on a device that keeps no bytes for its rows (16l keeps them, decision 65); a
@@ -133,6 +135,7 @@ alone, and a project may keep it in a table of its own.
 | An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`); for an output that acts, the gate's window |
 | How far back a press reaches | `feedback.delay_s`, the tick length | ⌈delay_s ÷ tick length⌉ ticks, refused beyond 255; its output's reader keeps the most its sources reach (`arithmetic.md`, 16e: per tick, two bytes a feature and eight more) (`derive.late_ticks`) |
 | An output that acts | `outputs.range`, `safe`, `slew_per_s`, the `side_step` of its side source or its reward, the tick length | the ACT section (`bundle.md`, 18): the range and safe value as stated, the slew a tick, the side step rounded (0 with neither); the reader starts empty and teaching (16l) |
+| A reward's window, for an output that decides | `rewards.delay_s`, the tick length | ⌈delay_s ÷ tick length⌉ ticks, refused beyond 65,536; its reader learns from corrections whatever its device keeps, and needs no feedback source (`arithmetic.md`, 16n) |
 | A reward's critic, n³'s own | `rewards.delay_s`, `reads`, `acts`, `changes`, the tick length | the horizon, the smallest power of two at least twice the longest delay in ticks, and the own effect (`critics/reward.md`, 3; `n3e.critics.reward.derive`); refused beyond 31 readings and acts together, or a horizon of 4,096 ticks |
 | A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
 | A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
@@ -222,7 +225,7 @@ places their names, for a person or a tool to read what a device shows (`arithme
 In Python, `n3e.seen.names` gives it from a build, and `n3e.seen.record(loop, names)` a device's last tick in those
 names. Of an output in that record, `n3e.seen.why` says what weighed most in its decision, and against which other
 class; of a word, `n3e.seen.changed` says what it changed, on a loop told to keep that (`loop.watch()`, before the
-word).
+word). Of a reward of an output that decides, `n3e.seen.taught` says what its last moment judged taught, on such a loop.
 
 ### What a page serves *(experimental)*
 
@@ -232,7 +235,7 @@ word).
 | --- | --- |
 | `<device>.wasm` | n³'s C and the project's own that the device runs, the same a board compiles, for WebAssembly |
 | `<device>.n3b`, `<device>.json` | its bundle and its names |
-| `n3.js` | `Device`: opened with `await Device.from("<device>")`, ticked with every input's reading, told and asked by the names in `n3.toml`; `seen()` gives what `n3e.seen.record` gives, after `watch()` with what each word changed; and `why` and `changed`, as in Python. One module that loads nothing else |
+| `n3.js` | `Device`: opened with `await Device.from("<device>")`, ticked with every input's reading, told and asked by the names in `n3.toml`; `seen()` gives what `n3e.seen.record` gives, after `watch()` with what each word changed and each reward taught; and `why`, `changed` and `taught`, as in Python. One module that loads nothing else |
 
 - **The `.wasm` is compiled where `clang` and `wasm-ld` are**; elsewhere the build says so, and `sh web/compile.sh` does it on a
   machine that has them. One of an older build never stays beside a newer bundle.

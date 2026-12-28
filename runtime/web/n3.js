@@ -40,7 +40,7 @@ export class Device {
   }
 
   #c; #names; #inputs; #bundle; #block; #blockBytes; #scratch; #device; #ticked; #kept; #keptBytes = 0; #heard; #weighed; #told = new Map();
-  #watched = new Map();                                      // by feedback source, where what its presses change is kept
+  #watched = new Map();                                      // by "word" or "reward" and its name, where what it changes is kept
 
   constructor(calls, bundle, names) {
     if (names.format !== 1) throw new Error(`the names are of format ${names.format}, and this n3.js reads 1`);
@@ -118,6 +118,17 @@ export class Device {
     this.#accepted(`the reward ${reward}`, this.#c.n3_device_reward(this.#device, this.#handle(this.#c.n3_device_reward_index, reward), felt));
   }
 
+  // Of an output that decides and has a reward (16n), by its classes' names: what became of its last decision, the class that was
+  // done in its place, or null for nothing, as it was busy with what it chose before; and what another would have brought in all.
+  done(output, instead = null) {
+    const { place, columns } = this.#output(output);
+    this.#accepted(`what ${output} did`, this.#c.n3_device_done(this.#device, place, instead === null ? NONE : classPlace(columns, instead)));
+  }
+  would(output, instead, amount) {
+    const { place, columns } = this.#output(output);
+    this.#accepted(`what ${instead} would have brought`, this.#c.n3_device_would(this.#device, place, classPlace(columns, instead), amount));
+  }
+
   // --- an output that acts ---
 
   taught(output) { this.#accepted(`the end of ${output}'s teaching`, this.#c.n3_device_taught(this.#device, this.#text(output))); }
@@ -168,30 +179,39 @@ export class Device {
   //   outputs.<output>  columns, its classes in order; decided; weighed.<node>.<name>[unit][column], always.<column>, sums.<column>
   //   words.<source>    a press: took, learnt; ago, in ticks; was and named, classes or null; and once `watch` was called, before
   //                     and after: what its moment weighed, as an output's, null when it took none about a moment
+  //   rewards.<reward>  of an output that decides: judged, how many moments were; of the last, ago, felt, chosen, a class or null, and
+  //                     worth, what that was thought to be there before and after, 65,536 a unit of reward; and, watched, before and
+  //                     after, as a word's. Such an output's `said`: weighed, always and sums of what people said alone
   // It only reads: a device watched does what one never watched does.
   seen() {
-    const { nodes, outputs, feedback } = this.#names;
+    const { nodes, outputs, feedback, rewards } = this.#names;
     return {
       nodes: byName(nodes, (node, k) => this.#seenNode(node, k)),
       outputs: byName(outputs, (output, k) => this.#seenOutput(output, k)),
       words: byName(feedback.filter(({ kind }) => kind === "press"), (source) => this.#seenWord(source)),
+      rewards: Object.fromEntries(rewards.flatMap((reward, k) => (this.#output(reward.output).acts ? [] : [[reward.name, this.#seenReward(reward, k)]]))),
     };
   }
 
-  // From now on, what each press changes is kept too, for `seen`.
+  // From now on, what each press changes, and each reward of an output that decides, is kept too, for `seen`.
   watch() {
-    for (const { name, kind, output } of this.#names.feedback) {
-      if (kind !== "press" || this.#watched.has(name)) continue;
-      const { columns, hears } = this.#names.outputs.find((found) => found.name === output);
-      const values = 2 * columns.length * (1 + units(hears));
-      this.#watched.set(name, { at: this.#room(8 * values), values });
-      this.#lend(name, this.#watched.get(name));
+    const { feedback, rewards } = this.#names, c = this.#c;
+    for (const { name, kind, output } of feedback) {
+      if (kind === "press") this.#keep(`word ${name}`, c.n3_device_watch_word, this.#handle(c.n3_device_feedback, name), output);
+    }
+    for (const [k, { name, output }] of rewards.entries()) {
+      if (!this.#output(output).acts) this.#keep(`reward ${name}`, c.n3_device_watch_reward, k, output);
     }
   }
 
-  #lend(source, { at, values }) {
-    this.#accepted(`to watch ${source}`, this.#c.n3_device_watch_word(this.#device, this.#handle(this.#c.n3_device_feedback, source), at, values));
+  #keep(name, call, place, output) {
+    if (this.#watched.has(name)) return;
+    const { columns, hears } = this.#output(output), values = 2 * columns.length * (1 + units(hears));
+    this.#watched.set(name, { call, place, at: this.#room(8 * values), values });
+    this.#lend(name, this.#watched.get(name));
   }
+
+  #lend(name, { call, place, at, values }) { this.#accepted(`to watch ${name}`, call(this.#device, place, at, values)); }
 
   // The last tick's report as n3.h lays it out, for tests and tools.
   report() {
@@ -217,29 +237,56 @@ export class Device {
   #seenOutput(output, place) {
     const values = output.columns.length * (1 + units(output.hears));
     this.#accepted("a look", this.#c.n3_device_seen_output(this.#device, place, this.#scratch, this.#weighed, values));
-    return { ...this.#weighing(output, this.#weighed), decided: className(output.columns, this.#view().getUint8(this.#scratch + 3)) };
+    const seen = { ...this.#weighing(output, this.#weighed), decided: className(output.columns, this.#view().getUint8(this.#scratch + 3)) };
+    if (output.acts || !this.#names.rewards.some(({ output: judged }) => judged === output.name)) return seen;
+    this.#accepted("a look", this.#c.n3_device_seen_output_said(this.#device, place, this.#weighed, values));
+    return { ...seen, said: this.#weighings(output, this.#weighed) };
   }
 
-  // What lies at `at`, a row a feature and one for what always weighs, by name; `decided`: the first of the largest sum.
-  #weighing({ columns, hears }, at) {
+  // What lies at `at`, by name; `decided`: the first of the largest sum.
+  #weighing(output, at) {
+    const weighings = this.#weighings(output, at);
+    return { columns: output.columns, decided: firstLargest(output.columns, weighings.sums), ...weighings };
+  }
+
+  // A row a feature, and one for what always weighs.
+  #weighings({ columns, hears }, at) {
     const width = columns.length, rows = units(hears) + 1, all = new BigInt64Array(this.#c.memory.buffer, at, rows * width);
     const row = (j) => Array.from(all.subarray(j * width, (j + 1) * width), whole);
     const sums = labelled(columns, columns.map((_, c) => whole(all.reduce((sum, weighed, k) => (k % width === c ? sum + weighed : sum), 0n))));
     let j = 0;
-    return { columns, decided: firstLargest(columns, sums),
-      weighed: Object.fromEntries(hears.map((group) => [group.nodes.join("+"), split(group.gives, () => row(j++))])),
+    return { weighed: Object.fromEntries(hears.map((group) => [group.nodes.join("+"), split(group.gives, () => row(j++))])),
       always: labelled(columns, row(rows - 1)), sums };
   }
 
   #seenWord({ name, output: about }) {
-    const output = this.#names.outputs.find((found) => found.name === about), { columns } = output;
+    const output = this.#output(about), { columns } = output;
     this.#accepted("a look", this.#c.n3_device_seen_word(this.#device, this.#handle(this.#c.n3_device_feedback, name), this.#scratch));
     const [took, ago, was, named] = this.#copy(this.#scratch, 4);
     const word = { took: (took & TOOK_PRESS) !== 0, learnt: (took & TOOK_LEARNT) !== 0, ago, was: className(columns, was),
       named: className(columns, named) };
-    if (!this.#watched.has(name)) return word;
-    const { at, values } = this.#watched.get(name), read = (from) => (was === NONE ? null : this.#weighing(output, from));
-    return { ...word, before: read(at), after: read(at + 4 * values) };
+    return { ...word, ...this.#change(`word ${name}`, output, was !== NONE) };
+  }
+
+  #seenReward({ name, output: about }, place) {
+    const output = this.#output(about), at = this.#scratch;
+    this.#accepted("a look", this.#c.n3_device_seen_reward(this.#device, place, at));
+    const view = this.#view(), judged = view.getUint8(at + 25);
+    return { judged, ago: view.getUint32(at, true), felt: view.getInt32(at + 4, true), chosen: className(output.columns, view.getUint8(at + 24)),
+      worth: [8, 16].map((from) => whole(view.getBigInt64(at + from, true))), ...this.#change(`reward ${name}`, output, judged > 0) };
+  }
+
+  // The moment that was watched under `name`, before what changed it and after; nothing where nobody watches.
+  #change(name, output, happened) {
+    if (!this.#watched.has(name)) return {};
+    const { at, values } = this.#watched.get(name), read = (from) => (happened ? this.#weighing(output, from) : null);
+    return { before: read(at), after: read(at + 4 * values) };
+  }
+
+  #output(name) {
+    const place = this.#names.outputs.findIndex((output) => output.name === name);
+    if (place < 0) throw new Error(`the device has no output ${name}`);
+    return { ...this.#names.outputs[place], place };
   }
 
   // --- memory ---
@@ -289,7 +336,7 @@ export class Device {
   }
 }
 
-// --- two readings of what `seen` gives (spec/arithmetic.md, 16m), as n3e.seen has them ------------------------------------------
+// --- three readings of what `seen` gives (spec/arithmetic.md, 16m), as n3e.seen has them ------------------------------------------
 
 export const SURE = 2 ** 22;                                 // the lead a lesson aims to give the class it names (16e)
 
@@ -298,16 +345,21 @@ export const SURE = 2 ** 22;                                 // the lead a lesso
 //   by       how far ahead of it, always how much of that is there on any moment
 //   parts    the one that weighed most first: node, name; by, for what was decided when above 0, unit by unit in units; and
 //            without, what it would have been had that read as it usually does
+//   said     where a reward says what its classes are worth: how much of by people said, the rest being what it felt; said_always,
+//            of always; and in each part, of its own
 export function why(weighing) {
-  const { columns, decided, always, sums } = weighing;
+  const { columns, decided, always, sums, said } = weighing;
   if (decided === null) return null;
   const over = firstLargest(columns.filter((column) => column !== decided), sums);
-  const parts = namedRows(weighing).map(({ node, name, rows }) => {
+  const saidRows = said && namedRows({ columns, ...said });
+  const parts = namedRows(weighing).map(({ node, name, rows }, k) => {
     const left = labelled(columns, columns.map((column) => less(sums[column], total(rows.map((row) => row[column])))));
     const towards = rows.map((row) => lead(decided, over, row));
-    return { node, name, by: total(towards), units: towards, without: over === null ? left[decided] : firstLargest(columns, left) };
+    const told = { node, name, by: total(towards), units: towards, without: over === null ? left[decided] : firstLargest(columns, left) };
+    return said ? { ...told, said: total(saidRows[k].rows.map((row) => lead(decided, over, row))) } : told;
   });
-  return { decided, over, by: lead(decided, over, sums), always: lead(decided, over, always), parts: parts.sort(most(({ by }) => by)) };
+  const told = { decided, over, by: lead(decided, over, sums), always: lead(decided, over, always), parts: parts.sort(most(({ by }) => by)) };
+  return said ? { ...told, said: lead(decided, over, said.sums), said_always: lead(decided, over, said.always) } : told;
 }
 
 // Of a word, on a device told to `watch` before it: how far the class it named is ahead of the one it was, at its moment, before the
@@ -324,6 +376,18 @@ export function changed({ was, named, before, after }) {
     always: [before, after].map((when) => lead(named, over, when.always)), parts: parts.sort(most((part) => less(part.after, part.before))) };
 }
 
+// Of a reward of an output that decides, on a device told to `watch` before it: how much more the class `chosen` is worth at the last
+// moment judged than it was thought to be, less when `by` is below 0; `always` and each of `parts`, the one that moved most first,
+// how much of that they took. Null when no moment was judged.
+export function taught({ judged, felt, chosen, before, after }) {
+  if (judged === 0) return null;
+  if (before === undefined) throw new Error("what a reward taught is kept by a device told to watch() before it");
+  const then = namedRows(after), of = (rows) => total(rows.map((row) => row[chosen]));
+  const parts = namedRows(before).map(({ node, name, rows }, k) => ({ node, name, by: less(of(then[k].rows), of(rows)) }));
+  return { chosen, felt, by: less(after.sums[chosen], before.sums[chosen]), always: less(after.always[chosen], before.always[chosen]),
+    parts: parts.sort(most((part) => part.by)) };
+}
+
 // Exact beyond 2^53 too, as `whole` gives it.
 const less = (a, b) => whole(BigInt(a) - BigInt(b));
 const total = (values) => whole(values.reduce((sum, value) => sum + BigInt(value), 0n));
@@ -336,6 +400,10 @@ const namedRows = ({ columns, weighed }) => Object.entries(weighed).flatMap(([no
 
 const units = (hears) => hears.reduce((all, { gives }) => gives.reduce((sum, [, count]) => sum + count, all), 0);
 const className = (columns, k) => (k === NONE ? null : columns[k]);
+const classPlace = (columns, name) => {
+  if (!columns.includes(name)) throw new Error(`${name} is none of ${columns.join(", ")}`);
+  return columns.indexOf(name);
+};
 const byName = (named, read) => Object.fromEntries(named.map((one, k) => [one.name, read(one, k)]));
 const labelled = (labels, values) => Object.fromEntries(labels.map((label, k) => [label, values[k]]));
 const split = (gives, next) => Object.fromEntries(gives.map(([name, count]) => [name, Array.from({ length: count }, next)]));

@@ -8,10 +8,14 @@
 #include "n3_internal.h"
 
 #define NOT_KEPT N3_DEVICE_NO_SLOT
-/* arithmetic.md, 16h: a press of `source` corrects reader k, naming its class, or saying "wrong" for a `named` of 0. */
-static int press(n3_device_t *d, uint8_t k, const n3_device_feedback_t *source)
+/* arithmetic.md, 16h: a press of `source` corrects reader k, naming its class, or saying "wrong" for a `named` of 0; with a
+ * reward it is a word about `moment`, as much as its source is worth (16n). */
+static int press(n3_device_t *d, uint8_t k, const n3_device_feedback_t *source, const n3_moment_t *moment, uint8_t right)
 {
     const uint8_t kept = d->reader_hosts[k].kept, named = source->named, late = source->late;
+    if (d->reader_states[k].worth != NULL) {
+        return n3_worth_told(&d->readers[k], &d->reader_states[k], moment, right, source->worth);
+    }
     if (kept != NOT_KEPT) {
         n3_natural_t *natural = &d->natural[kept];
         return named == 0 ? n3_natural_wrong(&d->readers[k], &d->reader_states[k], natural, &d->work, late)
@@ -23,14 +27,11 @@ static int press(n3_device_t *d, uint8_t k, const n3_device_feedback_t *source)
 }
 
 /* What a press about a moment names there (16m). */
-static n3_seen_word_t about(const n3_moment_t *moment, const n3_device_feedback_t *source)
+static n3_seen_word_t about(const n3_device_t *d, uint8_t k, const n3_moment_t *moment, const n3_device_feedback_t *source)
 {
-    n3_seen_word_t word = {0, moment->ago, moment->decision, N3_NO_DECISION};
-    if (source->named != 0) {
-        word.named = (uint8_t)(source->named - 1u);
-    } else if (moment->decision != N3_NO_DECISION) {
-        word.named = (uint8_t)(1u - moment->decision);
-    }
+    const n3_seen_word_t word = {0, moment->ago, moment->decision,
+                                 source->named != 0 ? (uint8_t)(source->named - 1u)
+                                                    : n3_reader_instead(&d->readers[k], &d->reader_states[k], moment)};
     return word;
 }
 
@@ -42,11 +43,11 @@ static uint8_t take_press(n3_device_t *d, uint8_t f, uint8_t k)
     const n3_moment_t moment = n3_reader_moment(&d->readers[k], &d->reader_states[k], source->late);
     int64_t *after = NULL;
     int learnt;
-    d->buffers.words[f] = about(&moment, source);
+    d->buffers.words[f] = about(d, k, &moment, source);
     if (source->watched != NULL) {
         after = n3_dev_weigh(d, k, &moment, source->watched);
     }
-    learnt = press(d, k, source) == 1;
+    learnt = press(d, k, source, &moment, d->buffers.words[f].named) == 1;
     if (after != NULL) {
         (void)n3_dev_weigh(d, k, &moment, after);
     }

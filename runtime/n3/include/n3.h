@@ -570,6 +570,9 @@ typedef struct {
     n3_act_spec_t act;            /* a reader that acts (N3_LEARN_ACTS): its ACT section */
 } n3_reader_t;
 
+/* What each class is worth, learnt from a reward (arithmetic.md, 16n): a device's, laid out by n3_device_open. @experimental */
+typedef struct n3_worth n3_worth_t;
+
 /* A reader's memory between ticks, as its bundle sizes it: a shape over memory the caller gives
  * (n3_reader_state_bytes of it, 8-aligned): the muted senders' bits, each sender's last message (in a device, none for
  * its own nodes, 16h) with how long it is and when it was heard, the features, the readout, the rebasing statistics and
@@ -595,6 +598,7 @@ typedef struct {
     uint8_t *round; /* the rounds' heard bits and counts (n3_round_bytes of them) */
     uint8_t rebase_started;
     uint32_t lessons; /* 16e's n: the lessons a reader of corrections holds, its starting readout as one */
+    n3_worth_t *worth; /* NULL but where a reward judges what it decides: the readout then holds what was said (16n) */
 } n3_reader_state_t;
 
 /* What one tick did. @stable and frozen, as n3_report_t: an array of it sits in the device's tick report. */
@@ -969,6 +973,14 @@ int n3_reward_start(void *memory, size_t bytes, const n3_reward_settings_t *sett
 int n3_reward_step(n3_reward_t *critic, const int32_t *x, int32_t reward, const uint8_t *c, const int8_t *s,
                    uint32_t skipped, n3_reward_report_t *report);
 
+/* --- a reward for an output that decides (arithmetic.md, 16n): @experimental, all of it --------------------------- */
+
+#define N3_OUTCOME "outcome" /* the name and version of that rule where a reward names its critic (bundle.md, 19) */
+#define N3_OUTCOME_VERSION 1
+#define N3_OUTCOME_WINDOW_MAX 65536 /* L, in ticks */
+#define N3_OUTCOME_FEATURES 256     /* the most features its reader reads */
+#define N3_WORTH_MAX 1023           /* the most a moment is judged by, and a word is worth, in units of reward */
+
 /* --- the device loop (bundle.md, 17; arithmetic.md, 16h) --------------------------------------------------------- */
 
 /* What the format counts, not a project's limits: 255 inputs, outputs and feedback sources each (bundle.md, 17). */
@@ -990,9 +1002,9 @@ typedef void (*n3_act_t)(void *context, int32_t value); /* an output's new decis
 
 /* A device and its loop's state, laid out by n3_device_open in the block its firmware gives it: opaque, so that no
  * layout of n3's reaches a firmware (deployment.md, "A device's block"). Its calls are the ticking task's, but for
- * the feedback calls (_press, _reset, _forget, _target, _side), _did and _reward, and an acting output's _taught and
- * _reference: each kind of them, for one source, act, reward or output, may come from any one task or interrupt while the device ticks in another,
- * and is taken at the next tick or the one after, never lost or taken twice (arithmetic.md, 16d). */
+ * the feedback calls (_press, _reset, _forget, _target, _side), _did and _reward, an acting output's _taught and
+ * _reference, and a deciding one's _done and _would: each kind of them, for one source, act, reward or output, may come from
+ * any one task or interrupt while the device ticks in another, and is taken at the next tick or the one after, never lost or taken twice (arithmetic.md, 16d). */
 typedef struct n3_device n3_device_t;
 
 /* A static block for a device of `bytes` (n3_device_needs, or devices.bytes in the project's file): aligned to 8. */
@@ -1107,6 +1119,14 @@ int n3_device_did(n3_device_t *device, int act, int toward); /* @experimental */
 /* The device felt something good (above 0) or bad (below 0), -255 to 255 a call and a tick, whatever it is about. What is
  * felt before a tick adds up. */
 int n3_device_reward(n3_device_t *device, int reward, int32_t felt); /* @experimental */
+/* For an output that decides and has a reward (arithmetic.md, 16n). What became of its last decision: the class that was done
+ * in its place, or N3_NO_DECISION for nothing, as the output was still busy with what it chose before. With no call, what was
+ * decided was done. The last call before a tick counts. */
+int n3_device_done(n3_device_t *device, int output, uint8_t done); /* @experimental */
+/* What another class would have brought, -N3_WORTH_MAX to N3_WORTH_MAX in all, had it been chosen where the output last chose
+ * something it carried out: the last call before a tick counts, and it teaches nothing once that choice's window ended.
+ * Both calls: N3_ERR_ARGUMENT for an output without such a reward, or a class or an amount out of range. */
+int n3_device_would(n3_device_t *device, int output, uint8_t instead, int32_t amount); /* @experimental */
 /* Ends an acting output's teaching at the next tick (16l, taught). N3_ERR_MISSING for a name it does not have,
  * N3_ERR_ARGUMENT for an output that does not act. */
 int n3_device_taught(n3_device_t *device, const char *output); /* @experimental */
@@ -1166,7 +1186,7 @@ int n3_device_tick(n3_device_t *device, n3_device_report_t *report, size_t repor
 #define N3_OUTPUT_ACTS 1
 #define N3_OUTPUT_TAUGHT 2 /* its teaching ended before the tick */
 #define N3_OUTPUT_REFERENCED 4
-#define N3_OUTPUT_JUDGED 8 /* a reward's verdict moved its readout */
+#define N3_OUTPUT_JUDGED 8 /* a reward moved its readout: a verdict, or a moment judged (16n) */
 typedef struct {
     const uint8_t *feedback;          /* per feedback source: N3_TOOK_TARGET, N3_TOOK_SIDE */
     const uint8_t *outputs;           /* per output: N3_OUTPUT_* */
@@ -1174,7 +1194,9 @@ typedef struct {
 } n3_device_acting_report_t;
 typedef struct {
     uint8_t n_rewards;
-    const n3_reward_report_t *rewards; /* in the bundle's order; of a project's critic, its side and whether it gave one */
+    /* in the bundle's order; of a project's critic, its side and whether it gave one; of an output that decides, whether a
+     * moment was judged (n3_device_seen_reward says which) */
+    const n3_reward_report_t *rewards;
 } n3_device_rewards_t;
 
 int n3_device_health(const n3_device_t *device, n3_health_report_t *health);                   /* @experimental */
@@ -1206,18 +1228,34 @@ typedef struct {
     uint8_t named; /* the class the word named; N3_NO_DECISION for "wrong" about nothing */
 } n3_seen_word_t;
 
+typedef struct {
+    uint32_t ago;    /* ticks before the last one that the moment judged lies */
+    int32_t felt;    /* in all since, before it is cut to what a moment is judged by */
+    int64_t before;  /* what its class was thought to be worth there, as a logit: 65,536 a unit of reward */
+    int64_t after;   /* and is now */
+    uint8_t chosen;  /* its class; N3_NO_DECISION: none was judged */
+    uint8_t judged;  /* how many moments were, of which this is the last */
+} n3_seen_reward_t;
+
 int n3_device_seen_node(const n3_device_t *device, uint8_t node, n3_seen_node_t *seen); /* @experimental */
 /* What each feature weighed in the decision, weighed[feature x columns + column], then what always weighs, a value a
  * column: a column's sum is what it was decided by. `n` is (features + 1) x columns; `weighed` NULL and `n` 0 for the
  * sizes alone. */
 int n3_device_seen_output(const n3_device_t *device, uint8_t output, n3_seen_output_t *seen, int64_t *weighed,
                           size_t n); /* @experimental */
+/* The part of that which people said, of an output that decides and has a reward: the rest it learnt by what it felt (16n).
+ * As n3_device_seen_output, with both given; N3_ERR_ARGUMENT for another output. */
+int n3_device_seen_output_said(const n3_device_t *device, uint8_t output, int64_t *weighed, size_t n); /* @experimental */
 int n3_device_seen_word(const n3_device_t *device, uint8_t feedback, n3_seen_word_t *seen); /* @experimental */
 /* Lends the device room for what each press of a source changes: when it takes one, it writes there what the moment the
  * press was about weighed before it, then what it weighs after, each as n3_device_seen_output gives them; zeros for a press
  * about no moment. `n` is 2 x (features + 1) x columns, of the output the source corrects. The room is the device's to write
  * until it is taken back (`room` NULL, `n` 0) or the device is opened again. N3_ERR_ARGUMENT for a source of targets or sides. */
 int n3_device_watch_word(n3_device_t *device, uint8_t feedback, int64_t *room, size_t n); /* @experimental */
+/* What a reward taught the output it judges, one that decides (16n), and room for what the moment judged weighed before and
+ * after, lent as n3_device_watch_word's. N3_ERR_ARGUMENT for the reward of an output that acts. */
+int n3_device_seen_reward(const n3_device_t *device, uint8_t reward, n3_seen_reward_t *seen);              /* @experimental */
+int n3_device_watch_reward(n3_device_t *device, uint8_t reward, int64_t *room, size_t n); /* @experimental */
 /* n ticks were skipped (16d): 1 when a heartbeat is due at the next tick, else 0. */
 int n3_device_missed(n3_device_t *device, uint32_t n); /* @stable */
 

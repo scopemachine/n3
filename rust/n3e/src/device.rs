@@ -62,7 +62,7 @@ pub struct Feedback(usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Act(usize);
 
-/// What the device feels about an output that acts, judged by its critic (`@experimental`).
+/// What the device feels about an output, judged by its critic (`@experimental`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reward(usize);
 
@@ -146,7 +146,7 @@ impl Tick<'_> {
         marked(self.acting_outputs, output.0, N3_OUTPUT_REFERENCED)
     }
 
-    /// A reward's verdict moved the output before the tick. `@experimental` (16h).
+    /// A reward moved the output before the tick: a verdict, or a moment judged. `@experimental` (16h, 16n).
     pub fn judged(&self, output: Output) -> bool {
         marked(self.acting_outputs, output.0, N3_OUTPUT_JUDGED)
     }
@@ -318,6 +318,22 @@ impl<'a, 'r> Device<'a, 'r> {
     pub fn reward(&mut self, reward: Reward, felt: i32) -> Result<()> {
         // SAFETY: an opened device.
         Error::check(unsafe { n3_device_reward(self.device(), reward.0 as i32, felt) }).map(drop)
+    }
+
+    /// What became of the last decision of an output that decides and has a reward (`@experimental`; arithmetic.md, 16n): the
+    /// class that was done in its place, or None for nothing, as it was busy with what it chose before. The last before a
+    /// tick counts. `Error::Argument` for another output or a class it does not have.
+    pub fn done(&mut self, output: Output, instead: Option<u8>) -> Result<()> {
+        let done = instead.unwrap_or(N3_NO_DECISION as u8);
+        // SAFETY: an opened device.
+        Error::check(unsafe { n3_device_done(self.device(), output.0 as i32, done) }).map(drop)
+    }
+
+    /// What another class would have brought in all, -1023 to 1023, where it last chose something it carried out
+    /// (`@experimental`; 16n): taught nothing once that choice's window ended. The last before a tick counts.
+    pub fn would(&mut self, output: Output, instead: u8, amount: i32) -> Result<()> {
+        // SAFETY: an opened device.
+        Error::check(unsafe { n3_device_would(self.device(), output.0 as i32, instead, amount) }).map(drop)
     }
 
     /// The tick its bundle was built for (bundle.md, 17), in microseconds: the pace the firmware keeps.

@@ -146,8 +146,11 @@ def stuck_for_input(deployment, name, to_input):
 
 
 def reader_learning(deployment, output):
-    """How the reader of `output` learns: as outputs.learns states, or (decision 36) natural where its device keeps bytes
-    across nights for the reader's statistics and corrections on mistakes alone where it keeps none."""
+    """How the reader of `output` learns: from corrections where a reward says what its classes are worth (arithmetic.md, 16n); or
+    as outputs.learns states; or (decision 36) natural where its device keeps bytes across nights for the reader's statistics
+    and corrections on mistakes alone where it keeps none."""
+    if deployment.reward_of(output) is not None:
+        return "corrections"
     stated = deployment.output(output).learns
     if stated is not None:
         return stated
@@ -160,7 +163,9 @@ def reader_learning(deployment, output):
 
 def rebase_shift(deployment, output):
     """The rebase shift of `output`'s reader (arithmetic.md, 16e): its running statistics' time constant, 2^r ticks,
-    about the stated outputs.rebase_s; 0 (not rebased) when that is 0."""
+    about the stated outputs.rebase_s; 0 (not rebased) when that is 0, and where a reward says what its classes are worth."""
+    if not deployment.output(output).acts and deployment.reward_of(output) is not None:
+        return 0
     seconds = deployment.output(output).require("rebase_s", f"the rebasing of {output}'s reader")
     return rebase_shift_for(seconds, tick_s(deployment), f"outputs.{output}.rebase_s")
 

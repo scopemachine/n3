@@ -26,7 +26,7 @@ import numpy as np
 
 from n3e import _native, derive
 from n3e._native import C, ffi, lib
-from n3e.critics import reward
+from n3e.critics import outcome, reward
 from n3e.front import check_name, make_front, run_front
 from n3e.graph import GRAPH
 
@@ -182,7 +182,7 @@ class Critic(_Own):
     what, macro, record, parts = "critic", "N3_CRITIC", "n3_critic_t", ("settings", "keeps")
     does, returns, told = "judge", "int", "n3_told_t"
     unless = "it declares no .judge, which says which way the output erred"
-    taken = (reward.NAME,)
+    taken = (reward.NAME, outcome.NAME)
 
     def refusal(self, blob, n_reads, n_acts):
         return self._refusal(lib.n3_critic_refusal, blob, n_reads, n_acts)

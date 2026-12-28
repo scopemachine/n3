@@ -1732,3 +1732,35 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     No rule changes, and no vector. serial-experiments: every recorded result stands, since nothing there is decided or
     learnt otherwise. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
     `arithmetic.md` 16m; `deployment.md`, "The names of what is inside" and "What a page serves".
+111. **A reward for an output that decides** (28 Dec 2026, for 0.5, experimental). Until now only an output that acts
+    could learn from a good or a bad (100, 109); one that chooses among classes learnt from presses alone, so somebody
+    had to say which class was right. Now a project may state a reward for it: each choice is judged by all that was
+    felt in the time after it, and each class learns what it is worth at a moment like that one. **What is always
+    there takes almost none of a lesson**: a weight moves by how far its feature is from its usual at the moments of
+    choosing, which n³ finds itself. That decided more than the way of learning: 4.0 mistakes in ten without it, 0.1
+    with (fewer is better). **A person still counts**, and as much as the project states (`feedback.worth`, in units
+    of reward): what they said is kept beside what was felt, so *why* tells the two apart, and `taught` says what the
+    last reward changed, name by name. The firmware says when a choice was not what was done (`n3_device_done`), and
+    what another would have brought where it came to know (`n3_device_would`). **What it gives**, in numbers of 28
+    Dec. Outside n³, in a made-up world on a fly's own cells' readings, 12 lives, mistakes in the last ten balls: 0.2,
+    and 0.0 after the side that hits is swapped, against 3.8 and 5.2 never learning; told nothing of what staying
+    would have brought, 2.0 after the swap; four choices, 2.5 against 6.1. On n³ itself, tic tac toe with no teacher,
+    15,000 games, nine lives: 89.8 % of the positions keep their worth (87.9 to 92.1; more is better; 58.7 never
+    learning). **The bar set beforehand was 90, and it was missed by 0.2**, less than the average's own error of 0.4;
+    the same rule outside n³ gives 90.2 on the same nine. Nothing was tuned to pass it. **Changed while it was
+    built:** a word pushed down only the rival nearest it, so with three classes or more it led by half of what was
+    stated; now it brings every other down to it. **Considered and not taken:** calling the choice wrong when a bad
+    follows (it does not relearn after the swap); n³'s critic, which judges which way a value erred, not which class;
+    a trace of worth from one choice to the next, no better on either task. **Refused:** the reward of a reader that
+    is natural, rebased, has a confirm step or one class. **It costs** 8 bytes of block an output on a 64-bit host,
+    reward or not, and with one, per feature 20 bytes and 4 a class. With no reward stated every bit is as it was, and
+    no other vector changes. Tested: `test_worth.c`, `test_device_reward.c`, `test_outcome.py`; a new set,
+    `device_outcome_v1`, in C, Python, WebAssembly and Rust; the C against a second model in Python over 120,000
+    random steps, every weight alike at each. The ESP32-S3's and the micro:bit's firmware build, on a board not yet
+    run. Not tried: a real sensor. Left alone it recovers slowly from having learnt to avoid what became harmless.
+    serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
+    own image and its reward is of an output that acts; series 09's and 10's other recorded results unaffected, their
+    rewards are of outputs that act and the critic did not change; series 03, 07 and 12, whose outputs decide,
+    unaffected, none states a reward; series 10's probe `reward_decides` is what this rests on, and its record holds
+    the rule as it is here. Nothing is to be read again. `arithmetic.md` 16h, 16i, 16m and 16n; `bundle.md` 19;
+    `deployment.md`, "Keys".

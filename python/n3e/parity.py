@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from n3e import seen
+from n3e.critics.outcome import WORTH_MAX
 from n3e.runtime import NO_DECISION, DeviceLoop, N3Error
 
 FORMAT, TICKS = 1, 600
@@ -100,6 +101,11 @@ def _told(device, rng, t):
         told += [["did", act, int(rng.integers(-1, 2))] for act in reward.acts if rng.random() < OFTEN]
         if rng.random() < OFTEN:
             told.append(["reward", reward.name, int(rng.integers(-255, 256))])
+        output = device.readers[reward.output]
+        if output.parts.act is None and rng.random() < OFTEN:                # of one that decides: busy, or another done instead
+            told.append(["done", output.name, None if rng.random() < 0.8 else str(rng.choice(output.columns))])
+        if output.parts.act is None and rng.random() < SPEAKS:
+            told.append(["would", output.name, str(rng.choice(output.columns)), int(rng.integers(-WORTH_MAX, WORTH_MAX + 1))])
     acting = [reader.name for reader in device.readers if reader.parts.act is not None]
     if t == ACTING_FROM:
         told += [["taught", name] for name in acting]
@@ -136,6 +142,7 @@ class _Played:
         did = {"does": self._does(tick), "sent": [frame.hex() for frame in tick.frames], "refused": refused,
                "seen": seen.record(self.loop, self.names)}
         did["why"] = {name: seen.why(output) for name, output in did["seen"]["outputs"].items()}
+        did["taught"] = {name: seen.taught(reward) for name, reward in did["seen"]["rewards"].items()}
         did["changed"] = {name: seen.changed(word) for name, word in did["seen"]["words"].items()}
         if t % SNAPSHOT_EVERY == SNAPSHOT_EVERY - 1:
             did["learnt"] = self.loop.snapshot().hex()
@@ -152,6 +159,10 @@ class _Played:
                 getattr(loop, call)(loop.feedback(given[0]), *given[1:])
             elif call == "did":
                 loop.did(loop.act_index(given[0]), given[1])
+            elif call in ("done", "would"):
+                output, named, *amount = given
+                columns = next(one["columns"] for one in self.names["outputs"] if one["name"] == output)
+                getattr(loop, call)(output, None if named is None else columns.index(named), *amount)
             elif call == "reward":
                 loop.reward(loop.reward_index(given[0]), given[1])
             else:

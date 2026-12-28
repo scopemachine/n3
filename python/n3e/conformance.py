@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from n3e.bundle import read_device_bundle
-from n3e.runtime import RUNTIME
+from n3e.runtime import NO_DECISION, RUNTIME
 from n3e.front import vector_file
 from n3e.message import KIND_CALIBRATION, KIND_PORTS, SENDER_NODE, Header
 import n3e.graph  # noqa: F401  (the operations the vectors' fronts run on)
@@ -280,7 +280,9 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     """The device loop (arithmetic.md, 16h) on a device bundle. Given: readings (ticks, inputs) int32; frames (ticks,
     all the frame inputs' bytes concatenated in the DEVICE section's order) uint8; presses (ticks,
     feedback sources), 1 when the source is given a call of its kind before the tick (a press, a target or a side, its
-    value in `values`); optionally values, calls (per output, bits CALL_TAUGHT and CALL_REFERENCE), and per tick,
+    value in `values`); optionally values, calls (per output, bits CALL_TAUGHT and CALL_REFERENCE), felt (per reward), done (per
+    output: 0 when nothing is said of its last decision, 255 when nothing was done, else the class done, plus 1) and would (per
+    output: 0, or a class plus 1; and what it would have brought), and per tick,
     before it and in this order: saves (1: a local snapshot and a copy are taken), restarts (RESTART_OWN: a fresh
     device takes the last local snapshot back; RESTART_COPY: another unit takes the last copy) and skipped (the ticks
     skipped); an absent array means none. Outputs per tick: each output's decision, what it was acted on with
@@ -323,6 +325,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
                 loop.taught(name)
             if calls is not None and calls[t, k] & CALL_REFERENCE:
                 loop.reference(name)
+        give_outcomes(loop, given, t)
         tick = loop.tick()
         if tick.night is not None and tick.night.health is not None:
             out["nights"].append(_health_lines(tick.night.health))
@@ -354,6 +357,20 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
             "local": rows(local), "copy": rows(copy)}
 
 
+def give_outcomes(loop, given, t):
+    """What became of its decisions before tick t, and what was felt (16n)."""
+    if "felt" not in given:
+        return
+    for name, done, (instead, amount) in zip(loop.bundle.outputs, given["done"][t].tolist(), given["would"][t].tolist()):
+        if done:
+            loop.done(name, None if done == NO_DECISION else done - 1)
+        if instead:
+            loop.would(name, instead - 1, amount)
+    for reward, felt in enumerate(given["felt"][t].tolist()):
+        if felt:
+            loop.reward(reward, felt)
+
+
 # --- writing and checking ----------------------------------------------------------------------------------------
 
 # kind -> (run, dtypes of the given arrays, dtypes of the outputs)
@@ -372,7 +389,8 @@ KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
                      "readers": "u1", "heartbeat": "u1", "nights": "<i4", "windows": "u1", "local": "u1", "copy": "u1"})}
 
 # kind -> dtypes of the given arrays a set may leave out (absent means none)
-OPTIONAL = {"device": {"frames": "u1", "values": "<i4", "calls": "u1", "saves": "u1", "restarts": "u1", "skipped": "<u4"}}
+OPTIONAL = {"device": {"frames": "u1", "values": "<i4", "calls": "u1", "saves": "u1", "restarts": "u1", "skipped": "<u4",
+                       "felt": "<i4", "done": "u1", "would": "<i4"}}
 
 
 def _as_bytes(array, dtype):

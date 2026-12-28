@@ -27,6 +27,9 @@ static struct {
 _Static_assert(offsetof(n3_seen_node_t, keeps) == 4 && offsetof(n3_seen_node_t, looked) == 14, "n3_seen_node_t");
 _Static_assert(sizeof(n3_seen_output_t) == 4 && offsetof(n3_seen_output_t, decided) == 3, "n3_seen_output_t");
 _Static_assert(sizeof(n3_seen_word_t) == 4 && offsetof(n3_seen_word_t, named) == 3, "n3_seen_word_t");
+_Static_assert(offsetof(n3_seen_reward_t, felt) == 4 && offsetof(n3_seen_reward_t, before) == 8 && offsetof(n3_seen_reward_t, after) == 16 &&
+                   offsetof(n3_seen_reward_t, chosen) == 24 && offsetof(n3_seen_reward_t, judged) == 25 && sizeof(n3_seen_reward_t) <= 64,
+               "n3_seen_reward_t");
 _Static_assert(sizeof(n3_acting_report_t) == 8, "n3_acting_report_t");
 
 /* Room that is never given back, aligned to 8 and 0 throughout: a page takes it once, when it opens its device. NULL: the browser

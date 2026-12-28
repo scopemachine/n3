@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "n3_internal.h"
+#include "n3_worth.h"
 
 #define STATE_MARK 0x6E33D3C1u /* as for a node: a blank or random state is unlikely to hold it */
 #define W_MAX (1L << 22)       /* arithmetic.md, 16e: the weights' bound and the target logit */
@@ -108,13 +109,20 @@ static int32_t saturated(int64_t value)
     return (int32_t)(value > W_MAX ? W_MAX : value < -W_MAX ? -W_MAX : value);
 }
 
-/* The bundle's readout, scaled up and saturated; it counts as one lesson, unless it is empty (16e). */
+/* The bundle's readout, scaled up and saturated; it counts as one lesson, unless it is empty (16e). With a reward it is what
+ * each class is worth that starts from it, and nothing was said yet (16n). */
 static void starting_readout(const n3_reader_t *reader, n3_reader_state_t *state)
 {
     const n3_receiver_t *r = &reader->receiver;
     size_t k;
     uint8_t c;
     state->lessons = 0;
+    if (state->worth != NULL) {
+        memset(state->weights, 0, (size_t)r->n_features * r->n_classes * sizeof *state->weights);
+        memset(state->bias, 0, r->n_classes * sizeof *state->bias);
+        n3_worth_forget(reader, state->worth);
+        return;
+    }
     for (k = 0; k < (size_t)r->n_features * r->n_classes; k++) {
         state->weights[k] = saturated((int64_t)r->weights[k] * START_SCALE);
         state->lessons |= r->weights[k] != 0;
@@ -293,7 +301,7 @@ static void reader_input(const n3_reader_t *reader, n3_reader_state_t *state)
     state->rebase_started = 1;
 }
 
-static void reader_logits(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits)
+void n3_reader_said(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits)
 {
     const uint8_t classes = reader->receiver.n_classes;
     uint16_t j;
@@ -308,18 +316,37 @@ static void reader_logits(const n3_reader_t *reader, const n3_reader_state_t *st
     }
 }
 
-/* What the readout gives at an input: the lowest class with the largest logit. */
-static uint8_t decision_at(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input)
+/* What it decides by at an input: its readout and, with a reward, what each class is worth there (16n). */
+static void reader_logits(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits)
+{
+    n3_reader_said(reader, state, input, logits);
+    if (state->worth != NULL) {
+        n3_worth_add(reader, state->worth, input, logits);
+    }
+}
+
+/* The lowest class with the largest logit at an input, `but` left out (N3_NO_DECISION: none is). */
+static uint8_t best_at(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, uint8_t but)
 {
     int64_t *logits = state->logits;
-    uint8_t c, best = 0;
+    uint8_t c, best = but == 0 ? 1 : 0;
     reader_logits(reader, state, input, logits);
-    for (c = 1; c < reader->receiver.n_classes; c++) {
-        if (logits[c] > logits[best]) {
+    for (c = (uint8_t)(best + 1u); c < reader->receiver.n_classes; c++) {
+        if (c != but && logits[c] > logits[best]) {
             best = c;
         }
     }
     return best;
+}
+
+uint8_t n3_reader_decides(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input)
+{
+    return best_at(reader, state, input, N3_NO_DECISION);
+}
+
+uint8_t n3_reader_instead(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_moment_t *moment)
+{
+    return moment->decision == N3_NO_DECISION ? N3_NO_DECISION : best_at(reader, state, moment->input, moment->decision);
 }
 
 /* S (16e), how far an input lies from the usual: at least X_BIAS squared, and below 2^30. */
@@ -361,7 +388,7 @@ n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t 
             moment.ago = (uint8_t)age; /* below `late` */
         }
     }
-    moment.decision = largest == 0 ? N3_NO_DECISION : decision_at(reader, state, moment.input);
+    moment.decision = largest == 0 ? N3_NO_DECISION : n3_reader_decides(reader, state, moment.input);
     return moment;
 }
 
@@ -697,7 +724,7 @@ static void decide(const n3_reader_t *reader, n3_reader_state_t *state, const n3
     } else if (reader->learns) {
         (void)n3_receiver_means(receiver, &round, state->features);
         reader_input(reader, state);
-        state->decision = decision_at(reader, state, state->input);
+        state->decision = n3_reader_decides(reader, state, state->input);
     } else {
         state->decision = (uint8_t)n3_receiver_decide(receiver, &round, state->features, state->logits32);
     }

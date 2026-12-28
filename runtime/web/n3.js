@@ -1,0 +1,261 @@
+// An n³ device in a page: the same C a board runs, compiled to WebAssembly (web/compile.sh), and the bundle and names that
+// `n3 build --web` wrote beside it. Everything is asked by the names in the project's n3.toml. Experimental.
+//
+//   import { Device } from "./n3.js";
+//   const board = await Device.from("board");              // board.wasm, board.n3b and board.json, beside the page
+//   board.tick({ light: 812 });                            // { lamp: "on" }
+//   board.press("button");                                 // "wrong", taken at the next tick
+//   board.tick({ light: 812 });                            // { lamp: "off" }
+//   board.seen().outputs.lamp.weighed;                     // what everything weighed in that
+//
+// One module, no other file of its own, no calls out: it computes where it is opened, a page, a worker or Node.
+const NONE = 255;                                            // N3_NO_DECISION
+const TICKED = ["night", "nNodes", "nReaders", "nOutputs", "nFeedback", "nFrames", "feedback", "decisions", "nodes", "readers",
+  "frames", "frameLen", "actingFeedback", "actingOutputs", "acting", "nBeats"];         // n3_web.c's `ticked`, in its order
+const NODE_REPORT = 32, READER_REPORT = 20, ACTING_REPORT = 8;   // the bytes of n3.h's records
+const TOOK_PRESS = 1, TOOK_LEARNT = 2;
+const SCOPES = { copy: 0, local: 1 };
+const WHY = { "-1": "a damaged bundle or snapshot, or another's", "-2": "beyond what this n³ reads", "-3": "a name it does not have",
+  "-4": "too little memory", "-5": "a malformed message", "-7": "a value out of range, or of another kind",
+  "-8": "not at this moment", "-9": "an intake's C gave a unit out of range" };
+const KEPT = { u8: Uint8Array, i8: Int8Array, u16: Uint16Array, i16: Int16Array, u32: Uint32Array, i32: Int32Array,
+  u64: BigUint64Array, i64: BigInt64Array };
+
+export class Device {
+  // `base`: where the three files are, without their endings.
+  static async from(base) {
+    const [wasm, bundle, names] = await Promise.all(["wasm", "n3b", "json"].map(async (ending) => {
+      const got = await fetch(`${base}.${ending}`);
+      if (!got.ok) throw new Error(`${base}.${ending}: ${got.status}`);
+      return ending === "json" ? got.json() : got.arrayBuffer();
+    }));
+    return Device.open({ wasm, bundle, names });
+  }
+
+  // The same from what the files hold; `wasm` may be a WebAssembly.Module, so that several devices share one.
+  static async open({ wasm, bundle, names }) {
+    const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(wasm);
+    return new Device((await WebAssembly.instantiate(module, {})).exports, new Uint8Array(bundle), names);
+  }
+
+  #c; #names; #inputs; #bundle; #block; #blockBytes; #scratch; #device; #ticked; #kept; #keptBytes = 0; #heard; #weighed; #told = new Map();
+
+  constructor(calls, bundle, names) {
+    if (names.format !== 1) throw new Error(`the names are of format ${names.format}, and this n3.js reads 1`);
+    this.#c = calls;
+    this.#names = names;
+    this.#scratch = this.#room(64);
+    this.#ticked = calls.ticked();
+    this.#bundle = { at: this.#room(bundle.length), bytes: bundle.length };
+    this.#bytes().set(bundle, this.#bundle.at);
+    this.#accepted("the bundle", calls.n3_device_needs(this.#bundle.at, bundle.length, calls.n3_cores.value, this.#scratch, 0));
+    this.#blockBytes = this.#word(this.#scratch);
+    this.#block = this.#room(this.#blockBytes);
+    this.#inputs = names.inputs.map(({ name, shape }) => {
+      const bytes = shape ? shape.reduce((a, b) => a * b) : 4;
+      return { name, frame: shape !== null, bytes, at: this.#room(bytes), called: this.#text(name) };
+    });
+    this.#heard = this.#room(256);
+    const values = names.outputs.map(({ columns, hears }) => columns.length * (1 + units(hears)));
+    this.#weighed = this.#room(8 * Math.max(0, ...values));
+    this.restart();
+  }
+
+  get names() { return this.#names; }
+
+  // As its bundle has it: nothing learnt, nothing met.
+  restart() {
+    const c = this.#c;
+    this.#accepted("the bundle", c.n3_device_open(this.#block, this.#blockBytes, this.#bundle.at, this.#bundle.bytes,
+      c.n3_cores.value, this.#scratch, 0));
+    this.#device = this.#word(this.#scratch);
+    for (const { name, frame, at, called } of this.#inputs) {
+      this.#accepted(`the input ${name}`, (frame ? c.frame : c.reading)(this.#device, called, at));
+    }
+  }
+
+  // One tick on what every input reads, a whole number or a frame's bytes: what each output does, a class by its name, null while it
+  // heard nothing usable, or an acting output's value.
+  tick(inputs) {
+    for (const { name, frame, bytes, at } of this.#inputs) {
+      const read = inputs[name];
+      if (read === undefined) throw new Error(`the tick has no ${name}`);
+      if (!frame) this.#view().setInt32(at, read, true);
+      else if (read.length === bytes) this.#bytes().set(read, at);
+      else throw new Error(`${name} is ${bytes} bytes, not ${read.length}`);
+    }
+    this.#accepted("the tick", this.#c.tick(this.#device));
+    const { decisions, acting } = this.#did(), view = this.#view();
+    return byName(this.#names.outputs, (output, k) => output.acts ? view.getInt32(acting + ACTING_REPORT * k, true)
+      : className(output.columns, view.getUint8(decisions + k)));
+  }
+
+  // --- what a person says, taken at the next tick, by the feedback source's name ---
+
+  press(source) { this.#say("a press", this.#c.n3_device_press, source); }
+  target(source, value) { this.#say("a target", this.#c.n3_device_target, source, value); }
+  side(source, side) { this.#say("a side", this.#c.n3_device_side, source, side); }
+  reset(source, day) { this.#say("a reset", this.#c.n3_device_reset, source, day); }
+  forget(source) { this.#say("a forget", this.#c.n3_device_forget, source); }
+
+  // --- what it did and felt, for the critic of a reward ---
+
+  did(act, toward = 0) { this.#accepted(`the act ${act}`, this.#c.n3_device_did(this.#device, this.#handle(this.#c.n3_device_act_index, act), toward)); }
+  reward(reward, felt) {
+    this.#accepted(`the reward ${reward}`, this.#c.n3_device_reward(this.#device, this.#handle(this.#c.n3_device_reward_index, reward), felt));
+  }
+
+  // --- an output that acts ---
+
+  taught(output) { this.#accepted(`the end of ${output}'s teaching`, this.#c.n3_device_taught(this.#device, this.#text(output))); }
+  reference(output, input) {
+    const call = input === undefined ? this.#c.n3_device_reference(this.#device, this.#text(output))
+      : this.#c.n3_device_reference_input(this.#device, ...this.#texts(output, input));
+    this.#accepted(`a reference of ${output}`, call);
+  }
+
+  // --- time, other devices, and what it learnt ---
+
+  missed(ticks) { this.#accepted("ticks missed", this.#c.n3_device_missed(this.#device, ticks)); }
+
+  // What it sent at its last tick, each message's bytes, and what another device of the project sent; false when nobody here hears it.
+  sent() {
+    const { nFrames, frames, frameLen } = this.#did();
+    return Array.from({ length: nFrames }, (_, k) => this.#copy(this.#word(frames + 4 * k), this.#word(frameLen + 4 * k)));
+  }
+
+  hear(message) {
+    if (message.length > 256) throw new Error("a message is at most 256 bytes");
+    this.#bytes().set(message, this.#heard);
+    const status = this.#c.n3_device_hear(this.#device, this.#heard, message.length);
+    return status !== -6 && this.#accepted("a message", status) === 0;
+  }
+
+  // What it learnt, as bytes that `load` takes back: "local" to go on after a restart, "copy" for another unit.
+  snapshot(scope = "local") {
+    if (!(scope in SCOPES)) throw new Error(`a snapshot is "local" or "copy", not ${scope}`);
+    const write = (at, bytes) => this.#accepted("a snapshot", this.#c.n3_device_snapshot(this.#device, SCOPES[scope], at, bytes, this.#scratch));
+    write(0, 0);
+    const bytes = this.#word(this.#scratch), at = this.#keeping(bytes);
+    write(at, bytes);
+    return this.#copy(at, bytes);
+  }
+
+  // False, and nothing changed, for one that is damaged or another bundle's.
+  load(snapshot) {
+    const at = this.#keeping(snapshot.length);
+    this.#bytes().set(snapshot, at);
+    return this.#c.n3_device_load(this.#device, at, snapshot.length, 0) === 0;
+  }
+
+  // --- seen from inside (spec/arithmetic.md, 16m) ---
+
+  // Of the last tick, by name, in whole numbers (a BigInt beyond 2^53):
+  //   nodes.<node>      gives.<name>: its units; keeps.<name>: what its core keeps
+  //   outputs.<output>  decided; weighed.<node>.<name>[unit][column], always.<column>, sums.<column>
+  //   words.<source>    a press: took, learnt; ago, in ticks; was and named, classes or null
+  // It only reads: a device watched does what one never watched does.
+  seen() {
+    const { nodes, outputs, feedback } = this.#names;
+    return {
+      nodes: byName(nodes, (node, k) => this.#seenNode(node, k)),
+      outputs: byName(outputs, (output, k) => this.#seenOutput(output, k)),
+      words: byName(feedback.filter(({ kind }) => kind === "press"), (source) => this.#seenWord(source)),
+    };
+  }
+
+  // The last tick's report as n3.h lays it out, for tests and tools.
+  report() {
+    const t = this.#did();
+    return { night: t.night === 1, beats: t.nBeats,
+      decisions: this.#copy(t.decisions, t.nOutputs), feedback: this.#copy(t.feedback, t.nFeedback),
+      nodes: this.#copy(t.nodes, NODE_REPORT * t.nNodes), readers: this.#copy(t.readers, READER_REPORT * t.nReaders),
+      actingFeedback: this.#copy(t.actingFeedback, t.nFeedback), actingOutputs: this.#copy(t.actingOutputs, t.nOutputs),
+      acting: this.#copy(t.acting, ACTING_REPORT * t.nOutputs) };
+  }
+
+  #seenNode({ gives, keeps }, place) {
+    this.#accepted("a look", this.#c.n3_device_seen_node(this.#device, place, this.#scratch));
+    const unitsAt = this.#word(this.#scratch), keepsAt = this.#word(this.#scratch + 4), memory = this.#c.memory.buffer;
+    return { gives: split(gives, inTurn(new Int32Array(memory, unitsAt, units([{ gives }])))),
+      keeps: byName(keeps, ({ at, count, type }) => {
+        const bytes = memory.slice(keepsAt + at, keepsAt + at + count * KEPT[type].BYTES_PER_ELEMENT);
+        return Array.from(new KEPT[type](bytes), whole);                       // a copy: the state's place is not aligned
+      }) };
+  }
+
+  #seenOutput({ columns, hears }, place) {
+    const width = columns.length, rows = units(hears) + 1;
+    this.#accepted("a look", this.#c.n3_device_seen_output(this.#device, place, this.#scratch, this.#weighed, rows * width));
+    const decided = this.#view().getUint8(this.#scratch + 3);
+    const all = new BigInt64Array(this.#c.memory.buffer, this.#weighed, rows * width);
+    const row = (j) => Array.from(all.subarray(j * width, (j + 1) * width), whole);
+    const sums = columns.map((_, c) => whole(all.reduce((sum, weighed, k) => (k % width === c ? sum + weighed : sum), 0n)));
+    let j = 0;
+    return { decided: className(columns, decided),
+      weighed: Object.fromEntries(hears.map((group) => [group.nodes.join("+"), split(group.gives, () => row(j++))])),
+      always: labelled(columns, row(rows - 1)), sums: labelled(columns, sums) };
+  }
+
+  #seenWord({ name, output }) {
+    const { columns } = this.#names.outputs.find((found) => found.name === output);
+    this.#accepted("a look", this.#c.n3_device_seen_word(this.#device, this.#handle(this.#c.n3_device_feedback, name), this.#scratch));
+    const [took, ago, was, named] = this.#copy(this.#scratch, 4);
+    return { took: (took & TOOK_PRESS) !== 0, learnt: (took & TOOK_LEARNT) !== 0, ago, was: className(columns, was),
+      named: className(columns, named) };
+  }
+
+  // --- memory ---
+
+  #did() { return Object.fromEntries(TICKED.map((name, k) => [name, this.#word(this.#ticked + 4 * k)])); }
+  #view() { return new DataView(this.#c.memory.buffer); }
+  #bytes() { return new Uint8Array(this.#c.memory.buffer); }
+  #word(at) { return this.#view().getUint32(at, true); }
+  #copy(at, bytes) { return this.#bytes().slice(at, at + bytes); }
+
+  #room(bytes) {
+    const at = this.#c.room(bytes);
+    if (at === 0) throw new Error(`the browser gives no ${bytes} bytes more`);
+    return at;
+  }
+
+  // A place for a snapshot, kept from one to the next.
+  #keeping(bytes) {
+    if (bytes > this.#keptBytes) [this.#kept, this.#keptBytes] = [this.#room(bytes), bytes];
+    return this.#kept;
+  }
+
+  #texts(...texts) {
+    return texts.map((text) => {
+      if (!this.#told.has(text)) this.#told.set(text, this.#written(text));
+      return this.#told.get(text);
+    });
+  }
+
+  #text(text) { return this.#texts(text)[0]; }
+
+  #written(text) {
+    const bytes = new TextEncoder().encode(`${text}\0`), at = this.#room(bytes.length);
+    this.#bytes().set(bytes, at);
+    return at;
+  }
+
+  #handle(find, name) { return this.#accepted(name, find(this.#device, this.#text(name))); }
+
+  #say(what, call, source, ...told) {
+    this.#accepted(`${what} from ${source}`, call(this.#device, this.#handle(this.#c.n3_device_feedback, source), ...told));
+  }
+
+  #accepted(what, status) {
+    if (status < 0) throw new Error(`n³ refuses ${what}: ${WHY[status] ?? status}`);
+    return status;
+  }
+}
+
+const units = (hears) => hears.reduce((all, { gives }) => gives.reduce((sum, [, count]) => sum + count, all), 0);
+const className = (columns, k) => (k === NONE ? null : columns[k]);
+const byName = (named, read) => Object.fromEntries(named.map((one, k) => [one.name, read(one, k)]));
+const labelled = (labels, values) => Object.fromEntries(labels.map((label, k) => [label, values[k]]));
+const split = (gives, next) => Object.fromEntries(gives.map(([name, count]) => [name, Array.from({ length: count }, next)]));
+const inTurn = (values) => { let k = 0; return () => values[k++]; };
+const whole = (value) => (Number.isSafeInteger(Number(value)) ? Number(value) : value);

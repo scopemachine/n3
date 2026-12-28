@@ -346,7 +346,7 @@ static void keep_moment(const n3_reader_t *reader, n3_reader_state_t *state)
 
 n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t late)
 {
-    n3_moment_t moment = {state->input, state->decision};
+    n3_moment_t moment = {state->input, state->decision, 0};
     uint32_t largest = 0, its_age = 0;
     uint8_t k;
     if (late == 0) {
@@ -358,6 +358,7 @@ n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t 
             largest = size;
             its_age = age;
             moment.input = state->moment_input + (size_t)k * reader->receiver.n_features;
+            moment.ago = (uint8_t)age; /* below `late` */
         }
     }
     moment.decision = largest == 0 ? N3_NO_DECISION : decision_at(reader, state, moment.input);

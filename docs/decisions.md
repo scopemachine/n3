@@ -1629,3 +1629,22 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     published by this decision. serial-experiments: no rule or vector changes, and the C only in its comments, so every recorded result stands.
     `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image; the series import `n3`
     until their pin moves, and then `n3e`.
+
+106. **A device can be seen from inside, and a page gets one whole** (28 Dec 2026, for 0.5). The maintainer's aim: that n³ can be
+    explained and watched as it works, as the signals of a body are measured to see how they flow. The first step, and what a
+    web page needs, in one piece. **Seen from inside.** After a tick a device says what each node gave and keeps, what each
+    feature weighed in each output, and what a word was about (three experimental calls). What weighed adds up to the
+    decision itself, so it is no estimate: checked on every tick of every device set of the vectors, whose readers learn
+    either way or act. Watching writes nothing. The bundle knows its inside by place; `n3 build` writes the names beside it.
+    **A page.** `n3 build --web` writes the device compiled for WebAssembly and `n3.js`, which asks everything by the names in
+    `n3.toml`. The build plays a life of 600 ticks here and keeps a digest of each; `web/check.mjs` plays it to the page's device
+    and names the first tick that differs. The device loop's vectors run in WebAssembly too, all but the callbacks' values and
+    health's nightly and window reports, which `n3.js` does not give. Its first user is `not-a-threat`, whose own copy of all
+    this is gone. **It costs** 4 bytes a feedback source in the device's block, and alignment: 16 in the guide's two devices, so a
+    project whose `bytes` fits exactly raises them. Considered and not taken: the names in the bundle, which every board would
+    carry for no use of its own; the record made in C, which would put texts and JSON on the device; the generator of the
+    life written in both languages, two things to keep the same where a file says it once. Not yet: the inside sent by a board
+    as it runs, or replayed on a computer from what it sent, though the same bits make that possible. Not tried: Firefox,
+    Safari. serial-experiments: no rule or vector changes, so every recorded result stands. `long-life` (09, on the server,
+    pinned to `38bf7c7`) unaffected, it runs from its own image. `arithmetic.md` 16m; `deployment.md`, "The names of what is
+    inside" and "What a page serves".

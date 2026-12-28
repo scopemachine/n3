@@ -1172,6 +1172,37 @@ int n3_device_health(const n3_device_t *device, n3_health_report_t *health);    
 int n3_device_window(const n3_device_t *device, n3_health_window_t *window);                   /* @experimental */
 int n3_device_acting(const n3_device_t *device, n3_device_acting_report_t *acting);            /* @experimental */
 int n3_device_rewards(const n3_device_t *device, n3_device_rewards_t *rewards);                /* @experimental */
+
+/* --- seen from inside (arithmetic.md, 16m) ------------------------------------------------------------------------
+ * Of the last tick, for a watcher. These calls only read: a device watched and one never watched do the same, bit for bit.
+ * What they point at lies in the device's block and stands until the next tick or load. */
+typedef struct {
+    const int32_t *units;  /* what its front gave, every port in order, before it was coded */
+    const uint8_t *keeps;  /* its front's state; of a core's, each array on a multiple of 8, in the order of its struct */
+    size_t keeps_bytes;    /* 0 when it keeps none */
+    uint16_t n_units;
+} n3_seen_node_t;
+
+typedef struct {
+    uint16_t n_features;
+    uint8_t n_columns; /* its classes; 1 for an output that acts */
+    uint8_t decided;   /* the class; 0 for an output that acts; N3_NO_DECISION: nothing usable was heard */
+} n3_seen_output_t;
+
+typedef struct {
+    uint8_t took;  /* N3_TOOK_*: a press taken, and whether it changed the readout */
+    uint8_t ago;   /* ticks before the reader's last tick that the moment it was about lies */
+    uint8_t was;   /* what the readout, before the word, decides there; N3_NO_DECISION: it was about nothing */
+    uint8_t named; /* the class the word named; N3_NO_DECISION for "wrong" about nothing */
+} n3_seen_word_t;
+
+int n3_device_seen_node(const n3_device_t *device, uint8_t node, n3_seen_node_t *seen); /* @experimental */
+/* What each feature weighed in the decision, weighed[feature x columns + column], then what always weighs, a value a
+ * column: a column's sum is what it was decided by. `n` is (features + 1) x columns; `weighed` NULL and `n` 0 for the
+ * sizes alone. */
+int n3_device_seen_output(const n3_device_t *device, uint8_t output, n3_seen_output_t *seen, int64_t *weighed,
+                          size_t n); /* @experimental */
+int n3_device_seen_word(const n3_device_t *device, uint8_t feedback, n3_seen_word_t *seen); /* @experimental */
 /* n ticks were skipped (16d): 1 when a heartbeat is due at the next tick, else 0. */
 int n3_device_missed(n3_device_t *device, uint32_t n); /* @stable */
 

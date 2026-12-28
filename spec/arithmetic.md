@@ -342,14 +342,15 @@ other; the alarm would learn too small a spread and fire on ordinary scene chang
 change, so the values become close to independent, as the events the alarm rule was measured on (E3). Peer
 deviation follows the same rule (section 12); cross-modal distance takes a value when the partner is heard.
 
-**Maturity** (device calls, sections 16b to 16l). **Stable**: a device call a project depends on, marked `@stable` in
+**Maturity** (device calls, sections 16b to 16m). **Stable**: a device call a project depends on, marked `@stable` in
 `n3.h`: it never changes its meaning, and a new need gets a new call. **Experimental**: a device call no project on
 hardware depends on yet, marked `@experimental` in `n3.h`: it may change in any release and becomes stable once a
 project depends on it. Experimental here: health (16g), with its project keys, its part of the local snapshot (16i) and
 of the days it keeps (16k), and the calls that read its last night and window after a tick (16h); a reader that acts
 (16l), with its target, side, taught and reference calls, the call that reads its last tick (16h) and the calls that set
 its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind
-and shape (16h); the calls that give a node's codes and hand them to a reader (16h); and natural readers (16f). No
+and shape (16h); the calls that give a node's codes and hand them to a reader (16h); what a device shows of its last tick (16m); and natural
+readers (16f). No
 experimental field sits inside a struct a stable call fills: the tick report (16h) holds stable fields only, and the
 experimental parts of a tick are read through experimental calls of their own after it. Everything else in sections 16b
 to 16l is stable.
@@ -1279,6 +1280,64 @@ and a look that ran starts again, at the input it looked at.
 
 **In the experimental read of the last tick (16h):** the value acted, the phase, whether the gate is open, whether a
 target and a side were taken, and whether a refit ran or was refused.
+
+## 16m. Seen from inside *(experimental)*
+
+What a device lets a watcher see of its last tick: what each node gave and keeps, what each of a reader's features weighed in
+its output, and what a word was about. It is for a person, or a tool of theirs, to see why it did what it did
+(decision 106).
+
+**Watching changes nothing.** Every call here only reads. A device watched on every tick and one never watched give the same
+decisions and the same snapshot, bit for bit. What is there to see lies where the tick left it, so a device nobody watches
+does nothing more for it, but for a word: what it was about is noted when it is taken, in 4 bytes per feedback source.
+
+**What is seen stands until the next tick**, or until what the device learnt is replaced (`n3_device_load`).
+
+**A node** (`n3_device_seen_node`, by its place in ascending sender id): the units its front gave at its last tick,
+int32, every port in order, before they are coded (6; of a tick the report says was refused, they mean nothing); and the state its front keeps (`front.md`, 6), as bytes. Of a core's
+state, each array starts on a multiple of 8 bytes, in the order of the core's struct (`front.md`, 8), so each can be read by
+its name.
+
+**An output** (`n3_device_seen_output`, by its place in the DEVICE section): what each feature of its reader weighed,
+
+```
+weighed[j][c] = W[j][c] × x[j]          for each feature j and class c
+always[c]     = B[c]
+```
+
+with W and B the readout as it is now, and x what the reader decided on: its input (16e, 16l) for a reader that learns, the
+features of section 7 for one that does not. An output that acts has one column. In int64, exactly. **They are the whole of
+the decision, not an estimate of it**: the sum of a class's column is the logit it was decided by, so the output is the lowest
+class of the largest sum; and the sum of an output that acts is 16l's y, its value in 1/256 before its range and its slew
+(while it is taught it acts its target instead, and y is what it would do by itself). A feature that weighed 0 changed
+nothing. A reader that decided nothing (255) weighed nothing: zeros.
+
+For an output that decides and learns, a sum is measured against T = 2^22 (16e), what a class is taught to reach: a
+class ahead by T is as sure as a lesson makes it. A readout that does not learn has no such scale.
+
+**A word** (`n3_device_seen_word`, by its feedback source): for a press taken at the last tick,
+
+| Field | What it says |
+| --- | --- |
+| took | the report's bits (16h): whether a press was taken, and whether it changed the readout |
+| ago | how many ticks before the reader's last tick the moment it was about lies: 0, the last decision; for a source that comes late, the moment 16e picks |
+| was | what the readout, as it stood before the word, decides at that moment; 255: no moment to be about, and the word changed nothing |
+| named | the class the word named; for "wrong", the other than `was`; 255 when `was` is 255 and it names none |
+
+A press whose `was` is what it named found the reader right already, and changed nothing (or confirmed it, 16e). A source that
+took no press, and a target or a side, has `ago` 0, `was` and `named` 255. What the word moved is the difference of the readouts
+before and after it, which a snapshot, or what the same moment weighs, shows.
+
+**By name.** The bundle names a device's inputs, outputs and feedback sources; its nodes, what they give and what they keep
+are places in it. The names are the host's: `n3 build` writes them beside the bundle (`deployment.md`, "The names of what is
+inside"), and a watcher reads the one through the other.
+
+**The whole inside, without sending it.** A device is its bundle, its snapshot and what came to it: its readings, its words and
+the ticks it skipped. The same bits come out of the same ones wherever they are run (16h's vectors), so what a small
+device cannot send while it runs, a computer gives by playing those again.
+
+Not yet: what is inside n³'s own operations between a graph's input and its units; a natural reader's statistics (16f);
+health's scores, which the nightly report gives (16g).
 
 ## 17. Not yet specified
 

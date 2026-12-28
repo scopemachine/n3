@@ -16,6 +16,7 @@ adding another.
 | The FreeRTOS port | `runtime/ports/n3_freertos` | FreeRTOS's clock and waiting, and its watchdog, over `n3_port` | ESP-IDF |
 | The Python binding | `python/n3e/runtime.py` over `python/n3e/_native.py` | `n3e.runtime`, the public face; `n3e._native` loads the C library through cffi | The host |
 | The Rust binding | `rust/n3e` | `n3e`, the public face, safe and without allocation, over `n3e::sys`; its build script builds the C for the target and generates its bindings | The host and boards (`no_std`) |
+| The page's device | `runtime/web` | `n3.js`, `Device` by the names in `n3.toml`, over the C compiled to WebAssembly with a project's own; `n3 build --web` writes it (experimental) | A browser, a worker, Node |
 | ESP firmware | `runtime/apps/esp-idf` | n³'s own firmware for any ESP chip: `conformance`, `bench`, `soak` | ESP32-S3 (checked), ESP32-C3 (builds) |
 | micro:bit firmware | `rust/apps/microbit` | n³'s conformance firmware: the fronts' sets, every struct's layout, each step timed | BBC micro:bit v2 (nRF52833) |
 
@@ -133,6 +134,15 @@ and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
   wrappers have none yet.
 - `n3e-check` runs vector cases through `n3e` on the host and on a board.
 
+**JavaScript** (`runtime/web`, experimental):
+- `compile.sh` compiles the folder `n3 build --web` wrote with clang for `wasm32`, with the five functions of C's library that n³
+  calls (`libc.c`) and one file of its own (`n3_web.c`): an input's place in memory, and where a tick's report lies.
+  `n3.js` makes every other call of `n3.h` directly.
+- `Device` is the device loop alone, by names: what a page needs. The module asks the browser for memory once, as the bundle
+  needs, and imports nothing.
+- `web/check.mjs` compares a project's own device with the one that was built, and `tools/web.sh` that and the vectors
+  (`spec/deployment.md`, "What a page serves").
+
 ## Boards
 
 **ESP32-S3** (ESP-IDF v6.0.2 on the host, FreeRTOS):
@@ -172,6 +182,7 @@ checked". The ones that matter when touching a runtime:
 | `make -C runtime test`, also with `N3_DEVICE_GUARDS` | A write past a region of a device's block |
 | `pytest python/tests` | The vectors through the Python binding; struct layouts and constants against gcc |
 | `cargo test` in `rust/` | The vectors through the Rust binding (the fronts' sets; `device_v1`, `device_label_v1` and `device_act_v1` replayed tick by tick); layouts against the C compiler |
+| `tools/web.sh` | The device loop's vectors in WebAssembly, and three projects' devices compared with this computer's after every tick, over all that is inside |
 | Board conformance (`N3_APP=conformance`, `rust/apps/microbit`) | The same vectors on the board's compiler and CPU |
 | Fuzzing and misuse tests (`test_robust.c`, `make -C runtime fuzz`) | Damaged bundles, forged fronts, damaged snapshots of both scopes, hostile messages, refused with nothing changed |
 
@@ -206,7 +217,6 @@ against the vectors only, and would double the cost of every rule.
 - **Rust:** save and restore for the device, when a firmware needs them.
 - **Candidates**, each waiting on a project that needs it:
   - Zephyr (decision 22 says it joins the same CMake file).
-  - WebAssembly, to run the C runtime in a browser for the demo viewer.
   - A C++ face (`n3.h` already carries C++'s `extern "C"` guards).
 
 ## References

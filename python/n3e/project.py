@@ -29,6 +29,7 @@ from n3e.v1 import Build, Corrections, Critic, CriticBuild, Frame, Intake, Natur
 
 ID_MAX = 254
 STEP_ONE = 256                      # a reader's step, in 1/256 of the error a correction removes (arithmetic.md, 16e)
+ACTED = ("value",)                  # what an output that acts decides, in the place of classes
 SAMPLES_MAX = 1 << 16               # the readings a scalar input's table covers
 
 
@@ -38,6 +39,10 @@ class Part:
     sender_id: int
     parts: object                   # NodeParts or ReaderParts
     input: str = None               # a node's: the input it reads
+    gives: tuple = ()               # a node's: (name, units) of what its intake gives, in order
+    experience: object = None       # a node's: the front's input it was fitted on
+    hears: tuple = ()               # a reader's: the nodes it hears, its device's and others', as Parts
+    columns: tuple = ()             # a reader's: its output's classes, or ACTED
 
 
 @dataclass(frozen=True)
@@ -50,6 +55,7 @@ class _Calibrated:
     experience: object
     to_input: object                # one reading -> the front's input byte
     units: int
+    gives: tuple                    # (name, units) of what its intake gives, in order
     sampler: Sampler = None         # a node that reads a scalar input's
 
     def features(self, frames):
@@ -57,9 +63,9 @@ class _Calibrated:
         return standardise(build.reader_table(publish(self.node.calibrations)), node_codes(self.node, frames))
 
     @classmethod
-    def of(cls, node, sender_id, found, built, experience, to_input, sampler=None):
+    def of(cls, node, sender_id, found, built, experience, to_input, gives, sampler=None):
         units = int(publish(built.calibrations).mean.size)
-        return cls(node.name, sender_id, found.name, built, experience, to_input, units, sampler)
+        return cls(node.name, sender_id, found.name, built, experience, to_input, units, tuple(gives), sampler)
 
 
 @dataclass(frozen=True)
@@ -258,7 +264,7 @@ def _calibrate(deployment, folder, node, sender_id, recordings):
     front = intake.front(context)
     built = build_node(*front.made_on(experience), experience)
     to_input = int if sampler is None else (lambda r: int(sampler.table[int(r) - sampler.low]))
-    return _Calibrated.of(node, sender_id, found, built, experience, to_input, sampler)
+    return _Calibrated.of(node, sender_id, found, built, experience, to_input, front.told(), sampler)
 
 
 def _set_takes(instance, found):
@@ -305,7 +311,7 @@ def _assemble(deployment, calibrated, heard_elsewhere):
                           node_codes(calibrated.node, calibrated.experience))
     if calibrated.sampler is not None:
         parts = replace(parts, sampler=calibrated.sampler)
-    return Part(calibrated.name, calibrated.sender_id, parts, calibrated.input)
+    return Part(calibrated.name, calibrated.sender_id, parts, calibrated.input, calibrated.gives, calibrated.experience)
 
 
 def _standard_learning(deployment, output):
@@ -490,7 +496,8 @@ def build_project(path, recordings=None, day_ticks=None):
     built = [tuple(_assemble(deployment, c, c.name in elsewhere) for c in own) for own in calibrated]
     every = {p.name: p for own in built for p in own}
     for device, nodes, chosen in zip(deployment.devices, built, choices):
-        readers = tuple(Part(c.output.name, ids[c.output.name], _reader(deployment, c, every, ids[c.output.name]))
-                        for c in chosen)
+        readers = tuple(Part(c.output.name, ids[c.output.name], _reader(deployment, c, every, ids[c.output.name]),
+                             hears=tuple(every[name] for name in c.hears),
+                             columns=ACTED if c.output.acts else tuple(c.output.classes)) for c in chosen)
         devices.append(_device(deployment, folder, device, ids[device.name], nodes, readers, day_ticks))
     return tuple(devices)

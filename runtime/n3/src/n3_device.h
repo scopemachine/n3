@@ -94,6 +94,7 @@ typedef struct {
     int *node_status, *reader_status;
     int32_t *readings;
     uint8_t *acting_feedback, *acting_outputs;
+    n3_seen_word_t *words; /* per feedback source, what its word was about (16m) */
     n3_acting_report_t *acting;
     n3_reward_report_t *judged; /* per reward */
     int32_t *told_reads;        /* what a critic is told, at the most any reads and does */

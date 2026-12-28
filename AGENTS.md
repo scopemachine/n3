@@ -174,7 +174,7 @@ bundles it did not build.
 ### How they are checked
 
 Every change runs these checks, the C and Python ones in the project's podman image without network (`tools/run.sh`),
-the Rust ones on the host. `tools/check.sh` runs them all and prints a line for each, its log in `out/logs`
+the Rust ones and the page's on the host. `tools/check.sh` runs them all and prints a line for each, its log in `out/logs`
 (`tools/check.sh quick` leaves out the long fuzz and the micro:bit build). The fixtures are committed; only
 `tools/make_fixtures.py` regenerates them, from a folder of trained cores named by `N3_EVIDENCE`.
 
@@ -185,6 +185,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a front's set that differs through the binding |
 | The Rust crate | `rust_package` in `tools/check.sh` | A crate that does not build from its published files alone: `n3e` carries the runtime's C (`include` in its manifest) |
 | The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
+| A page's device | `tools/web.sh`; `web_build` and `web` in `tools/check.sh` | n³ in WebAssembly that does, sends, learns or holds inside anything other than n³ here, on three projects' lives and the device loop's golden vectors |
 | The guide | `python/tests/test_guide.py`; `tools/guide.py --write` puts in what its commands print now, to be read before it is kept | A step of `docs/guide.md` that no longer builds, prints something else or no longer shows what it claims |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
@@ -210,6 +211,7 @@ podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only 
 tools/check.sh                                                 # every check below and the Rust ones, a line each
 tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
 tools/run.sh sanitised tools/test_sanitised.sh                 # the same tests, the C library under the sanitisers
+tools/run.sh web_build tools/web.sh build && tools/web.sh check # n³ in WebAssembly; the check needs clang, wasm-ld and node
 tools/run.sh c_tests make -C runtime test                      # also: make -C runtime analyze, make -C runtime fuzz
 tools/run.sh check python -m n3e check                          # the vectors on the C runtime, through the binding
 tools/run.sh derive python -m n3e derive tools/demo/n3.toml    # what n³ derives from a project's file
@@ -261,7 +263,7 @@ spec/        arithmetic.md, protocol.md, bundle.md, front.md (the front's contra
              critics n³ ships: reward), vectors/ (the golden vectors every runtime reproduces)
 runtime/     the C runtime: n3/ (include/n3.h, include/n3_core.h for a project's cores and critics, src/, cores/, empty here and a
              device's in the folder n3 build writes, CMakeLists.txt for ESP-IDF and CMake), ports/ (n3_port: what every
-             OS's port shares; n3_freertos), tests/, Makefile, n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
+             OS's port shares; n3_freertos), web/ (a device for a web page: n3.js, what compiles the C for it, its check), tests/, Makefile, n3_flags.cmake, apps/esp-idf/ (n³'s firmware for any ESP chip)
 python/n3e/   the builder: v1 (Intake, ReaderV1, Critic), project (a project built from its files, its device bundles),
              intakes/ (the intakes n³ ships: conv, leaky_bank, which a project names as n3/intakes/<name>; their rules in
              spec/fronts/), critics/ (reward, n³'s own critic by itself and its settings, its rule in spec/critics/),
@@ -276,7 +278,7 @@ rust/        the Rust binding over the C runtime: n3e (the public face, as n3e.r
              N3_DEVICE, its bindings generated from n3.h), n3e-check (vector cases through n3e, no allocation, host and boards; not published),
              apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
-tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Containerfile, data.py, accuracy_slice.py, make_vectors.py,
+tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, web.sh (with web_vectors.py and .mjs), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, nodes/; labels.toml and readers.py, the
              same board taught by labelled presses),
              serial_log.py, soak_report.py, viewer/; set_version.py (a release number in every place that states it,

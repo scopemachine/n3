@@ -189,6 +189,7 @@ else of n³'s:
 | `n3/cores/<name>/` | the core of an intake the device runs (`front.md`, 8), or a critic of the project's that judges a reward of its, `<name>.c`, with the headers of the project's that it includes, in a folder for each. Under its own C the build writes what runs it on n³ |
 | `n3/cores/cores.c` | `n3_cores`, the list of those above, which the firmware opens its bundle with (`&n3_cores`); empty when the device runs no C of the project's own |
 | `<device>.n3b` | the device's bundle |
+| `<device>.json` | the names of what is inside it (below) |
 | `device.toml` | the device's name and `bytes`, for `N3_DEVICE_BYTES`; not written when the project states no `bytes` |
 | `LICENSE`, `NOTICE` | n³'s |
 | `written-by-n3.txt` | the files n³ wrote here |
@@ -201,6 +202,39 @@ else of n³'s:
   `add_subdirectory(<folder>/n3)`; the Rust binding when the environment variable
   `N3_BUILT` holds the folder's absolute path.
 - **`--out DIR` writes the bundles alone**, `DIR/<device>.n3b`, for a firmware that has n³'s C by other means.
+
+### The names of what is inside *(experimental)*
+
+A bundle names a device's inputs, outputs and feedback sources, and n³'s C knows the rest by place. `<device>.json` gives those
+places their names, for a person or a tool to read what a device shows (`arithmetic.md`, 16m); no device reads it. It holds:
+
+| Key | What it holds |
+| --- | --- |
+| `format`, `device`, `tick_us` | 1; the device's name; its tick |
+| `inputs` | each `name`, and its `shape` for a frame, null for a reading |
+| `nodes` | in ascending sender id: `name`, `sender`, `input`; `gives`, `[name, how many units]` in order, as the intake's `runs` or `gives` states them; `keeps`, for each thing a core keeps its `name`, `at` which byte of the state, `count` and `type` (`u8` to `i64`). What n³'s own operations keep has no name |
+| `outputs` | in the bundle's order: `name`, whether it `acts`, its `columns` (its classes, or `value` alone), and what its reader `hears`: the features in order, for each node, or nodes read as one, its `nodes` and what each `gives` |
+| `feedback`, `acts`, `rewards` | the names by which each is told, with the `output` it is about and a source's `kind` |
+
+In Python, `n3e.seen.names` gives it from a build, and `n3e.seen.record(loop, names)` a device's last tick in those names.
+
+### What a page serves *(experimental)*
+
+`n3 build --web` adds two folders to the device's: **`page/` is the device for a web page, whole**, and `web/` what made it.
+
+| In `page/` | What it is |
+| --- | --- |
+| `<device>.wasm` | n³'s C and the project's own that the device runs, the same a board compiles, for WebAssembly |
+| `<device>.n3b`, `<device>.json` | its bundle and its names |
+| `n3.js` | `Device`: opened with `await Device.from("<device>")`, ticked with every input's reading, told and asked by the names in `n3.toml`; `seen()` gives what `n3e.seen.record` gives. One module that loads nothing else |
+
+- **The `.wasm` is compiled where `clang` and `wasm-ld` are**; elsewhere the build says so, and `sh web/compile.sh` does it on a
+  machine that has them. One of an older build never stays beside a newer bundle.
+- **`node web/check.mjs` says whether the page's device is the one that was built.** The build plays a life of 600 ticks to the
+  device here, stretches of what its nodes were fitted on and readings at random, every kind of feedback its file states, a restart and a long sleep, and keeps
+  (`web/check.json`) a digest of each tick: what it did and sent, all that is inside (16m), and every 50 ticks what it had learnt. The
+  check plays the same life to the page's device and names the first tick at which the two part.
+- **A page keeps what its person taught it** with `snapshot()` and `load()`, as a firmware does with `n3_device_snapshot`.
 
 ## Intakes
 

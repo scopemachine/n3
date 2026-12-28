@@ -22,6 +22,19 @@ static int press(n3_device_t *d, uint8_t k, const n3_device_feedback_t *source)
                       : n3_reader_correct(&d->readers[k], &d->reader_states[k], (uint8_t)(named - 1), late);
 }
 
+/* What a press is about, noted before it changes the readout (16m). */
+static n3_seen_word_t about(const n3_device_t *d, uint8_t k, const n3_device_feedback_t *source)
+{
+    const n3_moment_t moment = n3_reader_moment(&d->readers[k], &d->reader_states[k], source->late);
+    n3_seen_word_t word = {0, moment.ago, moment.decision, N3_NO_DECISION};
+    if (source->named != 0) {
+        word.named = (uint8_t)(source->named - 1u);
+    } else if (moment.decision != N3_NO_DECISION) {
+        word.named = (uint8_t)(1u - moment.decision);
+    }
+    return word;
+}
+
 /* 16h step 3: a target source's last target, a side source's last side unless a reward's verdict moved the output. */
 static void take_acting_feedback(n3_device_t *d, uint8_t f)
 {
@@ -144,9 +157,11 @@ static void take_press_source(n3_device_t *d, uint8_t f)
         took |= N3_TOOK_RESET;
     }
     if (n3_handoff_take_call(&source->call)) {
+        d->buffers.words[f] = about(d, k, source);
         took |= press(d, k, source) == 1 ? N3_TOOK_PRESS | N3_TOOK_LEARNT : N3_TOOK_PRESS;
     }
     d->buffers.feedback[f] = took;
+    d->buffers.words[f].took = took;
 }
 
 static void take_feedback(n3_device_t *d)
@@ -330,6 +345,11 @@ static void send_frames(n3_device_t *d, n3_device_report_t *report)
 static void clear_reports(n3_device_t *d)
 {
     n3_device_buffers_t *b = &d->buffers;
+    const n3_seen_word_t none = {0, 0, N3_NO_DECISION, N3_NO_DECISION};
+    uint8_t f;
+    for (f = 0; f < d->n_feedback; f++) {
+        b->words[f] = none;
+    }
     memset(b->nodes, 0, d->n_nodes * sizeof *b->nodes);
     memset(b->readers, 0, d->n_readers * sizeof *b->readers);
     memset(b->readings, 0, d->n_inputs * sizeof *b->readings);

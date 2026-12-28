@@ -961,6 +961,32 @@ class DeviceLoop:
     def missed(self, n):
         _check(lib.n3_device_missed(self._device, n), "n3_device_missed")
 
+    def seen_node(self, node):
+        """(@experimental) What a node gave at the last tick, by its place in ascending sender id: (its units, int32; the bytes
+        its front keeps) (arithmetic.md, 16m; by name: n3e.seen)."""
+        seen = ffi.new("n3_seen_node_t *")
+        _check(lib.n3_device_seen_node(self._device, node, seen), "n3_device_seen_node")
+        return np.array(ffi.unpack(seen.units, seen.n_units), np.int32), _bytes(seen.keeps, seen.keeps_bytes)
+
+    def seen_output(self, output):
+        """(@experimental) What an output's last decision was made of (16m): (the class, 0 for an output that acts, NO_DECISION
+        for none; what each feature weighed, int64 features x columns; what always weighs, a value a column)."""
+        if output not in self.bundle.outputs:
+            raise KeyError(f"the device has no output {output!r}")
+        place, seen = self.bundle.outputs.index(output), ffi.new("n3_seen_output_t *")
+        _check(lib.n3_device_seen_output(self._device, place, seen, ffi.NULL, 0), "n3_device_seen_output")
+        weighed = np.zeros((seen.n_features + 1, seen.n_columns), np.int64)
+        _check(lib.n3_device_seen_output(self._device, place, seen, ffi.from_buffer("int64_t[]", weighed), weighed.size),
+               "n3_device_seen_output")
+        return seen.decided, weighed[:-1], weighed[-1]
+
+    def seen_word(self, feedback):
+        """(@experimental) What a press taken at the last tick was about (16m): (N3_TOOK_*; how many ticks before the reader's
+        last tick; the class decided there; the class it named), NO_DECISION for a class there is none of."""
+        seen = ffi.new("n3_seen_word_t *")
+        _check(lib.n3_device_seen_word(self._device, feedback, seen), "n3_device_seen_word")
+        return seen.took, seen.ago, seen.was, seen.named
+
     def tick(self):
         for name, fill in self._frames.items():
             shape = self.bundle.inputs_shapes[self.bundle.inputs.index(name)]

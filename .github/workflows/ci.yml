@@ -58,14 +58,15 @@ jobs:
       # Everything tools/check.sh takes from the machine besides the pinned Python and Rust toolchains:
       # gcc 14 for the host C checks (the runner's default gcc is 13, and the checks here run gcc 14.2),
       # make, the ARM gcc with newlib and flip-link for the micro:bit build (rust/apps/microbit/.cargo/config.toml
-      # links with flip-link), and clang/libclang for bindgen (rust/n3e/build.rs). The check step sets CC=gcc-14
+      # links with flip-link), clang/libclang for bindgen (rust/n3e/build.rs), and lld for
+      # its wasm-ld (tools/web.sh, which also needs the runner's node). The check step sets CC=gcc-14
       # for the host and CC_thumbv7em_none_eabihf=arm-none-eabi-gcc beside it, because the cc crate reads CC for
       # every target it compiles, the thumbv7em one included.
       - name: Install the C and ARM toolchains
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-14 libc6-dev make clang libclang-dev \
+            gcc-14 libc6-dev make clang lld libclang-dev \
             gcc-arm-none-eabi libnewlib-arm-none-eabi
 
       - name: Install the pinned flip-link

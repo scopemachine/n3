@@ -1,0 +1,103 @@
+"""Seen from inside, by name (spec/arithmetic.md, 16m; deployment.md, "The names of what is inside"): what a device's nodes gave
+and keep, what each thing weighed in its outputs, and what its words were about, for a person to see why it did what it did.
+
+  names(device)           a DeviceBuild -> the names of what is inside it, as n3 build writes them beside its bundle
+  record(loop, names)     a DeviceLoop's last tick, in those names; the page's Device.seen() (runtime/web/n3.js) gives the same
+
+A record is whole numbers, texts, true, false and None, as JSON holds them:
+
+  nodes.<node>            gives.<name>: its units; keeps.<name>: what its core keeps
+  outputs.<output>        decided: its class, "value" for an output that acts, None when it heard nothing usable
+                          weighed.<node>.<name>[unit][column], always.<column>, sums.<column>: arithmetic.md, 16m
+  words.<press source>    took, learnt; ago: how many ticks before; was, named: classes, None when there is none
+"""
+import numpy as np
+
+from n3e import _native
+from n3e.graph import GRAPH
+from n3e.runtime import NO_DECISION, C
+
+FORMAT = 1
+
+
+def names(device):
+    return {
+        "format": FORMAT, "device": device.name, "tick_us": device.tick_us,
+        "inputs": [{"name": name, "shape": list(shape) if kind else None}
+                   for name, kind, shape in zip(device.inputs, device.inputs_kinds, device.inputs_shapes)],
+        "nodes": [{"name": part.name, "sender": part.sender_id, "input": part.input, "gives": _gives(part), "keeps": _keeps(part)}
+                  for part in sorted(device.nodes, key=lambda part: part.sender_id)],
+        "outputs": [{"name": part.name, "acts": part.parts.act is not None, "columns": list(part.columns), "hears": _hears(part)}
+                    for part in device.readers],
+        "feedback": [{"name": source.name, "kind": source.kind, "output": device.outputs[source.output]}
+                     for source in device.feedback],
+        "acts": list(dict.fromkeys(act for reward in device.rewards for act in reward.acts)),
+        "rewards": [{"name": reward.name, "output": device.outputs[reward.output]} for reward in device.rewards]}
+
+
+def _gives(node):
+    return [[name, units] for name, units in node.gives]
+
+
+def _keeps(node):
+    """What n³'s own operations keep has no names (16m, "Not yet")."""
+    front, kept, at = node.parts.front, [], 0
+    for member, count in [] if front.runs is GRAPH else front.runs.kept(front.blob):
+        kept.append({"name": member.name, "at": at, "count": count, "type": member.short})
+        at += _rounded8(count * member.kind().itemsize)
+    return kept
+
+
+def _rounded8(size):
+    return -(-size // 8) * 8
+
+
+def _hears(reader):
+    """The reader's features in order: a group of nodes read as one, and what each of them gives."""
+    by_id = {node.sender_id: node for node in reader.hears}
+    groups = {}
+    for table in reader.parts.receiver.senders:
+        groups.setdefault(table.group, []).append(by_id[table.sender_id])
+    return [{"nodes": [node.name for node in nodes], "gives": _gives(nodes[0])} for _, nodes in sorted(groups.items())]
+
+
+# --- a tick ------------------------------------------------------------------------------------------------------------
+
+def record(loop, names):
+    return {"nodes": {node["name"]: _node(loop, k, node) for k, node in enumerate(names["nodes"])},
+            "outputs": {output["name"]: _output(loop, output) for output in names["outputs"]},
+            "words": {source["name"]: _word(loop, source, names) for source in names["feedback"] if source["kind"] == "press"}}
+
+
+def _node(loop, place, node):
+    units, keeps = loop.seen_node(place)
+    return {"gives": _split(iter(units.tolist()), node["gives"]),
+            "keeps": {kept["name"]: np.frombuffer(keeps, np.dtype(f"{kept['type'][0]}{int(kept['type'][1:]) // 8}"), kept["count"],
+                                                  kept["at"]).tolist() for kept in node["keeps"]}}
+
+
+def _split(values, gives):
+    """The next of `values`, by the names of what gives them."""
+    return {name: [next(values) for _ in range(units)] for name, units in gives}
+
+
+def _output(loop, output):
+    decided, weighed, always = loop.seen_output(output["name"])
+    columns = output["columns"]
+    return {"decided": None if decided == NO_DECISION else columns[decided],
+            "weighed": _weighed(weighed.tolist(), output["hears"]),
+            "always": dict(zip(columns, always.tolist())),
+            "sums": dict(zip(columns, (weighed.sum(axis=0) + always).tolist()))}
+
+
+def _weighed(rows, hears):
+    """A group of several nodes, read as their mean, goes by all their names."""
+    rows = iter(rows)
+    return {"+".join(group["nodes"]): _split(rows, group["gives"]) for group in hears}
+
+
+def _word(loop, source, names):
+    took, ago, was, named = loop.seen_word(loop.feedback(source["name"]))
+    columns = next(output["columns"] for output in names["outputs"] if output["name"] == source["output"])
+    return {"took": bool(took & C.N3_TOOK_PRESS), "learnt": bool(took & C.N3_TOOK_LEARNT), "ago": ago,
+            "was": None if was == NO_DECISION else columns[was], "named": None if named == NO_DECISION else columns[named]}

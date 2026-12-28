@@ -8,6 +8,7 @@
     n3 check   [<set> ...]                                the golden vectors on the runtime (all of spec/vectors by default)
     n3 build   [<n3.toml>] [--firmware <folder>]          for each device of a project the folder its firmware compiles,
                                                          <folder>/<device> (default: out, beside the file)
+    n3 build   [<n3.toml>] --web                          that folder, and in it page/, the device for a web page
     n3 build   [<n3.toml>] --out <folder>                 its device bundles alone, <folder>/<device>.n3b
 
 A project's intakes are classes inheriting n3e.v1.Intake, whose files its deployment file names; n³ derives the rest
@@ -193,19 +194,41 @@ def _write_bundles(folders):
         (folder / f"{device.name}.n3b").write_bytes(device.device_bundle())
 
 
+def _finish_the_page(folder, device):
+    """False when its C does not compile for a page."""
+    from n3e.firmware import compile_page
+    page = folder / "page"
+    try:
+        compiled = compile_page(folder)
+    except ValueError as refused:
+        print(f"{page}: written but for its {device.name}.wasm: {refused}")
+        return False
+    if compiled:
+        print(f"{page}: the device for a page, which serves these files and opens Device.from(\"{device.name}\") (n3.js); "
+              f"`node {folder / 'web' / 'check.mjs'}` checks it against this computer")
+    else:
+        print(f"{page}: the device for a page but for its {device.name}.wasm, since clang or wasm-ld is not here: run "
+              f"`sh {folder / 'web' / 'compile.sh'}` where they are")
+    return True
+
+
 def build_command(args):
     from n3e import firmware, limits
     from n3e.project import build_project
     bundles_alone = args.out is not None
+    if bundles_alone and args.web:
+        print("nothing written: --out writes the bundles alone; --web goes with --firmware")
+        return 2
     out = Path(args.out) if bundles_alone else Path(args.firmware or Path(args.deployment).parent / "out")
     try:
         devices = build_project(args.deployment)
         needs = [limits.check(device.device_bundle(), device.name, device.bytes) for device in devices]
         folders = [(out if bundles_alone else out / device.name, device) for device in devices]
-        (_write_bundles if bundles_alone else firmware.write)(folders)
+        _write_bundles(folders) if bundles_alone else firmware.write(folders, web=args.web)
     except (NotStated, ValueError, OSError) as refused:
         print(f"nothing written: {refused}")
         return 1
+    whole = True
     for (folder, device), need in zip(folders, needs):
         path = folder / f"{device.name}.n3b"
         parts = ", ".join(f"{p.name} {p.sender_id}" for p in (*device.nodes, *device.readers))
@@ -213,7 +236,9 @@ def build_command(args):
         print(f"{path}: n3 needs a block of {need:,} bytes for it (the host's layout)")
         if not bundles_alone:
             print(f"{folder}: all that its firmware compiles, n³'s C included")
-    return 0
+        if args.web:
+            whole = _finish_the_page(folder, device) and whole
+    return 0 if whole else 1
 
 
 def snapshot_command(args):
@@ -270,6 +295,8 @@ def parser():
                                                          "compiles (default: out, beside the deployment file)")
     where.add_argument("--out", metavar="DIR", help="write the bundles alone, in DIR, for a firmware that has n³'s C "
                                                     "by other means")
+    p.add_argument("--web", action="store_true", help="also page/, the device compiled for a web page, and what checks it "
+                                                      "(compiling it needs clang and wasm-ld)")
     p.set_defaults(run=build_command)
     p = commands.add_parser("snapshot", help="whether a device of a bundle takes a snapshot of what one learnt")
     p.add_argument("bundle")

@@ -28,6 +28,9 @@ Python 3.11 or newer.
 pip install n3e
 ```
 
+The package is `n3e`, to install and to import, because `n3` on PyPI is another project's. Everything else is `n3`: the command,
+`n3.toml`, the C.
+
 On Linux nothing else is needed. Elsewhere, installing compiles n³'s C, with `gcc` and `make`.
 
 Make an empty folder for the project and put the files below in it.

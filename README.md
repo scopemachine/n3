@@ -13,8 +13,9 @@ n³ builds the rest:
 
 Everything runs in integers where the sensors are, with no cloud and no gradients. There is one runtime, in portable
 C99, used from Python and Rust through bindings, and the same bundle gives the same result everywhere, bit for bit.
-n³ is for small and medium systems: a single device, or a robot or body made of a few. It reads as "n cubed"; in code
-the name is `n3`, and `n3e` (the engine) for the Python package.
+n³ is for small and medium systems: a single device, or a robot or body made of a few. It reads as "n cubed"; its
+name in code is `n3`: the command, `n3.toml`, the C. Only the packages are called `n3e` (the engine), to install and to import,
+since `n3` is another project's on PyPI and on crates.io.
 
 ## How it fits together
 

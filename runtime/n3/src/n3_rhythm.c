@@ -124,7 +124,7 @@ int n3_rhythm_missed(n3_rhythm_t *rhythm, uint32_t n)
     rhythm->ticks += n; /* both wrap, as the tick counter does */
     rhythm->missed += n;
     rhythm->day += n;
-    rhythm->skipped = 1;
+    rhythm->skipped = n > UINT32_MAX - rhythm->skipped ? UINT32_MAX : rhythm->skipped + n;
     for (k = 0; k < rhythm->count && k < N3_MAX_HOSTED; k++) {
         rhythm->silent[k] = (uint8_t)(n >= (uint32_t)(SILENT_MAX - rhythm->silent[k]) ? SILENT_MAX : rhythm->silent[k] + n);
         due |= rhythm->silent[k] >= rhythm->heartbeat_ticks;

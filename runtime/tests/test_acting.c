@@ -100,6 +100,7 @@ static void test_the_reader_reproduces_act_v1(const char *root, int aged)
     n3_reader_report_t report;
     n3_acting_report_t tick;
     n3_rhythm_t rhythm;
+    n3_now_t now;
     uint8_t rhythm_memory[N3_RHYTHM_BYTES(1)];
 
     load_manifest(root, SET, manifest, sizeof manifest);
@@ -139,10 +140,10 @@ static void test_the_reader_reproduces_act_v1(const char *root, int aged)
                 lengths[n++] = slot[0];
             }
         }
-        (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
-        CHECK(n3_reader_step(&reader, &state, NEXT(&state), messages, lengths, n, out, sizeof out, &written, &report) ==
+        CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == state.counters.ticks);
+        CHECK(n3_reader_step(&reader, &state, &now, messages, lengths, n, out, sizeof out, &written, &report) ==
               N3_OK);
-        CHECK(n3_acting_tick(&reader, &state, &acting, &tick) == N3_OK);
+        CHECK(n3_acting_tick(&reader, &state, &acting, &now, &tick) == N3_OK);
         if (written != 0) {
             CHECK(n3_rhythm_transmitted(&rhythm, reader.sender_id) == N3_OK);
         }
@@ -172,11 +173,12 @@ static void test_a_reader_that_acts_refuses_misuse(void)
 
     natural.kind = N3_LEARN_NATURAL;
     memset(&blank, 0, sizeof blank);
-    CHECK(n3_acting_tick(NULL, &state, &acting, &tick) == N3_ERR_ARGUMENT);
-    CHECK(n3_acting_tick(&reader, &state, NULL, &tick) == N3_ERR_ARGUMENT);
-    CHECK(n3_acting_tick(&reader, &state, &acting, NULL) == N3_ERR_ARGUMENT);
-    CHECK(n3_acting_tick(&reader, &state, &blank, &tick) == N3_ERR_STATE);
-    CHECK(n3_acting_tick(&natural, &state, &acting, &tick) == N3_ERR_MISSING);
+    CHECK(n3_acting_tick(NULL, &state, &acting, NEXT(&state), &tick) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_tick(&reader, &state, NULL, NEXT(&state), &tick) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_tick(&reader, &state, &acting, NULL, &tick) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_tick(&reader, &state, &acting, NEXT(&state), NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_acting_tick(&reader, &state, &blank, NEXT(&state), &tick) == N3_ERR_STATE);
+    CHECK(n3_acting_tick(&natural, &state, &acting, NEXT(&state), &tick) == N3_ERR_MISSING);
     CHECK(n3_acting_start(NULL, &blank, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_ERR_ARGUMENT);
     CHECK(n3_acting_start(&reader, NULL, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_ERR_ARGUMENT);
     CHECK(n3_acting_start(&reader, &blank, NULL, sizeof blank_acting_memory, NULL) == N3_ERR_ARGUMENT);

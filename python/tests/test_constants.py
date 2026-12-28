@@ -14,6 +14,7 @@ C = Path(__file__).resolve().parents[2] / "runtime"
 PAIRS = [
     ("n3/src/n3_reader.c", "STEP_FULL", reader.STEP_FULL),
     ("n3/src/n3_reader.c", "SHIFT_MAX", reader.SHIFT_MAX),
+    ("n3/src/n3_acting.c", "TRACE", reader.TRACE_KEPT),
     ("n3/include/n3.h", "N3_HEALTH_FLAGGED", conformance.FLAGGED),
     ("n3/include/n3.h", "N3_HEALTH_DAMAGED", conformance.DAMAGED),
     ("n3/include/n3.h", "N3_HEALTH_MUTED", conformance.MUTED),

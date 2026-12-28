@@ -78,12 +78,15 @@ class Intake:
                               settings  {name: a number or an array}: what it is told once
                               keeps     {name: how many}, from 0, or {name: an array}, from its values: what it keeps from
                                         one tick to the next
+                              fades     {name: seconds}, for each thing it keeps: how fast it fades over ticks the device
+                                        skips, the time after which about a third of it is left; 0, it is gone after one;
+                                        None, it stays, as a count or a mean of what is usual (experimental)
 
-    Each is an attribute, of the class or set by __init__; gives, settings and keeps may be methods of the build."""
+    Each is an attribute, of the class or set by __init__; gives, settings, keeps and fades may be methods of the build."""
     takes = None
     runs = None
     core = None
-    gives = settings = keeps = None
+    gives = settings = keeps = fades = None
 
     def sample(self, reading):
         """The byte it computes on, 0 to 255, for one reading within its range (a Reading only)."""
@@ -110,7 +113,7 @@ class Intake:
         if not isinstance(self.takes, (Reading, Frame)):
             raise ValueError(f"{who} states what it takes: takes = Reading(kind, range) or Frame(kind, shape)")
         if self.runs is not None:
-            stated = [part for part in ("gives", "settings", "keeps") if getattr(self, part) is not None]
+            stated = [part for part in ("gives", "settings", "keeps", "fades") if getattr(self, part) is not None]
             if stated:
                 raise ValueError(f"{who} states {' and '.join(stated)}, which only a core in C reads; what runs returns says the rest")
             return _Composed(self, build)
@@ -165,7 +168,8 @@ class _InC:
         from n3e.core import Stated
         self.shape, self._path = _shape(intake.takes), _beside(intake)
         self._stated = Stated(type(intake).__name__, self.shape,
-                              *(_part(getattr(intake, part), context) for part in ("gives", "keeps", "settings")))
+                              *(_part(getattr(intake, part), context) for part in ("gives", "keeps", "settings", "fades")),
+                              tick_s=context.tick_s)
 
     def told(self):
         from n3e.core import core_at

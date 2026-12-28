@@ -49,7 +49,8 @@ typedef struct { const uint16_t *at; uint32_t count; } n3_u16s_t;
 typedef struct { const int32_t *at; uint32_t count; } n3_i32s_t;
 typedef struct { const uint32_t *at; uint32_t count; } n3_u32s_t;
 
-/* What it keeps from one tick to the next: as the last tick left it. */
+/* What it keeps from one tick to the next: as the last tick left it, or, when ticks were skipped, nearer to what it started
+ * from, as fast as its intake states (`fades`; spec/arithmetic.md, 16j). */
 typedef struct { int8_t *at; uint32_t count; } n3_kept_i8s_t;
 typedef struct { uint8_t *at; uint32_t count; } n3_kept_u8s_t;
 typedef struct { int16_t *at; uint32_t count; } n3_kept_i16s_t;

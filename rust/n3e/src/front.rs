@@ -147,6 +147,7 @@ impl<'f, 'a, 'r> Run<'f, 'a, 'r> {
             n3_front_run(
                 &self.front.raw,
                 input.as_ptr(),
+                0, // no tick is skipped between inputs run in order
                 scratch.as_mut_ptr(),
                 SCRATCH,
                 before.as_ptr(),

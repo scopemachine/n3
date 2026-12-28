@@ -212,9 +212,10 @@ places their names, for a person or a tool to read what a device shows (`arithme
 | --- | --- |
 | `format`, `device`, `tick_us` | 1; the device's name; its tick |
 | `inputs` | each `name`, and its `shape` for a frame, null for a reading |
-| `nodes` | in ascending sender id: `name`, `sender`, `input`; `gives`, `[name, how many units]` in order, as the intake's `runs` or `gives` states them; `keeps`, for each thing a core keeps its `name`, `at` which byte of the state, `count` and `type` (`u8` to `i64`). What n³'s own operations keep has no name |
+| `nodes` | in ascending sender id: `name`, `sender`, `input`; `gives`, `[name, how many units]` in order, as the intake's `runs` or `gives` states them; `keeps`, for each thing a core keeps its `name`, `at` which byte of the state, `count`, `type` (`u8` to `i64`) and `fades_s` (null: it stays). What n³'s own operations keep has no name |
 | `outputs` | in the bundle's order: `name`, whether it `acts`, its `columns` (its classes, or `value` alone), and what its reader `hears`: the features in order, for each node, or nodes read as one, its `nodes` and what each `gives` |
 | `feedback`, `acts`, `rewards` | the names by which each is told, with the `output` it is about and a source's `kind` |
+| `paces` | how long everything in it lasts, shortest first: `what`, in words, `kind` (`echo`, `usual` or `time`, 16j) and `seconds`: the tick, each echo an intake keeps, how far back each late source reaches, the trace of an output that acts, each output's usual where it is rebased, the heartbeat, the day. What was learnt has no pace. For a person to see at a glance what a pause of a given length takes from the device, and what it leaves |
 
 In Python, `n3e.seen.names` gives it from a build, and `n3e.seen.record(loop, names)` a device's last tick in those names.
 
@@ -252,10 +253,11 @@ the instance's `args`, and reads:
 | `gives` | with a `core` | `{name: how many units}`, for each name the core gives. The units of a name share a scale, which runs to the most any of them gave on the experience; past it they read the same highest. A name whose units stay at 0 throughout is refused |
 | `settings` | when the core has some | `{name: a whole number, or an array of them}`: what it is told once |
 | `keeps` | when the core has some | what it keeps from one tick to the next: `{name: how many}`, each from 0, or `{name: an array}`, from its values |
+| `fades` *(experimental)* | with `keeps` | how fast each thing it keeps fades when the device skips ticks (`arithmetic.md`, 16j): `{name: seconds}`, the time in which what is left of it falls to about a third (1/e); 0, it is gone after one skipped tick, as the picture before this one; `None`, it stays, as a count or a mean of what is usual. Every name `keeps` has is stated: n³ cannot tell an echo from what is usual, and guesses neither |
 | `experience(build)` | no | what it is fitted on: readings, a sequence of whole numbers within the range, or frames, an array of the input's shape per frame (uint8); by default the input's recording (`build.recording()`) |
 
-`takes`, `core`, `gives`, `settings` and `keeps` are attributes, of the class or set by its `__init__`; the last three may be
-methods of `build` instead. An intake that states both `runs` and `core`, or neither, is refused.
+`takes`, `core`, `gives`, `settings`, `keeps` and `fades` are attributes, of the class or set by its `__init__`; the last four may
+be methods of `build` instead. An intake that states both `runs` and `core`, or neither, is refused.
 
 `build` (`n3e.v1.Build`) offers what an intake may depend on: `tick_s`, `reaction_s` (`needs.reaction_s`, `None` when not
 stated), the instance's `input` and `recording()`; `shift_for(seconds)`, the `shift` of `ops.leaky` whose memory is nearest

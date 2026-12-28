@@ -93,7 +93,7 @@ static void with_reward(const char *critic, uint8_t version, const uint32_t *set
     bundle_len = (size_t)(at - bundle);
 }
 
-static const uint32_t says_high[] = {1, 1, 0, 1}; /* the format; it keeps one number, from 0; says */
+static const uint32_t says_high[] = {2, 1, 0, 1}; /* the format; it keeps one number, from 0; says */
 
 static uint64_t *block; /* TEST_DEVICE_BYTES */
 static n3_device_t *device;

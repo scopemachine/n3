@@ -1648,3 +1648,24 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     Safari. serial-experiments: no rule or vector changes, so every recorded result stands. `long-life` (09, on the server,
     pinned to `38bf7c7`) unaffected, it runs from its own image. `arithmetic.md` 16m; `deployment.md`, "The names of what is
     inside" and "What a page serves".
+107. **Skipped ticks are time nobody saw: an echo fades over them, what is usual or learnt stays** (28 Dec 2026, for
+    0.5, experimental). The maintainer's: rhythm taken whole, for a device whose parts work together. A tick is
+    skipped because one overran, a board slept or a page stood still between two tries. n³ counted those ticks for its
+    clock, but what an intake keeps took no notice of them, so a device woke still answering what it had seen before
+    it slept, and a page ran 50 empty ticks between two meetings to calm it. Now one number, how many were skipped,
+    tells every part, and what it does follows from what the thing is: an echo (what an intake keeps, the moments and
+    the trace a late word is about) fades at its own pace; what is usual (means, levels, health's sums) and what was
+    learnt stay; the clock went on. An intake with a core says how fast what it keeps fades, since only its author
+    knows. **What it gives.** An escape reflex taught by words, its clock stopped between meetings, 12 lives, the
+    median of words to learn it (fewer is better): 6 with no jump at a meeting's first tick; 10 with 54 such jumps
+    when only the word's reach was cut. **Why what is usual stays.** On eleven recorded streams a mean that went on
+    after a gap was nearer to one that never slept than a mean started afresh: on all eleven after a gap of one
+    memory, on six after 8, on five after 64. **Considered and not taken:** a call that says "a new meeting starts
+    here", a second way to say what the number says already; means that fade as well, which the streams answer; each
+    part measuring the gap for itself. **It costs** a project whose class states `keeps` a line that states `fades`,
+    and a firmware that calls the parts itself the number, passed to `n3_front_run` and `n3_acting_tick`. Not yet: a
+    critic's marks over a gap. With no tick skipped every bit is as it was, and no vector changes. On a board, not
+    yet. serial-experiments: nothing there tells n³ of skipped ticks, so every recorded result stands; `delay`, which
+    09's `camera_view` uses, is unchanged without a gap. `long-life` (09, on the server, pinned to `38bf7c7`)
+    unaffected, it runs from its own image. `arithmetic.md` 16j; `ops.md` 7.11; `front.md` 6; `deployment.md`,
+    "Intakes".

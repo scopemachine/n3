@@ -461,7 +461,18 @@ static int64_t readout(const n3_reader_t *reader, const n3_reader_state_t *state
     return y;
 }
 
-int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting,
+/* Over ticks that did not run, the trace fades as over ticks that brought nothing (16j). */
+static void fade_trace(const n3_reader_t *reader, n3_acting_t *acting, uint32_t skipped)
+{
+    const uint64_t share = n3_share_over((uint32_t)TRACE << 24, skipped);
+    uint16_t j;
+    for (j = 0; j < reader->receiver.n_features; j++) {
+        const int32_t trace = acting->trace[j], left = (int32_t)n3_faded((uint64_t)(trace < 0 ? -trace : trace), share);
+        acting->trace[j] = trace < 0 ? -left : left;
+    }
+}
+
+int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_now_t *now,
                    n3_acting_report_t *report)
 {
     const n3_act_spec_t *a;
@@ -473,8 +484,11 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
     if (status != N3_OK) {
         return status;
     }
-    if (report == NULL) {
+    if (now == NULL || report == NULL) {
         return N3_ERR_ARGUMENT;
+    }
+    if (now->skipped != 0) {
+        fade_trace(reader, acting, now->skipped);
     }
     a = &reader->act;
     acting->usable = state->decision != N3_NO_DECISION;

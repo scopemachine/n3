@@ -54,8 +54,8 @@ static const n3_core_t probe = {"probe", 7, sizeof(probe_t), probe_step, probe_r
 static const n3_core_t *const probe_list[] = {&probe};
 static const n3_cores_t probe_cores = {probe_list, 1, NULL, 0};
 
-static const uint32_t probe_blob[] = {1,                                     /* the format */
-                                      1, 0,                                  /* it keeps one number, from 0 */
+static const uint32_t probe_blob[] = {2,                                     /* the format */
+                                      1, 2, 1u << 31,                        /* it keeps one number, from 0, half of it a tick */
                                       14, 14, 1,                             /* what it takes */
                                       54, 255, 54, 255, 54, 255, 54, 255,    /* what it gives: units, their largest */
                                       36, 196 * 255};

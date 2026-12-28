@@ -74,7 +74,8 @@ between two ticks adds up. At the start of the device's tick t its critic is tol
 
 What reaches the critic at tick t is what tick t − 1 did: its acts, and the reward felt since. The critic is run on
 every tick, also on ticks with no act and nothing felt, since its value learns on every tick. A tick the device skips is
-skipped by the critic too: its time is the ticks it was run.
+skipped by the critic too: its time is the ticks it was run, and what it keeps, n³'s critic or a project's own, stays over a
+gap (`arithmetic.md`, 16j, "Not yet").
 
 The direction is the firmware's knowledge of its own body (a food smelt more strongly on the left), and only it can
 give it. The critic gives the sign of a verdict; the direction says which way that sign moves the output.

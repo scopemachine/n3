@@ -479,7 +479,7 @@ static void test_the_rhythm_hands_every_tick_its_now(void)
     }
     CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == 4 && now.day == 0 && now.night && rhythm.nights == 1);
     CHECK(n3_rhythm_missed(&rhythm, 5) >= 0);
-    CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == 10 && now.skipped && now.night && now.day == 2);
+    CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == 10 && now.skipped == 5 && now.night && now.day == 2);
     CHECK(n3_rhythm_tick(&rhythm, &now) == N3_OK && now.tick == 11 && !now.skipped && !now.night && now.day == 3);
     CHECK(rhythm.nights == 2 && n3_rhythm_tick(NULL, &now) == N3_ERR_ARGUMENT && n3_rhythm_tick(&rhythm, NULL) == N3_ERR_ARGUMENT);
 
@@ -502,12 +502,17 @@ static int light_tick(const n3_node_t *n, n3_node_state_t *s, uint8_t value, n3_
     return n3_node_step(n, s, NEXT(s), &value, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
 }
 
-static int probe_tick(const n3_node_t *n, n3_node_state_t *s, int t, n3_report_t *report)
+static int probe_tick_at(const n3_node_t *n, n3_node_state_t *s, const n3_now_t *now, int t, n3_report_t *report)
 {
     static uint8_t scratch[4096], out[SLOT];
     size_t written;
     memset(report, 0, sizeof *report);
-    return n3_node_step(n, s, NEXT(s), inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
+    return n3_node_step(n, s, now, inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
+}
+
+static int probe_tick(const n3_node_t *n, n3_node_state_t *s, int t, n3_report_t *report)
+{
+    return probe_tick_at(n, s, NEXT(s), t, report);
 }
 
 /* Two nodes run the core that counts its ticks; one of them has a tick that fails, which it must not count. */
@@ -538,6 +543,8 @@ static void test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pas
         same &= report.sent == twin_report.sent && report.novelty == twin_report.novelty;
     }
     CHECK(same && n3_rd32(state.front_state) == 12 && n3_rd32(twin_state.front_state) == 12);
+    CHECK(probe_tick_at(&node, &state, &(n3_now_t){14, 0, 0, 2}, 12, &report) == N3_OK);
+    CHECK(n3_rd32(state.front_state) == 12 / 4 + 1); /* two ticks were skipped, and it halves on each (16j) */
 }
 
 static void test_a_front_starts_fresh_when_the_node_starts(void)

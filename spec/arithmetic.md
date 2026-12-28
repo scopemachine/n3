@@ -349,8 +349,8 @@ project depends on it. Experimental here: health (16g), with its project keys, i
 of the days it keeps (16k), and the calls that read its last night and window after a tick (16h); a reader that acts
 (16l), with its target, side, taught and reference calls, the call that reads its last tick (16h) and the calls that set
 its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind
-and shape (16h); the calls that give a node's codes and hand them to a reader (16h); what a device shows of its last tick (16m); and natural
-readers (16f). No
+and shape (16h); the calls that give a node's codes and hand them to a reader (16h); what a device shows of its last tick (16m); how an
+echo fades over skipped ticks (16j); and natural readers (16f). No
 experimental field sits inside a struct a stable call fills: the tick report (16h) holds stable fields only, and the
 experimental parts of a tick are read through experimental calls of their own after it. Everything else in sections 16b
 to 16l is stable.
@@ -1007,14 +1007,14 @@ day's length D (none on a device without a day), and the nights run.
 - **the night**: due when the place in the day has reached D; the place then goes back by D and the nights run go up
   by one (a gap longer than a day gives one night a tick until the place is back below D);
 - **the day**: the tick's place in the day, after the night;
-- **whether the tick before was skipped**.
+- **the ticks skipped** just before this one: 0 when none was.
 
 After the tick, t and the place advance by one. **Skipped ticks** (16d) advance t and the place by their number, and
 the count skipped.
 
 **The parts read the now.** A node's and a reader's tick (16, 16b) take t from it: the trace id is t mod 65536, the
 card's uptime t + 1, and a sender heard at tick t is fresh while the tick is at most t + 2 × heartbeat ticks.
-Health (16g) takes the place in the day for the halves and whether the tick before was skipped. What a skipped tick
+Health (16g) takes the place in the day for the halves and whether any tick was skipped. What a skipped tick
 means is each rule's:
 
 | Rule | Skipped ticks |
@@ -1022,7 +1022,57 @@ means is each rule's:
 | freshness (16, 16b), uptime, trace ids | the time passed: they count |
 | silent counts and heartbeats (16c) | they count, so a heartbeat due in the gap goes at the next tick |
 | health's day (16g) | they did not happen: not observed, and the tick after them pairs with nothing; the day still ends at D |
-| a node's stuck count (12b), alarm windows (12) | they did not happen: the counts are of ticks run |
+| a node's stuck count (12b), alarm windows (12), every running mean (16e, 16l; `ops.md`, 7.6) | they did not happen: the counts are of ticks run |
+| a late word's moments (16e) | the time passed: they count |
+| what an intake's C keeps, the trace of 16l *(experimental)* | an echo fades over them (below) |
+
+**Time nobody saw** *(experimental)*. Ticks are skipped because one overran, because a board slept, because a page stood still
+between two tries. For what the device holds they are all one case, told by one number, how many, and what a gap does to a
+thing follows from what the thing is:
+
+| What the device holds | For example | In a gap |
+| --- | --- | --- |
+| **an echo** of what just happened | an intake's answer to a flash, the picture before this one, the moments a late word can be about (16e), the trace of an output that acts (16l) | it fades at its own pace, as it would have with nothing more to feed it |
+| **what is usual**, gathered from what was seen | a `leaky` mean, a rebased reader's means, a gate's, an alarm's levels, health's sums | nothing was seen, so nothing changes |
+| **what was learnt** | a readout, its lessons and statistics, a reference | it stays until it is taught otherwise |
+| **a time to keep** | the heartbeat, the night, how old a message is | the clock went on, so it counts |
+
+So a device that slept five seconds has calmed down, knows the room as it did, has kept its lessons, and is five seconds nearer
+its night. The Rhythm Machine gives each part the number of ticks skipped just before this one; no part measures it.
+
+**An echo fades** by the share q it keeps a tick, a fraction in 1/2^32 below one. After n skipped ticks, before the tick's own
+step, each value v goes toward s, the value it started from:
+
+```
+F = 2^32;  p = q                                                   (uint64)
+while n > 0:  if n is odd: F = (F × p) >> 32;   p = (p × p) >> 32;   n = n >> 1
+v = s + sign(v − s) × ((|v − s| × F) >> 32)                        (the product whole, then shifted)
+```
+
+At most 32 rounds whatever the gap, and one product per value. With no skipped tick nothing here runs, and every bit is as it was.
+An intake's own C says how fast each thing it keeps fades (`deployment.md`, "Intakes"; `front.md`, 6); the trace of 16l
+has q = TRACE × 2^24; n³'s own `delay` takes the change to have come evenly (`ops.md`, 7.11).
+
+**A word given before the gap ends is about what came before it**: the next tick takes it before anything else (16h, step 3), on the
+moments and the trace as they were. After that tick a late word reaches back over the gap too, so past L ticks of it finds
+only what came since. A page that stands still between two tries therefore says, just before it goes on, how many ticks it
+stood, and needs nothing else.
+
+**Why the usual does not fade.** On eleven recorded streams (a room's light over days, a micro:bit's ten sensors over a night), a
+mean that went on after a gap was compared with one that started again from the next reading, both against the mean that
+never slept. After a gap as long as its memory the one that went on was nearer on all eleven; after 8 memories on six; after 64 still
+on five, by 1.5 to 4.7 times. A steady, noisy stream is better known by its old mean than by one new reading, however late, and n³
+cannot tell such a stream from one that drifts. So a mean is knowledge, not an echo.
+
+**Why an echo does.** An escape reflex taught by a person's words, its clock stopped between meetings (12 lives, the median of the
+words it took; fewer is better): 10 words when only the word's reach was cut, and 54 jumps at a meeting's first tick,
+since its cells were still answering the last ball; 6 words and no such jump when they had calmed down.
+
+What a firmware owes is the number. One that stood still and cannot know how long says its best guess: too small leaves echoes, too large
+only ages what was heard and brings the night nearer.
+
+Not yet: a reward's critic, whose time is still the ticks it ran, so that a gap leaves its marks as they were
+(`critics/reward.md`, 2).
 
 A node or reader on its own (a vector, a test) is given t by its caller, from 0 a tick. With no skipped tick, every
 part's counts are the same as when each kept its own.
@@ -1155,7 +1205,7 @@ So a reader that hears nothing usable moves to its safe value within its slew (d
 callback gets a, an `int32`, every tick.
 
 **The trace**, each usable tick while acting, after the value: `τ[j] = rdiv(τ[j] × TRACE, 256) + δ[j]`, so |τ| <
-2^14. It starts at 0 when acting starts and when a look ends.
+2^14. It starts at 0 when acting starts and when a look ends, and fades over skipped ticks first (16j).
 
 **A target** t (a whole number within the range) says "the value should be t now". It is for the input of the value
 last acted: the last tick's x, as a press is for the last decision. If that tick was usable, a reader that is teaching
@@ -1348,8 +1398,13 @@ when one is available, waits until the hardware milestone has measured real cloc
 aligned to a real clock** (an RTC, a gateway's time, stated in a project's deployment file): waits for a project
 that has one; until then the night comes D ticks after the last (16j), and a firmware that knows the time can move
 the place in the day forward with skipped ticks (16k).
-**Sub-rhythms**: nodes that need different tick rates on one device (an audio node at 10 ms beside a camera at
-100 ms) would tick every k device ticks; until then a device's senders share one tick rate.
+**Sub-rhythms**: a sense that has something new only every k ticks (a camera at 25 pictures a second on a device that ticks every
+10 ms) would have its node tick every k; until then every node ticks with the device and takes the same picture again. What is
+known: readers need no change, since they read a node's last good codes (16h); a gap is counted in the node's own ticks (16j);
+k follows from how often the sensor has something new, which a project can state. What is open: a slow node's result should
+reach the readers at a fixed tick, its next, whatever moment it was computed in, so that a long step may be spread over
+several ticks, or another core, and give the same bits: only that makes the device's own tick shorter, since a step run
+whole still has to fit in one; and health, which pairs a node's codes with the tick before, must pair them with its own.
 **Outputs that act** (16l, decision 65): taught from nothing (by targets and sides alone, with no teaching), a reset or
 a forget, the mute within the day (41), a value given on a period by an output that does not act, and self-motion
 (the output as an input to health's relations).

@@ -164,17 +164,18 @@ def start_front(front):
     return _runtime_front(front.runs.name, front.runs.version, front.blob).start()
 
 
-def step_front(front, x_u8, state):
-    """Inputs run in order from `state` by the runtime: the units of every declared port, each within its range, and
-    the state after. A step that breaks the front's ranges raises FrontError (front.md, 4); the caller keeps the state
-    after only when none was raised (front.md, 6)."""
+def step_front(front, x_u8, state, skipped=0):
+    """Inputs run in order from `state` by the runtime, the first after `skipped` ticks that did not run
+    (arithmetic.md, 16j): the units of every declared port, each within its range, and the state after. A step that breaks
+    the front's ranges raises FrontError (front.md, 4); the caller keeps the state after only when none was raised
+    (front.md, 6)."""
     from n3e import runtime
     x_u8 = _checked_input(front, x_u8)
     if not isinstance(state, (bytes, bytearray)) or len(state) != front.declared.state_bytes:
         raise ValueError(f"{front.runs.name} {front.runs.version}: a state of {front.declared.state_bytes} bytes "
                          f"expected")
     try:
-        return _runtime_front(front.runs.name, front.runs.version, front.blob).step(x_u8, bytes(state))
+        return _runtime_front(front.runs.name, front.runs.version, front.blob).step(x_u8, bytes(state), skipped)
     except runtime.N3Error as refused:
         raise FrontError(f"{front.runs.name} {front.runs.version}: {refused}") from refused
 

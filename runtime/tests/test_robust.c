@@ -316,7 +316,7 @@ static void test_forged_fronts_are_refused_or_run_safely(const uint8_t *original
 static void act_after(int t, int k)
 {
     n3_acting_report_t tick;
-    int status = n3_acting_tick(&reader, &reader_state, &acting, &tick);
+    int status = n3_acting_tick(&reader, &reader_state, &acting, NEXT(&reader_state), &tick);
     CHECK(status == N3_OK);
     CHECK(tick.value >= reader.act.low && tick.value <= reader.act.high);
     status = n3_acting_target(&reader, &reader_state, &acting, &rows,

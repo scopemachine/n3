@@ -2,7 +2,7 @@
 //! and 6): its inputs, run in order from one fresh state, give its units bit for bit.
 #![no_std]
 
-use n3::{Error, Front, Room, Run};
+use n3e::{Error, Front, Room, Run};
 
 /// Where a case failed.
 #[derive(Debug, PartialEq, Eq)]

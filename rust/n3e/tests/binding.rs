@@ -1,7 +1,7 @@
 //! The binding: n3.h as bindgen reads it is what the C compiler builds, and its constants are the header's.
 use std::path::PathBuf;
 
-use n3_sys::*;
+use n3e::sys::*;
 
 fn vectors() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors")

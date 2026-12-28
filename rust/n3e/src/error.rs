@@ -1,6 +1,6 @@
 use core::fmt;
 
-use n3_sys::*;
+use crate::sys::*;
 
 /// A call the runtime refused, with nothing changed (n3.h): one variant per `N3_ERR_*`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

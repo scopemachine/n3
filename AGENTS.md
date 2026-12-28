@@ -57,7 +57,7 @@ in the firmware) is `n3 build`'s work, and nothing is registered.
   `n3/intakes/<name>`. Theirs are of n³'s operations (decisions 51, 57 and 99), with their rule in `spec/fronts/<name>.md`.
 - A new interface is tested with a part defined in the test itself, built as an outside one would be:
   `python/tests/outside/project`, whose intake has a core, in `test_core.py`, `test_firmware.py` and
-  `rust/n3/tests/built.rs`, and `python/tests/outside/driver`, whose reward has a critic, in `test_rewards.py`. Those tests show an outside part gets through the build, the bundle and the firmware's folder,
+  `rust/n3e/tests/built.rs`, and `python/tests/outside/driver`, whose reward has a critic, in `test_rewards.py`. Those tests show an outside part gets through the build, the bundle and the firmware's folder,
   and answers there as the builder said.
 - Vector sets are found by their folder. Python checks every set in `spec/vectors`; in C, `test_ops <vectors root>
   <set>` runs any front's own vectors, `test_node <vectors root> <set>` any node set and `test_reward <vectors root>
@@ -183,6 +183,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | Golden vectors | `make -C runtime test`, `pytest python/tests` (the C runtime, directly and through the binding) | Any difference from the vectors, bit for bit |
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a front's set that differs through the binding |
+| The Rust crate | `rust_package` in `tools/check.sh` | A crate that does not build from its published files alone: `n3e` carries the runtime's C (`include` in its manifest) |
 | The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
 | The guide | `python/tests/test_guide.py`; `tools/guide.py --write` puts in what its commands print now, to be read before it is kept | A step of `docs/guide.md` that no longer builds, prints something else or no longer shows what it claims |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
@@ -194,7 +195,7 @@ the Rust ones on the host. `tools/check.sh` runs them all and prints a line for 
 | Fuzzing, short | `runtime/tests/test_robust.c`, in every test run | Deterministic: 3,000 damaged node bundles, 3,000 forged fronts (blob changed, digest recomputed, so the graph's parser and kernels are reached), 3,000 damaged reader bundles of each kind (an acting one ticked, given targets and sides, taught and refitted), for two devices (`device_v1`'s, and `device_act_v1`'s with an output that acts), each given presses, targets, sides, taught and references between ticks: 3,000 damaged device bundles (half in the DEVICE section) opened and ticked, 3,000 damaged snapshots of each scope (half resealed, so a good digest hides the damage, a third of the local ones damaged in the days alone) taken back or refused with nothing changed; 300 sets of natural statistics within their bounds but of no rows taken back through a snapshot and refitted, and 20,000 damaged, random or heartbeat-shaped messages heard by a node and a reader |
 | Fuzzing, long | `make -C runtime fuzz` (`FUZZ_SEEDS="..."` to choose the seeds) | 20,000 bundles of each kind and 60,000 messages per seed |
 | Static analysis | `make -C runtime analyze` (GCC `-fanalyzer`) | Leaks, NULL dereferences, uninitialised values, on every path |
-| Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Wconversion -Werror` (the address and undefined-behaviour builds without `-Wsign-conversion`, which their instrumentation misfires) | Questionable code does not build, such as a value narrowed unsaid (an explicit cast is not looked at) |
+| Warnings | every C build: `-Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wcast-qual -Wconversion -Werror` (the address and undefined-behaviour builds without `-Wsign-conversion`, which their instrumentation misfires) | Questionable code does not build, such as a value narrowed unsaid (an explicit cast is not looked at). Where someone else compiles it, installing the Python package or using the Rust crates, a warning stops nothing (`setup.py`, `rust/.cargo/config.toml`) |
 
 ## Running
 
@@ -270,9 +271,9 @@ python/n3e/   the builder: v1 (Intake, ReaderV1, Critic), project (a project bui
              the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3e); the harness: conformance;
              host tools: recorder
 python/tests/
-rust/        the Rust binding over the C runtime: n3 (the public face, as n3e.runtime is in Python: safe, no
-             allocation), n3-sys (underneath, as n3e._native: the runtime built for the target, with the device's block from N3_PROJECT and N3_DEVICE, its
-             bindings generated from n3.h), n3-check (vector cases through n3, no allocation, host and boards),
+rust/        the Rust binding over the C runtime: n3e (the public face, as n3e.runtime is in Python: safe, no
+             allocation; n3e::sys underneath, as n3e._native: the runtime built for the target, with the device's block from N3_PROJECT and
+             N3_DEVICE, its bindings generated from n3.h), n3e-check (vector cases through n3e, no allocation, host and boards; not published),
              apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, Containerfile, data.py, accuracy_slice.py, make_vectors.py,
@@ -304,7 +305,8 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
   named by what it holds, so the branch is named `next`, not by a number.
 - A tag drafts the release (`release.yml`): wheels, sources, checksums. Publishing the draft starts `publish.yml`, which sends
   the same files to PyPI once a reviewer of the environment `pypi` approves. A version sent there is never replaced: a mistake
-  is yanked, and the next number released.
+  is yanked, and the next number released. The Rust crate goes to crates.io from the tag, by hand:
+  `cd rust && cargo publish -p n3e`.
 - At 1.0, `main` becomes `stable`. When a stable release is replaced, the one before keeps a branch of its own for its
   fixes, named by its number (`1.0.y`, as Linux's stable trees are), and the documents call it `oldstable`.
 - CI runs on pushes to `main` and `next`, except a push that only changes documents (`paths-ignore` in `ci.yml`), and on

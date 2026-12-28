@@ -2,8 +2,8 @@
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 
-use n3::{Bundle, Front, Room};
-use n3_check::{front_case, Failure, Timing};
+use n3e::{Bundle, Front, Room};
+use n3e_check::{front_case, Failure, Timing};
 
 const SHIPPED: [&str; 3] = ["conv_v1", "leaky_bank_v1", "graph_v2"];
 

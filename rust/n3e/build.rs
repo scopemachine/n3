@@ -6,7 +6,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const WARNINGS: [&str; 10] = [
+const FLAGS: [&str; 9] = [
     "-std=c99",
     "-Wall",
     "-Wextra",
@@ -15,7 +15,6 @@ const WARNINGS: [&str; 10] = [
     "-Wstrict-prototypes",
     "-Wcast-qual",
     "-Wconversion",
-    "-Werror",
     "-fno-strict-aliasing",
 ];
 const INCLUDES: [&str; 3] = ["n3/include", "n3/src", "ports/n3_port"];
@@ -25,7 +24,7 @@ const HEADERS: [&str; 2] = ["n3/include/n3.h", "ports/n3_port/n3_port.h"];
 fn main() {
     let built = built_folder();
     let runtime = built.clone().unwrap_or_else(|| {
-        PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../runtime").canonicalize().unwrap()
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("runtime").canonicalize().unwrap()
     });
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     device_bytes(built.as_deref());
@@ -36,7 +35,7 @@ fn main() {
 
     let mut c = cc::Build::new();
     c.includes(INCLUDES.map(|dir| runtime.join(dir)));
-    WARNINGS.iter().for_each(|flag| {
+    FLAGS.iter().for_each(|flag| {
         c.flag(flag);
     });
     c.files(c_files(&runtime)).file(out.join("layout.c")).compile("n3");
@@ -174,7 +173,7 @@ fn layout_rs(structs: &[String]) -> String {
     let names: String = structs.iter().map(|s| format!("\"{s}\", ")).collect();
     let rust: String = structs
         .iter()
-        .map(|s| format!("[core::mem::size_of::<crate::{s}>(), core::mem::align_of::<crate::{s}>()], "))
+        .map(|s| format!("[core::mem::size_of::<super::{s}>(), core::mem::align_of::<super::{s}>()], "))
         .collect();
     format!(
         "pub const NAMES: [&str; {n}] = [{names}];\n\

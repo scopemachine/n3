@@ -15,7 +15,7 @@ adding another.
 | The port layer | `runtime/ports/n3_port` | What every OS shares: the pacemaker's deadlines and missed ticks, the ownership check | With the runtime |
 | The FreeRTOS port | `runtime/ports/n3_freertos` | FreeRTOS's clock and waiting, and its watchdog, over `n3_port` | ESP-IDF |
 | The Python binding | `python/n3e/runtime.py` over `python/n3e/_native.py` | `n3e.runtime`, the public face; `n3e._native` loads the C library through cffi | The host |
-| The Rust binding | `rust/n3` over `rust/n3-sys` | `n3`, the public face, safe and without allocation; `n3-sys` builds the C for the target and generates its bindings | The host and boards (`no_std`) |
+| The Rust binding | `rust/n3e` | `n3e`, the public face, safe and without allocation, over `n3e::sys`; its build script builds the C for the target and generates its bindings | The host and boards (`no_std`) |
 | ESP firmware | `runtime/apps/esp-idf` | n³'s own firmware for any ESP chip: `conformance`, `bench`, `soak` | ESP32-S3 (checked), ESP32-C3 (builds) |
 | micro:bit firmware | `rust/apps/microbit` | n³'s conformance firmware: the fronts' sets, every struct's layout, each step timed | BBC micro:bit v2 (nRF52833) |
 
@@ -37,7 +37,7 @@ static, PSRAM, the stack) and hands in. A device is laid out at run time in one 
   misaligned one (`N3_ERR_ARGUMENT`) with nothing written. The device is opaque (`n3_device_t`); a firmware reaches it
   by calls alone.
 - A project's `devices.bytes` is the block's length: `n3 build` refuses a device that needs more, and the CMake library
-  and ESP-IDF component (`N3_PROJECT`, `N3_DEVICE`) and `n3-sys`'s build script (the same environment variables) define
+  and ESP-IDF component (`N3_PROJECT`, `N3_DEVICE`) and the Rust crate's build script (the same environment variables) define
   `N3_DEVICE_BYTES` from it, or from the folder `n3 build` wrote, with none of these set.
 - The shapes that hold statistics, rows, a refit's work area and health are structs over memory the caller gives, each
   with a `*_bytes` function. The sources build with `-fno-strict-aliasing`, since they lay these over a block.
@@ -98,7 +98,7 @@ The runtime never waits and never reads a clock. A port does both, around the ru
 - **Between devices** *(experimental)* n³ has no transport: a firmware sends the frames a tick reports, and hands the
   device what arrived with `n3_device_hear`, from the ticking thread (here, in the callback after each tick).
 - **On the micro:bit** there is no port yet. The firmware paces itself with a periodic hardware timer, and an overrun
-  tick is logged but not yet passed to the device as missed. The next step is `n3_pace_*` through `n3-sys`, which
+  tick is logged but not yet passed to the device as missed. The next step is `n3_pace_*` through `n3e::sys`, which
   leaves a port of about 20 lines (the timer as a clock, and the wait).
 
 ## Bindings
@@ -113,13 +113,14 @@ and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
   `N3Error`. Each opens with the cores and the critics this process has built (`n3e.core`).
 - `test_binding.py` checks that every struct cffi lays out is gcc's, and every constant the header's.
 
-**Rust** (`n3` over `n3-sys`):
-- `n3-sys`'s build script compiles the runtime and `n3_port` with the `cc` crate. bindgen then generates the bindings from `n3.h`. With `N3_PROJECT` and `N3_DEVICE` set it also exposes the device's `bytes` as `N3_DEVICE_BYTES`. With
+**Rust** (`n3e` over `n3e::sys`):
+- The crate's build script compiles the runtime and `n3_port` with the `cc` crate. bindgen then generates the bindings from `n3.h`. With `N3_PROJECT` and `N3_DEVICE` set it also exposes the device's `bytes` as `N3_DEVICE_BYTES`. With
   `N3_BUILT` naming the folder `n3 build` wrote, it compiles that folder instead: n³'s C, the cores of the device's
-  intakes, the critics of its rewards and the block's bytes. What `n3` opens always runs the cores it was built with, so no call takes them.
+  intakes, the critics of its rewards and the block's bytes. What `n3e` opens always runs the cores it was built with, so no call takes them. Published, the crate carries n³'s C itself:
+  `rust/n3e/runtime` is a link to `runtime/`.
 - It also generates a layout probe per struct, so a test (or a board's firmware) checks that the C compiler and
   bindgen agree on every size and offset.
-- `n3` is the safe face, `no_std` and without allocation, so a board's firmware and a host tool write the same code:
+- `n3e` is the safe face, `no_std` and without allocation, so a board's firmware and a host tool write the same code:
   - `Error`, `Bundle` (aligned bytes; `include_bundle!` puts one in the firmware's image).
   - `Front` with `Room` and `Run`, to run a front on inputs.
   - `Device` with `DeviceRoom` and `Kept`: the device loop. Inputs are set before each tick, outputs and feedback
@@ -130,7 +131,7 @@ and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
   moves or lands on the stack.
 - Safe wrappers come when a firmware needs them (Rust-for-Linux's rule: no abstraction without a user). Node and Reader
   wrappers have none yet.
-- `n3-check` runs vector cases through `n3` on the host and on a board.
+- `n3e-check` runs vector cases through `n3e` on the host and on a board.
 
 ## Boards
 
@@ -179,7 +180,7 @@ checked". The ones that matter when touching a runtime:
 **A binding for another language:**
 1. Bind `n3.h` as the compiler reads it. Never copy struct layouts by hand.
 2. Check every struct's size and offset against the C compiler, and every constant against the header, as
-   `test_binding.py` and `n3-sys`'s layout probes do.
+   `test_binding.py` and `n3e::sys`'s layout probes do.
 3. Give a public face that mirrors `n3e.runtime`'s names and reads like the language. Open from bundle bytes alone,
    and keep the bundle alive while what opened from it lives.
 4. Run the vectors through it: at least the fronts' sets, `device_v1` and `device_act_v1`.

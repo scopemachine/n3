@@ -12,7 +12,7 @@ from tests.test_packaging import assert_places_agree
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "set_version.py"
 LOCKS = ("rust/Cargo.lock", "rust/apps/microbit/Cargo.lock")
-OWN_CRATES = {"n3", "n3-check", "n3-sys", "n3-microbit"}
+OWN_CRATES = {"n3e", "n3e-check", "n3e-microbit"}
 
 
 def files_of(root):

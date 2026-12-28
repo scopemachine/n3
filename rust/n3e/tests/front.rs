@@ -1,7 +1,7 @@
 //! n3's public face over the C runtime, as Python's n3e.runtime: errors, bundles and a front.
 use std::path::PathBuf;
 
-use n3::{Bundle, Error, Front, Room, Run};
+use n3e::{Bundle, Error, Front, Room, Run};
 
 fn set(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors").join(name)

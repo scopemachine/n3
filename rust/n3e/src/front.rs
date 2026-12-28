@@ -2,7 +2,7 @@ use core::ffi::CStr;
 use core::marker::PhantomData;
 use core::ptr::addr_of;
 
-use n3_sys::*;
+use crate::sys::*;
 
 use crate::{Bundle, Error, Result};
 

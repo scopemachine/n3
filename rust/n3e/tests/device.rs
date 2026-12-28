@@ -2,7 +2,7 @@
 //! device_day_v1's and device_act_v1's ticks replayed.
 use std::path::PathBuf;
 
-use n3::{Bundle, Device, DeviceRoom, Error, Scope, WindowLine};
+use n3e::{Bundle, Device, DeviceRoom, Error, Scope, WindowLine};
 
 const INPUTS: [&str; 2] = ["light-window", "light-lamp"];
 const OUTPUTS: [&str; 2] = ["night-light", "reading-light"];
@@ -516,9 +516,9 @@ fn ticks_of(set: &str) -> usize {
 
 #[test]
 fn a_block_of_whole_words_holds_any_number_of_bytes() {
-    assert_eq!(n3::block_words(0), 0);
-    assert_eq!(n3::block_words(1), 1);
-    assert_eq!(n3::block_words(8), 1);
-    assert_eq!(n3::block_words(65_537), 8193);
-    let _: usize = n3::DEVICE_BYTES; // the project's devices.bytes (N3_PROJECT, N3_DEVICE), 0 when none is named
+    assert_eq!(n3e::block_words(0), 0);
+    assert_eq!(n3e::block_words(1), 1);
+    assert_eq!(n3e::block_words(8), 1);
+    assert_eq!(n3e::block_words(65_537), 8193);
+    let _: usize = n3e::DEVICE_BYTES; // the project's devices.bytes (N3_PROJECT, N3_DEVICE), 0 when none is named
 }

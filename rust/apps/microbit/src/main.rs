@@ -11,9 +11,9 @@ use cortex_m_rt::entry;
 use cortex_m_semihosting::debug::{self, EXIT_FAILURE, EXIT_SUCCESS};
 use defmt::println;
 use defmt_rtt as _;
-use n3::{Front, Room};
-use n3_check::{front_case, Failure};
-use n3_sys::layout;
+use n3e::sys::layout;
+use n3e::{Front, Room};
+use n3e_check::{front_case, Failure};
 use panic_probe as _;
 
 mod cases {
@@ -24,7 +24,8 @@ const CPU_MHZ: u32 = 64; // the nRF52833's core clock
 const RAM_ORIGIN: usize = 0x2000_0000;
 const PAINT: u32 = 0xA5A5_A5A5;
 const MARGIN: usize = 512; // left unpainted below the stack pointer: the painter's own frame
-const REPORTED: [&str; 5] = ["n3_device_report_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t"];
+const REPORTED: [&str; 5] =
+    ["n3_device_report_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t"];
 
 extern "C" {
     static __sdata: u32;

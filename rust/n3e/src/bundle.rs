@@ -26,7 +26,7 @@ impl<'a> Bundle<'a> {
 #[repr(C, align(4))]
 pub struct Aligned<T: ?Sized>(pub T);
 
-/// A file's bytes as a `Bundle<'static>` in the firmware's image, aligned: `n3::include_bundle!("board.n3b")`.
+/// A file's bytes as a `Bundle<'static>` in the firmware's image, aligned: `n3e::include_bundle!("board.n3b")`.
 #[macro_export]
 macro_rules! include_bundle {
     ($path:expr) => {{

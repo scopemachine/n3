@@ -3,7 +3,7 @@ use core::marker::PhantomData;
 use core::ptr::{addr_of, addr_of_mut, NonNull};
 use core::slice::{from_raw_parts, from_raw_parts_mut};
 
-use n3_sys::*;
+use crate::sys::*;
 
 use crate::front::cores;
 use crate::{Bundle, Error, Result};

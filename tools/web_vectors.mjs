@@ -1,6 +1,6 @@
 // The golden vectors of the device loop (spec/vectors/device_*) on n³ compiled to WebAssembly, through n3.js: the same given,
 // the same out, byte for byte. The rest of the sets hold parts of n³ that a page never calls alone. And n3.js's readings of what it
-// sees, why and changed, against n3e.seen's.
+// sees, why, changed and taught, against n3e.seen's.
 //
 //   node tools/web_vectors.mjs <a page's folder>           after tools/web_vectors.py; a page of a project with no C of its own
 import { readdirSync, readFileSync } from "node:fs";
@@ -9,11 +9,12 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 const root = new URL("../", import.meta.url), page = pathToFileURL(`${resolve(process.argv[2])}/`);
-const { Device, changed, why } = await import(new URL("n3.js", page));
+const { Device, changed, taught, why } = await import(new URL("n3.js", page));
 const wasm = await WebAssembly.compile(readFileSync(new URL(readdirSync(page).find((name) => name.endsWith(".wasm")), page)));
 const TYPES = { u1: Uint8Array, "<i4": Int32Array, "<u4": Uint32Array, "<u2": Uint16Array };
 const TAUGHT = 1, REFERENCE = 2, COPY = 2;                               // n3e.conformance's bits
 const PRESS = 1, LEARNT = 2, RESET = 4, FORGET = 8, TARGET = 1, SIDE = 2, WAS_TAUGHT = 2, REFERENCED = 4;       // n3.h's
+const NOTHING = 255;                                                     // of done.bin: nothing was
 const COMPARED = ["decisions", "taken", "acting", "nodes", "readers", "heartbeat", "local", "copy"];
 
 function stored(folder) {
@@ -62,6 +63,12 @@ async function differing(name) {
       if (at("calls", t)[k] & TAUGHT) device.taught(output);
       if (at("calls", t)[k] & REFERENCE) device.reference(output);
     });
+    names.outputs.forEach(({ name: output, columns }, k) => {
+      const done = at("done", t)[k], [instead, amount] = at("would", t).slice(2 * k, 2 * k + 2);
+      if (done) device.done(output, done === NOTHING ? null : columns[done - 1]);
+      if (instead) device.would(output, columns[instead - 1], amount);
+    });
+    names.rewards.forEach(({ name: reward }, k) => device.reward(reward, at("felt", t)[k]));
     let from = 0;
     device.tick(Object.fromEntries(names.inputs.map(({ name: input, shape }, k) => {
       if (shape === null) return [input, given.readings.row(t)[k]];
@@ -92,9 +99,10 @@ for (const name of sets) {
   console.log(`${name}: ${wrong.length ? wrong.join(", ") : "ok"}`);
 }
 const readings = JSON.parse(readFileSync(new URL("out/web/readings.json", root)));
-const misread = readings.findIndex(({ word, why: reasons, changed: moved }) => !isDeepStrictEqual(why(word.before), reasons) ||
-  (moved !== null && !isDeepStrictEqual(changed(word), moved)));
+const misread = readings.findIndex((read) => !isDeepStrictEqual(why(read.word.before), read.why) ||
+  !isDeepStrictEqual(why(read.said), read.why_said) || !isDeepStrictEqual(taught(read.felt), read.taught) ||
+  (read.changed !== null && !isDeepStrictEqual(changed(read.word), read.changed)));
 failed ||= misread >= 0;
-console.log(`why and changed, on ${readings.length} weighings: ${misread < 0 ? "ok" : `they part at ${misread}`}`);
+console.log(`why, changed and taught, on ${readings.length} weighings: ${misread < 0 ? "ok" : `they part at ${misread}`}`);
 console.log(`compared: ${COMPARED.join(", ")}; not the callbacks' values, nor health's nightly and window reports, which n3.js does not give`);
 process.exit(sets.length && !failed ? 0 : 1);

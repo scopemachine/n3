@@ -509,6 +509,41 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `frames.bin`. Kind: `device`
 | `windows.bin` | uint8 | 0 × 6 | Empty: no window closes |
 | `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |
 
+## device_outcome_v1
+
+A reward for an output that decides (`arithmetic.md`, 16n; `bundle.md`, 19): `tools/demo/outcome.toml` built on a day of 600
+ticks, a leaky-bank node (sender 2) of one light sensor and a lamp of three classes (off, dim, full) on a reader of corrections, with
+the reward `comfort` (a window of 3 ticks) and two buttons, `button-off` and `button-full`, that name their class and are worth 20.
+What is liked is full below 1000, off from 2500 and dim between. Before a tick, 8 is felt when what was done two ticks before was the
+liked class, −8 when it was another. The lamp is busy on half the ticks, does another class than it decided on one in twenty,
+and is told now and then what the liked class would have brought. A button is pressed for the liked class on one tick in fifty; from
+tick 1000 on `button-off` is pressed instead, on one tick in ten, where full is liked.
+
+1,201 ticks: saves before ticks 500, 800 and 1090, a restart before 840 on the local snapshot saved before 800, 2 ticks skipped before
+700 and 40 before 900, and before 1100 a copy on another unit. A moment that still waits is not in a snapshot, so a runtime that
+kept one across the restart would decide otherwise. The lamp chooses the liked class on 68 % of the ticks from 500 to 999, where one
+class always would on 43 % (more is better); in the dark of the last hundred ticks it is off on 71 %, as it was told.
+
+Given: `device.n3b`, `readings.bin`, `presses.bin`, `saves.bin`, `restarts.bin`, `skipped.bin`, and what became of its decisions,
+`done.bin`, `would.bin` and `felt.bin`, told before the tick after the presses, in that order. Kind: `device`. Left out
+(`settings.empty`): `nodes`, `heartbeat`, `acting`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `readings.bin` | int32 | 1201 × 1 | As in `device_v1` |
+| `presses.bin` | uint8 | 1201 × 2 | As in `device_v1` |
+| `saves.bin`, `restarts.bin` | uint8 | 1201 | As in `device_act_v1` |
+| `skipped.bin` | uint32 | 1201 | Ticks skipped before the tick |
+| `done.bin` | uint8 | 1201 × 1 | Per output, of its last decision: 0 nothing is said, so it was done; 255 nothing was done; else the class done, plus 1 |
+| `would.bin` | int32 | 1201 × 1 × 2 | Per output: 0, or a class plus 1; and what it would have brought |
+| `felt.bin` | int32 | 1201 × 1 | Per reward, what was felt |
+| `decisions.bin` | uint8 | 1201 × 1 | As in `device_v1` |
+| `acted.bin` | int32 | 1201 × 1 | As in `device_v1` |
+| `taken.bin` | uint16 | 1201 × 8 | As in `device_v1` |
+| `readers.bin` | uint8 | 1201 × 1 × 20 | As in `device_v1` |
+| `nights.bin`, `windows.bin` | int32, uint8 | 0 × 1 × 6, 0 × 5 | Empty: no health |
+| `local.bin`, `copy.bin` | uint8 | 3 × 396, 3 × 384 | A local snapshot and a copy at each save (`arithmetic.md`, 16i) |
+
 ## reward_v1
 
 The reward critic's own vectors (`spec/critics/reward.md`), for any runtime that offers the critic: per case its

@@ -352,7 +352,7 @@ in the DEVICE section's order, what its word is worth (uint32, 1 to 1,023).
 
 Refused: no reward; a name empty, too long or not padded with zeros; two rewards, or two acts of the device, with one name;
 two rewards of one output; an output the device does not have, or whose ACT section has no side
-step; `outcome` for an output that acts, or any other for one that decides; `outcome` with a reader that is natural, rebased, has a confirm step or
+step; `outcome` for an output that acts, or any other for one that decides; `outcome` with a reader that is natural, rebased, has a confirm step, has one class or
 reads more than 256 features, or with a window or a worth out of range; an input the device does not have, a frame's, or one read twice; no act, but for `outcome`; a reserved byte that is not 0; settings the
 critic refuses. A critic the device does not have, by its name and version, is refused as unsupported
 (`N3_ERR_UNSUPPORTED`).

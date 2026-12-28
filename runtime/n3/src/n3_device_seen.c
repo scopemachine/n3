@@ -18,11 +18,12 @@ static int do_seen_node(const n3_device_t *device, uint8_t node, n3_seen_node_t 
     return N3_OK;
 }
 
-/* What a feature weighs, its input times its weight: of a readout the device keeps, at `input`, or of its bundle's. */
+/* What a feature weighs, its input times its weight: of a readout the device keeps, with what it is worth where a reward says
+ * (16n), at `input`, or of its bundle's. */
 static int64_t weighs(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, uint16_t j, uint8_t c)
 {
     const size_t at = (size_t)j * reader->receiver.n_classes + c;
-    return reader->learns ? (int64_t)state->weights[at] * input[j]
+    return reader->learns ? ((int64_t)state->weights[at] + (state->worth != NULL ? state->worth->weights[at] : 0)) * input[j]
                           : (int64_t)reader->receiver.weights[at] * state->features[j];
 }
 
@@ -31,7 +32,10 @@ static int64_t always(const n3_reader_t *reader, const n3_reader_state_t *state,
     if (acting != NULL) {
         return acting->bias;
     }
-    return reader->learns ? state->bias[c] : reader->receiver.bias[c];
+    if (!reader->learns) {
+        return reader->receiver.bias[c];
+    }
+    return state->bias[c] + (state->worth != NULL ? state->worth->bias[c] : 0);
 }
 
 static size_t weighings(const n3_reader_t *reader)
@@ -39,12 +43,10 @@ static size_t weighings(const n3_reader_t *reader)
     return ((size_t)reader->receiver.n_features + 1u) * reader->receiver.n_classes;
 }
 
-int64_t *n3_dev_weigh(const n3_device_t *device, uint8_t k, const n3_moment_t *moment, int64_t *weighed)
+static int64_t *weigh(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_acting_t *acting,
+                      const n3_moment_t *moment, int64_t *weighed)
 {
-    const n3_reader_t *reader = &device->readers[k];
-    const n3_reader_state_t *state = &device->reader_states[k];
-    const uint8_t a = device->reader_hosts[k].acting, classes = reader->receiver.n_classes;
-    const n3_acting_t *acting = a == N3_DEVICE_NO_SLOT ? NULL : &device->acting[a];
+    const uint8_t classes = reader->receiver.n_classes;
     uint16_t j;
     uint8_t c;
     if (moment->decision == N3_NO_DECISION) {
@@ -60,6 +62,13 @@ int64_t *n3_dev_weigh(const n3_device_t *device, uint8_t k, const n3_moment_t *m
         *weighed++ = always(reader, state, acting, c);
     }
     return weighed;
+}
+
+int64_t *n3_dev_weigh(const n3_device_t *device, uint8_t k, const n3_moment_t *moment, int64_t *weighed)
+{
+    const uint8_t a = device->reader_hosts[k].acting;
+    return weigh(&device->readers[k], &device->reader_states[k], a == N3_DEVICE_NO_SLOT ? NULL : &device->acting[a], moment,
+                 weighed);
 }
 
 static int do_seen_output(const n3_device_t *device, uint8_t output, n3_seen_output_t *seen, int64_t *weighed, size_t n)
@@ -84,6 +93,54 @@ static int do_seen_output(const n3_device_t *device, uint8_t output, n3_seen_out
         return N3_ERR_ARGUMENT;
     }
     (void)n3_dev_weigh(device, k, &last, weighed);
+    return N3_OK;
+}
+
+static int do_seen_output_said(const n3_device_t *device, uint8_t output, int64_t *weighed, size_t n)
+{
+    const int status = n3_dev_usable(device);
+    const n3_device_reward_t *reward = status == N3_OK ? n3_dev_worth_reward(device, output) : NULL;
+    const n3_reader_state_t *state;
+    n3_reader_state_t said;
+    n3_moment_t last;
+    uint8_t k;
+    if (reward == NULL || weighed == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    k = device->outputs[output].reader;
+    if (n != weighings(&device->readers[k])) {
+        return N3_ERR_ARGUMENT;
+    }
+    state = &device->reader_states[k];
+    said = *state;
+    said.worth = NULL;
+    last = n3_reader_moment(&device->readers[k], state, 0);
+    (void)weigh(&device->readers[k], &said, NULL, &last, weighed);
+    return N3_OK;
+}
+
+static int do_seen_reward(const n3_device_t *device, uint8_t reward, n3_seen_reward_t *seen)
+{
+    const int status = n3_dev_usable(device);
+    if (status != N3_OK || seen == NULL || reward >= device->n_rewards || device->rewards[reward].worth == NULL) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    *seen = device->rewards[reward].seen;
+    return N3_OK;
+}
+
+static int do_watch_reward(n3_device_t *device, uint8_t reward, int64_t *room, size_t n)
+{
+    const int status = n3_dev_usable(device);
+    n3_device_reward_t *r;
+    if (status != N3_OK || reward >= device->n_rewards) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    r = &device->rewards[reward];
+    if (r->worth == NULL || n != (room == NULL ? 0 : 2u * weighings(&device->readers[device->outputs[r->output].reader]))) {
+        return N3_ERR_ARGUMENT;
+    }
+    r->watched = room;
     return N3_OK;
 }
 
@@ -121,6 +178,21 @@ int n3_device_seen_node(const n3_device_t *device, uint8_t node, n3_seen_node_t 
 int n3_device_seen_output(const n3_device_t *device, uint8_t output, n3_seen_output_t *seen, int64_t *weighed, size_t n)
 {
     return n3_dev_guarded(device, do_seen_output(device, output, seen, weighed, n));
+}
+
+int n3_device_seen_output_said(const n3_device_t *device, uint8_t output, int64_t *weighed, size_t n)
+{
+    return n3_dev_guarded(device, do_seen_output_said(device, output, weighed, n));
+}
+
+int n3_device_seen_reward(const n3_device_t *device, uint8_t reward, n3_seen_reward_t *seen)
+{
+    return n3_dev_guarded(device, do_seen_reward(device, reward, seen));
+}
+
+int n3_device_watch_reward(n3_device_t *device, uint8_t reward, int64_t *room, size_t n)
+{
+    return n3_dev_guarded(device, do_watch_reward(device, reward, room, n));
 }
 
 int n3_device_seen_word(const n3_device_t *device, uint8_t feedback, n3_seen_word_t *seen)

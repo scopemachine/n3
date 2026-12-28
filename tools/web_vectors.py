@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from n3e.bundle import read_bundle, read_device_bundle
-from n3e.seen import FORMAT, changed, why
+from n3e.seen import FORMAT, changed, taught, why
 
 ROOT = Path(__file__).resolve().parents[1]
 SETS, OUT = ROOT / "spec" / "vectors", ROOT / "out" / "web" / "vectors"
@@ -25,7 +25,7 @@ def names(device):
                       for part, parts_ in parts if part.kind == "node"],
             "outputs": [outputs[name] for name in device.outputs],
             "feedback": [{"name": f.name, "kind": f.kind, "output": device.outputs[f.output]} for f in device.feedback],
-            "acts": [], "rewards": []}
+            "acts": [], "rewards": [{"name": r.name, "output": device.outputs[r.output]} for r in device.rewards]}
 
 
 def _node(sender_id):
@@ -48,7 +48,10 @@ def readings(count=400):
         columns = ["value"] if k % 10 == 0 else ["10", "2", "still", "1"][:rng.integers(2, 5)]
         before, after = (_weighing(columns, np.random.default_rng((k, moment))) for moment in (0, 1))
         word = {"was": before["decided"], "named": str(rng.choice(columns)), "before": before, "after": after}
-        read.append({"word": word, "why": why(before), "changed": changed(word) if len(columns) > 1 else None})
+        felt = {"judged": k % 7, "felt": k - 200, "chosen": before["decided"], "before": before, "after": after}
+        said = before | {"said": {of: after[of] for of in ("weighed", "always", "sums")}}
+        read.append({"word": word, "why": why(before), "changed": changed(word) if len(columns) > 1 else None,
+                     "said": said, "why_said": why(said), "felt": felt, "taught": taught(felt)})
     return read
 
 

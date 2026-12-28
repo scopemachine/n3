@@ -225,7 +225,7 @@ places their names, for a person or a tool to read what a device shows (`arithme
 In Python, `n3e.seen.names` gives it from a build, and `n3e.seen.record(loop, names)` a device's last tick in those
 names. Of an output in that record, `n3e.seen.why` says what weighed most in its decision, and against which other
 class; of a word, `n3e.seen.changed` says what it changed, on a loop told to keep that (`loop.watch()`, before the
-word).
+word). Of a reward of an output that decides, `n3e.seen.taught` says what its last moment judged taught, on such a loop.
 
 ### What a page serves *(experimental)*
 
@@ -235,7 +235,7 @@ word).
 | --- | --- |
 | `<device>.wasm` | n³'s C and the project's own that the device runs, the same a board compiles, for WebAssembly |
 | `<device>.n3b`, `<device>.json` | its bundle and its names |
-| `n3.js` | `Device`: opened with `await Device.from("<device>")`, ticked with every input's reading, told and asked by the names in `n3.toml`; `seen()` gives what `n3e.seen.record` gives, after `watch()` with what each word changed; and `why` and `changed`, as in Python. One module that loads nothing else |
+| `n3.js` | `Device`: opened with `await Device.from("<device>")`, ticked with every input's reading, told and asked by the names in `n3.toml`; `seen()` gives what `n3e.seen.record` gives, after `watch()` with what each word changed and each reward taught; and `why`, `changed` and `taught`, as in Python. One module that loads nothing else |
 
 - **The `.wasm` is compiled where `clang` and `wasm-ld` are**; elsewhere the build says so, and `sh web/compile.sh` does it on a
   machine that has them. One of an older build never stays beside a newer bundle.

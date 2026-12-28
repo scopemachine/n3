@@ -157,6 +157,11 @@ typedef struct {
     uint8_t decision, ago;
 } n3_moment_t;
 n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t late);
+/* What the reader would decide at an input now; and at a moment, were its decision there wrong: the best of the others. */
+uint8_t n3_reader_decides(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input);
+uint8_t n3_reader_instead(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_moment_t *moment);
+/* What its readout gives at an input, a value a class: with a reward, what was said alone (16n). */
+void n3_reader_said(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits);
 /* arithmetic.md, 16h: a node's codes from memory, taken into the round as n3_receiver_hear takes its message. */
 int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_node_codes_t *own);
 /* n3_reader_state_bytes and n3_reader_start for a reader handed the messages of only the senders in `heard`, a bit per

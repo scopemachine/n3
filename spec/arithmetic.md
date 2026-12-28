@@ -1440,7 +1440,10 @@ it is taken back (NULL and 0) or the device is opened again.
 A correction moves a weight by as much as its feature stood out at that moment (16e), so what read as usual then is as
 it was: the word is about what was unusual.
 
-**Two readings of these numbers**, the same wherever they are computed (`n3e.seen`, `n3.js`); no device computes them.
+**What a reward taught** an output that decides (`n3_device_seen_reward`, `n3_device_watch_reward`), and the part of an output's
+weighings that people said (`n3_device_seen_output_said`): 16n.
+
+**Three readings of these numbers**, the same wherever they are computed (`n3e.seen`, `n3.js`); no device computes them.
 They are of a weighing, an output's or a word's before or after, and in whole numbers, like it.
 
 *Why it decided that* sets the class decided, c, against its rival r, the lowest of the other classes with the largest
@@ -1465,6 +1468,11 @@ is y less by[g].
 before a mistake is corrected, and at least 0 after it where the word turned the decision. A word that named what was
 decided already is set against its rival before the word.
 
+*What a reward taught* is about one class, the one chosen at the moment judged, so no rival is taken from it: how much more it is
+worth there after than before, `sum[c]` after less before, and the same of `always[c]` and of each name, the one that moved
+most first. Less than 0: it is worth less than was thought. And where an output has a reward, *why it decided that* says
+beside `by`, `always` and each `by[g]` how much of it was said.
+
 **By name.** The bundle names a device's inputs, outputs and feedback sources; its nodes, what they give and what they keep
 are places in it. The names are the host's: `n3 build` writes them beside the bundle (`deployment.md`, "The names of what is
 inside"), and a watcher reads the one through the other.
@@ -1483,7 +1491,7 @@ in particular. An output that decides, in a project that states a reward for it 
 from one what each of its classes is **worth**: how much is felt, in all, in the time after choosing it at a moment like
 this one. It then decides the class worth most, what people taught it counted beside.
 
-Without a reward stated nothing in this section runs, and the output decides and learns as 16e says, bit for bit.
+Without a reward stated nothing in this section runs, and the output decides and learns as 16e says, bit for bit (decision 111).
 
 ```
 ONE = 2^16       one unit of reward, on the scale of a logit (so 16e's T is 64 units)
@@ -1513,7 +1521,8 @@ said[c]  = B[c] + Σ over j of W[j][c] × x[j]
 logit[c] = worth[c] + said[c]                                         (int64)
 ```
 
-**What was done with it.** The firmware may say, between two ticks, what became of the last decision (`n3_device_done`):
+**What was done with it.** The firmware may say, between two ticks, what became of the last decision (`n3_device_done`; the last
+call before a tick counts):
 the class that was done in its place, since only some could be done or it tried another, or 255, nothing: the output was
 not free to choose, because what it chose before was still being carried out. When it says nothing, what was decided was
 done. A choice followed by a tick that is 255 was **carried out** (a jump, a move in a game); one that was not is only
@@ -1531,7 +1540,7 @@ done. A choice followed by a tick that is 255 was **carried out** (a jump, a mov
                      (and no moment opens)
           m.c ≠ c:   it changed its mind: m is dropped, not judged
       otherwise, or once m is dropped: a moment opens with x, c, S, nothing felt, 0 ticks; beyond O the oldest is dropped
-    when c is 255: the newest open moment was carried out
+    when the firmware said 255: the newest open moment was carried out
 (2) what was felt since the last tick is added to every open moment, and the ticks since to its ticks
 (3) every moment whose ticks reach the window L is judged, the oldest first, and closes
 ```
@@ -1548,10 +1557,13 @@ e = g × ONE − worth[c]                                                (at m.x
 move(U, A, m.x, c, e, RATE)
 
 move(R, b, x, c, e, step):
-    μ[j] = rdiv(q[j], 256);  δ[j] = x[j] − μ[j];  S = Σ over j of δ[j]² + X_BIAS²       (the usual as it is now)
+    δ[j] = x[j] − rdiv(q[j], 256);  S = Σ over j of δ[j]² + X_BIAS²                     (the usual as it is now)
     R[j][c] = sat(R[j][c] + rdiv(step × δ[j] × e, 256 × S))                             (sat: to ±W_MAX)
-    b[c]    = sat(b[c] − Σ over j of ΔR[j][c] × μ[j] + rdiv(step × X_BIAS² × e, 256 × S))     (sat: to ±B_MAX)
+    b[c]    = sat(b[c] + rdiv(step × e, 256) − Σ over j of ΔR[j][c] × x[j])             (sat: A to ±B_MAX, B to ±(2^31 − 1))
 ```
+
+At its own moment the class moves by exactly its share, whatever the weights' rounding left out: the bias takes what is left,
+which at the usual is X_BIAS² / S of the lesson.
 
 What was felt beyond G_MAX counts as G_MAX: "at least this much". A project whose rewards reach it over a window says
 them in a larger unit.
@@ -1565,7 +1577,7 @@ Without this rule a hit is blamed on the ground it stood on, and a device ends b
 
 **What another class would have brought.** Who avoids a thing never finds out that it has become harmless. When the
 firmware knows (the ball the fly jumped from never came), it says so: `n3_device_would`, a class and an amount, what
-would have been felt had that class been chosen. It is about the newest open moment that was carried out, so it must
+would have been felt had that class been chosen; the last call before a tick counts. It is about the newest open moment that was carried out, so it must
 come within the window; with none, nothing changes. It is taken before (3):
 
 ```
@@ -1580,12 +1592,13 @@ k is the best of the others by `logit`. It is about the last decision, or the mo
 late; what was done there does not change that. In place of 16e's step:
 
 ```
-r    = the class c ≠ k with the largest said[c], the lowest of equals
-miss = w × ONE − (said[k] − said[r])
-when miss > 0:   h = miss >> 1;   move(W, B, x, k, h, 256);   move(W, B, x, r, −h, 256)
+miss = w × ONE − (said[k] − the largest said[c], c ≠ k)
+when miss > 0:   top = said[k] + (miss >> 1);   move(W, B, x, k, miss >> 1, 256)
+                 every c ≠ k with said[c] > top − w × ONE:   move(W, B, x, c, top − w × ONE − said[c], 256)
 ```
 
-So what was said comes to lead by w at that moment, at once, and saying it again adds nothing. Who wins when a person
+So what was said comes to lead every other class by w at that moment, at once and exactly, and saying it again adds nothing.
+However often people change their minds, what was said there stays within w / 2 of nothing. Who wins when a person
 and what is felt disagree is then the project's to state, in one number: a word worth less than what it goes against
 gives way as that is felt; one worth more holds, also after the person is gone and it has become wrong, until someone
 unsays it. No value is assumed.
@@ -1602,7 +1615,8 @@ told at the next tick, and counts for every moment still open before it. They do
 felt and skipping L ticks: every choice of it is judged by its end, and none by the next one's.
 
 **Bounds.** With |x| ≤ 511, |δ| ≤ 1022 and 256 features, |worth| and |said| stay below 2^42, |e| below 2^43, S below
-2^29 and `step × δ × e` below 2^61: every sum and product is int64.
+2^29 and `step × δ × e` below 2^61: every sum and product is int64. A readout that reaches a bound takes less of a lesson than
+its share; with rewards within G_MAX that needs hundreds of features far from 0 at once.
 
 **Seen from inside** (16m). `weighed` and `always` are of the logit, U + W and A + B, and `n3_device_seen_output_said`
 gives the part of them that was said, so "why" can tell what it learnt itself from what it was told. For what a reward
@@ -1617,11 +1631,13 @@ readings:
 | World | It makes | Never learning |
 | --- | --- | --- |
 | Two choices, food felt late, told when nothing came | 0.2; and 0.0 after the side that hits is swapped | 3.8; and 5.2 |
-| The same, told nothing | 0.3; and 2.7 after the swap | |
-| Four choices, 320 balls | 2.6 (a perfect fly: about 1.2) | 6.1 |
+| The same, told nothing | 0.2; and 2.0 after the swap | |
+| Four choices, 320 balls | 2.5 (a perfect fly: about 1.2) | 6.1 |
 
-And tic tac toe with no teacher, three moves in ten at random: 90.9 % of the positions keep their worth after 15,000
-games, the worst of three 89.4 (more is better; 58.7 never learning). A word worth half of a hit is obeyed in 6 of 10
+And tic tac toe with no teacher, three moves in ten at random: 90.6 % of the positions keep their worth after 15,000
+games, the worst of three 88.9 (more is better; 58.7 never learning). **On n³ itself**, a player whose intake has a core, asked
+and told through the device's own calls, keeps 89.8 % over nine such lives (87.9 to 92.1), where the same rule outside n³ keeps
+90.2 on the same nine; and against that rule n³'s C gave the same weights at every one of 120,000 steps at random. A word worth half of a hit is obeyed in 6 of 10
 balls against it, one worth as much or more in all.
 
 **Not tried:** a real sensor; a feature that rests at two levels; many different words on one output, each of which

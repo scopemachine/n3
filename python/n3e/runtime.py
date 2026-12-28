@@ -18,6 +18,7 @@ import numpy as np
 from n3e._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bit_ids, _bytes, _check, _check_refused, _refusal,
                         _span, _words, cores, ffi, layout_expression, layout_probes, layout_value, lib)
 from n3e.bundle import read_bundle, read_device_bundle
+from n3e.critics import outcome
 from n3e.critics.reward import Report as RewardReport
 
 globals().update(DEFINES)
@@ -511,7 +512,7 @@ class LoopTick:
     taught: tuple = ()      # the outputs whose teaching ended before the tick
     referenced: tuple = ()  # the outputs whose reference began
     acting: dict = None     # per output that acts, by name: its tick (ActingReport)
-    judged: tuple = ()      # the outputs a reward's verdict moved
+    judged: tuple = ()      # the outputs a reward moved: a verdict, or a moment judged (16n)
     rewards: dict = None    # per reward, by name: what its critic said (RewardReport)
 
 
@@ -794,7 +795,7 @@ class DeviceLoop:
                                           cores(), self._device, refusal), "n3_device_open", refusal)
         self._device = self._device[0]
         self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
-        self._frames, self._frame_data, self._watched = {}, {}, {}
+        self._frames, self._frame_data, self._watched, self._watched_rewards = {}, {}, {}, {}
 
     @property
     def inputs_kinds(self):
@@ -923,6 +924,22 @@ class DeviceLoop:
         adds up."""
         _check(lib.n3_device_reward(self._device, reward, int(felt)), "n3_device_reward")
 
+    def done(self, output, done=None):
+        """What became of the last decision of an output that has a reward and decides (@experimental; arithmetic.md, 16n): the class
+        that was done in its place, or None for nothing, as it was busy with what it chose before. The last before a tick counts."""
+        _check(lib.n3_device_done(self._device, self._output_index(output), NO_DECISION if done is None else int(done)), "n3_device_done")
+
+    def would(self, output, instead, amount):
+        """What another class would have brought in all, -1023 to 1023, where it last chose something it carried out (@experimental;
+        16n): taught nothing once that choice's window ended. The last before a tick counts."""
+        _check(lib.n3_device_would(self._device, self._output_index(output), int(instead), int(amount)), "n3_device_would")
+
+    def _output_index(self, name):
+        return self._wired(lib.n3_device_output_index(self._device, name.encode()), "output", name)
+
+    def _decides_by_worth(self, output):
+        return any(reward.critic == outcome.NAME and reward.output == output for reward in self.bundle.rewards)
+
     def _rewards(self):
         """What the critic of each reward said of the last tick, by its name."""
         said = ffi.new("n3_device_rewards_t *")
@@ -988,6 +1005,25 @@ class DeviceLoop:
                "n3_device_seen_output")
         return seen.decided, weighed[:-1], weighed[-1]
 
+    def seen_output_said(self, output):
+        """(@experimental) The part of that which people said (16n), as seen_output's last two; None for an output that has no reward
+        or acts."""
+        place = self._output_index(output)
+        if not self._decides_by_worth(place):
+            return None
+        weighed = np.zeros(self._weighings(place, ffi.new("n3_seen_output_t *")), np.int64)
+        _check(lib.n3_device_seen_output_said(self._device, place, ffi.from_buffer("int64_t[]", weighed), weighed.size),
+               "n3_device_seen_output_said")
+        return weighed[:-1], weighed[-1]
+
+    def seen_reward(self, reward):
+        """(@experimental) What the reward of an output that decides taught at the last tick (16n), of the last moment judged: (how
+        many were; ticks before the last; what was felt; its class, NO_DECISION for none; what that was worth there before, and
+        after, 65,536 a unit of reward)."""
+        seen = ffi.new("n3_seen_reward_t *")
+        _check(lib.n3_device_seen_reward(self._device, reward, seen), "n3_device_seen_reward")
+        return seen.judged, seen.ago, seen.felt, seen.chosen, seen.before, seen.after
+
     def _weighings(self, output, seen):
         """The shape of what an output's moment weighs: a row a feature and one for what always weighs, a value a column."""
         _check(lib.n3_device_seen_output(self._device, output, seen, ffi.NULL, 0), "n3_device_seen_output")
@@ -1002,18 +1038,30 @@ class DeviceLoop:
 
     def watch(self, *feedback):
         """(@experimental) Keeps what each press of these sources changes, from the next one on (16m); of every source of presses
-        when none is named."""
+        when none is named, and what each reward of an output that decides teaches."""
+        if not feedback:
+            self._watch_rewards()
         for source in feedback or [k for k, f in enumerate(self.bundle.feedback) if f.kind == "press"]:
             room = np.zeros((2, *self._weighings(self.bundle.feedback[source].output, ffi.new("n3_seen_output_t *"))), np.int64)
             _check(lib.n3_device_watch_word(self._device, source, ffi.from_buffer("int64_t[]", room), room.size),
                    "n3_device_watch_word")
             self._watched[source] = room                               # the device writes here for as long as the loop lives
 
+    def _watch_rewards(self):
+        for k, reward in enumerate(self.bundle.rewards):
+            if self._decides_by_worth(reward.output):
+                room = np.zeros((2, *self._weighings(reward.output, ffi.new("n3_seen_output_t *"))), np.int64)
+                _check(lib.n3_device_watch_reward(self._device, k, ffi.from_buffer("int64_t[]", room), room.size), "n3_device_watch_reward")
+                self._watched_rewards[k] = room
+
     def seen_change(self, feedback):
         """(@experimental) What the moment of a source's last press weighed before it and after (16m), each as (a row a feature,
         what always weighs); None for a source that is not watched."""
-        room = self._watched.get(feedback)
-        return None if room is None else tuple((weighed[:-1].copy(), weighed[-1].copy()) for weighed in room)
+        return _before_and_after(self._watched.get(feedback))
+
+    def seen_taught(self, reward):
+        """(@experimental) The same of the last moment a reward judged, of an output that decides (16n)."""
+        return _before_and_after(self._watched_rewards.get(reward))
 
     def tick(self):
         for name, fill in self._frames.items():
@@ -1080,6 +1128,10 @@ class DeviceLoop:
                         taught=marked(outputs, acting_c.outputs, C.N3_OUTPUT_TAUGHT),
                         referenced=marked(outputs, acting_c.outputs, C.N3_OUTPUT_REFERENCED),
                         acting=acting, judged=marked(outputs, acting_c.outputs, C.N3_OUTPUT_JUDGED), rewards=self._rewards())
+
+
+def _before_and_after(room):
+    return None if room is None else tuple((weighed[:-1].copy(), weighed[-1].copy()) for weighed in room)
 
 
 def _gains(values):

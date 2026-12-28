@@ -96,6 +96,7 @@ typedef struct {
     size_t scratch_bytes;  /* the largest a node's tick needs */
     uint16_t n_acts;       /* over every reward */
     uint8_t n_rewards, most_reads, most_done; /* the most readings and acts of one reward */
+    uint8_t weighs[32];    /* a bit per output that decides and has a reward (16n) */
     /* what health scores, on a device that has it: each node's sender, the input it reads and its units */
     uint8_t senders[N3_MAX_HOSTED], node_inputs[N3_MAX_HOSTED], units[N3_MAX_HOSTED];
     size_t device_at; /* the DEVICE section's payload, in the bundle */
@@ -408,7 +409,14 @@ static int decider(const shape_t *s, const uint8_t *bundle, size_t len, uint8_t 
     return status == N3_OK ? reader_part_open(s, &part, reader) : status;
 }
 
-/* bundle.md, 17: a press for an output that decides ("wrong" among two classes, or a class its reader has); a target
+/* An output that decides by what each of its classes is worth (16n). */
+static int weighs_worth(const shape_t *s, uint8_t output)
+{
+    return (s->weighs[output >> 3] >> (output & 7u)) & 1u;
+}
+
+/* bundle.md, 17: a press for an output that decides ("wrong" among two classes, or among any where a reward says which of the
+ * others is best, or a class its reader has); a target
  * or a side for one that acts, naming no class; a side only with a side step, and one side source an output; none later
  * than its reader keeps moments for (one that acts keeps none). */
 static int feedback_fits(const shape_t *s, uint8_t f, const n3_reader_t *reader)
@@ -420,7 +428,7 @@ static int feedback_fits(const shape_t *s, uint8_t f, const n3_reader_t *reader)
         return 0;
     }
     if (!learns_as(reader, N3_LEARN_ACTS)) {
-        return kind == N3_FEEDBACK_PRESS && (named == 0 ? classes == 2 : named <= classes);
+        return kind == N3_FEEDBACK_PRESS && (named == 0 ? classes == 2 || weighs_worth(s, tail[0]) : named <= classes);
     }
     if (kind == N3_FEEDBACK_PRESS || named != 0 || (kind == N3_FEEDBACK_SIDE && reader->act.side_step == 0)) {
         return 0;
@@ -434,7 +442,7 @@ static int feedback_fits(const shape_t *s, uint8_t f, const n3_reader_t *reader)
     return 1;
 }
 
-/* bundle.md, 19: a reward judges an output of the device that acts, by its side step. */
+/* bundle.md, 19: a reward judges an output of the device that acts, by its side step, or one that decides, by 16n. */
 static int check_judged(const shape_t *s, const uint8_t *bundle, size_t len)
 {
     n3_cursor_t c;
@@ -447,7 +455,8 @@ static int check_judged(const shape_t *s, const uint8_t *bundle, size_t len)
         if (status == N3_OK) {
             status = decider(s, bundle, len, entry.output, &reader);
         }
-        if (status == N3_OK && (!learns_as(&reader, N3_LEARN_ACTS) || reader.act.side_step == 0)) {
+        if (status == N3_OK && (n3_dev_is_outcome(&entry) ? !n3_worth_fits(&reader)
+                                                          : !learns_as(&reader, N3_LEARN_ACTS) || reader.act.side_step == 0)) {
             return N3_ERR_BUNDLE;
         }
     }
@@ -495,6 +504,34 @@ static int reward_fits(const shape_t *s, const n3_reward_entry_t *entry)
     return 1;
 }
 
+static uint8_t sources_of(const shape_t *s, uint8_t output)
+{
+    uint8_t f, sources = 0;
+    for (f = 0; f < s->n_feedback; f++) {
+        sources = (uint8_t)(sources + (feedback_tail(s, f)[0] == output));
+    }
+    return sources;
+}
+
+/* The bytes a reward keeps, once what it states of itself is checked. */
+static int reward_bytes(const shape_t *s, const uint8_t *bundle, size_t len, const n3_reward_entry_t *entry,
+                        const n3_cores_t *cores, size_t *bytes)
+{
+    n3_reader_t reader;
+    int status;
+    if (!n3_dev_is_outcome(entry)) {
+        return n3_dev_critic_bytes(entry, cores, bytes);
+    }
+    status = n3_dev_outcome_check(entry, sources_of(s, entry->output));
+    if (status == N3_OK) {
+        status = decider(s, bundle, len, entry->output, &reader);
+    }
+    if (status == N3_OK) {
+        *bytes = n3_dev_worth_bytes(&reader);
+    }
+    return status;
+}
+
 static int survey_rewards(shape_t *s, const uint8_t *bundle, size_t len, const n3_cores_t *cores)
 {
     n3_cursor_t c;
@@ -511,10 +548,13 @@ static int survey_rewards(shape_t *s, const uint8_t *bundle, size_t len, const n
             return N3_ERR_BUNDLE;
         }
         if (status == N3_OK) {
-            status = n3_dev_critic_bytes(&entry, cores, &bytes);
+            status = reward_bytes(s, bundle, len, &entry, cores, &bytes);
         }
         if (status != N3_OK) {
             return status;
+        }
+        if (n3_dev_is_outcome(&entry)) {
+            s->weighs[entry.output >> 3] |= (uint8_t)(1u << (entry.output & 7u));
         }
         s->n_acts = (uint16_t)(s->n_acts + entry.n_acts);
         s->most_reads = entry.n_reads > s->most_reads ? entry.n_reads : s->most_reads;
@@ -794,7 +834,7 @@ static int take_rewards(n3_device_t *d, cursor_t *c, const shape_t *s, const uin
         uint8_t *memory;
         status = n3_dev_reward_next(&at, &entry);
         if (status == N3_OK) {
-            status = n3_dev_critic_bytes(&entry, cores, &bytes);
+            status = reward_bytes(s, bundle, len, &entry, cores, &bytes);
         }
         if (status != N3_OK) {
             return status;
@@ -1064,7 +1104,9 @@ static int start_rewards(n3_device_t *d, const uint8_t *bundle, size_t len, cons
     for (k = 0; status == N3_OK && k < d->n_rewards; k++) {
         n3_reward_entry_t entry;
         status = n3_dev_reward_next(&c, &entry);
-        if (status == N3_OK) {
+        if (status == N3_OK && n3_dev_is_outcome(&entry)) {
+            n3_dev_worth_start(d, &d->rewards[k], &entry);
+        } else if (status == N3_OK) {
             status = n3_dev_reward_start(&d->rewards[k], &entry, cores);
         }
     }

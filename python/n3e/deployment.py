@@ -101,6 +101,7 @@ class Feedback(Stated):
     kind: str = "press"             # press, target or side (bundle.md, 17)
     side_step: float = None         # a side: how far it moves the output, in the output's unit
     delay_s: float = 0              # a press: the longest it comes after what it is about
+    worth: int = None               # a press of an output with a reward: what it counts beside what is felt, in its units
 
     @property
     def _prefix(self):
@@ -109,11 +110,11 @@ class Feedback(Stated):
 
 @dataclass(frozen=True)
 class Reward(Stated):
-    """What the device feels about an output that acts, and what judges it."""
+    """What the device feels about an output, and what judges it: of one that decides, a name and a delay alone (16n)."""
     name: str
     output: str
-    side_step: float                # how far one verdict moves the output, in the output's unit
-    acts: tuple                     # names: what the device does that it may come to feel
+    side_step: float = None         # how far one verdict moves the output, in the output's unit
+    acts: tuple = ()                # names: what the device does that it may come to feel
     reads: tuple = ()               # the inputs its critic is told
     delay_s: float = None           # the longest it is felt after the act
     changes: dict = None            # per act, the readings it changes itself; None: learned
@@ -173,6 +174,10 @@ class Deployment:
     def output(self, name):
         return self._find(self.outputs, name, "output")
 
+    def reward_of(self, output):
+        """The reward stated for `output`; None without one."""
+        return next((reward for reward in self.rewards if reward.output == output), None)
+
     def device_of(self, name):
         """The device that senses or decides `name`; None when the project states no devices."""
         if self.devices is None:
@@ -199,18 +204,20 @@ def _deployment(doc):
     _check_format(doc.get("format"))
     _warn_moved(doc)
     board = doc.get("board", {})
+    outputs = tuple(_output(table) for table in doc.get("outputs", []))
+    deciding = {output.name for output in outputs if not output.acts}
     deployment = Deployment(
         project=_text(doc, "project", ""),
         board=Board(tick_ms=_positive(board, "tick_ms", "board."),
                     worst_tick_ms=_positive(board, "worst_tick_ms", "board.")),
         needs=Needs(reaction_s=_positive(doc.get("needs", {}), "reaction_s", "needs.")),
         inputs=tuple(_input(table) for table in doc.get("inputs", [])),
-        outputs=tuple(_output(table) for table in doc.get("outputs", [])),
+        outputs=outputs,
         feedback=tuple(_feedback(table) for table in doc.get("feedback", [])),
         health=_health(doc.get("health", {})),
         devices=None if "devices" not in doc else tuple(_device(table) for table in doc["devices"]),
         nodes=tuple(_node(table) for table in doc.get("nodes", [])),
-        rewards=tuple(_reward(table) for table in doc.get("rewards", [])))
+        rewards=tuple((_outcome if table.get("output") in deciding else _reward)(table) for table in doc.get("rewards", [])))
     tick, worst = deployment.board.tick_ms, deployment.board.worst_tick_ms
     if tick is not None and worst is not None and worst > tick:
         raise ValueError(f"board.worst_tick_ms ({worst}) does not fit board.tick_ms ({tick})")
@@ -256,11 +263,16 @@ def _check_boundary(d):
             raise ValueError(f"{fb.output} has more than one side source")
         if fb.kind != "press":
             continue
+        rewarded = d.reward_of(fb.output) is not None
+        if rewarded != (fb.worth is not None):
+            raise ValueError(f"feedback.{fb.source}.worth " + (
+                f"must be stated: how much a word from {fb.source!r} counts beside what is felt about {fb.output}, in units of "
+                "its reward" if rewarded else f"is for a press on an output with a reward, which {fb.output} has not"))
         classes = outputs[fb.output].classes
         if fb.class_ is not None and fb.class_ not in classes:
             raise ValueError(f"feedback from {fb.source!r} names class {fb.class_!r}, not one of {fb.output}'s "
                              f"{list(classes)}")
-        if fb.class_ is None and len(classes) != 2:
+        if fb.class_ is None and len(classes) != 2 and not rewarded:
             raise ValueError(f"feedback from {fb.source!r} says \"wrong\", which names a class only for an output of "
                              f"two; {fb.output} has {len(classes)}: state the class its press names")
     _check_rewards(d, outputs)
@@ -292,11 +304,13 @@ def _check_rewards(d, outputs):
     inputs = {i.name: i for i in d.inputs}
     for reward in d.rewards:
         who, output = f"reward {reward.name!r}", outputs.get(reward.output)
-        if output is None or not output.acts:
-            raise ValueError(f"{who} judges output {reward.output!r}, which {'does not act' if output else 'is not stated'}: a "
-                             "reward is for an output that acts")
+        if output is None:
+            raise ValueError(f"{who} judges output {reward.output!r}, which is not stated")
         if sum(r.output == reward.output for r in d.rewards) > 1:
             raise ValueError(f"{reward.output} has more than one reward")
+        if not output.acts:
+            _check_learns_worth(output, who)
+            continue
         for fb in d.feedback:
             if fb.output == reward.output and fb.kind == "side" and fb.side_step != reward.side_step:
                 raise ValueError(f"{who} moves {reward.output} by a side_step of {reward.side_step} and {fb.source!r} by "
@@ -308,6 +322,14 @@ def _check_rewards(d, outputs):
                 raise ValueError(f"{who} reads {name!r}, of range {list(inputs[name].range)}; a critic is told readings within "
                                  f"±{READING_MAX}")
         _check_acts(d, reward, who)
+
+
+def _check_learns_worth(output, who):
+    """An output that decides and has a reward learns what each class is worth (arithmetic.md, 16n), and in no other way."""
+    for key, stated, unless in (("rebase_s", output.rebase_s, "leave it out, or 0"), ("confirm_step", output.confirm_step, "leave it out"),
+                                ("learns", output.learns == "natural", 'leave it out, or "corrections": it does not learn as "natural"')):
+        if stated:
+            raise ValueError(f"outputs.{output.name}.{key} is not for an output with a reward ({who}): {unless}")
 
 
 def _check_acts(d, reward, who):
@@ -426,6 +448,7 @@ def _arguments(table, key, where):
 
 
 FEEDBACK_KINDS = ("press", "target", "side")
+WORTH_MAX = 1023                    # what a word counts, in units of reward (arithmetic.md, 16n)
 
 
 def _feedback(table):
@@ -444,8 +467,27 @@ def _feedback(table):
         raise ValueError(f"{where}class is for a press; a {kind} names no class")
     if kind != "press" and "delay_s" in table:
         raise ValueError(f"{where}delay_s is for a press; a {kind} is about the last tick")
+    if kind != "press" and "worth" in table:
+        raise ValueError(f"{where}worth is for a press on an output with a reward")
+    worth = table.get("worth")
+    if worth is not None and (isinstance(worth, bool) or not isinstance(worth, int) or not 1 <= worth <= WORTH_MAX):
+        raise ValueError(f"{where}worth must be a whole number from 1 to {WORTH_MAX}, in units of the output's reward, not {worth!r}")
     return Feedback(output=_text(table, "output", where), source=source, class_=named, kind=kind,
-                    side_step=side_step, delay_s=_number(table, "delay_s", where, zero=True) or 0)
+                    side_step=side_step, delay_s=_number(table, "delay_s", where, zero=True) or 0, worth=worth)
+
+
+def _outcome(table):
+    """The reward of an output that decides."""
+    name = _text(table, "name", "rewards.")
+    where = f"rewards.{name}."
+    for key in table:
+        if key not in ("name", "output", "delay_s"):
+            raise ValueError(f"{where}{key} is for the reward of an output that acts; {table['output']} decides, and learns what each "
+                             "of its classes is worth from name, output and delay_s alone (arithmetic.md, 16n)")
+    delay_s = _positive(table, "delay_s", where)
+    if delay_s is None:
+        raise ValueError(f"{where}delay_s must be stated above 0: for how long what is felt after a choice is taken as its own")
+    return Reward(name=name, output=table["output"], delay_s=delay_s)
 
 
 def _reward(table):

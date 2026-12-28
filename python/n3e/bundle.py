@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from n3e.critics import outcome
 from n3e.alarm import AlarmParams
 from n3e.calibration import Published
 from n3e.front import Declarations, Front, FrontPort, check_name, open_front
@@ -463,14 +464,32 @@ def _check_rewards(rewards, inputs_kinds, side_steps):
     _distinct([act for r in rewards for act in r.acts], "act")
     judged = [r.output for r in rewards]
     for r in rewards:
-        if r.output not in side_steps or judged.count(r.output) > 1:
-            raise ValueError(f"device bundle: reward {r.name!r} judges output {r.output}: an output that acts, one reward each")
+        if judged.count(r.output) > 1:
+            raise ValueError(f"device bundle: reward {r.name!r} judges output {r.output}, which has another")
+        if r.critic == outcome.NAME:
+            continue
+        if r.output not in side_steps:
+            raise ValueError(f"device bundle: reward {r.name!r} judges output {r.output} by {r.critic!r}: a critic is for an output "
+                             "that acts")
         if side_steps[r.output] == 0:
             raise ValueError(f"device bundle: reward {r.name!r} for an output whose ACT section has no side step")
         if len(set(r.reads)) != len(r.reads) or any(k >= len(inputs_kinds) or inputs_kinds[k] != READING for k in r.reads):
             raise ValueError(f"device bundle: reward {r.name!r} reads inputs {list(r.reads)}: inputs of readings, each once")
         if not r.acts:
             raise ValueError(f"device bundle: reward {r.name!r} has no act to judge")
+
+
+def _check_outcome(reward, reader, sources):
+    """An output that decides, by a reader 16n can teach."""
+    if reader is None or reader.act is not None or reader.learning is None:
+        raise ValueError(f"device bundle: reward {reward.name!r} is for an output that decides and learns, not output {reward.output}")
+    learning, features = reader.learning, reader.receiver.weights.shape[0]
+    if (learning.kind, learning.rebase_shift, learning.confirm) != (0, 0, 0) or features > outcome.FEATURES or len(reader.receiver.bias) < 2:
+        raise ValueError(f"device bundle: reward {reward.name!r} is for a reader of corrections, not rebased and with no confirm step, of "
+                         f"two classes or more and at most {outcome.FEATURES} features")
+    if reward.reads or reward.acts:
+        raise ValueError(f"device bundle: reward {reward.name!r} is told no readings and no acts")
+    outcome.Settings.read(reward.settings).check(sources)
 
 
 def _read_name(r):
@@ -541,6 +560,8 @@ def read_device_bundle(data):
     classes = {o: len(b.receiver.bias) for o, b in readers.items()}
     acting = {o: b.act for o, b in readers.items() if b.act is not None}
     moments = {o: b.learning.moments if b.learning else 0 for o, b in readers.items()}
+    rewards = _read_rewards(payloads[REWARDS_TAG]) if REWARDS_TAG in payloads else ()
+    weighed = {r.output for r in rewards if r.critic == outcome.NAME}
     for name, output, named, kind, late in feedback:
         if late > moments[output]:
             raise ValueError(f"device bundle: feedback {name!r} comes up to {late} ticks late, and its output's reader "
@@ -554,13 +575,15 @@ def read_device_bundle(data):
             raise ValueError(f"device bundle: output {output} has more than one side source")
         if kind != "press":
             continue
-        if named is None and classes[output] != 2:
+        if named is None and classes[output] != 2 and output not in weighed:
             raise ValueError(f"device bundle: feedback {name!r} says \"wrong\" to output {output}, of "
                              f"{classes[output]} classes")
         if named is not None and named >= classes[output]:
             raise ValueError(f"device bundle: feedback {name!r} names class {named}, of {classes[output]}")
-    rewards = _read_rewards(payloads[REWARDS_TAG]) if REWARDS_TAG in payloads else ()
     _check_rewards(rewards, inputs_kinds, {o: act.side_step for o, act in acting.items()})
+    for r in rewards:
+        if r.critic == outcome.NAME:
+            _check_outcome(r, readers.get(r.output), sum(f.output == r.output for f in feedback))
     return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback, mute,
                         inputs_kinds, inputs_shapes, rewards, inputs_every)
 

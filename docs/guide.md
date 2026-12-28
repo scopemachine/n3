@@ -120,7 +120,7 @@ np.savetxt("recording.txt", np.rint(room), "%d")
 $ python make_recording.py
 $ n3 build
 out/board/board.n3b: 1948 bytes; device 1; whole 2, close 3, fan 4
-out/board/board.n3b: n3 needs a block of 6,552 bytes for it (the host's layout)
+out/board/board.n3b: n3 needs a block of 6,560 bytes for it (the host's layout)
 out/board: all that its firmware compiles, n³'s C included
 ```
 
@@ -283,7 +283,7 @@ print("a quarter of an hour on:", run(device, 900))
 ```console
 $ n3 build
 out/board/board.n3b: 1948 bytes; device 1; whole 2, close 3, fan 4
-out/board/board.n3b: n3 needs a block of 6,120 bytes for it (the host's layout)
+out/board/board.n3b: n3 needs a block of 6,128 bytes for it (the host's layout)
 out/board: all that its firmware compiles, n³'s C included
 $ python play.py
 25 °C, not taught:      off

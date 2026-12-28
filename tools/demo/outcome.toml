@@ -1,0 +1,53 @@
+# The demo's board with a lamp nobody has to teach (spec/deployment.md, "[[rewards]]"; arithmetic.md, 16n): three classes learnt
+# from how comfortable the light proved to be a little later, and two buttons whose word is worth more than that, whatever
+# was felt. Built by tools/make_vectors.py into device_outcome_v1.
+
+project = "n3-demo-outcome"
+format = 0
+
+[board]
+tick_ms = 100
+
+[needs]
+reaction_s = 30
+
+[[inputs]]
+name = "light-window"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[outputs]]
+name = "lamp"
+classes = ["off", "dim", "full"]
+rebase_s = 0
+
+[[feedback]]
+output = "lamp"
+from = "button-off"
+class = "off"
+worth = 20
+
+[[feedback]]
+output = "lamp"
+from = "button-full"
+class = "full"
+worth = 20
+
+[[rewards]]
+name = "comfort"
+output = "lamp"
+delay_s = 0.3
+
+[[devices]]
+name = "board"
+inputs = ["light-window"]
+outputs = ["lamp"]
+kept_bytes = 65536
+
+[[nodes]]
+name = "window-quick"
+type = "n3/intakes/leaky_bank"
+input = "light-window"
+args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }

@@ -7,6 +7,7 @@
 #include "n3.h"
 #include "n3_handoff.h"
 #include "n3_internal.h"
+#include "n3_worth.h"
 
 #define N3_DEVICE_MARK 0x76643364u /* "d3dv" */
 #define N3_DEVICE_NO_SLOT 255      /* a reader that is not natural, or does not act */
@@ -65,6 +66,7 @@ typedef struct {
     uint8_t named; /* what a press names: 0 "wrong", c + 1 class c (bundle.md, 17) */
     uint8_t kind;  /* N3_FEEDBACK_PRESS, _TARGET or _SIDE */
     uint8_t late;  /* a press: the most ticks it comes after what it is about (16e) */
+    uint16_t worth; /* a press of an output with a reward: what it is worth beside what is felt (16n) */
 } n3_device_feedback_t;
 
 /* An act of the device's, over the acts of every reward in the bundle's order. */
@@ -78,8 +80,12 @@ typedef struct {
     const uint8_t *name, *reads, *settings; /* in the bundle; `reads` are the device's inputs */
     size_t settings_bytes, memory_bytes;
     uint8_t *memory; /* its critic's */
-    const n3_critic_t *critic; /* the project's, or NULL: n³'s own, `own` */
+    const n3_critic_t *critic; /* the project's, or NULL: n³'s own, `own`, or, of an output that decides, `worth` */
     n3_reward_t *own;
+    n3_worth_t *worth;         /* what each class is worth (16n) */
+    n3_handoff_t done, would;  /* of an output that decides, from any one task each: n3_device_reward.c packs a would */
+    int64_t *watched;          /* what a watcher lent for what a moment judged weighed (16m), or NULL */
+    n3_seen_reward_t seen;     /* the last tick's */
     uint16_t first_act;
     uint8_t output, n_reads, n_acts;
 } n3_device_reward_t;
@@ -199,6 +205,16 @@ int n3_dev_reward_clashes(const n3_reward_entry_t *entry, uint8_t place, const u
 /* The bytes its critic keeps, once its settings are checked; and the critic started in them (`memory` and its bytes set). */
 int n3_dev_critic_bytes(const n3_reward_entry_t *entry, const n3_cores_t *cores, size_t *bytes);
 int n3_dev_reward_start(n3_device_reward_t *reward, const n3_reward_entry_t *entry, const n3_cores_t *cores);
+/* bundle.md, 19: whether it judges an output that decides, by 16n; its settings checked for the `sources` of feedback its
+ * output has; and what the word of the `source`-th of them is worth. Its memory is n3_dev_worth_bytes long, and it starts there
+ * hung on its output's reader. */
+int n3_dev_is_outcome(const n3_reward_entry_t *entry);
+int n3_dev_outcome_check(const n3_reward_entry_t *entry, uint8_t sources);
+uint16_t n3_dev_outcome_worth(const n3_reward_entry_t *entry, uint8_t source);
+size_t n3_dev_worth_bytes(const n3_reader_t *reader);
+void n3_dev_worth_start(n3_device_t *d, n3_device_reward_t *reward, const n3_reward_entry_t *entry);
+/* The reward that says what output `output` is worth, NULL when none does. */
+n3_device_reward_t *n3_dev_worth_reward(const n3_device_t *d, int output);
 /* Every reward judged, on this tick's readings, the ticks skipped before it told, and its side given to its output's reader
  * (16h). */
 void n3_dev_judge(n3_device_t *d, uint32_t skipped);

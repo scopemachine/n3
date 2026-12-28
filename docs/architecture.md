@@ -879,6 +879,21 @@ What judges is n³'s critic, unless the reward names one of the project's own (`
 says what its C keeps, how fast that fades over ticks the device skips, and what it is told, and the C beside it, as an
 intake with a core has (14.3), which ends in `N3_CRITIC`.
 
+**An output that decides learns from a reward too**, and needs no critic: each choice is judged by all that was felt in the time
+after it, so the project states less (`spec/arithmetic.md`, 16n):
+
+```toml
+[[rewards]]
+name = "comfort"
+output = "lamp"
+delay_s = 3                         # a choice is judged by what is felt in the three seconds after it
+```
+
+The firmware gives what was felt with the same call, and says when a choice was not what was done, for the output was busy
+(`n3_device_done`), or what another would have brought, where it came to know (`n3_device_would`). A person's press still counts, for as
+much as the project says its word is worth (`feedback.worth`), and what a device shows of itself keeps the two apart: what it
+felt, and what it was told.
+
 ### 14.4 The operations
 
 What an intake `runs` (14.3) is traced by `n3 build` into a graph of n³'s operations, and the graph, with its constants,

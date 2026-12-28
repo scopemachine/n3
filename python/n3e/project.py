@@ -18,6 +18,7 @@ import numpy as np
 from n3e import build, derive, limits
 from n3e.bundle import DeviceBundle, DeviceFeedback, DevicePart, DeviceReward, Sampler, write_device_bundle
 from n3e.calibration import publish, table_of
+from n3e.critics import outcome
 from n3e.critics import reward as n3s_critic
 from n3e.deployment import NotStated, load
 from n3e.node import build_node, node_codes
@@ -316,6 +317,8 @@ def _assemble(deployment, calibrated, heard_elsewhere):
 
 
 def _standard_learning(deployment, output):
+    if deployment.reward_of(output.name) is not None:
+        return Corrections(0)
     if derive.reader_learning(deployment, output.name) == "natural":
         if output.confirm_step:
             raise ValueError(f"outputs.{output.name}.confirm_step: a natural reader takes no confirm step "
@@ -433,7 +436,7 @@ def _reader(deployment, choice, nodes, sender_id):
     """`nodes`: every node of the project, assembled, by name."""
     output, where = choice.output, f"outputs.{choice.output.name}.reader"
     heard = [nodes[name].parts for name in choice.hears]
-    if not any(fb.output == output.name for fb in deployment.feedback):
+    if not build.learns_from_anything(deployment, output.name):
         raise NotStated(f"feedback for {output.name}", "its reader's learning")
     if output.acts:     # the standard reader that acts (decision 65): a reader type chooses only what it hears
         return build.reader_parts(deployment, output.name, heard, sender_id)
@@ -445,6 +448,8 @@ def _reader(deployment, choice, nodes, sender_id):
 def _reward(deployment, folder, reward, inputs, outputs):
     """(the reward as its device's bundle holds it, its critic when it is the project's own)."""
     tick_s, where = derive.tick_s(deployment), f"rewards.{reward.name}"
+    if not deployment.output(reward.output).acts:
+        return _outcome(deployment, reward, outputs, tick_s, where), ()
     if reward.critic is None:
         delay_s = reward.require("delay_s", "n³'s critic: the longest a reward is felt after the act")
         try:
@@ -459,6 +464,16 @@ def _reward(deployment, folder, reward, inputs, outputs):
         own, name, version = (made,), made.name, made.version
     return DeviceReward(reward.name, outputs.index(reward.output), tuple(inputs.index(name) for name in reward.reads),
                         reward.acts, name, version, held), own
+
+
+def _outcome(deployment, reward, outputs, tick_s, where):
+    try:
+        window = outcome.window(reward.delay_s, tick_s)
+    except ValueError as refused:
+        raise ValueError(f"{where}: {refused}") from refused
+    worths = tuple(fb.worth for fb in deployment.feedback if fb.output == reward.output)
+    return DeviceReward(reward.name, outputs.index(reward.output), (), (), outcome.NAME, outcome.VERSION,
+                        outcome.Settings(window, worths).blob())
 
 
 def _device(deployment, folder, device, device_id, nodes, readers, day_ticks):

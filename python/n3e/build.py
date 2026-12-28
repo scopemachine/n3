@@ -96,12 +96,18 @@ def reader_table(calibration, sender_id=0, group=0):
     return SenderTable(sender_id, group, *table_of(read_floored(calibration)))
 
 
+def learns_from_anything(deployment, output_name):
+    """Someone corrects it, or it decides and feels what follows (arithmetic.md, 16n)."""
+    return (any(fb.output == output_name for fb in deployment.feedback)
+            or not deployment.output(output_name).acts and deployment.reward_of(output_name) is not None)
+
+
 def reader_parts(deployment, output_name, nodes, sender_id, *, learning=None, readout=None):
     """`nodes`: the parts of the nodes it hears, each a group of its own in this order. NotStated when nothing corrects the
     output. It learns as `derive.reader_learning` says, and a natural reader needs bytes its device keeps.
     `learning` (a Learning) and `readout` ((weights, bias)) stand in for the derived ones, for a reader type."""
     output = deployment.output(output_name)
-    if not any(fb.output == output_name for fb in deployment.feedback):
+    if not learns_from_anything(deployment, output_name):
         raise NotStated(f"feedback for {output_name}", "its reader's learning")
     senders = tuple(reader_table(n.calibration, n.policy.sender_id, group) for group, n in enumerate(nodes))
     features = sum(len(t.gain) for t in senders)
@@ -115,6 +121,8 @@ def reader_parts(deployment, output_name, nodes, sender_id, *, learning=None, re
         learning = Learning.natural(shift) if natural else Learning(shift)
     learning = replace(learning, moments=derive.moments(deployment, output_name))
     _check_features(output_name, features, learning.kind)
+    if deployment.reward_of(output_name) is not None:
+        _check_learns_worth(output_name, features, learning)
     if learning.kind == NATURAL:
         device = deployment.device_of(output_name)
         if device is None or not device.kept_bytes:
@@ -167,6 +175,15 @@ def _check_features(output_name, features, kind):
                          f"its kind reads at most {most} (arithmetic.md, 16e, 16f and 16l): hear fewer nodes"
                          + (f', or state learns = "corrections" for it (at most {C.N3_CORRECTION_FEATURES})'
                             if kind == NATURAL else ""))
+
+
+def _check_learns_worth(output_name, features, learning):
+    if learning.kind != CORRECTIONS or learning.rebase_shift or learning.confirm:
+        raise ValueError(f"{output_name} has a reward, and its reader type says it {learning}, rebase shift {learning.rebase_shift}, "
+                         f"confirm step {learning.confirm}: it learns from corrections with neither (arithmetic.md, 16n)")
+    if features > C.N3_OUTCOME_FEATURES:
+        raise ValueError(f"{output_name}'s reader would read {features} features from the nodes it hears; one with a reward reads at "
+                         f"most {C.N3_OUTCOME_FEATURES} (arithmetic.md, 16n): hear fewer nodes")
 
 
 def acting_learning(deployment, output):

@@ -51,6 +51,12 @@ static int correcting_reader(const n3_device_t *d, uint8_t k)
     return d->readers[k].learns && d->readers[k].kind == N3_LEARN_CORRECTIONS;
 }
 
+/* What each class of its output is worth, where a reward says (16n), or NULL. */
+static n3_worth_t *worth_of(const n3_device_t *d, uint8_t k)
+{
+    return d->reader_states[k].worth;
+}
+
 static size_t readout_bytes(const n3_device_t *d, uint8_t k)
 {
     const size_t f = d->readers[k].receiver.n_features, c = d->readers[k].receiver.n_classes;
@@ -63,7 +69,7 @@ static size_t statistics_bytes(const n3_device_t *d, uint8_t k)
         return n3_natural_snapshot_bytes(&d->readers[k]);
     }
     if (correcting_reader(d, k)) {
-        return sizeof d->reader_states[k].lessons;
+        return sizeof d->reader_states[k].lessons + (worth_of(d, k) != NULL ? n3_worth_snapshot_bytes(&d->readers[k]) : 0u);
     }
     return acting_reader(d, k) ? n3_rows_snapshot_bytes(&d->readers[k]) : 0u;
 }
@@ -160,18 +166,19 @@ static int acting_valid(const n3_device_t *d, uint8_t k, const uint8_t *at)
     return 1;
 }
 
-/* A readout of a reader that does not act: weights within 16e's W_MAX (any bias: 16f's refit may give one beyond it),
+/* A readout of a reader that does not act: weights within 16e's W_MAX, or 16n's with a reward (any bias: 16f's refit may give one beyond it),
  * rebase means within the range of z, deviations within 0 and its double, whether rebasing started 0 or 1, three zeros. */
 static int readout_valid(const n3_device_t *d, uint8_t k, const uint8_t *at)
 {
     const size_t f = d->readers[k].receiver.n_features, c = d->readers[k].receiver.n_classes;
     const uint8_t *rebasing = at + 4u * (f * c + c + 2u * f);
+    const int64_t most = worth_of(d, k) != NULL ? N3_WORTH_W_MAX : W_LIMIT;
     size_t j;
     if (acting_reader(d, k)) {
         return acting_valid(d, k, at);
     }
     for (j = 0; j < f * c; j++) {
-        if (!within(word_at(at, j), -W_LIMIT, W_LIMIT)) {
+        if (!within(word_at(at, j), -most, most)) {
             return 0;
         }
     }
@@ -246,7 +253,8 @@ static uint8_t *put_statistics(const n3_device_t *d, uint8_t k, uint8_t *at)
     }
     if (correcting_reader(d, k)) {
         memcpy(at, &d->reader_states[k].lessons, sizeof d->reader_states[k].lessons);
-        return at + sizeof d->reader_states[k].lessons;
+        at += sizeof d->reader_states[k].lessons;
+        return worth_of(d, k) != NULL ? n3_worth_put(&d->readers[k], worth_of(d, k), at) : at;
     }
     return acting_reader(d, k) ? n3_rows_put(&d->rows[d->reader_hosts[k].acting], at) : at;
 }
@@ -255,6 +263,9 @@ static int statistics_valid(const n3_device_t *d, uint8_t k, const uint8_t *at)
 {
     if (d->reader_hosts[k].kept != NOT_KEPT) {
         return n3_natural_valid(&d->readers[k], at);
+    }
+    if (worth_of(d, k) != NULL) {
+        return n3_worth_valid(&d->readers[k], at + sizeof d->reader_states[k].lessons);
     }
     return acting_reader(d, k) ? n3_rows_valid(&d->readers[k], at) : N3_OK;
 }
@@ -265,6 +276,9 @@ static const uint8_t *get_statistics(n3_device_t *d, uint8_t k, const uint8_t *a
         n3_natural_take(&d->readers[k], &d->natural[d->reader_hosts[k].kept], at);
     } else if (correcting_reader(d, k)) {
         memcpy(&d->reader_states[k].lessons, at, sizeof d->reader_states[k].lessons);
+        if (worth_of(d, k) != NULL) {
+            n3_worth_take(&d->readers[k], worth_of(d, k), at + sizeof d->reader_states[k].lessons);
+        }
     } else if (acting_reader(d, k)) {
         n3_rows_take(&d->readers[k], &d->rows[d->reader_hosts[k].acting], at);
     }

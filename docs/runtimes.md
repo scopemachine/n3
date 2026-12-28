@@ -62,6 +62,7 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 | A device opened: its bundle checked whole, its block laid out, its parts started | `n3_device_open.c` | `bundle.md` 17, `deployment.md` "A device's block" |
 | The device loop: the tick, and what other devices sent | `n3_device_tick.c` | `arithmetic.md` 16h |
 | A device's rewards: their section, what a critic is told, and the critic, n³'s own or a project's | `n3_device_reward.c`, `n3_reward.c`, `n3_core.c` | `critics/reward.md`, `arithmetic.md` 16h, `bundle.md` 19 |
+| What each class of an output that decides is worth, learnt from a reward | `n3_worth.c` | `arithmetic.md` 16n |
 | What a device keeps and copies: the snapshot and the days | `n3_device_snapshot.c` | `arithmetic.md` 16i, 16k |
 | The device's other calls: wiring, feedback, the reads after a tick | `n3_device.c` | `arithmetic.md` 16h |
 
@@ -184,8 +185,8 @@ checked". The ones that matter when touching a runtime:
 | `make -C runtime test` (also with sanitizers) | Any vector the C gets wrong; out-of-bounds, overflow, misaligned access |
 | `make -C runtime test`, also with `N3_DEVICE_GUARDS` | A write past a region of a device's block |
 | `pytest python/tests` | The vectors through the Python binding; struct layouts and constants against gcc |
-| `cargo test` in `rust/` | The vectors through the Rust binding (the fronts' sets; `device_v1`, `device_label_v1` and `device_act_v1` replayed tick by tick); layouts against the C compiler |
-| `tools/web.sh` | The device loop's vectors in WebAssembly, and three projects' devices compared with this computer's after every tick, over all that is inside |
+| `cargo test` in `rust/` | The vectors through the Rust binding (the fronts' sets; `device_v1`, `device_label_v1`, `device_outcome_v1` and `device_act_v1` replayed tick by tick); layouts against the C compiler |
+| `tools/web.sh` | The device loop's vectors in WebAssembly, and four projects' devices compared with this computer's after every tick, over all that is inside |
 | Board conformance (`N3_APP=conformance`, `rust/apps/microbit`) | The same vectors on the board's compiler and CPU |
 | Fuzzing and misuse tests (`test_robust.c`, `make -C runtime fuzz`) | Damaged bundles, forged fronts, damaged snapshots of both scopes, hostile messages, refused with nothing changed |
 

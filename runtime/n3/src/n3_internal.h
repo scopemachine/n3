@@ -115,10 +115,10 @@ void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES])
 int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
 /* What a correction is about (arithmetic.md, 16e): an input, and the decision there, N3_NO_DECISION when it is about
  * nothing. `late` 0: the last decision; else what stood out most among that many of the last ticks, at most the reader's
- * moments. */
+ * moments; and how many ticks before the last that was. */
 typedef struct {
     const int16_t *input;
-    uint8_t decision;
+    uint8_t decision, ago;
 } n3_moment_t;
 n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t late);
 /* arithmetic.md, 16h: a node's codes from memory, taken into the round as n3_receiver_hear takes its message. */

@@ -4,7 +4,7 @@
 #   tools/check.sh          all of them
 #   tools/check.sh quick    without the long fuzz and the micro:bit build
 #
-# The C and Python checks run in the podman image (tools/run.sh), the Rust ones on the host, as AGENTS.md says.
+# The C and Python checks run in the podman image (tools/run.sh), the Rust ones and the page's on the host, as AGENTS.md says.
 # N3_NO_PODMAN=1 runs the C and Python checks directly (CI: a runner with the toolchain installed; same logs).
 # Exits 1 when any check fails; every check runs regardless, so one failure does not hide another.
 set -uo pipefail
@@ -60,6 +60,8 @@ on_host rust_test rust cargo test
 in_image built python -m n3e build python/tests/outside/project/n3.toml --firmware out/built
 on_host rust_built rust env N3_BUILT="${ROOT}/out/built/board" CARGO_TARGET_DIR="${ROOT}/out/rust-built" \
     cargo test -p n3e --test built
+in_image web_build tools/web.sh build
+on_host web . tools/web.sh check
 on_host rust_clippy rust cargo clippy --all-targets -- -D warnings
 on_host rust_fmt rust cargo fmt --check
 on_host rust_package rust env CARGO_TARGET_DIR="${ROOT}/out/rust-package" \

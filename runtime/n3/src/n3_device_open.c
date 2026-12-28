@@ -744,6 +744,7 @@ static void take_buffers(n3_device_t *d, cursor_t *c, const shape_t *s)
     b->decisions = take(c, s->n_outputs, 1);
     b->feedback = take(c, s->n_feedback, 1);
     b->acting_feedback = take(c, s->n_feedback, 1);
+    b->words = take(c, s->n_feedback, sizeof *b->words);
     b->acting_outputs = take(c, s->n_outputs, 1);
     b->acting = take(c, s->n_outputs, sizeof *b->acting);
 }

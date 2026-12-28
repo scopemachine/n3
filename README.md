@@ -90,7 +90,8 @@ n3 new     folder                     a small project to start from
 n3 try     [n3.toml]                  its trial played to its device on this computer (--json, --runs, --trial)
 n3 derive  n3.toml                    what n³ derives from a project's file
 n3 build   [n3.toml]                  a folder per device in out/: its bundle and the C its firmware compiles
-                                      (--firmware DIR: elsewhere; --out DIR: the bundles alone)
+                                      (--firmware DIR: elsewhere; --out DIR: the bundles alone;
+                                      --web: also the device for a web page)
 n3 inspect node.n3b                   what a bundle holds
 n3 check   [set ...]                  the golden vectors on the C runtime
 n3 snapshot bundle.n3b snapshot.bin   whether a device of the bundle takes a snapshot

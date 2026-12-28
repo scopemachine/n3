@@ -160,6 +160,15 @@ class Core(_Own):
     def refusal(self, blob):
         return self._refusal(lib.n3_core_refusal, blob)
 
+    def kept(self, blob):
+        """[(a member it keeps, how many)], in order, as the blob of its front says (_kept)."""
+        found, at = [], 4                                               # after FORMAT
+        for member in self.keeps:
+            count, stated = struct.unpack_from("<2I", blob, at)
+            at += 8 + (-(-count * member.kind().itemsize // 4) * 4 if stated else 0)
+            found.append((member, count))
+        return found
+
 
 class Critic(_Own):
     what, macro, record, parts = "critic", "N3_CRITIC", "n3_critic_t", ("settings", "keeps")

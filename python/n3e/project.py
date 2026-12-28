@@ -95,6 +95,7 @@ class DeviceBuild:
     inputs_shapes: tuple = ()       # per input: (height, width, channels), 1, 1, 1 for a reading
     rewards: tuple = ()             # DeviceReward
     critics: tuple = ()             # what judges them, those of the project's own (n3e.core.Critic)
+    inputs_every: tuple = ()        # per input: the ticks from one look at it to the next (empty: every tick)
 
     def bundles(self):
         """Each part's bundle, by its name: the nodes', then the readers'."""
@@ -112,7 +113,7 @@ class DeviceBuild:
             tuple(sorted(parts, key=lambda p: p.sender_id)), self.inputs, self.outputs, self.feedback,
             0 if self.health is None else self.health.mute,
             tuple(self.inputs_kinds) or (0,) * len(self.inputs),
-            tuple(self.inputs_shapes) or ((1, 1, 1),) * len(self.inputs), self.rewards))
+            tuple(self.inputs_shapes) or ((1, 1, 1),) * len(self.inputs), self.rewards, tuple(self.inputs_every)))
         limits.check_kept(data, self.name, self.kept_bytes)
         return data
 
@@ -255,7 +256,7 @@ def _calibrate(deployment, folder, node, sender_id, recordings):
     found = deployment.input(node.input)
     intake = instance(folder, node.type, node.args, Intake, f"nodes.{node.name}.type")
     reaction_s = None if deployment.needs is None else getattr(deployment.needs, "reaction_s", None)
-    context = Build(derive.tick_s(deployment), found.name, lambda: _recording(folder, found, recordings),
+    context = Build(derive.look_s(deployment, found.name), found.name, lambda: _recording(folder, found, recordings),
                     reaction_s, folder)
     _set_takes(intake, found)
     _check_takes(node, intake, found)
@@ -384,7 +385,8 @@ def _units(nodes):
 
 
 def _features(deployment, nodes, where):
-    """ReaderBuild.features over `nodes`, by name."""
+    """ReaderBuild.features over `nodes`, by name: a reading a tick, of which a node takes those of its input's looks; between two,
+    the reader hears again what the node last gave (arithmetic.md, 16j)."""
     by_name = {p.name: p for p in nodes}
 
     def features(name, readings):
@@ -392,8 +394,9 @@ def _features(deployment, nodes, where):
             raise ValueError(f"{where} asks for the features of {name!r}, not a node of the project's devices "
                              f"({sorted(by_name)})")
         node = by_name[name]
-        return node.features(_front_input(readings, deployment.input(node.input), node.sampler,
-                                          f"{where}, the features of {name}"))
+        taken = _front_input(readings, deployment.input(node.input), node.sampler, f"{where}, the features of {name}")
+        every = derive.look_ticks(deployment, node.input)
+        return np.repeat(node.features(taken[::every]), every, axis=0)[:len(taken)]
     return features
 
 
@@ -476,7 +479,8 @@ def _device(deployment, folder, device, device_id, nodes, readers, day_ticks):
         shapes.append(found.shape or (1, 1, 1))
     return DeviceBuild(device.name, device_id, nodes, readers, health, round(tick_s * 1_000_000),
                        day, tuple(device.inputs), outputs, feedback, device.bytes, device.kept_bytes, tuple(kinds),
-                       tuple(shapes), tuple(reward for reward, _ in rewards), tuple(c for _, own in rewards for c in own))
+                       tuple(shapes), tuple(reward for reward, _ in rewards), tuple(c for _, own in rewards for c in own),
+                       tuple(derive.look_ticks(deployment, name) for name in device.inputs))
 
 
 def build_project(path, recordings=None, day_ticks=None):

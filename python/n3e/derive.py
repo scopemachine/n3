@@ -21,6 +21,8 @@ WINDOW_MIN, HOLD_MIN = 4, 2
 STUCK_TICKS_MAX = 65535         # the bundle's field (bundle.md, section 6)
 SHARE_ONE = 1 << 32             # the whole of what an echo was, a tick before (arithmetic.md, 16j)
 DAY_S = 86_400                  # a day, from one night to the next (arithmetic.md, 16g)
+LOOK_TICKS_MAX = 256            # from one look at an input to the next (bundle.md, 17)
+HEALTH_LOOKS_MIN = 502          # a day: 250 counted in each half, and its first, which follows none (arithmetic.md, 16g)
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,28 @@ def send_theta(deployment, heard_elsewhere=False):
 def tick_s(deployment):
     """The device's tick length in seconds, as the project states it (arithmetic.md, section 16d)."""
     return deployment.board.require("tick_ms", "every setting counted in ticks") / 1000
+
+
+def look_ticks(deployment, name):
+    """The ticks from one look at input `name` to the next, as inputs.every_ms states (arithmetic.md, 16j); 1 when it does not."""
+    every_ms = deployment.input(name).every_ms
+    if every_ms is None:
+        return 1
+    tick_ms = tick_s(deployment) * 1000
+    ticks, stated = round(every_ms / tick_ms), f"inputs.{name}.every_ms is {every_ms:g} ms"
+    if ticks > LOOK_TICKS_MAX:
+        raise ValueError(f"{stated}, {every_ms / tick_ms:g} ticks of {tick_ms:g} ms; an input is looked at every {LOOK_TICKS_MAX} "
+                         f"ticks at least, {LOOK_TICKS_MAX * tick_ms:g} ms")
+    if not math.isclose(every_ms, ticks * tick_ms, rel_tol=1e-9):
+        below = math.floor(every_ms / tick_ms)
+        nearest = " or ".join(f"{k * tick_ms:g}" for k in (below, below + 1) if k)
+        raise ValueError(f"{stated}, {every_ms / tick_ms:g} ticks of {tick_ms:g} ms; an input is looked at on a tick: state {nearest}")
+    return ticks
+
+
+def look_s(deployment, name):
+    """How long from one look at input `name` to the next: the tick of the nodes that read it."""
+    return look_ticks(deployment, name) * tick_s(deployment)
 
 
 def alarm_for_deployment(params, rate_per_s, deployment):
@@ -109,13 +133,16 @@ def moments(deployment, output_name):
     return kept
 
 
+def stuck_looks(deployment, name):
+    """The stuck time of input `name`, in its looks."""
+    return stuck_ticks(deployment.input(name).require("stuck_after_s", "its stuck rule"), look_s(deployment, name))
+
+
 def stuck_for_input(deployment, name, to_input):
-    """The stuck rule of input `name`: its stuck time in ticks, and its resting range mapped into the node's input
+    """The stuck rule of input `name`: its stuck time in its looks, and its resting range mapped into the node's input
     bytes by `to_input` (the node's encoding of one reading of this sensor)."""
-    found = deployment.input(name)
-    seconds = found.require("stuck_after_s", "its stuck rule")
-    rest = None if found.rest is None else (to_input(found.rest[0]), to_input(found.rest[1]))
-    return Stuck(ticks=stuck_ticks(seconds, tick_s(deployment)), rest=rest)
+    ticks, rest = stuck_looks(deployment, name), deployment.input(name).rest
+    return Stuck(ticks=ticks, rest=None if rest is None else (to_input(rest[0]), to_input(rest[1])))
 
 
 def reader_learning(deployment, output):

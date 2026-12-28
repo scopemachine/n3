@@ -24,7 +24,7 @@ static struct {
 } ticked;
 
 /* n3.js reads these by their bytes. */
-_Static_assert(offsetof(n3_seen_node_t, keeps) == 4 && offsetof(n3_seen_node_t, n_units) == 12, "n3_seen_node_t");
+_Static_assert(offsetof(n3_seen_node_t, keeps) == 4 && offsetof(n3_seen_node_t, looked) == 14, "n3_seen_node_t");
 _Static_assert(sizeof(n3_seen_output_t) == 4 && offsetof(n3_seen_output_t, decided) == 3, "n3_seen_output_t");
 _Static_assert(sizeof(n3_seen_word_t) == 4 && offsetof(n3_seen_word_t, named) == 3, "n3_seen_word_t");
 _Static_assert(sizeof(n3_acting_report_t) == 8, "n3_acting_report_t");

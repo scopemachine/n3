@@ -33,6 +33,17 @@ def test_derive_takes_every_project_here_that_builds(project, capsys):
     assert main(["derive", str(project)]) == 0, capsys.readouterr().out
 
 
+def test_derive_and_inspect_say_how_often_a_slower_sensor_is_looked_at(capsys):
+    """300 s at a look every 200 ms."""
+    assert main(["derive", str(DEMO.parent / "pace.toml")]) == 0
+    out = capsys.readouterr().out
+    assert "input light-window: stuck after 3000 ticks" in out
+    assert "input light-lamp: looked at every 2 ticks, stuck after 1500 looks" in out
+    assert main(["inspect", str(VECTORS / "device_pace_v1" / "device.n3b")]) == 0
+    out = capsys.readouterr().out
+    assert "reads light-lamp every 2 ticks: node" in out and "reads light-window: node" in out
+
+
 @pytest.mark.parametrize("project, built", [("n3", "device_v1"), ("labels", "device_label_v1"), ("act", "device_act_v1")])
 def test_derive_says_each_reader_learns_as_its_bundle_does(project, built, capsys):
     """The two commands on one project: `labels` has an output whose reader type chooses corrections on a device that keeps

@@ -811,12 +811,12 @@ int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acti
 #define N3_HEALTH_MUTE_NONE 0     /* bundle.md, 17: the device names a dead sensor and mutes nothing */
 #define N3_HEALTH_MUTE_NIGHT 1    /* it mutes at night (arithmetic.md, 16g) */
 #define N3_HEALTH_MUTE_DAY 2      /* it also mutes within the day (its windows, arithmetic.md, 16g) */
-#define N3_HEALTH_WINDOW 250      /* counted ticks in one window within the day (arithmetic.md, 16g) */
-#define N3_HEALTH_WINDOW_HALF 125 /* a window's fit and score half ticks */
+#define N3_HEALTH_WINDOW 250      /* counted looks in one window within the day (arithmetic.md, 16g) */
+#define N3_HEALTH_WINDOW_HALF 125 /* a window's fit and score half looks */
 #define N3_HEALTH_WINDOW_NAMED 1  /* a window line's flags (arithmetic.md, 16g) */
 #define N3_HEALTH_WINDOW_MUTED 2  /* the input was muted on this window's close */
 
-/* One half of a node's day: y its code, p its code the tick before, o its others' codes; symmetric sums by their upper
+/* One half of a node's day: y its code, p its code at the look before, o its others' codes; symmetric sums by their upper
  * triangle. Every array lives in the health's memory, at the node's units and its others' units. */
 typedef struct {
     uint32_t n;
@@ -827,9 +827,11 @@ typedef struct {
 typedef struct {
     uint8_t sender, input, units;
     uint8_t n_relations, relations[2]; /* node indices; its mates are the other nodes of its input */
-    uint8_t muted;
+    uint8_t muted, has_prev;
     uint16_t others_units;
     uint8_t good_nights, has_last, has_baseline, n_commissioned;
+    uint8_t window_count; /* its counted looks in the current window (arithmetic.md, 16g) */
+    uint8_t named_before; /* whether the window before named its input */
     int32_t last_worth, baseline;
     int32_t *commissioned; /* one worth a night of commissioning, in the health's memory */
     int16_t *prev;
@@ -852,9 +854,7 @@ typedef struct {
  * halves, and a scratch for one tick's others (arithmetic.md, 16g). */
 typedef struct {
     uint32_t mark, day_ticks, nights, commissioning;
-    uint8_t n_nodes, has_prev, mute;
-    uint16_t window_count; /* counted ticks in the current window (arithmetic.md, 16g) */
-    uint8_t *named_before; /* whether the window before named each input, in ascending number */
+    uint8_t n_nodes, mute;
     n3_health_half_t *window; /* each node's two window halves, NULL unless the mute is day */
     n3_health_node_t *nodes;
     int16_t *x; /* one tick's others, gathered for the sums */
@@ -882,7 +882,7 @@ typedef struct {
 
 typedef struct {
     uint8_t n_inputs;
-    const n3_health_window_line_t *inputs; /* n_inputs in ascending input number, until the next window closes */
+    const n3_health_window_line_t *inputs; /* those whose window closed, in ascending number, until the next closes */
 } n3_health_window_t;
 
 /* The bytes health needs for n nodes with each node's units and the input it reads, nights of commissioning (up to
@@ -906,9 +906,10 @@ int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_n
  * `memory` (`bytes` long, at least this many) with n3_natural_start's checks and guarantees. */
 size_t n3_health_work_bytes(const n3_health_t *health);
 int n3_health_work_start(n3_health_work_t *work, const n3_health_t *health, void *memory, size_t bytes);
-/* One tick: codes[k], node k's z (its units), at `now` (its place in the day, whether any was skipped before it);
- * N3_ERR_ARGUMENT, with nothing changed, for a code beyond ±511. */
-int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *now);
+/* One tick: codes[k], node k's z (its units) as they stand, and nows[k], its now when it looked on this tick (its place in
+ * the day, whether any was skipped before it), NULL when it did not; the nodes of an input look together. N3_ERR_ARGUMENT,
+ * with nothing changed, for a code beyond ±511. */
+int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *const *nows);
 /* The night: scores, flags, mutes and reinstates; the next day starts. The device then mutes and unmutes the senders
  * flagged N3_HEALTH_MUTED_TONIGHT and N3_HEALTH_UNMUTED_TONIGHT in its readers, and refits its natural readers. */
 int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_report_t *report);
@@ -1075,6 +1076,9 @@ int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *
  * the kind, 0 a reading or 1 a frame, written into `shape` as height, width and channels; N3_ERR_ARGUMENT for an
  * index outside the inputs, or a NULL argument. */
 int n3_device_input_shape(const n3_device_t *device, uint8_t index, uint16_t shape[3]); /* @experimental */
+/* 1 when the next tick reads this input, 0 when its sensor has nothing new by then (arithmetic.md, 16j): for a firmware
+ * that starts a slow measurement before the tick that takes it. N3_ERR_ARGUMENT for an index outside the inputs. */
+int n3_device_will_read(const n3_device_t *device, uint8_t index); /* @experimental */
 /* Where an input or an output is in the report (its readings and decisions), by its name: >= 0, N3_ERR_MISSING for a
  * name the device does not have. A binding asks instead of reading the device. */
 int n3_device_input_index(const n3_device_t *device, const char *name); /* @stable */
@@ -1185,6 +1189,7 @@ typedef struct {
     const uint8_t *keeps;  /* its front's state; of a core's, each array on a multiple of 8, in the order of its struct */
     size_t keeps_bytes;    /* 0 when it keeps none */
     uint16_t n_units;
+    uint8_t looked; /* 1 when its input was looked at on that tick (16j), else 0 */
 } n3_seen_node_t;
 
 typedef struct {

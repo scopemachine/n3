@@ -34,6 +34,15 @@ static inline uint64_t n3_faded(uint64_t far, uint64_t share)
     return (far >> 32) * share + (((far & UINT32_MAX) * share) >> 32);
 }
 
+/* When a sense is looked at (arithmetic.md, 16j): one tick in `every`, from 1; `since`, the ticks after its last look. */
+typedef struct {
+    uint16_t every, since;
+    uint8_t begun; /* it has been looked at */
+} n3_look_t;
+int n3_look_due(const n3_look_t *look, uint32_t skipped); /* 1 when a tick with `skipped` just before it looks */
+/* The device's tick: 1 when it looks, with the now of what hangs on that sense in `own`. */
+int n3_look(n3_look_t *look, const n3_now_t *device, n3_now_t *own);
+
 /* The integer square root (arithmetic.md, 13): the largest whole number whose square is at most `value`. */
 static inline uint64_t n3_isqrt(uint64_t value)
 {

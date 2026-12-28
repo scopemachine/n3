@@ -8,7 +8,7 @@
 
 #define HEAD_BYTES 16u
 #define ROW_BYTES 4u
-#define INPUT_BYTES 8u /* kind, reserved, height, width, channels (bundle.md, 17) */
+#define INPUT_BYTES 8u /* kind, the ticks between two looks, height, width, channels (bundle.md, 17) */
 #define KIND_NODE 1
 #define KIND_READER 2
 #define NOT_KEPT N3_DEVICE_NO_SLOT
@@ -104,7 +104,7 @@ typedef struct {
 
 /* An input's entry in the DEVICE section. */
 typedef struct {
-    uint8_t kind, reserved;
+    uint8_t kind, between; /* the ticks it lets pass between two looks */
     uint16_t height, width, channels;
 } input_spec_t;
 
@@ -118,7 +118,7 @@ static input_spec_t input_spec(const uint8_t *names, uint8_t n_inputs, uint8_t k
 static int check_input(const input_spec_t *spec)
 {
     const int frame = spec->kind == N3_DEVICE_INPUT_FRAME;
-    if (spec->kind > N3_DEVICE_INPUT_FRAME || spec->reserved != 0 ||
+    if (spec->kind > N3_DEVICE_INPUT_FRAME ||
         (!frame && (spec->height != 1 || spec->width != 1 || spec->channels != 1)) ||
         (frame && (spec->height == 0 || spec->width == 0 || spec->channels == 0))) {
         return N3_ERR_BUNDLE;
@@ -326,6 +326,9 @@ static int survey_node(shape_t *s, const part_t *part, const n3_cores_t *cores)
         s->scratch_bytes = node.scratch_bytes;
     }
     if (node.has_peers) {
+        if (input_spec(s->names, s->n_inputs, part->row[2]).between != 0) {
+            return N3_ERR_UNSUPPORTED; /* it would miss what they send between its looks (16j) */
+        }
         mark_listened(s, &node.peers);
     }
     s->n_nodes++;
@@ -732,6 +735,7 @@ static void take_buffers(n3_device_t *d, cursor_t *c, const shape_t *s)
     b->frames = take(c, slots, sizeof *b->frames);
     b->frame_len = take(c, slots, sizeof *b->frame_len);
     b->codes = take(c, s->n_nodes, sizeof *b->codes);
+    b->nows = take(c, s->n_nodes, sizeof *b->nows);
     b->own = take(c, s->n_nodes, sizeof *b->own);
     b->cards = take(c, s->n_parts, N3_CARD_BYTES);
     b->nodes = take(c, s->n_nodes, sizeof *b->nodes);
@@ -760,6 +764,7 @@ static void take_inputs(n3_device_t *d, cursor_t *c, const shape_t *s)
         if (c->block != NULL) {
             n3_device_input_t *input = &d->inputs[k];
             input->kind = spec.kind;
+            input->look.every = (uint16_t)(spec.between + 1u);
             input->shape[0] = spec.height;
             input->shape[1] = spec.width;
             input->shape[2] = spec.channels;

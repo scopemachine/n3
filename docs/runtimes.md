@@ -95,6 +95,9 @@ The runtime never waits and never reads a clock. A port does both, around the ru
 - **`n3_port`**, plain C shared by every OS: the pacemaker (`n3_pace_start` and `n3_pace_end`) turns a tick's end
   time into the ticks to skip (skipped, not queued, `arithmetic.md` 16d), which the firmware passes to the device
   (`n3_device_missed`). It also holds the ownership check for debug builds.
+- **A sensor that takes longer than a tick to measure** states how often it has something new (`inputs.every_ms`). The
+  runtime asks for it only then, and `n3_device_will_read` says before a tick whether it will, so that the port or the
+  firmware starts the measurement in time.
 - **`n3_freertos`** supplies FreeRTOS's clock and its waiting, and puts the ticking task under the watchdog.
 - **Between devices** *(experimental)* n³ has no transport: a firmware sends the frames a tick reports, and hands the
   device what arrived with `n3_device_hear`, from the ticking thread (here, in the callback after each tick).

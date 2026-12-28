@@ -62,6 +62,7 @@ class Input(Stated):
     stuck_after_s: float = None
     recording: str = None           # a path, from the deployment file's folder
     shape: tuple = None             # a frame input: (height, width, channels); None: a reading
+    every_ms: float = None          # how often it has something new; None: every tick
 
     @property
     def is_frame(self):
@@ -353,7 +354,8 @@ def _input(table):
     if recording is not None:
         recording = _text(table, "recording", where)
     return Input(name=name, kind=_text(table, "kind", where), range=low_high if shape is None else None, rest=rest,
-                 stuck_after_s=_positive(table, "stuck_after_s", where), recording=recording, shape=shape)
+                 stuck_after_s=_positive(table, "stuck_after_s", where), recording=recording, shape=shape,
+                 every_ms=_positive(table, "every_ms", where))
 
 
 LEARNS = ("natural", "corrections")  # how an output that decides learns (arithmetic.md, 16f and 16e)

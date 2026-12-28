@@ -266,8 +266,8 @@ class ReaderBuild:
         return self._standard_learning()
 
     def features(self, node, readings):
-        """(n, units): what a reader hears of `node`, by name, over n readings (or frames) of the node's input run in
-        order from a fresh state: how far each unit lies from its usual value, in 1/64 of its usual spread, before any
+        """(n, units): what a reader hears of `node`, by name, over n ticks, given what the node's input reads (or its frame) at each,
+        run in order from a fresh state: how far each unit lies from its usual value, in 1/64 of its usual spread, before any
         rebasing (arithmetic.md, 7b). What a born readout is worked out from."""
         return self._features(node, readings)
 

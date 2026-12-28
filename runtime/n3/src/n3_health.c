@@ -17,6 +17,9 @@
 #define Z_LIMIT 511
 #define RELATIONS 2
 #define WORK_MARK 0x6E33E711u
+#if N3_HEALTH_WINDOW > 255
+#error "a node counts its window's looks in 8 bits"
+#endif
 #if N3_HEALTH_MAX_OTHERS > 3060
 #error "16g bounds health's sums for K <= 3060: work them out again"
 #endif
@@ -123,12 +126,11 @@ static size_t plus(size_t bytes, size_t more)
     return more > SIZE_MAX - bytes ? SIZE_MAX : bytes + more;
 }
 
-/* What follows the nodes: their commissioning worths, the night's and the window's report lines, and whether the
- * window before named each input. */
+/* What follows the nodes: their commissioning worths, the night's and the window's report lines. */
 static size_t table_bytes(uint8_t n_nodes, uint32_t commissioning_nights)
 {
     return round8((size_t)n_nodes * (4u * commissioning_nights + sizeof(n3_health_line_t) +
-                                     sizeof(n3_health_window_line_t) + 1u));
+                                     sizeof(n3_health_window_line_t)));
 }
 
 /* Health's memory: the nodes and their tables, every node's halves at its units and its others' units, then with a
@@ -208,8 +210,7 @@ int n3_health_start(n3_health_t *health, void *memory, size_t bytes, uint8_t n_n
     worths = (int32_t *)(void *)(health->nodes + n_nodes);
     health->lines = (n3_health_line_t *)(void *)(worths + (size_t)n_nodes * commissioning_nights);
     health->window_lines = (n3_health_window_line_t *)(void *)(health->lines + n_nodes);
-    health->named_before = (uint8_t *)(void *)(health->window_lines + n_nodes);
-    at = health->named_before + n_nodes;
+    at = (uint8_t *)(void *)(health->window_lines + n_nodes);
     for (k = 0; k < n_nodes; k++) {
         n3_health_node_t *node = &health->nodes[k];
         const others_t others = others_of(n_nodes, inputs, units, k);
@@ -364,29 +365,34 @@ static int work_usable(const n3_health_work_t *work)
     return work->mark == WORK_MARK ? N3_OK : N3_ERR_STATE;
 }
 
-/* The window starts again empty; with `forget`, the names of the window before are forgotten too (arithmetic.md,
- * 16g: at night and after a restart). */
-static void empty_window(n3_health_t *health, int forget)
+/* A half starts again empty: its arrays lie in one run (half_place). */
+static void empty_half(const n3_health_node_t *node, n3_health_half_t *half)
 {
-    if (health->window == NULL) {
-        return;
+    memset(half->sy, 0, half_bytes(node->units, node->others_units));
+    half->n = 0;
+    half->syy = 0;
+}
+
+/* Node k's window starts again empty. */
+static void empty_window(n3_health_t *health, uint8_t k)
+{
+    n3_health_node_t *node = &health->nodes[k];
+    if (health->window != NULL) {
+        empty_half(node, &health->window[(size_t)k * 2u]);
+        empty_half(node, &health->window[(size_t)k * 2u + 1u]);
     }
-    /* each half's arrays lie in one run (half_place): one memset empties them */
-    {
-        uint8_t k;
-        for (k = 0; k < health->n_nodes; k++) {
-            n3_health_half_t *halves = &health->window[(size_t)k * 2u];
-            const size_t bytes = half_bytes(health->nodes[k].units, health->nodes[k].others_units);
-            memset(halves[0].sy, 0, bytes);
-            memset(halves[1].sy, 0, bytes);
-            halves[0].n = halves[1].n = 0;
-            halves[0].syy = halves[1].syy = 0;
-        }
-    }
-    health->window_count = 0;
-    if (forget) {
-        memset(health->named_before, 0, health->n_nodes);
-    }
+    node->window_count = 0;
+}
+
+/* Node k's day starts: nothing seen, and no window before (16g). */
+static void start_day(n3_health_t *health, uint8_t k)
+{
+    n3_health_node_t *node = &health->nodes[k];
+    empty_half(node, &node->half[0]);
+    empty_half(node, &node->half[1]);
+    node->has_prev = 0;
+    node->named_before = 0;
+    empty_window(health, k);
 }
 
 static int is_relation(const n3_health_node_t *node, uint8_t other)
@@ -442,12 +448,24 @@ static void add(const n3_health_t *health, n3_health_node_t *node, n3_health_hal
     }
 }
 
-int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *now)
+/* Node k's look at `now`, into its day's half and its window's. */
+static void count_look(n3_health_t *health, const int16_t *const *codes, uint8_t k, const n3_now_t *now)
+{
+    n3_health_node_t *node = &health->nodes[k];
+    add(health, node, &node->half[(uint64_t)now->day * 2u < health->day_ticks ? 0 : 1], codes, k);
+    if (health->window != NULL) {
+        const size_t half = node->window_count < N3_HEALTH_WINDOW_HALF ? 0u : 1u;
+        add(health, node, &health->window[(size_t)k * 2u + half], codes, k);
+        node->window_count++;
+    }
+}
+
+int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3_now_t *const *nows)
 {
     const int status = usable(health);
     uint8_t k;
     uint16_t u;
-    if (status != N3_OK || codes == NULL || now == NULL) {
+    if (status != N3_OK || codes == NULL || nows == NULL) {
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }
     for (k = 0; k < health->n_nodes; k++) { /* refused before anything changes */
@@ -460,21 +478,17 @@ int n3_health_observe(n3_health_t *health, const int16_t *const *codes, const n3
             }
         }
     }
-    if (health->has_prev && !now->skipped) {
-        for (k = 0; k < health->n_nodes; k++) {
-            n3_health_node_t *node = &health->nodes[k];
-            add(health, node, &node->half[(uint64_t)now->day * 2u < health->day_ticks ? 0 : 1], codes, k);
-            if (health->window != NULL) {
-                const size_t half = health->window_count < N3_HEALTH_WINDOW_HALF ? 0u : 1u;
-                add(health, node, &health->window[(size_t)k * 2u + half], codes, k);
-            }
-        }
-        health->window_count = (uint16_t)(health->window_count + (health->window != NULL));
-    }
     for (k = 0; k < health->n_nodes; k++) {
-        memcpy(health->nodes[k].prev, codes[k], health->nodes[k].units * sizeof(int16_t));
+        n3_health_node_t *node = &health->nodes[k];
+        if (nows[k] == NULL) {
+            continue;
+        }
+        if (node->has_prev && !nows[k]->skipped) {
+            count_look(health, codes, k, nows[k]);
+        }
+        memcpy(node->prev, codes[k], node->units * sizeof(int16_t));
+        node->has_prev = 1;
     }
-    health->has_prev = 1;
     return N3_OK;
 }
 
@@ -765,7 +779,6 @@ int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_repor
     for (k = 0; k < health->n_nodes; k++) {
         n3_health_node_t *node = &health->nodes[k];
         n3_health_line_t *line = &health->lines[k];
-        uint8_t half;
         line->flags |= node->muted ? N3_HEALTH_MUTED : 0;
         line->baseline = node->has_baseline ? node->baseline : N3_HEALTH_NONE;
         line->severity = N3_HEALTH_NONE;
@@ -774,24 +787,27 @@ int n3_health_night(n3_health_t *health, n3_health_work_t *work, n3_health_repor
                                                                     node->baseline);
             line->severity = (int32_t)(fall < 0 ? 0 : fall > 255 ? 255 : fall);
         }
-        for (half = 0; half < 2; half++) {
-            memset(node->half[half].sy, 0, half_bytes(node->units, node->others_units));
-            node->half[half].n = 0;
-            node->half[half].syy = 0;
-        }
+        start_day(health, k);
     }
     health->nights += health->nights < UINT32_MAX;
-    health->has_prev = 0;
-    empty_window(health, 1);
     return N3_OK;
 }
 
-/* The inputs health hosts into `lines`, in ascending number, nothing said of them yet; returns how many. */
-static uint8_t inputs_in_order(const n3_health_t *health, n3_health_window_line_t *lines)
+/* The nodes of one input look together, so their windows close together. */
+static int window_closed(const n3_health_t *health, uint8_t k)
+{
+    return health->window != NULL && health->nodes[k].window_count == N3_HEALTH_WINDOW;
+}
+
+/* The inputs whose window closed into `lines`, in ascending number, nothing said of them yet; returns how many. */
+static uint8_t closed_inputs(const n3_health_t *health, n3_health_window_line_t *lines)
 {
     uint8_t n = 0, k, i;
     for (k = 0; k < health->n_nodes; k++) {
         const uint8_t input = health->nodes[k].input;
+        if (!window_closed(health, k)) {
+            continue;
+        }
         i = 0;
         while (i < n && lines[i].input < input) {
             i++;
@@ -804,6 +820,20 @@ static uint8_t inputs_in_order(const n3_health_t *health, n3_health_window_line_
         }
     }
     return n;
+}
+
+/* Whether the window before named the input too; this one's name is kept for the next. */
+static int named_again(n3_health_t *health, uint8_t input, int named)
+{
+    int before = 0;
+    uint8_t k;
+    for (k = 0; k < health->n_nodes; k++) {
+        if (health->nodes[k].input == input) {
+            before |= health->nodes[k].named_before;
+            health->nodes[k].named_before = (uint8_t)named;
+        }
+    }
+    return named && before;
 }
 
 /* Two or more of the input's nodes not muted scored a worth of 0 on the window. */
@@ -834,41 +864,44 @@ int n3_health_window(n3_health_t *health, n3_health_work_t *work, n3_health_wind
     const int status = usable(health);
     n3_health_window_line_t *lines;
     int32_t *worth;
-    uint8_t k, i;
+    uint8_t k, i, closed;
     if (status != N3_OK || report == NULL) {
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }
     if (work_usable(work) != N3_OK) {
         return work_usable(work);
     }
-    if (health->window == NULL || health->window_count != N3_HEALTH_WINDOW) {
+    lines = health->window_lines;
+    closed = closed_inputs(health, lines);
+    if (closed == 0) {
         return 0;
     }
-    lines = health->window_lines;
     worth = work->worth;
     for (k = 0; k < health->n_nodes; k++) {
         n3_health_line_t line;
         worth[k] = N3_HEALTH_NONE;
-        if (!health->nodes[k].muted) {
+        if (window_closed(health, k) && !health->nodes[k].muted) {
             score_halves(&health->nodes[k], &health->window[(size_t)k * 2u], &health->window[(size_t)k * 2u + 1u],
                          work, &line);
             worth[k] = line.worth;
         }
     }
     memset(report, 0, sizeof *report);
-    report->n_inputs = inputs_in_order(health, lines);
+    report->n_inputs = closed;
     report->inputs = lines;
     for (i = 0; i < report->n_inputs; i++) { /* every input named before any is muted: the names are this window's */
         lines[i].flags = named_in_window(health, worth, lines[i].input) ? N3_HEALTH_WINDOW_NAMED : 0;
     }
     for (i = 0; i < report->n_inputs; i++) {
-        const int named = lines[i].flags != 0;
-        if (named && health->named_before[i] && mute_input(health, lines[i].input)) {
+        if (named_again(health, lines[i].input, lines[i].flags != 0) && mute_input(health, lines[i].input)) {
             lines[i].flags |= N3_HEALTH_WINDOW_MUTED;
         }
-        health->named_before[i] = (uint8_t)named;
     }
-    empty_window(health, 0);
+    for (k = 0; k < health->n_nodes; k++) {
+        if (window_closed(health, k)) {
+            empty_window(health, k);
+        }
+    }
     return 1;
 }
 
@@ -957,16 +990,7 @@ void n3_health_take_record(n3_health_t *health, const uint8_t *in, uint32_t nigh
         for (i = 0; i < node->n_commissioned; i++) {
             node->commissioned[i] = record_word(at + RECORD_WORTHS + 4u * i);
         }
-        {
-            uint8_t half2;
-            for (half2 = 0; half2 < 2; half2++) {
-                memset(node->half[half2].sy, 0, half_bytes(node->units, node->others_units));
-                node->half[half2].n = 0;
-                node->half[half2].syy = 0;
-            }
-        }
+        start_day(health, k);
     }
     health->nights = nights;
-    health->has_prev = 0;
-    empty_window(health, 1);
 }

@@ -1,5 +1,5 @@
 //! A device's loop through n3, as Python's DeviceLoop (arithmetic.md, 16h): device_v1's, device_label_v1's,
-//! device_day_v1's and device_act_v1's ticks replayed.
+//! device_day_v1's, device_pace_v1's and device_act_v1's ticks replayed.
 use std::path::PathBuf;
 
 use n3e::{Bundle, Device, DeviceRoom, Error, Scope, WindowLine};
@@ -124,6 +124,45 @@ fn a_day_mute_closes_its_windows_as_the_vectors() {
     }
     assert!(want.iter().any(|(_, flags)| flags[1] & 2 != 0), "the set mutes the lamp within the day");
     assert_eq!(got, want);
+}
+
+/// device_pace_v1 (arithmetic.md, 16j): the lamp's sensor, looked at on one tick in two, is given a reading only then.
+#[test]
+fn a_slower_sensor_is_asked_only_when_it_has_something_new() {
+    const SET: &str = "device_pace_v1";
+    let bundle = Words::of(SET);
+    let mut room = zeroed::<DeviceRoom>();
+    let mut block = block_for(&bundle);
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
+    let inputs = INPUTS.map(|name| device.input(name).unwrap());
+    let outputs = OUTPUTS.map(|name| device.output(name).unwrap());
+    let feedback = FEEDBACK.map(|name| device.feedback(name).unwrap());
+    let (presses, decisions) = (set_vector(SET, "presses.bin"), set_vector(SET, "decisions.bin"));
+    let skipped: Vec<u32> =
+        set_vector(SET, "skipped.bin").as_chunks::<4>().0.iter().map(|&b| u32::from_le_bytes(b)).collect();
+    let mut asked = [0; 2];
+    for (t, reading) in readings_of(SET).iter().enumerate() {
+        if skipped[t] != 0 {
+            device.missed(skipped[t]).unwrap();
+        }
+        for (k, input) in inputs.iter().enumerate() {
+            let reads = device.will_read(*input).unwrap();
+            asked[k] += usize::from(reads);
+            device.set(*input, if reads { reading[k] } else { -1 }); // nobody looks at that one
+        }
+        for (k, source) in feedback.iter().enumerate() {
+            if presses[2 * t + k] != 0 {
+                device.press(*source).unwrap();
+            }
+        }
+        let tick = device.tick().unwrap();
+        for (k, output) in outputs.iter().enumerate() {
+            let want = decisions[2 * t + k];
+            assert_eq!(tick.decision(*output), (want != NO_DECISION).then_some(want), "tick {t}, {}", OUTPUTS[k]);
+        }
+    }
+    let ticks = readings_of(SET).len();
+    assert!(asked[0] == ticks && asked[1].abs_diff(ticks / 2) <= 5, "{asked:?} of {ticks} ticks");
 }
 
 #[test]

@@ -322,6 +322,31 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
 | `windows.bin` | uint8 | 6 × 6 | One row per closed window: tick (uint32) and per input its flags (1 named, 2 muted), in device input order |
 | `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |
 
+## device_pace_v1
+
+A sensor slower than its device (`arithmetic.md`, 16j, "A sense's own pace"): the demo project with `health.mute =
+"day"` and the lamp's sensor looked at on one tick in two (`tools/demo/pace.toml`: `every_ms = 200` on a tick of 100),
+for a day of 2,400 ticks and a tick more. 7 ticks are skipped before tick 300 and 2 before tick 811, and the lamp's
+sensor reads 0 from tick 400. A window is 250 looks: the window's sensor closes one about every 250 ticks and the lamp's
+about every 500; the lamp's name it at ticks 1003 and 1503 and mute it at 1503. `readings.bin` holds a reading of the
+lamp's sensor at every tick, new each time: a runtime that asked it more often, or on other ticks, would decide
+otherwise. Its nodes', heartbeat and acting reports are left out (`settings.empty`).
+
+Given: `device.n3b`, `readings.bin`, `presses.bin`, `skipped.bin`. Kind: `device`.
+
+| File | Type | Shape | Content |
+| --- | --- | --- | --- |
+| `readings.bin` | int32 | 2401 × 2 | As in `device_v1` |
+| `presses.bin` | uint8 | 2401 × 2 | As in `device_v1` |
+| `skipped.bin` | uint32 | 2401 | As in `device_time_v1` |
+| `decisions.bin` | uint8 | 2401 × 2 | As in `device_v1` |
+| `acted.bin` | int32 | 2401 × 2 | As in `device_v1` |
+| `taken.bin` | uint16 | 2401 × 8 | As in `device_v1` |
+| `readers.bin` | uint8 | 2401 × 2 × 20 | As in `device_v1` |
+| `nights.bin` | int32 | 1 × 4 × 6 | As in `health_v1` |
+| `windows.bin` | uint8 | 13 × 6 | As in `device_day_v1`; an input whose window did not close at that tick has 0 |
+| `local.bin`, `copy.bin` | uint8 | 0 | Empty: the set saves nothing |
+
 ## device_time_v1
 
 The device's time across skipped ticks and a restart (`arithmetic.md`, 16j and 16k): `device_v1`'s bundle, readings

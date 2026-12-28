@@ -120,7 +120,7 @@ np.savetxt("recording.txt", np.rint(room), "%d")
 $ python make_recording.py
 $ n3 build
 out/board/board.n3b: 1948 bytes; device 1; whole 2, close 3, fan 4
-out/board/board.n3b: n3 needs a block of 6,496 bytes for it (the host's layout)
+out/board/board.n3b: n3 needs a block of 6,536 bytes for it (the host's layout)
 out/board: all that its firmware compiles, n³'s C included
 ```
 
@@ -283,7 +283,7 @@ print("a quarter of an hour on:", run(device, 900))
 ```console
 $ n3 build
 out/board/board.n3b: 1948 bytes; device 1; whole 2, close 3, fan 4
-out/board/board.n3b: n3 needs a block of 6,064 bytes for it (the host's layout)
+out/board/board.n3b: n3 needs a block of 6,104 bytes for it (the host's layout)
 out/board: all that its firmware compiles, n³'s C included
 $ python play.py
 25 °C, not taught:      off
@@ -299,6 +299,10 @@ a quarter of an hour on: on, thermometer stuck
 - **A pause.** When the board slept, or your loop stood still, say how many ticks passed just before the next one,
   `device.missed(n)` (in C `n3_device_missed`): what was only just happening fades, what is usual and what was learnt stay, and
   the clock moves on. A press given before that tick is still about what came before the pause.
+- **A slower sensor.** When one of them has something new less often than the device ticks, a camera, or a thermometer
+  that takes two seconds to measure, say how often with `every_ms` on its input. It is then asked only when it has
+  something new: asked more often, it would give the same reading again and pass for one that stands still. The times
+  you state in seconds stay what they are, and its recording holds one reading for each time it is asked.
 - **A broken sensor.** A reading that stays the very same for `stuck_after_s` raises a flag, which is all n³ does by itself:
   what to do about it is yours. If your sensor may rest at one value and be well, as a light sensor does in the dark, state
   that as `rest = [low, high]` on its input. A sensor that fails without getting stuck is the work of `[health]`, a nightly

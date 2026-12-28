@@ -350,7 +350,7 @@ of the days it keeps (16k), and the calls that read its last night and window af
 (16l), with its target, side, taught and reference calls, the call that reads its last tick (16h) and the calls that set
 its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind
 and shape (16h); the calls that give a node's codes and hand them to a reader (16h); what a device shows of its last tick (16m); how an
-echo fades over skipped ticks (16j); and natural readers (16f). No
+echo fades over skipped ticks, and a sense's own pace (16j); and natural readers (16f). No
 experimental field sits inside a struct a stable call fills: the tick report (16h) holds stable fields only, and the
 experimental parts of a tick are read through experimental calls of their own after it. Everything else in sections 16b
 to 16l is stable.
@@ -692,27 +692,29 @@ A device scores every node it hosts each night on the codes the node publishes (
 in its report. Where its project states `health.mute` (decision 70; `bundle.md` 17) it also mutes the sensor's nodes,
 at night or within the day, and reinstates them when they score again; its readers take the mute up (16f, 16l).
 
-**What is scored.** Each tick, each hosted node's z codes (section 7 through its own table: |z| ≤ 511, 1/64 of a
-standard deviation; a code beyond it is refused with nothing changed). A node's **mates** are the device's other nodes of the same input (a sensor); its **relations**
-are the two nodes of other inputs with the lowest sender ids on the device (fewer when there are fewer). Its
-**others** are its mates and relations, their codes concatenated in sender-id order: K units, as many as they send
-(the device's block holds their sums, decision 71). A node health scores sends at most 255 units and reads at most
-3,060 from its others (K ≤ 3060, what the bounds below are worked out for); a node beyond either is refused. Health
-runs on every node the device hosts, however many (decision 80): what it holds per node grows with K²/2 + K × U, so
-with the nodes that share a sensor.
+**What is scored.** At each look at its input (16j: every tick, unless the input has a pace of its own), a node's z
+codes (section 7 through its own table: |z| ≤ 511, 1/64 of a standard deviation; a code beyond it is refused with
+nothing changed). A node's **mates** are the device's other nodes of the same input (a sensor); its **relations** are
+the two nodes of other inputs with the lowest sender ids on the device (fewer when there are fewer). Its **others** are
+its mates and relations, their codes concatenated in sender-id order: K units, as many as they send (the device's block
+holds their sums, decision 71). A node health scores sends at most 255 units and reads at most 3,060 from its others (K
+≤ 3060, what the bounds below are worked out for); a node beyond either is refused. Health runs on every node the device
+hosts, however many (decision 80): what it holds per node grows with K²/2 + K × U, so with the nodes that share a
+sensor.
 
 **The day and its halves.** The day runs from one night to the next; it is D ticks long, a deployment's day (86,400 s)
-over its tick unless set otherwise. A tick is in the **fit** half while its place in the day (16j) is below D / 2,
-and in the **score** half after. A tick whose previous tick was skipped, and the device's first, have no previous
-code and are not counted; skipped ticks are not observed, and the day still ends at D.
+over its tick unless set otherwise. A tick is in the **fit** half while its place in the day (16j) is below D / 2, and
+in the **score** half after. A node's first look of the day, and one whose now says that ticks were skipped (16j), have
+no previous code and are not counted; skipped ticks are not observed, and the day still ends at D.
 
-**Running sums**, per node and half (int64; n at most 2^24 a half): the count n; for its own code y (U units) the sums
-Σ y and Σ ‖y‖²; for the previous tick's own code p: Σ p, Σ p p^T and Σ p y^T; for the others' codes o: Σ o, Σ o o^T
-and Σ o y^T. Every product is below 2^18, every sum below 2^42 (Σ ‖y‖², over U units, below 2^50); a half at 2^24
-ticks counts no more.
+**Running sums**, per node and half (int64; n at most 2^24 a half): the count n; for its own code y (U units) the sums Σ
+y and Σ ‖y‖²; for its own code at the look before, p: Σ p, Σ p p^T and Σ p y^T; for the others' codes o, as they stand
+on that tick: Σ o, Σ o o^T and Σ o y^T. Every product is below 2^18, every sum below 2^42 (Σ ‖y‖², over U units, below
+2^50); a half at 2^24 ticks counts no more.
 
-**R² of y from x** (x = p, or x = o) from the two halves' sums, in 2^-8 of z² (means of products) and 2^-8 of z
-(means), each `rdiv(sum × 2^8, n)`; a half with fewer than N_MIN = 250 ticks gives no score that night:
+**R² of y from x** (x = p, or x = o) from the two halves' sums, in 2^-8 of z² (means of products) and 2^-8 of z (means),
+each `rdiv(sum × 2^8, n)`; a half with fewer than N_MIN = 250 looks counted gives no score that night (the builder
+refuses health for an input looked at fewer than 502 times a day: 250 in each half, and the day's first):
 
 ```
 fit:    mx, my        the fit half's means of x and y
@@ -767,17 +769,18 @@ no score tonight is neither flagged nor reinstated, and its last scored night st
 is 0); per input, whether it was named. Where it goes is the firmware's (`deployment.md`, "Moved out"): its place on the wire is not yet specified.
 
 **Within the day** (decisions 41 and 70), only on a device that mutes `day`. Each node also keeps a **window**: the
-day's counted ticks (those with a previous code) taken in runs of W = 250, the first 125 its fit half and the next 125
-its score half, with sums as the day's halves. When a window's 250th tick is counted, every node not muted is scored
-on it by the r2 and the worth above, the window's halves in place of the day's (N_MIN is the day's; a window's halves
-are always scored). An input is **named in the window** when two or more of its nodes score a worth of 0. An input
-named in this window and in the window before it, of the same day, has all its nodes muted, unless that would leave
-the device with none heard; every reader that hears them takes the mute up at once (16f, 16l). The window then
-starts again empty. The night drops an unfinished window and forgets the window before; so does a restart, since a
-snapshot keeps no window (16i). A node muted within the day is reinstated only by the night's rule, and the night's
-report marks it muted. **The window's report**, on the tick a window closes: per input, whether the window named it
-and whether it was muted then. Why two windows: on a still stretch a healthy camera's codes stay constant for half a
-lap, as a stuck camera's do, and one window names it (decision 70).
+day's counted looks (those with a previous code) taken in runs of W = 250, the first 125 its fit half and the next 125
+its score half, with sums as the day's halves. The nodes of one input are looked at together, so their windows close
+together: when the 250th look is counted, each of them not muted is scored on it by the r2 and the worth above, the
+window's halves in place of the day's (N_MIN is the day's; a window's halves are always scored). An input is **named in
+the window** when two or more of its nodes score a worth of 0. An input named in this window and in its window before
+it, of the same day, has all its nodes muted, unless that would leave the device with none heard; every reader that
+hears them takes the mute up at once (16f, 16l). The window then starts again empty. The night drops an unfinished
+window and forgets the window before; so does a restart, since a snapshot keeps no window (16i). A node muted within the
+day is reinstated only by the night's rule, and the night's report marks it muted. **The window's report**, on the tick
+a window closes: per input whose window closed, whether it was named and whether it was muted then. Why two windows: on
+a still stretch a healthy camera's codes stay constant for half a lap, as a stuck camera's do, and one window names it
+(decision 70).
 
 Not yet: relations to nodes on other devices, wear's warning (decision 37), relevance and the classes redundant and
 unrelated.
@@ -798,7 +801,10 @@ takes the frame's bytes as they are, the front's input of the same shape.
 
 **A tick**, in this order:
 
-1. **The readings.** Every input is read once: a frame filled once, the same bytes for each of its nodes.
+0. **The now**, from the Rhythm Machine (16j).
+1. **The readings.** Every input is read once: a frame filled once, the same bytes for each of its nodes. An input with
+   a pace of its own *(experimental; 16j)* is read on the ticks of its looks, and between them its reading is the last
+   one.
 2. **The rewards** *(experimental)*, in the REWARDS section's order. Each reward's critic (`critics/reward.md`) is told this
    tick's readings that it reads, in its order, each limited to ±(2^21 − 1); and, for each of its acts, how many times it
    was done since the last tick, at most 255, and the sign of the sum of the directions given with them; and the sum of
@@ -823,9 +829,9 @@ takes the frame's bytes as they are, the front's input of the same shape.
    next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
    those senders (a reader that acts takes a change up at once, 16l), then every natural reader's nightly refit
    (16f).
-5. **The parts,** as 16c: the Rhythm Machine's tick; every node, in ascending sender id, on its
-   sampled reading; health observes each node's code (16g); every reader on what the device sent the tick before
-   (other than itself) and its nodes' codes (below); the transmissions; the heartbeat when one is due.
+5. **The parts,** as 16c: every node whose input was read, in ascending sender id, on its sampled reading; health
+   observes the code of each that ran (16g); every reader on what the device sent the tick before (other than itself)
+   and its nodes' codes (below); the transmissions; the heartbeat when one is due.
 6. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
    differs from the one last acted on is acted on; each output that acts is acted on with its value, every tick.
    The action gets an `int32`: a class or a value.
@@ -1062,7 +1068,7 @@ stood, and needs nothing else.
 mean that went on after a gap was compared with one that started again from the next reading, both against the mean that
 never slept. After a gap as long as its memory the one that went on was nearer on all eleven; after 8 memories on six; after 64 still
 on five, by 1.5 to 4.7 times. A steady, noisy stream is better known by its old mean than by one new reading, however late, and n³
-cannot tell such a stream from one that drifts. So a mean is knowledge, not an echo.
+cannot tell such a stream from one that drifts. So a mean is knowledge, not an echo (decision 107).
 
 **Why an echo does.** An escape reflex taught by a person's words, its clock stopped between meetings (12 lives, the median of the
 words it took; fewer is better): 10 words when only the word's reach was cut, and 54 jumps at a meeting's first tick,
@@ -1073,6 +1079,46 @@ only ages what was heard and brings the night nearer.
 
 Not yet: a reward's critic, whose time is still the ticks it ran, so that a gap leaves its marks as they were
 (`critics/reward.md`, 2).
+
+**A sense's own pace** *(experimental)*. A sensor may be slower than its device: a camera gives 25 pictures a second to
+a device that ticks every 10 ms, a thermometer takes two seconds to measure again. Its project says how often it has
+something new (`inputs.every_ms`, `deployment.md`), k ticks, 1 to 256. The device then **looks** at that input on one
+tick in k:
+
+- **When.** On the device's first tick, then k ticks after the look before, skipped ticks counted. A look that fell due
+  while ticks were skipped comes at the next tick, as the heartbeat and the night do, and the one after it k ticks
+  later: a device that wakes looks with every sense that is ready, and no sensor is asked again sooner than it can
+  answer. `n3_device_will_read` says beforehand whether the next tick looks at an input, for a sensor whose measurement
+  is started ahead of the tick that takes it.
+- **On a look** the input is read, or its frame filled, and its nodes tick, each given a now of its own: the device's t,
+  night and place in the day, and as the ticks skipped `max(0, rdiv(s, k) − 1)`, with s the ticks since the look before,
+  skipped ones and this one counted.
+- **On the other ticks** nobody asks it. Its reading is the last one read, for the report and for a critic; its nodes do
+  not run: they send nothing, and keep their codes, their card and all they hold; and the readers read their codes, as
+  they read every node's: as its last good tick left them (16h).
+
+So whatever a node counts in ticks it counts in looks: its stuck count (12b), its alarms' windows and holds (12), its
+means and its `delay`, how fast its echoes fade. The builder works each out for a tick of k device ticks, and an intake
+is written, and tried, as for a device that ticks as often as its sensor has something new. What is the device's stays
+in its ticks: the heartbeat, how fresh a message is, the night, a reader's means and moments. Health compares a node's
+look with its look before (16g). With k = 1 nothing differs, bit for bit.
+
+**What it is for.** A device of one pace takes the same picture k times. That is k times the work: the escape reflex
+above, at a tick of 10 ms, with eyes that change every 40, computed 4.2 times as much as at a tick of 40; its eyes
+looked at at their own pace, it jumped at the same moments in 31 meetings out of 31 and computed 1.2 times as much. And
+it is false k − 1 times in k: a picture less the one before says that nothing moves; and health is told by a broken
+sensor that it follows on from itself. In a small world of two sensors, the slower one broken so that it read at random,
+health gave it a worth of 0.25, 0.56 and 0.64 when it was looked at 2, 4 and 5 times for each new reading, more than
+while it was well (0.05 to 0.15), and never named it. Looked at only when it had something new it was worth 0.00, and
+named, on the first night, every time. A node whose intake remembers ten looks still follows on from itself, whatever
+its sensor does, and was worth about 0.5 there at any pace: only nodes that keep little of their own tell of such a
+sensor (16g; decision 108).
+
+The longest tick is one on which every sense is looked at, as the first is: that is the one a tick's length must hold
+(16d).
+
+Not yet: a node with a peer table on an input slower than the device, which would miss what its peers send between its
+looks (refused, `N3_ERR_UNSUPPORTED`); and a step longer than a tick (17).
 
 A node or reader on its own (a vector, a test) is given t by its caller, from 0 a tick. With no skipped tick, every
 part's counts are the same as when each kept its own.
@@ -1346,7 +1392,7 @@ does nothing more for it, but for a word: what it was about is noted when it is 
 **A node** (`n3_device_seen_node`, by its place in ascending sender id): the units its front gave at its last tick,
 int32, every port in order, before they are coded (6; of a tick the report says was refused, they mean nothing); and the state its front keeps (`front.md`, 6), as bytes. Of a core's
 state, each array starts on a multiple of 8 bytes, in the order of the core's struct (`front.md`, 8), so each can be read by
-its name.
+its name. And whether its input was looked at on that tick (16j): 0 between the looks of a sense with a pace of its own.
 
 **An output** (`n3_device_seen_output`, by its place in the DEVICE section): what each feature of its reader weighed,
 
@@ -1391,20 +1437,19 @@ health's scores, which the nightly report gives (16g).
 
 ## 17. Not yet specified
 
-The compact projected message. Calibration updates at listening nodes and readers. A liveness rule for devices (all of a device's senders
-silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the trace id), so
-a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared time base
-when one is available, waits until the hardware milestone has measured real clock skew and radio delay. **A night
-aligned to a real clock** (an RTC, a gateway's time, stated in a project's deployment file): waits for a project
-that has one; until then the night comes D ticks after the last (16j), and a firmware that knows the time can move
-the place in the day forward with skipped ticks (16k).
-**Sub-rhythms**: a sense that has something new only every k ticks (a camera at 25 pictures a second on a device that ticks every
-10 ms) would have its node tick every k; until then every node ticks with the device and takes the same picture again. What is
-known: readers need no change, since they read a node's last good codes (16h); a gap is counted in the node's own ticks (16j);
-k follows from how often the sensor has something new, which a project can state. What is open: a slow node's result should
-reach the readers at a fixed tick, its next, whatever moment it was computed in, so that a long step may be spread over
-several ticks, or another core, and give the same bits: only that makes the device's own tick shorter, since a step run
-whole still has to fit in one; and health, which pairs a node's codes with the tick before, must pair them with its own.
-**Outputs that act** (16l, decision 65): taught from nothing (by targets and sides alone, with no teaching), a reset or
-a forget, the mute within the day (41), a value given on a period by an output that does not act, and self-motion
-(the output as an input to health's relations).
+The compact projected message. Calibration updates at listening nodes and readers. A liveness rule for devices (all of a
+device's senders silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the
+trace id), so a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared
+time base when one is available, waits until the hardware milestone has measured real clock skew and radio delay. **A
+night aligned to a real clock** (an RTC, a gateway's time, stated in a project's deployment file): waits for a project
+that has one; until then the night comes D ticks after the last (16j), and a firmware that knows the time can move the
+place in the day forward with skipped ticks (16k). **A step longer than a tick**: a slow sense's node (16j, "A sense's
+own pace") still runs whole within the tick of its look, so the device's tick must hold it. To make the tick shorter
+than the step, the step is run beside the ticks, by a task of lower priority or another core, on the picture taken at
+its look, and the readers get what it gives at a tick fixed beforehand, a stated number of ticks after the look, whether
+it was ready sooner or not: only then does a device give the same bits however fast its processor was that time. A step
+not ready by then is late, and is told so. It costs the decision that many ticks of delay, so a project states it; a
+sense that does not stays as it is. Waits for a project whose step does not fit the tick it needs. **Outputs that act**
+(16l, decision 65): taught from nothing (by targets and sides alone, with no teaching), a reset or a forget, the mute
+within the day (41), a value given on a period by an output that does not act, and self-motion (the output as an input
+to health's relations).

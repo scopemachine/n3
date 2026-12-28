@@ -14,6 +14,7 @@ static int do_seen_node(const n3_device_t *device, uint8_t node, n3_seen_node_t 
     seen->n_units = device->nodes[node].units;
     seen->keeps = device->node_states[node].front_state;
     seen->keeps_bytes = device->nodes[node].front.declared.state_bytes;
+    seen->looked = device->inputs[device->node_hosts[node].input].looked;
     return N3_OK;
 }
 

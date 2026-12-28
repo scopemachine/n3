@@ -39,7 +39,8 @@ the results, in its bundles.
 | `inputs.range` | [low, high], whole numbers; required for an input of readings, refused for a frame input | the raw readings it gives | checking the values below |
 | `inputs.rest` | [low, high] within `range`, or within 0 to 255 for a frame input | readings at which the sensor rests and may stay constant while healthy (a photoresistor in the dark) | the stuck rule (`arithmetic.md` 12b) |
 | `inputs.stuck_after_s` | number > 0 | how long a constant reading, outside `rest`, means the sensor is stuck | the stuck rule |
-| `inputs.recording` | text: a path, from the file's folder | readings recorded on this sensor: one whole number within `range` per line, empty lines and lines starting with `#` skipped; for a frame input, its frames as raw bytes, each height × width × channels in the input's order, back to back | what the nodes that read it are fitted on, unless their type says otherwise |
+| `inputs.every_ms` *(experimental)* | number > 0, a whole number of ticks, 1 to 256 of them; every tick when not stated | how often it has something new to say: a camera at 25 pictures a second, 40; a thermometer that takes two seconds to measure, 2000. The device asks it then, and not between | the input's looks, and all its nodes count in ticks (`arithmetic.md`, 16j) |
+| `inputs.recording` | text: a path, from the file's folder | readings recorded on this sensor, one for each time it is looked at: one whole number within `range` per line, empty lines and lines starting with `#` skipped; for a frame input, its frames as raw bytes, each height × width × channels in the input's order, back to back | what the nodes that read it are fitted on, unless their type says otherwise |
 | `[[outputs]]` | table per output | the decisions the project wants | a reader per output |
 | `outputs.name` | text, required, unique | the name n³ hands the decision to the project under | finding it |
 | `outputs.classes` | list of 2 to 255 texts, unique; required for an output that decides | the decisions it can take | the reader's classes, in this order |
@@ -125,6 +126,7 @@ alone, and a project may keep it in a table of its own.
 | Setting | From | Rule |
 | --- | --- | --- |
 | Tick length | `board.tick_ms` | as stated; refused when `worst_tick_ms` is larger |
+| An input's looks | `inputs.every_ms`, the tick length | one tick in k = every_ms ÷ tick_ms, refused when that is not a whole number, or beyond 256 (`derive.look_ticks`). **What is counted in ticks and is a node's is counted in its input's looks**, k ticks long: its stuck ticks, its alarm's window and hold, the `tick_s`, `shift_for` and `fades` of its intake. Health is refused for an input looked at fewer than 502 times a day (16g) |
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
 | Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
 | How an output's reader learns | `outputs.acts`, `outputs.learns`, the `kept_bytes` of the device that decides it | an output that acts: a reader that acts, its rows in the kept bytes (`arithmetic.md`, 16l: a count and the sums of its rows, their gram and their products with the target), refused when they do not fit; an output that decides: as `outputs.learns` states, and when it states nothing natural when they are more than 0 (16f: per class a count and the sum and gram of its rows, `build.natural_bytes`), corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`). `n3 derive` says which, and that `outputs.learns` chooses when it was not stated |
@@ -211,11 +213,11 @@ places their names, for a person or a tool to read what a device shows (`arithme
 | Key | What it holds |
 | --- | --- |
 | `format`, `device`, `tick_us` | 1; the device's name; its tick |
-| `inputs` | each `name`, and its `shape` for a frame, null for a reading |
+| `inputs` | each `name`, its `shape` for a frame, null for a reading, and `every`, how many ticks from one look at it to the next |
 | `nodes` | in ascending sender id: `name`, `sender`, `input`; `gives`, `[name, how many units]` in order, as the intake's `runs` or `gives` states them; `keeps`, for each thing a core keeps its `name`, `at` which byte of the state, `count`, `type` (`u8` to `i64`) and `fades_s` (null: it stays). What n³'s own operations keep has no name |
 | `outputs` | in the bundle's order: `name`, whether it `acts`, its `columns` (its classes, or `value` alone), and what its reader `hears`: the features in order, for each node, or nodes read as one, its `nodes` and what each `gives` |
 | `feedback`, `acts`, `rewards` | the names by which each is told, with the `output` it is about and a source's `kind` |
-| `paces` | how long everything in it lasts, shortest first: `what`, in words, `kind` (`echo`, `usual` or `time`, 16j) and `seconds`: the tick, each echo an intake keeps, how far back each late source reaches, the trace of an output that acts, each output's usual where it is rebased, the heartbeat, the day. What was learnt has no pace. For a person to see at a glance what a pause of a given length takes from the device, and what it leaves |
+| `paces` | how long everything in it lasts, shortest first: `what`, in words, `kind` (`echo`, `usual` or `time`, 16j) and `seconds`: the tick, a look at each input slower than it, each echo an intake keeps, how far back each late source reaches, the trace of an output that acts, each output's usual where it is rebased, the heartbeat, the day. What was learnt has no pace. For a person to see at a glance what a pause of a given length takes from the device, and what it leaves |
 
 In Python, `n3e.seen.names` gives it from a build, and `n3e.seen.record(loop, names)` a device's last tick in those names.
 
@@ -259,10 +261,11 @@ the instance's `args`, and reads:
 `takes`, `core`, `gives`, `settings`, `keeps` and `fades` are attributes, of the class or set by its `__init__`; the last four may
 be methods of `build` instead. An intake that states both `runs` and `core`, or neither, is refused.
 
-`build` (`n3e.v1.Build`) offers what an intake may depend on: `tick_s`, `reaction_s` (`needs.reaction_s`, `None` when not
-stated), the instance's `input` and `recording()`; `shift_for(seconds)`, the `shift` of `ops.leaky` whose memory is nearest
-to that time; and `file(name)`, a file its arguments name, from the project's folder. For a project's own tests,
-`try_on(inputs, tick_s)` gives what the intake answers, by name, on readings or frames run in order from the start.
+`build` (`n3e.v1.Build`) offers what an intake may depend on: `tick_s`, how long from one of its ticks to the next (its
+input's looks, when that has a pace of its own), `reaction_s` (`needs.reaction_s`, `None` when not stated), the
+instance's `input` and `recording()`; `shift_for(seconds)`, the `shift` of `ops.leaky` whose memory is nearest to that
+time; and `file(name)`, a file its arguments name, from the project's folder. For a project's own tests, `try_on(inputs,
+tick_s)` gives what the intake answers, by name, on readings or frames run in order from the start.
 
 What an intake computes is the node's front (`front.md`). A core is found by the intake that names it: a project lists and
 registers nothing.
@@ -293,13 +296,15 @@ itself is n³'s standard reader.
 | `readout(build)` | `(weights, bias)`: int8 features × classes and, per class, a whole number of -256 to 256, its readout before any feedback; a bias beyond that is refused, since the reader would start with it cut (`arithmetic.md`, 16e). Refused with a natural reader: its first refit, at the first press, is from its statistics alone and would drop it | empty |
 
 `build` (`n3e.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `nodes` by name, the
-`other_nodes` of the project's other devices, each node's `units`, `standard_learning()`, and `features(node, readings)`:
-what a reader hears of a node over readings (or frames) of the node's input, run in order from a fresh state, one row per
-reading and one number per unit, in 1/64 of the unit's usual spread, before any rebasing (`arithmetic.md`, 7b). A type works
-its starting readout out from them. `n3 derive` asks a type how it learns without fitting its nodes: one that looks at
-their units or features to choose is said to choose when it is built. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does.
-For an output that acts, a reader type chooses only the nodes it hears (`hears`): its reader is n³'s reader that acts
-(`arithmetic.md`, 16l; decision 65), built from the output's keys.
+`other_nodes` of the project's other devices, each node's `units`, `standard_learning()`, and `features(node,
+readings)`: what a reader hears of a node over ticks, given what the node's input reads (or its frame) at each, run in
+order from a fresh state, one row per tick and one number per unit (of an input with a pace of its own only the readings
+at its looks are taken, and what the node gave then stands between them; `arithmetic.md`, 16j), in 1/64 of the unit's
+usual spread, before any rebasing (`arithmetic.md`, 7b). A type works its starting readout out from them. `n3 derive`
+asks a type how it learns without fitting its nodes: one that looks at their units or features to choose is said to
+choose when it is built. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does. For an output that
+acts, a reader type chooses only the nodes it hears (`hears`): its reader is n³'s reader that acts (`arithmetic.md`,
+16l; decision 65), built from the output's keys.
 
 ### Natural or corrections
 

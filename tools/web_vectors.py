@@ -15,8 +15,8 @@ def names(device):
     outputs = {device.outputs[part.index]: _output(device.outputs[part.index], parts_)
                for part, parts_ in parts if part.kind == "reader"}
     return {"format": FORMAT, "device": f"device-{device.device_id}", "tick_us": device.tick_us,
-            "inputs": [{"name": name, "shape": list(shape) if kind else None}
-                       for name, kind, shape in zip(device.inputs, device.inputs_kinds, device.inputs_shapes)],
+            "inputs": [{"name": name, "shape": list(shape) if kind else None, "every": every}
+                       for name, kind, shape, every in zip(device.inputs, device.inputs_kinds, device.inputs_shapes, device.inputs_every)],
             "nodes": [{"name": _node(part.sender_id), "sender": part.sender_id, "input": device.inputs[part.index],
                        "gives": [["units", sum(port.count for port in parts_.ports)]], "keeps": []}
                       for part, parts_ in parts if part.kind == "node"],

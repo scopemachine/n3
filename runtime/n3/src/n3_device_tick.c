@@ -22,17 +22,35 @@ static int press(n3_device_t *d, uint8_t k, const n3_device_feedback_t *source)
                       : n3_reader_correct(&d->readers[k], &d->reader_states[k], (uint8_t)(named - 1), late);
 }
 
-/* What a press is about, noted before it changes the readout (16m). */
-static n3_seen_word_t about(const n3_device_t *d, uint8_t k, const n3_device_feedback_t *source)
+/* What a press about a moment names there (16m). */
+static n3_seen_word_t about(const n3_moment_t *moment, const n3_device_feedback_t *source)
 {
-    const n3_moment_t moment = n3_reader_moment(&d->readers[k], &d->reader_states[k], source->late);
-    n3_seen_word_t word = {0, moment.ago, moment.decision, N3_NO_DECISION};
+    n3_seen_word_t word = {0, moment->ago, moment->decision, N3_NO_DECISION};
     if (source->named != 0) {
         word.named = (uint8_t)(source->named - 1u);
-    } else if (moment.decision != N3_NO_DECISION) {
-        word.named = (uint8_t)(1u - moment.decision);
+    } else if (moment->decision != N3_NO_DECISION) {
+        word.named = (uint8_t)(1u - moment->decision);
     }
     return word;
+}
+
+/* A press taken: what it is about noted before it changes the readout and, where a watcher lent room, what that moment weighs
+ * before and after (16m). */
+static uint8_t take_press(n3_device_t *d, uint8_t f, uint8_t k)
+{
+    const n3_device_feedback_t *source = &d->feedback[f];
+    const n3_moment_t moment = n3_reader_moment(&d->readers[k], &d->reader_states[k], source->late);
+    int64_t *after = NULL;
+    int learnt;
+    d->buffers.words[f] = about(&moment, source);
+    if (source->watched != NULL) {
+        after = n3_dev_weigh(d, k, &moment, source->watched);
+    }
+    learnt = press(d, k, source) == 1;
+    if (after != NULL) {
+        (void)n3_dev_weigh(d, k, &moment, after);
+    }
+    return learnt ? N3_TOOK_PRESS | N3_TOOK_LEARNT : N3_TOOK_PRESS;
 }
 
 /* 16h step 3: a target source's last target, a side source's last side unless a reward's verdict moved the output. */
@@ -157,8 +175,7 @@ static void take_press_source(n3_device_t *d, uint8_t f)
         took |= N3_TOOK_RESET;
     }
     if (n3_handoff_take_call(&source->call)) {
-        d->buffers.words[f] = about(d, k, source);
-        took |= press(d, k, source) == 1 ? N3_TOOK_PRESS | N3_TOOK_LEARNT : N3_TOOK_PRESS;
+        took |= take_press(d, f, k);
     }
     d->buffers.feedback[f] = took;
     d->buffers.words[f].took = took;

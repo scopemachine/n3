@@ -794,7 +794,7 @@ class DeviceLoop:
                                           cores(), self._device, refusal), "n3_device_open", refusal)
         self._device = self._device[0]
         self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
-        self._frames, self._frame_data = {}, {}
+        self._frames, self._frame_data, self._watched = {}, {}, {}
 
     @property
     def inputs_kinds(self):
@@ -983,11 +983,15 @@ class DeviceLoop:
         if output not in self.bundle.outputs:
             raise KeyError(f"the device has no output {output!r}")
         place, seen = self.bundle.outputs.index(output), ffi.new("n3_seen_output_t *")
-        _check(lib.n3_device_seen_output(self._device, place, seen, ffi.NULL, 0), "n3_device_seen_output")
-        weighed = np.zeros((seen.n_features + 1, seen.n_columns), np.int64)
+        weighed = np.zeros(self._weighings(place, seen), np.int64)
         _check(lib.n3_device_seen_output(self._device, place, seen, ffi.from_buffer("int64_t[]", weighed), weighed.size),
                "n3_device_seen_output")
         return seen.decided, weighed[:-1], weighed[-1]
+
+    def _weighings(self, output, seen):
+        """The shape of what an output's moment weighs: a row a feature and one for what always weighs, a value a column."""
+        _check(lib.n3_device_seen_output(self._device, output, seen, ffi.NULL, 0), "n3_device_seen_output")
+        return seen.n_features + 1, seen.n_columns
 
     def seen_word(self, feedback):
         """(@experimental) What a press taken at the last tick was about (16m): (N3_TOOK_*; how many ticks before the reader's
@@ -995,6 +999,21 @@ class DeviceLoop:
         seen = ffi.new("n3_seen_word_t *")
         _check(lib.n3_device_seen_word(self._device, feedback, seen), "n3_device_seen_word")
         return seen.took, seen.ago, seen.was, seen.named
+
+    def watch(self, *feedback):
+        """(@experimental) Keeps what each press of these sources changes, from the next one on (16m); of every source of presses
+        when none is named."""
+        for source in feedback or [k for k, f in enumerate(self.bundle.feedback) if f.kind == "press"]:
+            room = np.zeros((2, *self._weighings(self.bundle.feedback[source].output, ffi.new("n3_seen_output_t *"))), np.int64)
+            _check(lib.n3_device_watch_word(self._device, source, ffi.from_buffer("int64_t[]", room), room.size),
+                   "n3_device_watch_word")
+            self._watched[source] = room                               # the device writes here for as long as the loop lives
+
+    def seen_change(self, feedback):
+        """(@experimental) What the moment of a source's last press weighed before it and after (16m), each as (a row a feature,
+        what always weighs); None for a source that is not watched."""
+        room = self._watched.get(feedback)
+        return None if room is None else tuple((weighed[:-1].copy(), weighed[-1].copy()) for weighed in room)
 
     def tick(self):
         for name, fill in self._frames.items():

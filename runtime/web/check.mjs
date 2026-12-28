@@ -4,7 +4,7 @@
 //   node out/<device>/web/check.mjs
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { Device } from "../page/n3.js";
+import { Device, changed, why } from "../page/n3.js";
 
 const page = new URL("../page/", import.meta.url), read = (name) => readFileSync(new URL(name, page));
 const base = readdirSync(page).find((name) => name.endsWith(".n3b")).slice(0, -".n3b".length);
@@ -14,6 +14,7 @@ if (life.format !== 1) throw new Error(`check.json is of format ${life.format}, 
 const moments = life.moments.map((met) => Object.fromEntries(Object.entries(met).map(([name, told]) =>
   [name, typeof told === "string" ? new Uint8Array(Buffer.from(told, "base64")) : told])));
 const device = await Device.open({ wasm: read(`${base}.wasm`), bundle: read(`${base}.n3b`), names: JSON.parse(read(`${base}.json`)) });
+device.watch();
 
 // The text n3e.parity's `canonical` writes.
 function canonical(value) {
@@ -35,13 +36,14 @@ function tell([call, ...given]) {
   return true;
 }
 
+const each = (named, read) => Object.fromEntries(Object.entries(named).map(([name, one]) => [name, read(one)]));
 const hex = (bytes) => Buffer.from(bytes).toString("hex");
 let spent = 0;
 const differs = life.ticks.findIndex(({ moment, told, digest }, t) => {
   const refused = told.flatMap((said, k) => (tell(said) ? [] : [k])), start = performance.now();
   const does = device.tick(moments[moment]);
   spent += performance.now() - start;
-  const did = { does, sent: device.sent().map(hex), refused, seen: device.seen() };
+  const seen = device.seen(), did = { does, sent: device.sent().map(hex), refused, seen, why: each(seen.outputs, why), changed: each(seen.words, changed) };
   if (t % life.snapshotEvery === life.snapshotEvery - 1) did.learnt = hex(device.snapshot());
   return createHash("sha256").update(canonical(did)).digest("hex").slice(0, digest.length) !== digest;
 });

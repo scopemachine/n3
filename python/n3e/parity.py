@@ -126,6 +126,7 @@ class _Played:
         loop = DeviceLoop(self.bundle)
         for name, frame in zip(self.device.inputs, self.device.inputs_kinds):
             (loop.frame if frame else loop.input)(name, lambda name=name: self.met[name])
+        loop.watch()
         return loop
 
     def tick(self, met, told, t):
@@ -134,6 +135,8 @@ class _Played:
         tick = self.loop.tick()
         did = {"does": self._does(tick), "sent": [frame.hex() for frame in tick.frames], "refused": refused,
                "seen": seen.record(self.loop, self.names)}
+        did["why"] = {name: seen.why(output) for name, output in did["seen"]["outputs"].items()}
+        did["changed"] = {name: seen.changed(word) for name, word in did["seen"]["words"].items()}
         if t % SNAPSHOT_EVERY == SNAPSHOT_EVERY - 1:
             did["learnt"] = self.loop.snapshot().hex()
         return hashlib.sha256(canonical(did).encode()).hexdigest()[:DIGEST]

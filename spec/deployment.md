@@ -219,7 +219,10 @@ places their names, for a person or a tool to read what a device shows (`arithme
 | `feedback`, `acts`, `rewards` | the names by which each is told, with the `output` it is about and a source's `kind` |
 | `paces` | how long everything in it lasts, shortest first: `what`, in words, `kind` (`echo`, `usual` or `time`, 16j) and `seconds`: the tick, a look at each input slower than it, each echo an intake keeps, how far back each late source reaches, the trace of an output that acts, the marks and the trace of a reward's critic, what is usual to it and how surprised it usually is, or what a project's own keeps that fades, each output's usual where it is rebased, the heartbeat, the day. What was learnt has no pace. For a person to see at a glance what a pause of a given length takes from the device, and what it leaves |
 
-In Python, `n3e.seen.names` gives it from a build, and `n3e.seen.record(loop, names)` a device's last tick in those names.
+In Python, `n3e.seen.names` gives it from a build, and `n3e.seen.record(loop, names)` a device's last tick in those
+names. Of an output in that record, `n3e.seen.why` says what weighed most in its decision, and against which other
+class; of a word, `n3e.seen.changed` says what it changed, on a loop told to keep that (`loop.watch()`, before the
+word).
 
 ### What a page serves *(experimental)*
 
@@ -229,7 +232,7 @@ In Python, `n3e.seen.names` gives it from a build, and `n3e.seen.record(loop, na
 | --- | --- |
 | `<device>.wasm` | n³'s C and the project's own that the device runs, the same a board compiles, for WebAssembly |
 | `<device>.n3b`, `<device>.json` | its bundle and its names |
-| `n3.js` | `Device`: opened with `await Device.from("<device>")`, ticked with every input's reading, told and asked by the names in `n3.toml`; `seen()` gives what `n3e.seen.record` gives. One module that loads nothing else |
+| `n3.js` | `Device`: opened with `await Device.from("<device>")`, ticked with every input's reading, told and asked by the names in `n3.toml`; `seen()` gives what `n3e.seen.record` gives, after `watch()` with what each word changed; and `why` and `changed`, as in Python. One module that loads nothing else |
 
 - **The `.wasm` is compiled where `clang` and `wasm-ld` are**; elsewhere the build says so, and `sh web/compile.sh` does it on a
   machine that has them. One of an older build never stays beside a newer bundle.

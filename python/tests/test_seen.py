@@ -10,8 +10,10 @@ import numpy as np
 import pytest
 
 from n3e import seen
+from n3e.bundle import read_bundle
 from n3e.conformance import check_vectors
 from n3e.project import build_project
+from n3e.reader import CORRECTIONS
 from n3e.runtime import NO_DECISION, C, DeviceLoop
 
 HERE = Path(__file__).resolve().parent
@@ -165,10 +167,22 @@ def test_watching_changes_nothing(pads):
 
 
 class Watched(DeviceLoop):
-    """A device looked into on every tick, whose decisions must be what it shows."""
+    """A device looked into on every tick, whose decisions must be what it shows, and its words what they turned."""
+
+    def __init__(self, bundle):
+        super().__init__(bundle)
+        self.watch()
 
     def tick(self):
         tick = super().tick()
+        for k, source in enumerate(self.bundle.feedback):
+            took, _, was, named = self.seen_word(k)
+            if took & C.N3_TOOK_PRESS:
+                before, after = (weighed.sum(axis=0) + always for weighed, always in self.seen_change(k))
+                assert was == NO_DECISION and not before.any() and not after.any() or was == int(np.argmax(before))
+                learnt = took & C.N3_TOOK_LEARNT
+                assert learnt or np.array_equal(before, after)
+                assert not learnt or self.learns(source) != CORRECTIONS or named == int(np.argmax(after))
         for k, output in enumerate(self.bundle.outputs):
             decided, weighed, always = self.seen_output(output)
             sums = weighed.sum(axis=0) + always
@@ -181,6 +195,11 @@ class Watched(DeviceLoop):
         for k in range(len(tick.nodes)):
             self.seen_node(k)
         return tick
+
+
+    def learns(self, source):
+        part = next(p for p in self.bundle.parts if p.kind == "reader" and p.index == source.output)
+        return read_bundle(part.bundle).learning.kind
 
 
 @pytest.mark.parametrize("which", sorted(p.name for p in VECTORS.glob("device_*v*")))

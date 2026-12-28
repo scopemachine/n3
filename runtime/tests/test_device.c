@@ -1671,6 +1671,48 @@ static void test_a_device_says_which_inputs_its_next_tick_reads(void)
     CHECK(n3_device_missed(device, 1) >= 0 && n3_device_will_read(device, 1) == 1); /* a look fell due while it slept */
 }
 
+/* 16m, on device_v1's: the lent room is written by the press of its own source alone, no further than its length, with what the
+ * moment weighed before and after; nothing is written once it is taken back. */
+static void test_what_a_word_changed_goes_to_the_room_lent_for_it(void)
+{
+    enum { MOST = 512 };
+    static int64_t room[MOST + 2], decided[MOST], untouched[MOST + 2];
+    n3_seen_output_t output;
+    size_t n, k;
+    memset(untouched, 0x5A, sizeof untouched);
+    memcpy(room, untouched, sizeof room);
+    CHECK(open_fresh() == N3_OK);
+    wire();
+    now_tick = 0;
+    CHECK(n3_device_seen_output(device, 0, &output, NULL, 0) == N3_OK);
+    n = ((size_t)output.n_features + 1u) * output.n_columns;
+    CHECK(2 * n <= MOST);
+    CHECK(n3_device_watch_word(NULL, 0, room + 1, 2 * n) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_watch_word(device, FEEDBACK, room + 1, 2 * n) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_watch_word(device, 0, room + 1, n) == N3_ERR_ARGUMENT); /* before and after, not one of them */
+    CHECK(n3_device_watch_word(device, 0, NULL, 2 * n) == N3_ERR_ARGUMENT);
+    CHECK(n3_device_watch_word(device, 0, room + 1, 2 * n) == N3_OK);
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
+    CHECK(n3_device_seen_output(device, 0, &output, decided, n) == N3_OK);
+    CHECK(n3_device_press(device, 1) == N3_OK); /* the other output's */
+    CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && memcmp(room, untouched, sizeof room) == 0);
+    CHECK(n3_device_seen_output(device, 0, &output, decided, n) == N3_OK);
+    CHECK(n3_device_press(device, 0) == N3_OK && n3_device_tick(device, &tick, sizeof tick) == N3_OK);
+    CHECK(tick.feedback[0] == (N3_TOOK_PRESS | N3_TOOK_LEARNT));
+    CHECK(memcmp(room + 1, decided, n * sizeof *room) == 0 && memcmp(room + 1 + n, decided, n * sizeof *room) != 0);
+    CHECK(room[0] == untouched[0] && memcmp(room + 1 + 2 * n, untouched, (MOST + 1 - 2 * n) * sizeof *room) == 0);
+    CHECK(n3_device_watch_word(device, 0, NULL, 0) == N3_OK);
+    memcpy(room, untouched, sizeof room);
+    CHECK(n3_device_press(device, 0) == N3_OK && n3_device_tick(device, &tick, sizeof tick) == N3_OK);
+    CHECK(memcmp(room, untouched, sizeof room) == 0);
+    CHECK(open_fresh() == N3_OK && n3_device_watch_word(device, 0, room + 1, 2 * n) == N3_OK);
+    wire();
+    CHECK(n3_device_press(device, 0) == N3_OK && n3_device_tick(device, &tick, sizeof tick) == N3_OK);
+    for (k = 1; k <= 2 * n; k++) {
+        CHECK(room[k] == 0); /* before the first tick there is no moment to be about */
+    }
+}
+
 /* Every set again, its tick counter wrapping a quarter, half and three quarters of the way to its first restart: the
  * nights, the looks, the gate, the liveness of what is heard and the health all live as they did from 0. */
 static void test_every_set_lives_across_the_tick_counters_wrap_as_from_0(const char *root)
@@ -1712,6 +1754,7 @@ int main(int argc, char **argv)
     test_a_mute_is_refused_above_two_and_without_health();
     test_a_device_lives_in_the_block_its_bundle_needs();
     test_a_short_report_is_refused_and_the_experimental_parts_are_read_after_the_tick();
+    test_what_a_word_changed_goes_to_the_room_lent_for_it();
     test_a_device_hears_what_another_device_sent();
 #ifdef N3_DEVICE_GUARDS
     test_a_damaged_guard_stops_the_next_call();

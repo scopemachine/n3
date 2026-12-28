@@ -1,10 +1,13 @@
-"""The names a page's device needs (n3e.seen) for the golden vectors' devices, whose bundles have no build to take them from:
-out/web/vectors/<set>.json, for tools/web_vectors.mjs. A node goes by its sender id."""
+"""What tools/web_vectors.mjs needs of this side, in out/web/: the names a page's device has (n3e.seen) for the golden vectors'
+devices, whose bundles have no build to take them from (vectors/<set>.json; a node goes by its sender id); and what n3e.seen
+reads in weighings at random (readings.json), more classes and more ties than the projects here have."""
 import json
 from pathlib import Path
 
+import numpy as np
+
 from n3e.bundle import read_bundle, read_device_bundle
-from n3e.seen import FORMAT
+from n3e.seen import FORMAT, changed, why
 
 ROOT = Path(__file__).resolve().parents[1]
 SETS, OUT = ROOT / "spec" / "vectors", ROOT / "out" / "web" / "vectors"
@@ -38,7 +41,30 @@ def _output(name, parts):
                       for _, tables in sorted(groups.items())]}
 
 
+def readings(count=400):
+    """Classes that look like numbers, out of their order, which a JavaScript object would put in order."""
+    rng, read = np.random.default_rng(16), []
+    for k in range(count):
+        columns = ["value"] if k % 10 == 0 else ["10", "2", "still", "1"][:rng.integers(2, 5)]
+        before, after = (_weighing(columns, np.random.default_rng((k, moment))) for moment in (0, 1))
+        word = {"was": before["decided"], "named": str(rng.choice(columns)), "before": before, "after": after}
+        read.append({"word": word, "why": why(before), "changed": changed(word) if len(columns) > 1 else None})
+    return read
+
+
+def _weighing(columns, rng):
+    """Small numbers, so that many are alike; one in five as large as weights get."""
+    most, shape = (1 << 40 if rng.random() < 0.2 else 2), {"2": {"b": 1, "a": 2}, "1": {"a": 1}}
+    rows = {node: {name: rng.integers(-most, most, (n, len(columns)), endpoint=True).tolist() for name, n in gives.items()}
+            for node, gives in shape.items()}
+    always = rng.integers(-most, most, len(columns), endpoint=True).tolist()
+    sums = [a + sum(row[c] for gives in rows.values() for units in gives.values() for row in units) for c, a in enumerate(always)]
+    return {"columns": columns, "decided": columns[sums.index(max(sums))], "weighed": rows, "always": dict(zip(columns, always)),
+            "sums": dict(zip(columns, sums))}
+
+
 OUT.mkdir(parents=True, exist_ok=True)
+(OUT.parent / "readings.json").write_text(json.dumps(readings()))
 for folder in sorted(SETS.glob("device_*")):
     device = read_device_bundle((folder / "device.n3b").read_bytes())
     (OUT / f"{folder.name}.json").write_text(json.dumps(names(device)))

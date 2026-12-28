@@ -11,12 +11,12 @@ adding another.
 
 | Piece | Where | What it is | Runs on |
 | --- | --- | --- | --- |
-| The C runtime | `runtime/n3` | n³'s operations and every rule after the units: fronts, nodes, readers, health, liveness, the Rhythm Machine, the device loop | Anything with a C99 compiler and integer arithmetic |
+| The C runtime | `runtime/n3` | n³'s operations and every rule after the units: fronts, views, readers, health, liveness, the Rhythm Machine, the device loop | Anything with a C99 compiler and integer arithmetic |
 | The port layer | `runtime/ports/n3_port` | What every OS shares: the pacemaker's deadlines and missed ticks, the ownership check | With the runtime |
 | The FreeRTOS port | `runtime/ports/n3_freertos` | FreeRTOS's clock and waiting, and its watchdog, over `n3_port` | ESP-IDF |
 | The Python binding | `python/n3e/runtime.py` over `python/n3e/_native.py` | `n3e.runtime`, the public face; `n3e._native` loads the C library through cffi | The host |
 | The Rust binding | `rust/n3e` | `n3e`, the public face, safe and without allocation, over `n3e::sys`; its build script builds the C for the target and generates its bindings | The host and boards (`no_std`) |
-| The page's device | `runtime/web` | `n3.js`, `Device` by the names in `n3.toml`, over the C compiled to WebAssembly with a project's own; `n3 build --web` writes it (experimental) | A browser, a worker, Node |
+| The page's device | `runtime/web` | `n3.js`, `Device` by the names in `n3.toml`, over the C compiled to WebAssembly with a project's own; `n3 build --web` writes it (experimental) | A browser, a worker, View |
 | ESP firmware | `runtime/apps/esp-idf` | n³'s own firmware for any ESP chip: `conformance`, `bench`, `soak` | ESP32-S3 (checked), ESP32-C3 (builds) |
 | micro:bit firmware | `rust/apps/microbit` | n³'s conformance firmware: the fronts' sets, every struct's layout, each step timed | BBC micro:bit v2 (nRF52833) |
 
@@ -54,15 +54,15 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 | Part | Files | Spec |
 | --- | --- | --- |
 | Fronts: n³'s operations, and a project's cores | `n3_front.c`, `n3_graph.c`, `n3_core.c` | `front.md`, `ops.md` |
-| A node: sampler, front, codes, calibration, send policy, novelty, stuck input, alarm | `n3_node.c`, `n3_sampler.c`, `n3_quant.c`, `n3_calibration.c`, `n3_monitor.c`, `n3_alarm.c` | `arithmetic.md` 1 to 13, 16 |
+| A view: sampler, front, codes, calibration, send policy, novelty, stuck input, alarm | `n3_view.c`, `n3_sampler.c`, `n3_quant.c`, `n3_calibration.c`, `n3_monitor.c`, `n3_alarm.c` | `arithmetic.md` 1 to 13, 16 |
 | Messages and bundles | `n3_message.c`, `n3_bundle.c`, `n3_sha256.c` | `protocol.md`, `bundle.md` |
-| Readers | `n3_receiver.c`, `n3_reader.c`, `n3_natural.c`, `n3_acting.c` | `arithmetic.md` 7, 7b, 16b, 16e, 16f, 16l |
+| Readers | `n3_receiver.c`, `n3_reader.c`, `n3_examples.c`, `n3_acting.c` | `arithmetic.md` 7, 7b, 16b, 16e, 16f, 16l |
 | Health and liveness | `n3_health.c`, `n3_liveness.c` | `arithmetic.md` 16g, 15 |
 | Time | `n3_rhythm.c` | `arithmetic.md` 16c, 16d, 16j |
 | A device opened: its bundle checked whole, its block laid out, its parts started | `n3_device_open.c` | `bundle.md` 17, `deployment.md` "A device's block" |
 | The device loop: the tick, and what other devices sent | `n3_device_tick.c` | `arithmetic.md` 16h |
 | A device's rewards: their section, what a critic is told, and the critic, n³'s own or a project's | `n3_device_reward.c`, `n3_reward.c`, `n3_core.c` | `critics/reward.md`, `arithmetic.md` 16h, `bundle.md` 19 |
-| What each class of an output that decides is worth, learnt from a reward | `n3_worth.c` | `arithmetic.md` 16n |
+| What each class of an output that decides is worth, learnt from a reward | `n3_outcome.c` | `arithmetic.md` 16n |
 | What a device keeps and copies: the snapshot and the days | `n3_device_snapshot.c` | `arithmetic.md` 16i, 16k |
 | What a device shows of its last tick: seen from inside | `n3_device_seen.c` | `arithmetic.md` 16m |
 | The device's other calls: wiring, feedback, the reads after a tick | `n3_device.c` | `arithmetic.md` 16h |
@@ -70,7 +70,7 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 **The device loop** is what a firmware calls (`n3.h`, `n3_device_*`):
 1. It opens a device bundle in a block (`n3_device_needs`, `n3_device_open`), and gets an opaque `n3_device_t`.
 2. The firmware wires inputs and outputs by name, as callbacks with a context, and takes a handle per feedback source.
-3. Each tick it reads every input, takes the presses that came since the last tick, steps every node and reader, and
+3. Each tick it reads every input, takes the presses that came since the last tick, steps every view and reader, and
    acts on new decisions.
 4. What the readers learnt and the device's days come out as bytes the firmware keeps across restarts.
 
@@ -115,7 +115,7 @@ and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
 **Python** (`n3e.runtime` over `n3e._native`):
 - `make -C runtime lib` builds `libn3.so`. `n3e._native` declares `n3.h` to cffi in ABI mode, as
   the compiler reads it (the preprocessor's output, its constants evaluated), and loads the library.
-- `n3e.runtime` gives the classes: `Node`, `Reader`, `DeviceLoop`, `Front`, `Health`, `Liveness`, `Rhythm`,
+- `n3e.runtime` gives the classes: `View`, `Reader`, `DeviceLoop`, `Front`, `Health`, `Liveness`, `Rhythm`,
   `N3Error`. Each opens with the cores and the critics this process has built (`n3e.core`).
 - `test_binding.py` checks that every struct cffi lays out is gcc's, and every constant the header's.
 
@@ -135,7 +135,7 @@ and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
   it.
 - The memory a part runs in is a type the caller owns (`Room`, `DeviceRoom`), a static on a board, so nothing large
   moves or lands on the stack.
-- Safe wrappers come when a firmware needs them (Rust-for-Linux's rule: no abstraction without a user). Node and Reader
+- Safe wrappers come when a firmware needs them (Rust-for-Linux's rule: no abstraction without a user). View and Reader
   wrappers have none yet.
 - `n3e-check` runs vector cases through `n3e` on the host and on a board.
 
@@ -157,7 +157,7 @@ and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
   - `conformance`: the C tests against the vectors in a flash partition.
   - `bench`: the worst tick.
   - `soak`: long runs, logged on the host.
-- The conv node of `node_v1` takes 13.8 ms a tick (median). 1.65 million ticks over 23 hours ran with no missed tick.
+- The conv view of `view_v1` takes 13.8 ms a tick (median). 1.65 million ticks over 23 hours ran with no missed tick.
 - What n³ costs in a real firmware, a board learning two lights from button presses (13 Dec 2026,
   `idf.py size-components`): the runtime (`libn3.a`) is 52,884 bytes of flash built for size (`-Os`) and 62,045 at
   ESP-IDF's debug level (`-Og`, as that firmware ships), with no static RAM of its own; the port and FreeRTOS glue add
@@ -170,7 +170,7 @@ and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
 - Timings: a conv step takes 57.7 ms, a leaky-bank probe step 3.2 ms.
 - A device takes the block its bundle needs: 98,432 bytes for `device_v1` and 90,424 for `device_act_v1` on the host's
   layout (`n3_device_report_t` is 1,848 bytes, apart).
-- A natural reader's statistics (70,744 bytes at 64 features) do not fit, so readers there learn from corrections
+- The statistics of a reader of examples (70,744 bytes at 64 features) do not fit, so readers there learn by steps
   alone until per-part limits exist.
 - A whole firmware, n³ and the app together (13 Dec 2026, release build, `arm-none-eabi-size`): 93,608 bytes of
   flash (`.text` 74,768, `.rodata` 18,840) of 512 KB, and 18,080 bytes of RAM (`.data`, `.bss`, `.uninit`) of
@@ -205,7 +205,7 @@ checked". The ones that matter when touching a runtime:
 1. Compile the runtime with `-fno-strict-aliasing`, and give the device a block of the project's `devices.bytes`
    (`N3_DEVICE_BYTES`, from `N3_PROJECT` and `N3_DEVICE`); check it against `n3_device_needs` at start.
 2. Run the fronts' sets and the layout check on the board before any project does (the conformance firmware).
-3. Measure the worst tick with the project's own bundle, and state `board.tick_ms` from it.
+3. Measure the worst tick with the project's own bundle, and state the device's `tick_ms` from it.
 4. Pace the ticks through `n3_port`, so missed ticks reach the device.
 
 **A port for another OS:** supply the clock and the wait around `n3_pace_*`, and the ownership check's task ids. The
@@ -216,8 +216,8 @@ against the vectors only, and would double the cost of every rule.
 
 ## Open work
 
-- **Per-part limits:** a node's units, a reader's features, sized to the bundle. They decide whether a natural
-  reader fits the micro:bit.
+- **Per-part limits:** a view's units, a reader's features, sized to the bundle. They decide whether a reader
+  of examples fits the micro:bit.
 - **The micro:bit's port:** `n3_pace_*` from Rust, and missed ticks passed to the device.
 - **Rust:** a safe wrapper for the calls that have none yet (a reset, health's reports, what is seen from inside), when a
   firmware needs them.

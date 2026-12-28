@@ -10,14 +10,14 @@ import pytest
 
 from n3e import core, front
 from n3e.front import FrontError, open_front, run_front
-from n3e.node import node_codes
+from n3e.view import view_codes
 from n3e.project import build_project
-from n3e.v1 import Build, Frame, Intake, Reading, ops
+from n3e.v1 import Frame, Intake, IntakeBuild, Reading, ops
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = Path(__file__).resolve().parent / "outside" / "project"
 HOLDS_C = (PROJECT / "intakes" / "holds.c").read_text()
-AT = Build(0.1, "pads", None)
+AT = IntakeBuild(0.1, "pads", None)
 
 
 def intake(folder, source, name="held", **stated):
@@ -46,7 +46,7 @@ PRESSED[:30] = 200
 
 def test_a_project_brings_its_own_c_with_nothing_but_its_name():
     (device,) = build_project(PROJECT / "n3.toml")
-    computation = device.nodes[0].parts.front
+    computation = device.views[0].parts.front
     assert computation.runs.name == "holds"
     pressed = np.zeros((12, 1, 4, 1), np.uint8)
     pressed[2:, 0, 1] = 80
@@ -57,7 +57,7 @@ def test_a_project_brings_its_own_c_with_nothing_but_its_name():
 def test_units_of_one_name_share_a_scale_on_which_the_most_they_did_reads_highest():
     """The project's holds reach 30 ticks where a pressure reaches 255: each on its own scale, both read 15 at most."""
     (device,) = build_project(PROJECT / "n3.toml")
-    pressure, held = device.nodes[0].parts.ports[0].segments
+    pressure, held = device.views[0].parts.ports[0].segments
     assert (pressure.count, held.count) == (4, 4)
     assert (round(255 * pressure.mult / 2 ** pressure.shift), round(30 * held.mult / 2 ** held.shift)) == (15, 15)
 
@@ -284,7 +284,7 @@ def test_a_core_that_leans_on_a_file_elsewhere_is_refused_here_and_not_by_the_fi
         intake(tmp_path / "part", '#include "../shared.h"\n' + HELD_C, **HELD).front(AT).make()
 
 
-@pytest.mark.parametrize("name", ["n3_node", "graph", "a_name_of_more_than_twenty_four"])
+@pytest.mark.parametrize("name", ["n3_view", "graph", "a_name_of_more_than_twenty_four"])
 def test_a_core_whose_name_would_stand_for_something_else_is_refused(tmp_path, name):
     with pytest.raises(ValueError, match=name):
         intake(tmp_path, HOLDS_C.replace("holds", name), name, **HELD).front(AT).make()
@@ -392,7 +392,7 @@ def project(folder, source, reference="intakes/pads"):
     (folder / "intakes").mkdir(parents=True, exist_ok=True)
     (folder / "intakes" / "pads.py").write_text(source)
     (folder / "n3.toml").write_text((PROJECT / "n3.toml").read_text().replace("intakes/holds", reference)
-                                    .replace("args = { longest_s = 6 }", ""))
+                                    .replace("intake_args = { longest_s = 6 }", ""))
     return folder / "n3.toml"
 
 
@@ -401,7 +401,7 @@ def test_two_projects_keep_their_intakes_apart_in_one_process(tmp_path):
     codes = []
     for name, pads in (("one", 90), ("two", 200)):
         (device,) = build_project(project(tmp_path / name, TWO.format(pads=pads)))
-        codes.append(int(node_codes(device.nodes[0].parts, np.full((1, 1, 4, 1), 90, np.uint8))[0, 0]))
+        codes.append(int(view_codes(device.views[0].parts, np.full((1, 1, 4, 1), 90, np.uint8))[0, 0]))
     assert codes == [15, 7]                                            # 90 is the most one project knows, 90 / 200 the other's
 
 

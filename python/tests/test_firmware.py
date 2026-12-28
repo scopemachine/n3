@@ -111,10 +111,10 @@ def test_the_firmware_gets_the_c_the_build_compiled_though_the_file_has_changed_
 def test_a_file_it_did_not_write_is_never_written_over(project, tmp_path):
     folder = tmp_path / "board"
     (folder / "n3" / "src").mkdir(parents=True)
-    (folder / "n3" / "src" / "n3_node.c").write_text("mine")
-    with pytest.raises(ValueError, match="n3_node.c"):
+    (folder / "n3" / "src" / "n3_view.c").write_text("mine")
+    with pytest.raises(ValueError, match="n3_view.c"):
         firmware.write([(folder, built(project))])
-    assert [p.name for p in folder.rglob("*") if p.is_file()] == ["n3_node.c"]
+    assert [p.name for p in folder.rglob("*") if p.is_file()] == ["n3_view.c"]
 
 
 def test_a_list_that_names_a_file_outside_the_folder_reaches_none(project, tmp_path):

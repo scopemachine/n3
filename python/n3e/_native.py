@@ -141,7 +141,7 @@ _WHERE = {DEFINES[name]: words for name, words in {    # what a call checked whe
     "N3_AT_REWARD": "reward {part}, or the critic that judges it",
     "N3_AT_HEALTH": "health's settings", "N3_AT_MEMORY": "the memory laid out",
     "N3_AT_SEAL": "its seal: it did not arrive whole", "N3_AT_VERSION": "its version",
-    "N3_AT_FINGERPRINT": "its fingerprint: another bundle's", "N3_AT_SHAPE": "its scope, length, readers or nodes",
+    "N3_AT_FINGERPRINT": "its fingerprint: another bundle's", "N3_AT_SHAPE": "its scope, length, readers or views",
     "N3_AT_READER": "the reader of part {part}", "N3_AT_DAYS": "its days"}.items()}
 
 

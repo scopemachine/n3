@@ -1,10 +1,10 @@
-"""A project built from its files (spec/deployment.md, "Intakes", "Critics" and "Derived settings"; decision 47): the node
-instances its deployment file lists, each built from its intake, a reader per output over the nodes its reader type
-hears, the critic of each reward, and the device's health; ids, wiring and each node's send threshold derived by n³.
+"""A project built from its files (spec/deployment.md, "Intakes", "Critics" and "Derived settings"; decision 47): the view
+instances its deployment file lists, each built from its intake, a reader per output over the views its reader type
+hears, the critic of each reward, and the device's health; ids, wiring and each view's send threshold derived by n³.
 
-    assign_ids      every device, node and reader's id, from the file's order
+    assign_ids      every device, view and reader's id, from the file's order
     instance        a type a project names by its file, made with its arguments
-    learning_of     how one output's reader learns, before any node is fitted
+    learning_of     how one output's reader learns, before any view is fitted
     sample_table    an intake's sample over its input's range, as bytes
     build_project   the deployment file -> one DeviceBuild per device
 """
@@ -21,12 +21,12 @@ from n3e.calibration import publish, table_of
 from n3e.critics import outcome
 from n3e.critics import reward as n3s_critic
 from n3e.deployment import NotStated, load
-from n3e.node import build_node, node_codes
+from n3e.view import build_view, view_codes
 from n3e.parts import reader_to_bundle as reader_bundle
-from n3e.parts import node_to_bundle as node_bundle
+from n3e.parts import view_to_bundle as view_bundle
 from n3e.reader import Learning
 from n3e.receiver import SenderTable, standardise
-from n3e.v1 import Build, Corrections, Critic, CriticBuild, Frame, Intake, Natural, Reading, ReaderBuild, ReaderV1
+from n3e.v1 import Critic, CriticBuild, Examples, Frame, Intake, IntakeBuild, Reader, ReaderBuild, Reading, Steps
 
 ID_MAX = 254
 STEP_ONE = 256                      # a reader's step, in 1/256 of the error a correction removes (arithmetic.md, 16e)
@@ -38,42 +38,42 @@ SAMPLES_MAX = 1 << 16               # the readings a scalar input's table covers
 class Part:
     name: str
     sender_id: int
-    parts: object                   # NodeParts or ReaderParts
-    input: str = None               # a node's: the input it reads
-    gives: tuple = ()               # a node's: (name, units) of what its intake gives, in order
-    experience: object = None       # a node's: the front's input it was fitted on
-    hears: tuple = ()               # a reader's: the nodes it hears, its device's and others', as Parts
+    parts: object                   # ViewParts or ReaderParts
+    input: str = None               # a view's: the input it reads
+    gives: tuple = ()               # a view's: (name, units) of what its intake gives, in order
+    experience: object = None       # a view's: the front's input it was fitted on
+    hears: tuple = ()               # a reader's: the views it hears, its device's and others', as Parts
     columns: tuple = ()             # a reader's: its output's classes, or ACTED
 
 
 @dataclass(frozen=True)
 class _Calibrated:
-    """A node's front calibrated on its experience, before what follows from its send threshold."""
+    """A view's front calibrated on its experience, before what follows from its send threshold."""
     name: str
     sender_id: int
     input: str
-    node: object                    # n3e.node.Node
+    view: object                    # n3e.view.View
     experience: object
     to_input: object                # one reading -> the front's input byte
     units: int
     gives: tuple                    # (name, units) of what its intake gives, in order
-    sampler: Sampler = None         # a node that reads a scalar input's
+    sampler: Sampler = None         # a view that reads a scalar input's
 
     def features(self, frames):
         """What a reader hears of it over the front's input `frames`, before any rebasing."""
-        return standardise(build.reader_table(publish(self.node.calibrations)), node_codes(self.node, frames))
+        return standardise(build.reader_table(publish(self.view.calibrations)), view_codes(self.view, frames))
 
     @classmethod
-    def of(cls, node, sender_id, found, built, experience, to_input, gives, sampler=None):
+    def of(cls, view, sender_id, found, built, experience, to_input, gives, sampler=None):
         units = int(publish(built.calibrations).mean.size)
-        return cls(node.name, sender_id, found.name, built, experience, to_input, units, tuple(gives), sampler)
+        return cls(view.name, sender_id, found.name, built, experience, to_input, units, tuple(gives), sampler)
 
 
 @dataclass(frozen=True)
 class _Choice:
-    """An output's reader type, what it saw while choosing, and the names of the nodes it hears."""
+    """An output's reader type, what it saw while choosing, and the names of the views it hears."""
     output: object
-    reader: ReaderV1
+    reader: Reader
     context: ReaderBuild
     hears: tuple
 
@@ -82,7 +82,7 @@ class _Choice:
 class DeviceBuild:
     name: str
     device_id: int
-    nodes: tuple                    # Part, in ascending sender id
+    views: tuple                    # Part, in ascending sender id
     readers: tuple                  # Part, one per output, in the order of `outputs`
     health: object                  # HealthSettings, or None when health.commissioning_s is not stated
     tick_us: int
@@ -99,15 +99,15 @@ class DeviceBuild:
     inputs_every: tuple = ()        # per input: the ticks from one look at it to the next (empty: every tick)
 
     def bundles(self):
-        """Each part's bundle, by its name: the nodes', then the readers'."""
-        return {**{p.name: node_bundle(p.parts) for p in self.nodes},
+        """Each part's bundle, by its name: the views', then the readers'."""
+        return {**{p.name: view_bundle(p.parts) for p in self.views},
                 **{p.name: reader_bundle(p.parts) for p in self.readers}}
 
     def device_bundle(self):
         """Everything the device runs, as one bundle (bundle.md, 17); ValueError when its local snapshot does not fit
         the bytes the device keeps (deployment.md)."""
         bundles = self.bundles()
-        parts = [DevicePart("node", p.sender_id, self.inputs.index(p.input), bundles[p.name]) for p in self.nodes]
+        parts = [DevicePart("view", p.sender_id, self.inputs.index(p.input), bundles[p.name]) for p in self.views]
         parts += [DevicePart("reader", p.sender_id, self.outputs.index(p.name), bundles[p.name]) for p in self.readers]
         data = write_device_bundle(DeviceBundle(
             self.device_id, self.tick_us, self.day_ticks, 0 if self.health is None else self.health.commissioning_nights,
@@ -120,28 +120,28 @@ class DeviceBuild:
 
 
 def assign_ids(deployment):
-    """From 1, for each device: the device, its nodes in the order of [[nodes]], a reader per output it decides in the
+    """From 1, for each device: the device, its views in the order of [[views]], a reader per output it decides in the
     order of [[outputs]]."""
     if deployment.devices is None:
         raise NotStated("devices", "the parts' ids")
     order = [name for device in deployment.devices
-             for name in (device.name, *(n.name for n in deployment.nodes if n.input in device.inputs),
+             for name in (device.name, *(n.name for n in deployment.views if n.input in device.inputs),
                           *(o.name for o in deployment.outputs if o.name in device.outputs))]
     if len(order) > ID_MAX:
-        raise ValueError(f"{len(order)} devices, nodes and readers; ids go up to {ID_MAX}")
+        raise ValueError(f"{len(order)} devices, views and readers; ids go up to {ID_MAX}")
     return {name: k for k, name in enumerate(order, 1)}
 
 
-def sample_table(node, reading_range):
-    """node.sample of every reading in `reading_range`, each a whole number 0 to 255."""
+def sample_table(view, reading_range):
+    """view.sample of every reading in `reading_range`, each a whole number 0 to 255."""
     low, high = reading_range
     if high - low + 1 > SAMPLES_MAX:
         raise ValueError(f"a scalar input's range holds at most {SAMPLES_MAX:,} readings, not {high - low + 1:,}")
     table = np.zeros(high - low + 1, np.uint8)
     for k, reading in enumerate(range(low, high + 1)):
-        value = node.sample(reading)
+        value = view.sample(reading)
         if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or not 0 <= value <= 255:
-            raise ValueError(f"{type(node).__name__}.sample({reading}) gave {value!r}; a sample is a whole number 0 to "
+            raise ValueError(f"{type(view).__name__}.sample({reading}) gave {value!r}; a sample is a whole number 0 to "
                              f"255")
         table[k] = value
     return table
@@ -242,7 +242,7 @@ def _recording(folder, found, recordings):
         if found.is_frame:
             return _frames(given, found, f"the recording handed for {found.name}")
         return _readings(given, found, f"the recording handed for {found.name}")
-    path = folder / found.require("recording", f"fitting the nodes that read {found.name}")
+    path = folder / found.require("recording", f"fitting the views that read {found.name}")
     if found.is_frame:
         data = path.read_bytes()
         size = found.shape[0] * found.shape[1] * found.shape[2]
@@ -253,20 +253,20 @@ def _recording(folder, found, recordings):
     return _readings((int(line) for line in lines if line and not line.startswith("#")), found, str(path))
 
 
-def _calibrate(deployment, folder, node, sender_id, recordings):
-    found = deployment.input(node.input)
-    intake = instance(folder, node.type, node.args, Intake, f"nodes.{node.name}.type")
+def _calibrate(deployment, folder, view, sender_id, recordings):
+    found = deployment.input(view.input)
+    intake = instance(folder, view.intake, view.intake_args, Intake, f"views.{view.name}.intake")
     reaction_s = None if deployment.needs is None else getattr(deployment.needs, "reaction_s", None)
-    context = Build(derive.look_s(deployment, found.name), found.name, lambda: _recording(folder, found, recordings),
+    context = IntakeBuild(derive.look_s(deployment, found.name), found.name, lambda: _recording(folder, found, recordings),
                     reaction_s, folder)
     _set_takes(intake, found)
-    _check_takes(node, intake, found)
+    _check_takes(view, intake, found)
     sampler = None if found.is_frame else Sampler(found.range[0], sample_table(intake, found.range))
-    experience = _front_input(intake.experience(context), found, sampler, f"node {node.name}'s experience")
+    experience = _front_input(intake.experience(context), found, sampler, f"view {view.name}'s experience")
     front = intake.front(context)
-    built = build_node(*front.made_on(experience), experience)
+    built = build_view(*front.made_on(experience), experience)
     to_input = int if sampler is None else (lambda r: int(sampler.table[int(r) - sampler.low]))
-    return _Calibrated.of(node, sender_id, found, built, experience, to_input, front.told(), sampler)
+    return _Calibrated.of(view, sender_id, found, built, experience, to_input, front.told(), sampler)
 
 
 def _set_takes(instance, found):
@@ -276,30 +276,30 @@ def _set_takes(instance, found):
         instance.takes = given
 
 
-def _check_takes(node, instance, found):
+def _check_takes(view, instance, found):
     takes = instance.takes
     if takes in (Reading, Frame):
-        raise ValueError(f"node {node.name}: {type(instance).__name__} takes any {takes.__name__.lower()}, but input {found.name} "
+        raise ValueError(f"view {view.name}: {type(instance).__name__} takes any {takes.__name__.lower()}, but input {found.name} "
                          f"gives {'frames' if found.is_frame else 'readings'}")
     if not isinstance(takes, (Reading, Frame)):
-        raise ValueError(f"node {node.name}: {type(instance).__name__} states what it takes: takes = Reading(kind, range) or "
+        raise ValueError(f"view {view.name}: {type(instance).__name__} states what it takes: takes = Reading(kind, range) or "
                          f"Frame(kind, shape)")
     if not found.is_frame:
         if takes != Reading(found.kind, found.range):
-            raise ValueError(f"node {node.name}: its type reads {takes.kind} {_extent(takes)}, but input {found.name} is "
+            raise ValueError(f"view {view.name}: its intake reads {takes.kind} {_extent(takes)}, but input {found.name} is "
                              f"{found.kind} {list(found.range)}")
         if not instance.has_sample():
-            raise ValueError(f"node {node.name}: {type(instance).__name__} takes readings and has no sample(reading), the byte "
+            raise ValueError(f"view {view.name}: {type(instance).__name__} takes readings and has no sample(reading), the byte "
                              f"it computes on for one (deployment.md, \"Intakes\")")
         return
     if not isinstance(takes, Frame):
-        raise ValueError(f"node {node.name}: its type reads {takes.kind}, but input {found.name} gives frames of shape "
+        raise ValueError(f"view {view.name}: its intake reads {takes.kind}, but input {found.name} gives frames of shape "
                          f"{list(found.shape)}")
     if takes != Frame(found.kind, found.shape):
-        raise ValueError(f"node {node.name}: its type reads {takes.kind} shape {_extent(takes)}, but input {found.name} is "
+        raise ValueError(f"view {view.name}: its intake reads {takes.kind} shape {_extent(takes)}, but input {found.name} is "
                          f"{found.kind} shape {list(found.shape)}")
     if instance.has_sample():
-        raise ValueError(f"node {node.name}: its type reads a frame and takes no sample (deployment.md, \"Intakes\")")
+        raise ValueError(f"view {view.name}: its intake reads a frame and takes no sample (deployment.md, \"Intakes\")")
 
 
 def _extent(takes):
@@ -307,10 +307,10 @@ def _extent(takes):
 
 
 def _assemble(deployment, calibrated, heard_elsewhere):
-    parts = build.node_parts(deployment, calibrated.input, calibrated.node, calibrated.experience, calibrated.to_input,
+    parts = build.view_parts(deployment, calibrated.input, calibrated.view, calibrated.experience, calibrated.to_input,
                              calibrated.sender_id, heard_elsewhere=heard_elsewhere)
     build.warn_at_ceiling(calibrated.name, SenderTable(calibrated.sender_id, 0, *table_of(parts.calibration)),
-                          node_codes(calibrated.node, calibrated.experience))
+                          view_codes(calibrated.view, calibrated.experience))
     if calibrated.sampler is not None:
         parts = replace(parts, sampler=calibrated.sampler)
     return Part(calibrated.name, calibrated.sender_id, parts, calibrated.input, calibrated.gives, calibrated.experience)
@@ -318,35 +318,35 @@ def _assemble(deployment, calibrated, heard_elsewhere):
 
 def _standard_learning(deployment, output):
     if deployment.reward_of(output.name) is not None:
-        return Corrections(0)
-    if derive.reader_learning(deployment, output.name) == "natural":
+        return Steps(0)
+    if derive.reader_learning(deployment, output.name) == "examples":
         if output.confirm_step:
-            raise ValueError(f"outputs.{output.name}.confirm_step: a natural reader takes no confirm step "
-                             "(decision 64); state it with learns = \"corrections\"")
-        return Natural(output.require("rebase_s", f"the rebasing of {output.name}'s reader"))
-    return Corrections(output.require("rebase_s", f"the rebasing of {output.name}'s reader"), output.confirm_step)
+            raise ValueError(f"outputs.{output.name}.confirm_step: a reader of examples takes no confirm step "
+                             "(decision 64); state it with learns = \"steps\"")
+        return Examples(output.require("rebase_s", f"the rebasing of {output.name}'s reader"))
+    return Steps(output.require("rebase_s", f"the rebasing of {output.name}'s reader"), output.confirm_step)
 
 
 def _learning(chosen, output, tick_s, where):
-    if not isinstance(chosen, (Natural, Corrections)):
-        raise ValueError(f"{where}.learning gave a {type(chosen).__name__}, not Natural or Corrections")
-    kind = "natural" if isinstance(chosen, Natural) else "corrections"
+    if not isinstance(chosen, (Examples, Steps)):
+        raise ValueError(f"{where}.learning gave a {type(chosen).__name__}, not Examples or Steps")
+    kind = "examples" if isinstance(chosen, Examples) else "steps"
     if output.learns not in (None, kind):
         raise ValueError(f"outputs.{output.name}.learns states {output.learns!r} and its reader type chose {kind!r}: "
                          "leave one of them out")
     shift = derive.rebase_shift_for(chosen.rebase_s, tick_s, f"{where}'s rebase_s")
-    if isinstance(chosen, Natural):
-        return Learning.natural(shift)
+    if isinstance(chosen, Examples):
+        return Learning.examples(shift)
     confirm = max(1, round(chosen.confirm_step * STEP_ONE)) if chosen.confirm_step else 0
     return Learning(shift, confirm=confirm)
 
 
 class OnlyWhenBuilt(Exception):
-    """A reader type asked for what only fitting its nodes gives."""
+    """A reader type asked for what only fitting its views gives."""
 
 
 class _Unfitted:
-    """In the place of the nodes' units before they are fitted: whatever is asked of it, the answer is not there yet."""
+    """In the place of the views' units before they are fitted: whatever is asked of it, the answer is not there yet."""
     def _ask(self, *_):
         raise OnlyWhenBuilt
 
@@ -355,76 +355,81 @@ class _Unfitted:
 
 def learning_of(deployment, folder, output):
     """The Learning `output`'s reader is built with, from the deployment file and its reader type alone; OnlyWhenBuilt when
-    the type looks at its nodes to choose."""
+    the type looks at its views to choose."""
     if output.acts:
         return build.acting_learning(deployment, output)
     reader, where = _reader_type(folder, output)
     device = deployment.device_of(output.name)
     if device is None:
         raise NotStated("devices", f"how the reader of {output.name} learns")
-    own = [n.name for n in deployment.nodes if n.input in device.inputs]
-    others = [n.name for n in deployment.nodes if n.input not in device.inputs]
+    own = [n.name for n in deployment.views if n.input in device.inputs]
+    others = [n.name for n in deployment.views if n.input not in device.inputs]
     unfitted = _Unfitted()
-    context = ReaderBuild(derive.tick_s(deployment), output.name, output.classes, dict.fromkeys(own),
+    context = ReaderBuild(derive.tick_s(device), output.name, output.classes, dict.fromkeys(own),
                           lambda: _standard_learning(deployment, output), dict.fromkeys(others), unfitted._ask)
     context.units = unfitted
-    return _learning(reader.learning(context), output, derive.tick_s(deployment), where)
+    return _learning(reader.learning(context), output, context.tick_s, where)
 
 
-def _heard(names, nodes, where):
-    names, offered = tuple(names), {p.name for p in nodes}
+def _heard(names, views, where):
+    names, offered = tuple(names), {p.name for p in views}
     if not names:
-        raise ValueError(f"{where} hears no node; a reader hears at least one")
+        raise ValueError(f"{where} hears no view; a reader hears at least one")
     if len(set(names)) != len(names):
-        raise ValueError(f"{where} hears {list(names)}; a reader hears each node once")
+        raise ValueError(f"{where} hears {list(names)}; a reader hears each view once")
     unknown = [n for n in names if n not in offered]
     if unknown:
-        raise ValueError(f"{where} hears {unknown}, not nodes of the project's devices ({sorted(offered)})")
+        raise ValueError(f"{where} hears {unknown}, not views of the project's devices ({sorted(offered)})")
     return names
 
 
-def _units(nodes):
-    return {p.name: p.units for p in nodes}
+def _units(views):
+    return {p.name: p.units for p in views}
 
 
-def _features(deployment, nodes, where):
-    """ReaderBuild.features over `nodes`, by name: a reading a tick, of which a node takes those of its input's looks; between two,
-    the reader hears again what the node last gave (arithmetic.md, 16j)."""
-    by_name = {p.name: p for p in nodes}
+def _features(deployment, views, tick_s, where):
+    """ReaderBuild.features over `views`, by name: a reading a tick, of which a view takes those of its input's looks; between two,
+    the reader hears again what the view last gave (arithmetic.md, 16j). `tick_s`: of the reader's device."""
+    by_name = {p.name: p for p in views}
 
     def features(name, readings):
         if name not in by_name:
-            raise ValueError(f"{where} asks for the features of {name!r}, not a node of the project's devices "
+            raise ValueError(f"{where} asks for the features of {name!r}, not a view of the project's devices "
                              f"({sorted(by_name)})")
-        node = by_name[name]
-        taken = _front_input(readings, deployment.input(node.input), node.sampler, f"{where}, the features of {name}")
-        every = derive.look_ticks(deployment, node.input)
-        return np.repeat(node.features(taken[::every]), every, axis=0)[:len(taken)]
+        view = by_name[name]
+        its_tick_s = derive.tick_s_of(deployment, view.input)
+        if its_tick_s != tick_s:
+            raise ValueError(f"{where} asks for the features of {name!r}, whose device has a tick of {its_tick_s * 1000:g} ms, and "
+                             f"its own one of {tick_s * 1000:g} ms: which of them it hears at a tick is known only as they run")
+        taken = _front_input(readings, deployment.input(view.input), view.sampler, f"{where}, the features of {name}")
+        every = derive.look_ticks(deployment, view.input)
+        return np.repeat(view.features(taken[::every]), every, axis=0)[:len(taken)]
     return features
 
 
 def _reader_type(folder, output):
     where = f"outputs.{output.name}.reader"
-    return instance(folder, output.reader, output.reader_args or {}, ReaderV1, where), where
+    return instance(folder, output.reader, output.reader_args or {}, Reader, where), where
 
 
-def _choose(deployment, folder, output, nodes, others):
-    """`nodes`: those of the output's device; `others`: the other devices', heard only when the reader type names
-    them. The type is asked once, before any node's send threshold is set."""
+def _choose(deployment, folder, output, views, others):
+    """`views`: those of the output's device; `others`: the other devices', heard only when the reader type names
+    them. The type is asked once, before any view's send threshold is set."""
     reader, where = _reader_type(folder, output)
-    context = ReaderBuild(derive.tick_s(deployment), output.name, output.classes, _units(nodes),
+    tick_s = derive.tick_s_of(deployment, output.name)
+    context = ReaderBuild(tick_s, output.name, output.classes, _units(views),
                           lambda: _standard_learning(deployment, output), _units(others),
-                          _features(deployment, (*nodes, *others), where))
-    return _Choice(output, reader, context, _heard(reader.hears(context), (*nodes, *others), where))
+                          _features(deployment, (*views, *others), tick_s, where))
+    return _Choice(output, reader, context, _heard(reader.hears(context), (*views, *others), where))
 
 
 def _others(calibrated, k):
-    """The nodes of every device but the k-th."""
+    """The views of every device but the k-th."""
     return tuple(p for j, theirs in enumerate(calibrated) if j != k for p in theirs)
 
 
 def _heard_elsewhere(calibrated, choices):
-    """The names of the nodes a reader of another device hears: `calibrated` and `choices` per device."""
+    """The names of the views a reader of another device hears: `calibrated` and `choices` per device."""
     heard = set()
     for own, chosen in zip(calibrated, choices):
         mine = {p.name for p in own}
@@ -432,22 +437,22 @@ def _heard_elsewhere(calibrated, choices):
     return heard
 
 
-def _reader(deployment, choice, nodes, sender_id):
-    """`nodes`: every node of the project, assembled, by name."""
+def _reader(deployment, choice, views, sender_id):
+    """`views`: every view of the project, assembled, by name."""
     output, where = choice.output, f"outputs.{choice.output.name}.reader"
-    heard = [nodes[name].parts for name in choice.hears]
+    heard = [views[name].parts for name in choice.hears]
     if not build.learns_from_anything(deployment, output.name):
         raise NotStated(f"feedback for {output.name}", "its reader's learning")
     if output.acts:     # the standard reader that acts (decision 65): a reader type chooses only what it hears
         return build.reader_parts(deployment, output.name, heard, sender_id)
-    learning = _learning(choice.reader.learning(choice.context), output, derive.tick_s(deployment), where)
+    learning = _learning(choice.reader.learning(choice.context), output, choice.context.tick_s, where)
     return build.reader_parts(deployment, output.name, heard, sender_id, learning=learning,
                               readout=choice.reader.readout(choice.context))
 
 
-def _reward(deployment, folder, reward, inputs, outputs):
+def _reward(deployment, folder, reward, inputs, outputs, tick_s):
     """(the reward as its device's bundle holds it, its critic when it is the project's own)."""
-    tick_s, where = derive.tick_s(deployment), f"rewards.{reward.name}"
+    where = f"rewards.{reward.name}"
     if not deployment.output(reward.output).acts:
         return _outcome(deployment, reward, outputs, tick_s, where), ()
     if reward.critic is None:
@@ -471,28 +476,28 @@ def _outcome(deployment, reward, outputs, tick_s, where):
         window = outcome.window(reward.delay_s, tick_s)
     except ValueError as refused:
         raise ValueError(f"{where}: {refused}") from refused
-    worths = tuple(fb.worth for fb in deployment.feedback if fb.output == reward.output)
+    weights = tuple(fb.weight for fb in deployment.feedback if fb.output == reward.output)
     return DeviceReward(reward.name, outputs.index(reward.output), (), (), outcome.NAME, outcome.VERSION,
-                        outcome.Settings(window, worths).blob())
+                        outcome.Settings(window, weights).blob())
 
 
-def _device(deployment, folder, device, device_id, nodes, readers, day_ticks):
-    day, health = day_ticks or derive.day_ticks(deployment), None
-    if deployment.health.commissioning_s is not None and nodes:
-        health = build.health_settings(deployment, [(p.sender_id, p.input) for p in nodes], day_ticks=day)
+def _device(deployment, folder, device, device_id, views, readers, day_ticks):
+    day, health = day_ticks or derive.day_ticks(device), None
+    if deployment.health.commissioning_s is not None and views:
+        health = build.health_settings(deployment, [(p.sender_id, p.input) for p in views], day_ticks=day)
     outputs = tuple(p.name for p in readers)
-    tick_s = derive.tick_s(deployment)
+    tick_s = derive.tick_s(device)
     feedback = tuple(DeviceFeedback(fb.source, outputs.index(fb.output),
                                     None if fb.class_ is None else deployment.output(fb.output).classes.index(fb.class_),
                                     fb.kind, derive.late_ticks(fb.delay_s, tick_s))
                      for fb in deployment.feedback if fb.output in outputs)
-    rewards = [_reward(deployment, folder, r, device.inputs, outputs) for r in deployment.rewards if r.output in outputs]
+    rewards = [_reward(deployment, folder, r, device.inputs, outputs, tick_s) for r in deployment.rewards if r.output in outputs]
     kinds, shapes = [], []
     for name in device.inputs:
         found = deployment.input(name)
         kinds.append(1 if found.is_frame else 0)
         shapes.append(found.shape or (1, 1, 1))
-    return DeviceBuild(device.name, device_id, nodes, readers, health, round(tick_s * 1_000_000),
+    return DeviceBuild(device.name, device_id, views, readers, health, round(tick_s * 1_000_000),
                        day, tuple(device.inputs), outputs, feedback, device.bytes, device.kept_bytes, tuple(kinds),
                        tuple(shapes), tuple(reward for reward, _ in rewards), tuple(c for _, own in rewards for c in own),
                        tuple(derive.look_ticks(deployment, name) for name in device.inputs))
@@ -500,23 +505,23 @@ def _device(deployment, folder, device, device_id, nodes, readers, day_ticks):
 
 def build_project(path, recordings=None, day_ticks=None):
     """The deployment file at `path` -> a DeviceBuild per device, in the file's order. `recordings` (input name ->
-    readings) stands in for inputs.recording, and `day_ticks` shortens the day, both for a simulation. The nodes are
-    calibrated, the reader types say what they hear, and only then is each node's send threshold set (decision 88)."""
+    readings) stands in for inputs.recording, and `day_ticks` shortens the day, both for a simulation. The views are
+    calibrated, the reader types say what they hear, and only then is each view's send threshold set (decision 88)."""
     deployment, folder = load(path), Path(path).resolve().parent
     ids, devices = assign_ids(deployment), []
     calibrated = [tuple(_calibrate(deployment, folder, n, ids[n.name], recordings)
-                        for n in deployment.nodes if n.input in device.inputs) for device in deployment.devices]
+                        for n in deployment.views if n.input in device.inputs) for device in deployment.devices]
     choices = [tuple(_choose(deployment, folder, o, own, _others(calibrated, k))
                      for o in deployment.outputs if o.name in device.outputs)
                for k, (device, own) in enumerate(zip(deployment.devices, calibrated))]
     elsewhere = _heard_elsewhere(calibrated, choices)
     for heard in (c for own in calibrated for c in own if c.name in elsewhere):
-        build.check_heard_by_radio(heard.name, heard.node.ports)
+        build.check_heard_by_radio(heard.name, heard.view.ports)
     built = [tuple(_assemble(deployment, c, c.name in elsewhere) for c in own) for own in calibrated]
     every = {p.name: p for own in built for p in own}
-    for device, nodes, chosen in zip(deployment.devices, built, choices):
+    for device, views, chosen in zip(deployment.devices, built, choices):
         readers = tuple(Part(c.output.name, ids[c.output.name], _reader(deployment, c, every, ids[c.output.name]),
                              hears=tuple(every[name] for name in c.hears),
                              columns=ACTED if c.output.acts else tuple(c.output.classes)) for c in chosen)
-        devices.append(_device(deployment, folder, device, ids[device.name], nodes, readers, day_ticks))
+        devices.append(_device(deployment, folder, device, ids[device.name], views, readers, day_ticks))
     return tuple(devices)

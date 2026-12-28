@@ -7,12 +7,12 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-08",
+  "date": "2026-12-28",
   "data": "fixtures/",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "readout": "random int8, 10 classes, seed of node_v1's generator",
-  "heard": "node_v1's heard slots; slot 3: reader 20"
+  "readout": "random int8, 10 classes, seed of view_v1's generator",
+  "heard": "view_v1's heard slots; slot 3: reader 20"
  },
  "bundles": {
   "resolver.n3b": "cfd3753c037d536d596fdecdf9f6391c88a1183d95e2c80789be61393dfb6483"

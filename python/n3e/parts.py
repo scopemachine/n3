@@ -1,7 +1,7 @@
-"""The bundle parts, builder side: what a node's and a reader's bundles hold, written and read.
+"""The bundle parts, builder side: what a view's and a reader's bundles hold, written and read.
 
-    NodeParts, ReaderParts               everything a bundle holds (bundle.md)
-    node_to_bundle, node_from_bundle       a node's parts <-> its bundle bytes
+    ViewParts, ReaderParts               everything a bundle holds (bundle.md)
+    view_to_bundle, view_from_bundle       a view's parts <-> its bundle bytes
     reader_to_bundle, reader_from_bundle
 
 The constituent dataclasses stay in their spec modules (n3e.front, n3e.policy, n3e.monitor,
@@ -23,11 +23,11 @@ ALARM_NOVELTY, ALARM_PEER, ALARM_CROSS = 0, 1, 2
 
 
 @dataclass(frozen=True)
-class NodeParts:
-    """Everything a node's bundle holds."""
+class ViewParts:
+    """Everything a view's bundle holds."""
     front: Front
     ports: tuple
-    calibration: Published          # what the node publishes; its own table derives from it
+    calibration: Published          # what the view publishes; its own table derives from it
     policy: Policy
     novelty: Novelty
     alarms: tuple                   # AlarmParams: novelty, peer deviation, cross-modal distance
@@ -36,13 +36,13 @@ class NodeParts:
     sampler: Sampler = None         # from a reading to the front's input byte; the device applies it (16h)
 
 
-def node_to_bundle(parts):
+def view_to_bundle(parts):
     return write_bundle(**{f.name: getattr(parts, f.name) for f in fields(parts)})
 
 
-def node_from_bundle(data):
+def view_from_bundle(data):
     bundle = read_bundle(data)
-    return NodeParts(**{f.name: getattr(bundle, f.name) for f in fields(NodeParts)})
+    return ViewParts(**{f.name: getattr(bundle, f.name) for f in fields(ViewParts)})
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,7 @@ class ReaderParts:
     """Everything a reader's bundle holds: whom it listens to and its readout, and its own settings."""
     receiver: object                    # Receiver, with C > 0 classes
     policy: object                      # ResolverPolicy
-    learning: object = None             # Learning: the readout learns from corrections (section 16e), the reader
+    learning: object = None             # Learning: how the readout learns (sections 16e, 16f and 16l)
     act: object = None                  # Act: what a reader that acts gives (bundle.md, 18; arithmetic.md, 16l)
 
 

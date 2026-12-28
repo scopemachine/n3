@@ -12,8 +12,8 @@ rule down, where a broken sensor must be noticed, or where the same behaviour mu
 
 - A **device** wakes once a **tick**, reads its sensors and decides.
 - An **input** is a sensor's reading, a whole number.
-- A **node** turns an input into a few small numbers, a **view** of it. How it does that is its **intake**. Several cheap
-  views of one sensor are normal.
+- A **view** is an input turned into a few small numbers: one way of seeing it. What turns it is its **intake**. Several
+  cheap views of one sensor are normal.
 - An **output** is something to decide. Its **reader** decides it from the views, and learns.
 - A **press** is what teaches: a person saying "wrong", or naming the right answer.
 
@@ -41,9 +41,6 @@ Make an empty folder for the project and put the files below in it.
 project = "fan"
 format = 0
 
-[board]
-tick_ms = 1000                          # it reads and decides once a second
-
 [needs]
 reaction_s = 30                         # a change that lasts this long must have been taken in
 
@@ -67,20 +64,21 @@ from = "button"                         # a press says "wrong"
 name = "board"
 inputs = ["temperature"]
 outputs = ["fan"]
+tick_ms = 1000                          # it reads and decides once a second
 bytes = 16384                           # the memory n³ may take
 kept_bytes = 1024                       # what the board keeps for it through a restart
 
-[[nodes]]
+[[views]]
 name = "whole"
-type = "n3/intakes/leaky_bank"          # n³'s own: the reading's level, smoothed
+intake = "n3/intakes/leaky_bank"          # n³'s own: the reading's level, smoothed
 input = "temperature"
-args = { time_constants_s = [4] }
+intake_args = { time_constants_s = [4] }
 
-[[nodes]]
+[[views]]
 name = "close"
-type = "close"                          # ours: close.py, below
+intake = "close"                          # ours: close.py, below
 input = "temperature"
-args = { time_constants_s = [4] }
+intake_args = { time_constants_s = [4] }
 ```
 
 A missing key is refused with its name and what it is needed for. All of them are in
@@ -105,7 +103,7 @@ class Close(LeakyBank):
 
 Keep the coarse view too: it still tells 35 from 45 °C, where the close one is full.
 
-The nodes are fitted on a **recording**, one whole number a line, which should pass through everything the sensor will meet.
+The views are fitted on a **recording**, one whole number a line, which should pass through everything the sensor will meet.
 Use your sensor's. Until you have one, make one up:
 
 ```python make_recording.py
@@ -171,20 +169,20 @@ You have not chosen yet, so n³ did, and `n3 derive` says what it chose:
 
 ```console
 $ n3 derive n3.toml
-project fan, tick 1000 ms
+project fan
 input temperature: stuck after 900 ticks
-output fan: learns natural, not rebased (its device keeps bytes; fan may state learns = "natural" or "corrections")
-device board: day 86400 ticks, no health
+output fan: learns from examples, not rebased (its device keeps bytes; fan may state learns = "examples" or "steps")
+device board: tick 1000 ms, day 86400 ticks, no health
 ```
 
-- **Natural** keeps a summary of every press and works the whole answer out again from all of them. It is what a device with
+- **Examples** keeps a summary of every press and works the whole answer out again from all of them. It is what a device with
   `kept_bytes` gets, and the one to start with.
-- **Corrections** moves the answer it has by a step at each press. It needs almost no memory, follows a person who changes
+- **Steps** moves the answer it has by a step at each press. It needs almost no memory, follows a person who changes
   their mind, and can begin with an idea of your own.
 
-Do not start corrections from nothing on a sensor like this one. The person presses only as the room crosses their limit, so
+Do not start from nothing with steps on a sensor like this one. The person presses only as the room crosses their limit, so
 every lesson is about the same temperature, and the last one can turn the answer everywhere. In 48 made-up lives of this fan,
-corrections from nothing ended below 80 % right in 16; natural in none.
+steps from nothing ended below 80 % right in 16; examples in none.
 
 ## 5. Start with an idea
 
@@ -194,21 +192,21 @@ here on from about 27 °C:
 ```python readers.py
 import numpy as np
 
-from n3e.v1 import Corrections, ReaderV1
+from n3e.v1 import Reader, Steps
 
 WARM, HOT = 270, 320                    # where it starts to turn on, and where it is sure
 
 
-class Fan(ReaderV1):
+class Fan(Reader):
     def learning(self, build):
-        return Corrections()            # natural would drop this start at the first press, so n³ refuses the two together
+        return Steps()                  # examples would drop this start at the first press, so n³ refuses the two together
 
     def readout(self, build):
         def heard(tenths):              # what the reader hears at a temperature that has settled, all of it added up
-            return sum(int(build.features(node, [tenths] * 60)[-1].sum()) for node in build.nodes)
+            return sum(int(build.features(view, [tenths] * 60)[-1].sum()) for view in build.views)
         warm = heard(WARM)
         slope = max(1, round(128 / (heard(HOT) - warm)))
-        units = sum(build.units[node] for node in build.nodes)
+        units = sum(build.units[view] for view in build.views)
         return np.full((units, 2), [-slope, slope], np.int8), np.array([slope * warm, -slope * warm], np.int32)
 ```
 
@@ -250,7 +248,7 @@ sooner. Write it large when it is about right for most people, small when it is 
 ```python play.py
 from pathlib import Path
 
-from n3e.rhythm import FLAG_STUCK, NodeCard
+from n3e.rhythm import FLAG_STUCK, ViewCard
 from n3e.runtime import DeviceLoop
 
 BUNDLE = Path("out/board/board.n3b").read_bytes()
@@ -268,7 +266,7 @@ def start(kept=None):
 def run(device, ticks):
     for _ in range(ticks):
         tick = device.tick()
-    stuck = any(NodeCard.unpack(node.card).flags & FLAG_STUCK for node in tick.nodes.values())
+    stuck = any(ViewCard.unpack(view.card).flags & FLAG_STUCK for view in tick.views.values())
     return ("off", "on")[tick.decisions[0]] + (", thermometer stuck" if stuck else "")
 
 
@@ -306,7 +304,7 @@ a quarter of an hour on: on, thermometer stuck
 - **A broken sensor.** A reading that stays the very same for `stuck_after_s` raises a flag, which is all n³ does by itself:
   what to do about it is yours. If your sensor may rest at one value and be well, as a light sensor does in the dark, state
   that as `rest = [low, high]` on its input. A sensor that fails without getting stuck is the work of `[health]`, a nightly
-  report, which names a sensor only when two or more nodes that read it are damaged.
+  report, which names a sensor only when two or more views that read it are damaged.
 
 ## 7. Put it on a board
 
@@ -333,7 +331,7 @@ And the firmware is this:
 #include "board.h"
 #include "n3.h"
 
-#define CARD_FLAGS 11                                   /* where a node's card has its flags (spec/protocol.md) */
+#define CARD_FLAGS 11                                   /* where a view's card has its flags (spec/protocol.md) */
 
 static N3_DEVICE_BLOCK(block, N3_DEVICE_BYTES);         /* n3.toml's `bytes`, which n³'s build integrations define */
 static uint8_t kept[1024];                              /* n3.toml's `kept_bytes` */
@@ -368,7 +366,7 @@ int main(void)
             return 2;
         }
         board_fan(report.decisions[0] == 1);            /* its place in `classes` */
-        board_warning(report.nodes[0].card[CARD_FLAGS] & N3_FLAG_STUCK);
+        board_warning(report.views[0].card[CARD_FLAGS] & N3_FLAG_STUCK);
         if ((report.feedback[button] & N3_TOOK_LEARNT) &&
             n3_device_snapshot(device, N3_SNAPSHOT_LOCAL, kept, sizeof kept, &bytes) == N3_OK) {
             board_keep(kept, bytes);
@@ -386,9 +384,9 @@ There is no heap, and nothing else to free or start.
 | --- | --- |
 | `... is not stated` | the key it names is missing from `n3.toml`; the message says what needs it |
 | never better than the best single answer | its views do not tell the cases apart: look closer where the decision lies (2), or add the sensor that does |
-| right while taught, wrong after | every lesson was about the same moment: natural, or a starting idea (4, 5) |
-| a new wish takes many presses | natural weighs every press there ever was: `learns = "corrections"` on the output, with a start |
-| a start refused with natural | natural would drop it at the first press: a reader of corrections keeps it (5) |
+| right while taught, wrong after | every lesson was about the same moment: `learns = "examples"`, or a starting idea (4, 5) |
+| a new wish takes many presses | `examples` weighs every press there ever was: `learns = "steps"` on the output, with a start |
+| a start refused with `examples` | they would drop it at the first press: a reader of steps keeps it (5) |
 | what it learnt is gone after a restart | `kept_bytes = 0`, or a snapshot of an older bundle |
 | "stuck" on a sensor that is well | it does rest at that value: `rest`, or a longer `stuck_after_s` |
 | it follows the usual instead of the level | `rebase_s` above 0 takes the slow part away: 0 when the level itself decides |

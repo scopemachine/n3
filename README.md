@@ -26,9 +26,9 @@ flowchart LR
     F["feedback on site"] --> R
 ```
 
-- A **node** perceives: one sensor stream in, one small message out, with its own checks.
+- A **view** perceives: one sensor stream in, one small message out, with its own checks.
 - A **reader** decides one output, or drives it, from the messages it hears, and learns from feedback.
-- A **device** is the hardware that hosts them, with one clock. A device with one node is already a complete system.
+- A **device** is the hardware that hosts them, with one clock. A device with one view is already a complete system.
 
 ## Quick start
 
@@ -67,7 +67,7 @@ inheriting `n3e.v1.Intake`, run only while the project is built, which says what
 operations or in a C file of its own beside it, its core:
 
 ```python
-class Holds(Intake):                                # intakes/holds.py, which n3.toml names: type = "intakes/holds"
+class Holds(Intake):                                # intakes/holds.py, which n3.toml names: intake = "intakes/holds"
     takes = Frame("touch", (1, 4, 1))
     gives = {"pressure": 4, "held": 4}
     keeps = {"ticks": 4}
@@ -79,7 +79,7 @@ class Holds(Intake):                                # intakes/holds.py, which n3
 n³ ships two, which a project names in the same way and with no Python of its own: `n3/intakes/leaky_bank`, for a sensor's
 readings, and `n3/intakes/conv`, for frames through layers trained elsewhere.
 
-An output may also name a reader type, inheriting `n3e.v1.ReaderV1`. `n3 build` fits each node on its experience
+An output may also name a reader type, inheriting `n3e.v1.Reader`. `n3 build` fits each view on its experience
 (`inputs.recording`, or what the intake gives) and writes one folder per device with the device's bundle and all the C its
 firmware compiles, n³'s and the project's; ESP-IDF, CMake and Rust each take that folder as it is.
 [`tools/demo/`](tools/demo) is a worked example, which hands the builder its recordings in code;
@@ -93,11 +93,11 @@ n3 derive  n3.toml                    what n³ derives from a project's file
 n3 build   [n3.toml]                  a folder per device in out/: its bundle and the C its firmware compiles
                                       (--firmware DIR: elsewhere; --out DIR: the bundles alone;
                                       --web: also the device for a web page)
-n3 inspect node.n3b                   what a bundle holds
+n3 inspect view.n3b                   what a bundle holds
 n3 check   [set ...]                  the golden vectors on the C runtime
 n3 snapshot bundle.n3b snapshot.bin   whether a device of the bundle takes a snapshot
 n3 carry   old.n3b new.n3b copy.bin --out carried.bin
-                                      a copy carried into a bundle that adds nodes (a sensor fitted later)
+                                      a copy carried into a bundle that adds views (a sensor fitted later)
 ```
 
 Installed, the `n3` command is on PATH and works with no checkout beside it. The package has a wheel for Linux (glibc, x86-64

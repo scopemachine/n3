@@ -14,19 +14,19 @@ fn aligned(bytes: &[u8]) -> Vec<u32> {
     words
 }
 
-fn open_node(bytes: &[u8]) -> i32 {
+fn open_view(bytes: &[u8]) -> i32 {
     let words = aligned(bytes);
-    let mut node: n3_node_t = unsafe { std::mem::zeroed() };
-    unsafe { n3_node_open(&mut node, words.as_ptr().cast(), bytes.len(), &n3_cores) }
+    let mut view: n3_view_t = unsafe { std::mem::zeroed() };
+    unsafe { n3_view_open(&mut view, words.as_ptr().cast(), bytes.len(), &n3_cores) }
 }
 
 #[test]
 fn every_struct_has_the_c_compilers_size_and_alignment() {
     for name in [
-        "n3_node_t",
-        "n3_node_state_t",
+        "n3_view_t",
+        "n3_view_state_t",
         "n3_reader_state_t",
-        "n3_natural_t",
+        "n3_examples_t",
         "n3_health_t",
         "n3_device_report_t",
         "n3_pace_t",
@@ -41,7 +41,7 @@ fn every_struct_has_the_c_compilers_size_and_alignment() {
 #[test]
 fn the_constants_are_the_headers() {
     assert_eq!((N3_OK, N3_ERR_BUNDLE, N3_MAX_HOSTED, N3_CARD_BYTES), (0, -1, 253, 16));
-    assert_eq!((N3_NATURAL_FEATURES, N3_ACT_FEATURES), (128, 256));
+    assert_eq!((N3_EXAMPLES_FEATURES, N3_ACT_FEATURES), (128, 256));
 }
 
 #[test]
@@ -76,12 +76,12 @@ fn a_device_block_that_does_not_fit_is_refused_untouched() {
 
 #[test]
 fn an_intact_bundle_opens() {
-    assert_eq!(open_node(&std::fs::read(vectors().join("node_v1/node.n3b")).unwrap()), N3_OK);
+    assert_eq!(open_view(&std::fs::read(vectors().join("view_v1/view.n3b")).unwrap()), N3_OK);
 }
 
 #[test]
 fn a_damaged_bundle_is_refused_with_the_runtimes_own_error() {
-    let mut data = std::fs::read(vectors().join("node_v1/node.n3b")).unwrap();
+    let mut data = std::fs::read(vectors().join("view_v1/view.n3b")).unwrap();
     data[0] ^= 0xFF;
-    assert_eq!(open_node(&data), N3_ERR_BUNDLE);
+    assert_eq!(open_view(&data), N3_ERR_BUNDLE);
 }

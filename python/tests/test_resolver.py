@@ -4,13 +4,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3e.message import (KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_NODE, SENDER_READER, Header,
+from n3e.message import (KIND_DECISION, KIND_HEARTBEAT, KIND_PORTS, SENDER_DEVICE, SENDER_VIEW, SENDER_READER, Header,
                         parse_message)
 from n3e.policy import ResolverPolicy
 from n3e.receiver import Receiver, decide, pool, sender_table
 from n3e.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
 from n3e.runtime import NO_DECISION, ROLE_ACTIVE
-from n3e.rhythm import Entry, NodeCard, ReaderCard, build_decision, build_heartbeat, parse_decision
+from n3e.rhythm import Entry, ViewCard, ReaderCard, build_decision, build_heartbeat, parse_decision
 from tests.helpers import PARTNER, demo, heard_for, on_runtime
 from tests.test_conv import smooth_images
 
@@ -20,8 +20,8 @@ CAMERAS, ME, TASK = (1, 2, 3), 21, 1
 
 def reader_parts(sender_id=ME, task=TASK, heartbeat_ticks=20, classes=4, seed=4):
     """A reader listening to three cameras (group 0) and the microphone (group 1)."""
-    node, partner = demo()[1:3]
-    tables = tuple(sender_table(s, 0, node.calibrations) for s in CAMERAS) + (sender_table(PARTNER, 1, partner.calibrations),)
+    view, partner = demo()[1:3]
+    tables = tuple(sender_table(s, 0, view.calibrations) for s in CAMERAS) + (sender_table(PARTNER, 1, partner.calibrations),)
     rng = np.random.default_rng(seed)
     readout = rng.integers(-60, 60, (2 * len(tables[0].gain), classes)).astype(np.int8)
     return ReaderParts(Receiver(tables, readout, np.zeros(classes, np.int32)),
@@ -69,7 +69,7 @@ def test_an_active_reader_announces_a_new_decision_once():
     changed = [True] + [a != b for a, b in zip(decisions[1:], decisions[:-1])]
     assert [r.sent == KIND_DECISION for r in reports] == changed
     header, card = parse_decision(reports[0].out)
-    assert (header.sender_id, header.node_type, header.sequence, header.kind, header.trace_id) == (ME, SENDER_READER, 0, KIND_DECISION, 0)
+    assert (header.sender_id, header.sender_type, header.sequence, header.kind, header.trace_id) == (ME, SENDER_READER, 0, KIND_DECISION, 0)
     assert (card.task, card.decision, card.role, card.used, card.uptime, card.decisions_sent) == (TASK, decisions[0], 1, 4, 1, 1)
     assert card.pack() == reports[0].card
 
@@ -80,7 +80,7 @@ def test_a_kept_message_expires_after_twice_the_heartbeat_ticks_and_a_heartbeat_
     silent, beating = on_runtime(parts), on_runtime(parts)
     silent.step(messages)
     beating.step(messages)
-    entries = [Entry(s, SENDER_NODE, NodeCard(1, 5, 1, 0, 20, 32, 32, 32).pack()) for s in CAMERAS + (PARTNER,)]
+    entries = [Entry(s, SENDER_VIEW, ViewCard(1, 5, 1, 0, 20, 32, 32, 32).pack()) for s in CAMERAS + (PARTNER,)]
     beat = build_heartbeat(Header(60, SENDER_DEVICE, 0, KIND_HEARTBEAT, 0), entries)
     for k in range(1, 11):
         assert silent.step().used == 4                                       # fresh up to 10 ticks

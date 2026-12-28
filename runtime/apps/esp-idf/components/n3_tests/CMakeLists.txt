@@ -1,7 +1,7 @@
 # The host tests (runtime/tests), unchanged: each one's main() is renamed test_<name>_main. Their buffers do not fit in
 # internal RAM: linker.lf places the static ones in PSRAM, and the large ones come from the heap there (tests/check.h).
 include(${CMAKE_CURRENT_LIST_DIR}/../../../../n3_flags.cmake)
-set(n3_tests front liveness node ops resolver acting robust slice port health device handoff device_reward worth)
+set(n3_tests front liveness view ops resolver acting robust slice port health device handoff device_reward outcome)
 set(test_sources "")
 foreach(name ${n3_tests})
     list(APPEND test_sources ${N3_C}/tests/test_${name}.c)

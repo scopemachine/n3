@@ -64,7 +64,7 @@ class Alarm:
 
     @property
     def health(self):
-        """The node-card byte: 32 = the usual level; 0 while calibrating."""
+        """The view-card byte: 32 = the usual level; 0 while calibrating."""
         return min(255, (self.run * 32 + self.usual // 2) // self.usual) if self.calibrated and self.usual else 0
 
 

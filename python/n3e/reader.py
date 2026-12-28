@@ -4,7 +4,7 @@ section (bundle.md, 18). The readout itself runs in the C runtime."""
 from dataclasses import dataclass
 
 STEP_FULL, SHIFT_MAX, MOMENTS_MAX = 256, 16, 255
-CORRECTIONS, NATURAL, ACTS = 0, 1, 2  # the kinds of learning
+STEPS, EXAMPLES, ACTS = 0, 1, 2  # the kinds of learning
 VALUE_MAX = 32767                   # an acting output's values stay within ±VALUE_MAX (bundle.md, 18)
 ACT_FEATURES = 256                  # the most a reader that acts reads (16l)
 TRACE_KEPT = 230                    # what a tick leaves of its trace, in 1/256 (16l)
@@ -14,8 +14,8 @@ TRACE_KEPT = 230                    # what a tick leaves of its trace, in 1/256 
 class Learning:
     rebase_shift: int = 0           # 0: not rebased
     step: int = 0                   # acting, in 1/256 of the error a target removes; 0 for the others, whose readers size theirs
-    kind: int = CORRECTIONS
-    confirm: int = 0                # in 1/256 of the error a confirmation removes (decision 64); 0 for natural
+    kind: int = STEPS
+    confirm: int = 0                # in 1/256 of the error a confirmation removes (decision 64); 0 for examples
     moments: int = 0                # its last ticks it keeps, for corrections that come late; 0 for acts
 
     def __post_init__(self):
@@ -27,22 +27,22 @@ class Learning:
             raise ValueError(f"a reader that decides takes no step (0), not {self.step}: it sizes its own")
         if self.kind == ACTS and (self.rebase_shift == 0 or self.confirm):
             raise ValueError(f"a reader that acts has a gate's window (a shift of 1-{SHIFT_MAX}) and no confirm step")
-        if self.kind == NATURAL and self.confirm:
-            raise ValueError(f"a natural reader takes no confirm step (0), not {self.confirm}")
+        if self.kind == EXAMPLES and self.confirm:
+            raise ValueError(f"a reader of examples takes no confirm step (0), not {self.confirm}")
         if not 0 <= self.confirm <= STEP_FULL:
             raise ValueError(f"a confirm step of 0-{STEP_FULL}, not {self.confirm}")
         if not 0 <= self.moments <= (0 if self.kind == ACTS else MOMENTS_MAX):
             raise ValueError(f"a reader keeps 0-{MOMENTS_MAX} moments, one that acts none, not {self.moments}")
-        if self.kind not in (CORRECTIONS, NATURAL, ACTS):
-            raise ValueError(f"a learning kind of 0 (corrections), 1 (natural) or 2 (acts), not {self.kind}")
+        if self.kind not in (STEPS, EXAMPLES, ACTS):
+            raise ValueError(f"a learning kind of 0 (steps), 1 (examples) or 2 (acts), not {self.kind}")
 
     def __str__(self):
-        return {NATURAL: "learns natural", CORRECTIONS: "learns from corrections",
+        return {EXAMPLES: "learns from examples", STEPS: "learns by steps",
                 ACTS: f"acts, a target's step {self.step}"}[self.kind]
 
     @classmethod
-    def natural(cls, rebase_shift=0):
-        return cls(rebase_shift, kind=NATURAL)
+    def examples(cls, rebase_shift=0):
+        return cls(rebase_shift, kind=EXAMPLES)
 
     @classmethod
     def acts(cls, rebase_shift, step):

@@ -1,4 +1,4 @@
-/* A node's front (spec/front.md): what it runs, n³'s operations or a core, opened from a FRONT section (bundle.md, 2) or
+/* A view's front (spec/front.md): what it runs, n³'s operations or a core, opened from a FRONT section (bundle.md, 2) or
  * from its blob alone, and every step's units checked at the boundary (arithmetic.md, 4). */
 #include <string.h>
 

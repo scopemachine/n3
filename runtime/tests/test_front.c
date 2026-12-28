@@ -1,6 +1,6 @@
 /* The front contract (spec/front.md) as the C runtime holds it: a FRONT section opens only when it runs n³'s operations or a
  * core the device has, and its blob has its digest and declares what its header says; a step's units stay within their
- * ranges or the step fails, and the node's card flags the front until the node changes front; a front that keeps a state
+ * ranges or the step fails, and the view's card flags the front until the view changes front; a front that keeps a state
  * steps from one buffer into another (section 6).
  *
  *   test_front <vectors root>
@@ -10,11 +10,11 @@
 #include "n3_internal.h"
 #include "probe_core.h"
 
-#define SET "node_v1"
-#define STATE_SET "node_state_v1"
+#define SET "view_v1"
+#define STATE_SET "view_state_v1"
 #define TICKS 360
 #define INPUT 196
-#define FRONT_AT 16       /* the FRONT payload: a node bundle's first section */
+#define FRONT_AT 16       /* the FRONT payload: a view bundle's first section */
 #define DIGEST_AT (FRONT_AT + N3_FRONT_DIGEST_AT)
 #define BLOB_AT (FRONT_AT + N3_FRONT_HEADER_BYTES + 2 * N3_FRONT_PORT_BYTES)
 
@@ -26,11 +26,11 @@ static uint8_t inputs[TICKS][INPUT];
 static uint8_t scratch[4096];
 static int32_t units[N3_MAX_UNITS];
 
-static n3_node_t node;        /* static: whole node states do not belong on a test's stack */
-static n3_node_state_t state;
+static n3_view_t view;        /* static: whole view states do not belong on a test's stack */
+static n3_view_state_t state;
 static uint64_t state_memory[8192];
 
-static void test_a_graph_opens_node_v1_and_declares_its_ports(void)
+static void test_a_graph_opens_view_v1_and_declares_its_ports(void)
 {
     n3_front_t front;
     const n3_front_declared_t *d = &front.declared;
@@ -52,7 +52,7 @@ static void test_a_core_the_device_does_not_have_is_unsupported(void)
     static const n3_core_t another = {"probe", 8, sizeof(probe_t), probe_step, probe_refusal, NULL, probe_keeps, probe_gives};
     static const n3_core_t *const others[] = {&another}, *const both[] = {&another, &probe};
     const n3_cores_t changed = {others, 1, NULL, 0}, several = {both, 2, NULL, 0};
-    const size_t len = probe_node(copy, bundle, bundle_len);
+    const size_t len = probe_view(copy, bundle, bundle_len);
     n3_front_t front;
 
     CHECK(n3_front_open(&front, copy, len, &n3_cores) == N3_ERR_UNSUPPORTED); /* n³ has none of its own */
@@ -178,7 +178,7 @@ static void test_a_step_fills_every_port_within_its_range(void)
 static void test_a_unit_outside_its_range_fails_the_step_not_the_runtime(void)
 {
     static uint8_t before[PROBE_STATE], after[PROBE_STATE];
-    const size_t len = probe_node(copy, bundle, bundle_len);
+    const size_t len = probe_view(copy, bundle, bundle_len);
     n3_front_t front;
 
     CHECK(n3_front_open(&front, copy, len, &probe_cores) == N3_OK && n3_front_start(&front, before, sizeof before) == N3_OK);
@@ -200,7 +200,7 @@ static void test_what_a_core_keeps_fades_over_skipped_ticks_as_it_states(void)
 {
     static uint8_t before[PROBE_STATE + 1], after[PROBE_STATE];
     static const struct { uint32_t skipped, left; } gaps[] = {{0, 1000}, {1, 500}, {3, 125}, {4, 62}, {40, 0}, {UINT32_MAX, 0}};
-    const size_t len = probe_node(copy, bundle, bundle_len);
+    const size_t len = probe_view(copy, bundle, bundle_len);
     n3_front_t front;
     size_t k;
 
@@ -230,7 +230,7 @@ static size_t section_at(const uint8_t *bytes, uint16_t tag)
     return (size_t)(payload - bytes);
 }
 
-/* The node bundle in `copy` with its two ports renamed, in the FRONT header and in PORTS. */
+/* The view bundle in `copy` with its two ports renamed, in the FRONT header and in PORTS. */
 static void rename_ports(uint8_t first, uint8_t second)
 {
     size_t at;
@@ -249,47 +249,47 @@ static int tick(int t)
     uint8_t out[N3_RADIO_FRAME_BYTES];
     n3_report_t report;
     size_t written;
-    return n3_node_step(&node, &state, NEXT(&state), inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    return n3_view_step(&view, &state, NEXT(&state), inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                         &report);
 }
 
 static uint8_t card_flags(void)
 {
     uint8_t card[N3_CARD_BYTES];
-    n3_node_card(&node, &state, card);
+    n3_view_card(&view, &state, card);
     return card[11];
 }
 
 /* protocol.md, 2: a port travels under the id its front declares, and FRONT and PORTS name the same ones. */
-static void test_a_node_sends_the_port_ids_its_front_declares(void)
+static void test_a_view_sends_the_port_ids_its_front_declares(void)
 {
     uint8_t out[N3_RADIO_FRAME_BYTES];
     n3_report_t report;
     size_t written = 0;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_open(&view, bundle, bundle_len, &n3_cores) == N3_OK);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_step(&view, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_OK);
     CHECK(report.sent == N3_KIND_PORTS && written == 138 && out[8] == 1 && out[118] == 2); /* each port's section */
     rename_ports(1, 3); /* the blob declares 1 and 2 */
-    CHECK(n3_node_open(&node, copy, bundle_len, &n3_cores) == N3_ERR_BUNDLE);
+    CHECK(n3_view_open(&view, copy, bundle_len, &n3_cores) == N3_ERR_BUNDLE);
     rename_ports(1, 255); /* no port: it marks an extension */
-    CHECK(n3_node_open(&node, copy, bundle_len, &n3_cores) == N3_ERR_BUNDLE);
+    CHECK(n3_view_open(&view, copy, bundle_len, &n3_cores) == N3_ERR_BUNDLE);
     memcpy(copy, bundle, bundle_len);
     copy[section_at(copy, N3_TAG_PORTS) + 4] = 0; /* PORTS alone: 0 is no port id either */
-    CHECK(n3_node_open(&node, copy, bundle_len, &n3_cores) == N3_ERR_BUNDLE);
+    CHECK(n3_view_open(&view, copy, bundle_len, &n3_cores) == N3_ERR_BUNDLE);
 }
 
-/* front.md, 4: a failed step changes nothing but the flag, which stays until the node changes front. */
-static void test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_front(void)
+/* front.md, 4: a failed step changes nothing but the flag, which stays until the view changes front. */
+static void test_a_front_that_fails_a_step_is_flagged_until_the_view_changes_front(void)
 {
-    const size_t len = probe_node(copy, bundle, bundle_len);
+    const size_t len = probe_view(copy, bundle, bundle_len);
     uint32_t ticks;
 
     probe_adds = 0;
-    CHECK(n3_node_open(&node, copy, len, &probe_cores) == N3_OK);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_open(&view, copy, len, &probe_cores) == N3_OK);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(tick(0) == N3_OK && (card_flags() & N3_FLAG_FRONT) == 0);
     probe_adds = -256;
     ticks = state.counters.ticks;
@@ -297,7 +297,7 @@ static void test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_fro
     CHECK(card_flags() & N3_FLAG_FRONT);
     probe_adds = 0;
     CHECK(tick(2) == N3_OK && (card_flags() & N3_FLAG_FRONT)); /* the front broke its contract once */
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK((card_flags() & N3_FLAG_FRONT) == 0); /* a restart */
 }
 
@@ -393,10 +393,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s <vectors root>\n", argv[0]);
         return 2;
     }
-    bundle_len = load_bundle(argv[1], SET, "node.n3b", bundle_words, sizeof bundle_words);
+    bundle_len = load_bundle(argv[1], SET, "view.n3b", bundle_words, sizeof bundle_words);
     load_file(argv[1], SET, "inputs.bin", inputs, sizeof inputs);
-    state_bundle_len = load_bundle(argv[1], STATE_SET, "node.n3b", state_bundle_words, sizeof state_bundle_words);
-    test_a_graph_opens_node_v1_and_declares_its_ports();
+    state_bundle_len = load_bundle(argv[1], STATE_SET, "view.n3b", state_bundle_words, sizeof state_bundle_words);
+    test_a_graph_opens_view_v1_and_declares_its_ports();
     test_a_core_the_device_does_not_have_is_unsupported();
     test_a_front_opens_from_its_blob_as_from_its_bundle();
     test_sha256_gives_the_standards_digests();
@@ -405,8 +405,8 @@ int main(int argc, char **argv)
     test_a_unit_outside_its_range_fails_the_step_not_the_runtime();
     test_what_a_core_keeps_fades_over_skipped_ticks_as_it_states();
     test_a_front_that_never_opened_runs_nothing();
-    test_a_node_sends_the_port_ids_its_front_declares();
-    test_a_front_that_fails_a_step_is_flagged_until_the_node_changes_front();
+    test_a_view_sends_the_port_ids_its_front_declares();
+    test_a_front_that_fails_a_step_is_flagged_until_the_view_changes_front();
     test_a_front_that_keeps_a_state_steps_from_one_buffer_into_another();
     test_a_leaky_mean_stays_over_skipped_ticks();
     test_a_state_the_header_and_the_runtime_disagree_on_is_refused();

@@ -1,13 +1,10 @@
 # The demo's board taught by labelled presses (spec/deployment.md, feedback.class; decision 63): the same light
-# sensors and node types as n3.toml, a three-class output with a button per class on a natural reader, and a
-# two-class output with a "wrong" button and a button that names "on", on a reader of corrections that starts with an
+# sensors and intakes as n3.toml, a three-class output with a button per class on a reader of examples, and a
+# two-class output with a "wrong" button and a button that names "on", on a reader of steps that starts with an
 # idea, on when it is dark. Built by tools/make_vectors.py into device_label_v1.
 
 project = "n3-demo-labels"
 format = 0
-
-[board]
-tick_ms = 100
 
 [needs]
 reaction_s = 30
@@ -65,16 +62,17 @@ class = "on"
 name = "board"
 inputs = ["light-window", "light-lamp"]
 outputs = ["scene", "night-light"]
-kept_bytes = 65536                    # natural readers, unless a reader type says otherwise
+tick_ms = 100
+kept_bytes = 65536                    # readers of examples, unless a reader type says otherwise
 
-[[nodes]]
+[[views]]
 name = "window-quick"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-window"
-args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
-[[nodes]]
+[[views]]
 name = "lamp-quick"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-lamp"
-args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }

@@ -6,7 +6,7 @@ import numpy as np
 
 from n3e.quant import fixed_point_u16
 
-SENDER_NODE, SENDER_DEVICE, SENDER_READER = 1, 4, 5           # sender types (protocol.md, section 2)
+SENDER_VIEW, SENDER_DEVICE, SENDER_READER = 1, 4, 5           # sender types (protocol.md, section 2)
 KIND_PORTS, KIND_HEARTBEAT, KIND_CALIBRATION, KIND_PROJECTED, KIND_DECISION = 1, 2, 3, 4, 5
 RESERVED, EXTENSION = 0, 255
 PORT_IDS = range(1, EXTENSION)                                # a port's id is its front's (front.md, section 2)
@@ -21,7 +21,7 @@ _SPREAD_FLOOR = 0.01
 
 @dataclass(frozen=True)
 class Calibration:
-    """What a node publishes about one port: its clipping scale and each unit's usual mean and std (real units)."""
+    """What a view publishes about one port: its clipping scale and each unit's usual mean and std (real units)."""
     scale: float
     mean: np.ndarray
     std: np.ndarray
@@ -33,7 +33,7 @@ class Calibration:
 
 
 def fit_calibration(values, clip_percentile=99.9):
-    """From the node's own unlabelled port values (n, d), in real units."""
+    """From the view's own unlabelled port values (n, d), in real units."""
     scale = float(np.percentile(values, clip_percentile))
     return Calibration(scale if scale > 0 else 1.0, values.mean(0), values.std(0))
 
@@ -100,13 +100,13 @@ def unpack_codes(packed, d):
 @dataclass(frozen=True)
 class Header:
     sender_id: int
-    node_type: int          # the sender type: a node, a device or a reader
+    sender_type: int        # a view, a device or a reader
     sequence: int
     kind: int
     trace_id: int
 
     def pack(self):
-        return _HEADER.pack(self.sender_id, self.node_type, self.sequence, self.kind, self.trace_id)
+        return _HEADER.pack(self.sender_id, self.sender_type, self.sequence, self.kind, self.trace_id)
 
     @classmethod
     def unpack(cls, data):

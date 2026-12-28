@@ -3,14 +3,14 @@
  "kind": "device",
  "settings": {
   "empty": [
-   "nodes",
+   "views",
    "heartbeat",
    "acting"
   ]
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-26",
+  "date": "2026-12-28",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -90,7 +90,7 @@
    ],
    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
-  "nodes": {
+  "views": {
    "dtype": "u1",
    "shape": [
     0,

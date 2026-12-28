@@ -12,7 +12,7 @@ from n3e.bundle import DeviceFeedback, _write_learning, read_bundle, read_device
 from n3e.deployment import load, parse
 from n3e.parts import reader_from_bundle, reader_to_bundle
 from n3e.project import build_project
-from n3e.reader import ACTS, NATURAL, Learning
+from n3e.reader import ACTS, EXAMPLES, Learning
 from n3e.runtime import NO_DECISION, DeviceLoop, Now, Reader
 from tests.helpers import on_runtime
 from tests.test_acting import ROBOT, acting_parts
@@ -23,17 +23,17 @@ MIRROR = TOUCH[::-1]                                              # as far as TO
 OFF, ON = 0, 1
 MOMENTS = 20
 WRAP = 1 << 32
-KINDS = {"corrections": Learning(moments=MOMENTS), "natural": Learning(kind=NATURAL, moments=MOMENTS)}
+KINDS = {"steps": Learning(moments=MOMENTS), "examples": Learning(kind=EXAMPLES, moments=MOMENTS)}
 
 
-def born_off(learning=KINDS["corrections"]):
+def born_off(learning=KINDS["steps"]):
     """A reader that is off until taught, whose input is 20 a code away from 8."""
     scale = np.full(3, 20)
     return on_runtime(fed_parts(16 * scale, -128 * scale, learning, bias=[256, 0]))
 
 
 def senses(reader, *scenes, now=None):
-    """One tick a scene; None: its node is muted, so it decides nothing."""
+    """One tick a scene; None: its view is muted, so it decides nothing."""
     for k, codes in enumerate(scenes):
         (reader.mute if codes is None else reader.unmute)(SENDER)
         reader.step([ports(codes or QUIET)], None if now is None else Now((now + k) % WRAP))

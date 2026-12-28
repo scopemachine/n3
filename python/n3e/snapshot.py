@@ -1,6 +1,6 @@
 """A snapshot of what a device learnt (arithmetic.md 16i and 16k, decisions 67 and 69), on the host: read, and checked
 against the bundle it belongs to by taking it back on a device opened from that bundle in the host library (one
-runtime, 49); its readers read and written field by field; and a copy carried into a bundle that adds nodes (16i,
+runtime, 49); its readers read and written field by field; and a copy carried into a bundle that adds views (16i,
 decision 95)."""
 import hashlib
 import struct
@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from n3e.reader import ACTS, CORRECTIONS, NATURAL
+from n3e.reader import ACTS, EXAMPLES, STEPS
 
 MAGIC, VERSION = b"n3sn", 2
 HEAD, DIGEST = 16, 32
@@ -21,7 +21,7 @@ F_MAX = 511 * 256                   # a reference's mean and deviation, and a re
 class Snapshot:
     scope: str
     readers: int
-    health_nodes: int
+    health_views: int
     fingerprint: bytes
     body: bytes         # the readers' readouts and statistics, and for a local snapshot the days after them
 
@@ -80,14 +80,14 @@ class Acting:
 
 @dataclass(frozen=True, eq=False)
 class Deciding:
-    """A reader that decides (16e, 16f): its readout and rebasing, a reader of corrections' count, and a natural reader's
+    """A reader that decides (16e, 16f): its readout and rebasing, the count of a reader of steps, and, of a reader of examples, its
     statistics (None for the others)."""
     w: np.ndarray                   # int32 (features, classes)
     b: np.ndarray                   # int32 (classes,)
     rebase_mean: np.ndarray         # int32 (features,)
     rebase_deviation: np.ndarray
     rebased: int
-    lessons: int = None             # a reader of corrections: the lessons it holds (16e's n)
+    lessons: int = None             # a reader of steps: the lessons it holds (16e's n)
     counted: int = None
     classes: int = None
     n: np.ndarray = None            # uint32 (classes,)
@@ -162,13 +162,13 @@ def _read_deciding(r, layout):
     w, b = r.take("<i4", f * c).reshape(f, c), r.take("<i4", c)
     mean, deviation = r.take("<i4", f), r.take("<i4", f)
     rebased = r.bytes(4)[0]
-    if layout.kind == CORRECTIONS:
+    if layout.kind == STEPS:
         return Deciding(w, b, mean, deviation, rebased, lessons=int(r.take("<u4")[0]))
-    if layout.kind != NATURAL:
+    if layout.kind != EXAMPLES:
         return Deciding(w, b, mean, deviation, rebased)
     counted, classes = r.bytes(2)
     if int(r.take("<u2")[0]) != d or classes != c:
-        raise ValueError("a natural reader's statistics are not of its shape")
+        raise ValueError("the statistics of a reader of examples are not of its shape")
     n, sums, gram = np.zeros(c, np.uint32), np.zeros((c, d), np.int64), np.zeros((c, d, d), np.int64)
     for k in range(c):
         n[k], sums[k] = r.take("<u4")[0], r.take("<i8", d)
@@ -225,13 +225,13 @@ def copy_of(bundle, states):
             (isinstance(s, Acting), len(s.mean if isinstance(s, Acting) else s.rebase_mean)) for s in states]:
         raise ValueError("the states are not this bundle's readers")
     body = b"".join(_acting_bytes(s) if isinstance(s, Acting) else _deciding_bytes(s) for s in states)
-    health = sum(p.kind == "node" for p in device.parts) if device.commissioning_nights else 0
+    health = sum(p.kind == "view" for p in device.parts) if device.commissioning_nights else 0
     head = MAGIC + bytes([VERSION, COPY, len(states), health]) + fingerprint(bundle)
     data = head + struct.pack("<I", HEAD + len(body)) + body
     return data + hashlib.sha256(data).digest()
 
 
-# --- a copy carried into a bundle that adds nodes (16i, decision 95) -------------------------------------------------
+# --- a copy carried into a bundle that adds views (16i, decision 95) -------------------------------------------------
 
 @dataclass(frozen=True)
 class _Group:
@@ -263,8 +263,8 @@ def _heard(bundle):
     """Output name -> _Heard, for every reader of the device bundle."""
     from n3e.bundle import read_bundle, read_device_bundle
     device = read_device_bundle(bundle)
-    nodes = {p.sender_id: (device.inputs[p.index], read_bundle(p.bundle).calibration)
-             for p in device.parts if p.kind == "node"}
+    views = {p.sender_id: (device.inputs[p.index], read_bundle(p.bundle).calibration)
+             for p in device.parts if p.kind == "view"}
     out = {}
     for order, part in enumerate(p for p in device.parts if p.kind == "reader"):
         parts = read_bundle(part.bundle)
@@ -272,7 +272,7 @@ def _heard(bundle):
         groups = []
         for group in sorted({s.group for s in senders}):
             members = [s for s in senders if s.group == group]
-            hosted = [nodes.get(s.sender_id) for s in members]
+            hosted = [views.get(s.sender_id) for s in members]
             signature = tuple((h and h[0], s.gain.tobytes(), s.offset.tobytes()) for s, h in zip(members, hosted))
             spread = (calibration_spread(hosted[0][1].spread, members[0].gain)
                       if len(members) == 1 and hosted[0] is not None else None)
@@ -282,7 +282,7 @@ def _heard(bundle):
 
 
 def _unchanged(output, old, new):
-    """ValueError when the reader changed in anything but the nodes it hears."""
+    """ValueError when the reader changed in anything but the views it hears."""
     for what, before, after in (("kind of learning", old.learning and old.learning.kind,
                                  new.learning and new.learning.kind),
                                 ("classes", old.receiver.weights.shape[1], new.receiver.weights.shape[1]),
@@ -306,15 +306,15 @@ def _places(output, old, new):
         if match is None:
             named = ", ".join(sorted(str(name) for name in _inputs(group)))
             if any(h not in taken and _inputs(other) & _inputs(group) for h, other in enumerate(new.groups)):
-                raise ValueError(f"{output}'s reader heard a node of {named} that the new bundle reads through another "
+                raise ValueError(f"{output}'s reader heard a view of {named} that the new bundle reads through another "
                                  "table: calibrated anew, it would read the carried weights on another scale")
-            raise ValueError(f"{output}'s reader heard a node of {named}, and the new bundle has no node for it")
+            raise ValueError(f"{output}'s reader heard a view of {named}, and the new bundle has no view for it")
         taken.add(match)
         place += range(new_starts[match], new_starts[match] + group.units)
     added = [h for h in range(len(new.groups)) if h not in taken]
     for h in added:
         if new.groups[h].spread is None:
-            raise ValueError(f"{output}'s reader would hear a new node the device does not host (or a group of several "
+            raise ValueError(f"{output}'s reader would hear a new view the device does not host (or a group of several "
                              "senders): its calibration is not in this bundle")
     features = [j for h in added for j in range(new_starts[h], new_starts[h + 1])]
     return np.array(place, int), np.array(features, int)
@@ -360,12 +360,12 @@ def _carried(state, place, size, spread):
 
 
 def carry(copy, old_bundle, new_bundle):
-    """A copy written by a device of `old_bundle`, carried into `new_bundle`: the same outputs and readers, every node
-    they heard read through the same table, and perhaps more nodes (16i, decision 95). Every learnt value moves to its
+    """A copy written by a device of `old_bundle`, carried into `new_bundle`: the same outputs and readers, every view
+    they heard read through the same table, and perhaps more views (16i, decision 95). Every learnt value moves to its
     feature's place; a new feature starts at nothing, at the spread its calibration reads. Checked by a device of
     `new_bundle` taking it; ValueError naming what does not carry."""
     if Snapshot.parse(copy).scope != "copy":
-        raise ValueError("a local snapshot holds the unit's days and health's record of the old nodes: carry a copy")
+        raise ValueError("a local snapshot holds the unit's days and health's record of the old views: carry a copy")
     states = readers(old_bundle, copy)
     old, new = _heard(old_bundle), _heard(new_bundle)
     if set(old) != set(new):

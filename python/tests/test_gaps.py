@@ -9,7 +9,7 @@ from n3e import ops, seen
 from n3e.front import make_front, start_front, step_front
 from n3e.graph import GRAPH
 from n3e.runtime import Now
-from n3e.v1 import Build, Frame
+from n3e.v1 import Frame, IntakeBuild
 from tests.test_acting import PER, SENDERS, Act, heard, linear, two_inputs
 from tests.test_core import intake
 from tests.test_seen import LET_GO, PRESSED, Pads, build
@@ -56,7 +56,7 @@ TOUCH, NOTHING = np.ones((1, 1, 1, 1), np.uint8), np.zeros((1, 1, 1, 1), np.uint
 def keeper(tmp_path_factory):
     made = intake(tmp_path_factory.mktemp("keeper"), KEEPER_C, "keeper", takes=Frame("touch", (1, 1, 1)), gives={"felt": 1},
                   keeps={**STARTS, "most": np.array(STARTS["most"], np.uint64)}, fades=FADES)     # as a list, numpy's floats
-    return made.front(Build(TICK_S, None, None)).make()[0]
+    return made.front(IntakeBuild(TICK_S, None, None)).make()[0]
 
 
 def left(keeper, skipped):
@@ -172,7 +172,7 @@ def held(pads, skipped):
         device.tick(PRESSED)
     if skipped:
         device.loop.missed(skipped)
-    return device.tick(PRESSED).record()["nodes"]["holds"]["keeps"]["ticks"][1]
+    return device.tick(PRESSED).record()["views"]["holds"]["keeps"]["ticks"][1]
 
 
 def test_a_device_that_overran_knows_what_was_going_on_and_one_that_slept_does_not(pads):

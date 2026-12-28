@@ -1,18 +1,18 @@
 {
  "format": 2,
- "kind": "natural",
+ "kind": "examples",
  "settings": {
   "mute": 5,
   "device": 60
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-26",
+  "date": "2026-12-28",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "reader": "natural (arithmetic.md 16f) of two nodes, rebase shift 8, from an empty readout; presses (op 4) when wrong about 'on while the first light is dim' (below 100), with a chance of 0.2 a tick; the second node muted (op 1) at 220 and unmuted (op 3) at 400; nights (op 5) at [150, 300, 450]",
-  "node": "two graphs of the leaky-bank light node (node_state_v1's bank; theta 0; senders 4 and 5, one light each, the second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
+  "reader": "from examples (arithmetic.md 16f), of two views, rebase shift 8, from an empty readout; presses (op 4) when wrong about 'on while the first light is dim' (below 100), with a chance of 0.2 a tick; the second view muted (op 1) at 220 and unmuted (op 3) at 400; nights (op 5) at [150, 300, 450]",
+  "view": "two graphs of the leaky-bank light view (view_state_v1's bank; theta 0; senders 4 and 5, one light each, the second the first's with its own noise) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
  },
  "bundles": {
   "resolver.n3b": "66f3f46ad150f454f912f9f7f9d98d794d1a88e27308f2006a6a28a5338ad330"

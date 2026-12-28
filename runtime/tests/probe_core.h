@@ -1,5 +1,5 @@
-/* A core made for the tests, written by hand as `n3 build` writes one (n3_core.h; front.md, 8), and the golden node's
- * bundle with this core as its front. It takes the node's frames and gives its two ports: 216 units, each a byte of the
+/* A core made for the tests, written by hand as `n3 build` writes one (n3_core.h; front.md, 8), and the golden view's
+ * bundle with this core as its front. It takes the view's frames and gives its two ports: 216 units, each a byte of the
  * frame, and 36 that count the ticks. */
 #ifndef N3_TEST_PROBE_CORE_H
 #define N3_TEST_PROBE_CORE_H
@@ -68,14 +68,14 @@ static inline void probe_put32(uint8_t *at, uint32_t value)
     at[3] = (uint8_t)(value >> 24);
 }
 
-/* The golden node's bundle (node_v1, whose first section is its front) running the probe: its length in `out`. The header
+/* The golden view's bundle (view_v1, whose first section is its front) running the probe: its length in `out`. The header
  * keeps the input's shape and the ports it had, which the probe must then declare too. */
-static inline size_t probe_node(uint8_t *out, const uint8_t *node, size_t len)
+static inline size_t probe_view(uint8_t *out, const uint8_t *view, size_t len)
 {
-    const size_t header = N3_FRONT_HEADER_BYTES + 2u * N3_FRONT_PORT_BYTES, own = 16u + ((n3_rd32(node + 12) + 3u) & ~3u);
+    const size_t header = N3_FRONT_HEADER_BYTES + 2u * N3_FRONT_PORT_BYTES, own = 16u + ((n3_rd32(view + 12) + 3u) & ~3u);
     uint8_t *front = out + 16;
 
-    memcpy(out, node, 16u + header);
+    memcpy(out, view, 16u + header);
     probe_put32(out + 12, (uint32_t)(header + sizeof probe_blob));
     front[0] = (uint8_t)probe.version;
     front[2] = (uint8_t)strlen(probe.name);
@@ -87,7 +87,7 @@ static inline size_t probe_node(uint8_t *out, const uint8_t *node, size_t len)
     probe_put32(front + 76, PROBE_STATE);
     probe_put32(front + 80, sizeof probe_blob);
     memcpy(front + header, probe_blob, sizeof probe_blob);
-    memcpy(front + header + sizeof probe_blob, node + own, len - own);
+    memcpy(front + header + sizeof probe_blob, view + own, len - own);
     return 16u + header + sizeof probe_blob + len - own;
 }
 

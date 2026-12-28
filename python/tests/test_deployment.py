@@ -7,9 +7,6 @@ LIGHT = """
 project = "light-habit"
 format = 0
 
-[board]
-name = "smart-lights"
-
 [needs]
 
 [[inputs]]
@@ -25,7 +22,7 @@ gpio = 6
 """
 
 
-def test_a_project_states_its_board_and_inputs():
+def test_a_project_states_its_inputs():
     d = parse(LIGHT)
     assert d.project == "light-habit"
     light, = d.inputs
@@ -35,7 +32,7 @@ def test_a_project_states_its_board_and_inputs():
 
 def test_what_is_not_stated_is_none_and_requiring_it_names_the_key():
     d = parse(LIGHT)
-    assert d.board.tick_ms is None and d.needs.reaction_s is None
+    assert d.needs.reaction_s is None
     with pytest.raises(NotStated, match=r"needs\.reaction_s.*alarm"):
         d.needs.require("reaction_s", "the alarm's window and hold")
 
@@ -63,12 +60,6 @@ def test_an_input_finds_by_name():
 def test_what_a_project_states_wrongly_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
         parse(LIGHT.replace(*change))
-
-
-def test_a_measured_worst_tick_must_fit_the_tick():
-    text = LIGHT.replace('name = "smart-lights"', 'name = "smart-lights"\ntick_ms = 50\nworst_tick_ms = 76')
-    with pytest.raises(ValueError, match="worst_tick_ms"):
-        parse(text)
 
 
 BOUNDARY = LIGHT + """
@@ -111,6 +102,17 @@ def test_a_project_states_its_boundary():
     assert d.output("led-2").classes == ("off", "on") and d.device_of("led-1") is board
 
 
+def test_a_device_states_its_tick():
+    assert parse(BOUNDARY).devices[0].tick_ms is None
+    board, = parse(BOUNDARY.replace("bytes = 65536", "bytes = 65536\ntick_ms = 50\nworst_tick_ms = 50")).devices
+    assert (board.tick_ms, board.worst_tick_ms) == (50, 50)
+
+
+def test_a_measured_worst_tick_must_fit_the_tick():
+    with pytest.raises(ValueError, match=r"devices\.board-a\.worst_tick_ms \(76\).*devices\.board-a\.tick_ms \(50\)"):
+        parse(BOUNDARY.replace("bytes = 65536", "bytes = 65536\ntick_ms = 50\nworst_tick_ms = 76"))
+
+
 def test_a_source_may_name_the_class_its_press_teaches():
     assert parse(BOUNDARY.replace('from = "button-1"', 'from = "button-1"\nclass = "on"')).feedback[0].class_ == "on"
     assert parse(BOUNDARY).feedback[0].class_ is None                 # a press says "wrong"
@@ -122,7 +124,7 @@ def test_a_boundary_not_stated_is_absent():
     assert parse(BOUNDARY.replace("rebase_s = 600\n", "")).output("led-1").rebase_s is None
     assert d.health.commissioning_s is None
     with pytest.raises(NotStated, match=r"health\.commissioning_s.*baseline"):
-        d.health.require("commissioning_s", "each node's healthy baseline")
+        d.health.require("commissioning_s", "each view's healthy baseline")
 
 
 def test_health_mute_is_night_or_day_and_needs_health():

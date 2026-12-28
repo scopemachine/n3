@@ -1,13 +1,13 @@
 {
  "format": 2,
- "kind": "node",
+ "kind": "view",
  "settings": {
   "mute": 77,
   "device": 40
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-08",
+  "date": "2026-12-28",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -15,7 +15,7 @@
   "alarm_rule": "window 20, hold 10, 3 sd, calibrate 100 (novelty 40)"
  },
  "bundles": {
-  "node.n3b": "75cc65b72771041c60d49f4b246daf675b19e728a3db9ce40fdb2f019df57af2"
+  "view.n3b": "75cc65b72771041c60d49f4b246daf675b19e728a3db9ce40fdb2f019df57af2"
  },
  "files": {
   "inputs": {

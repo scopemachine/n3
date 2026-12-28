@@ -201,9 +201,9 @@ fn a_device_ignores_what_it_hosts_and_refuses_a_broken_message() {
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
     let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
-    let own_node_codes = [2u8, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0x30];
-    assert_eq!(device.hear(&own_node_codes), Ok(false));
-    assert_eq!(device.hear(&own_node_codes[..5]), Err(Error::Message));
+    let own_view_codes = [2u8, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0x30];
+    assert_eq!(device.hear(&own_view_codes), Ok(false));
+    assert_eq!(device.hear(&own_view_codes[..5]), Err(Error::Message));
     assert_eq!(device.hear(&[0u8; 251]), Err(Error::Message));
 }
 
@@ -514,8 +514,8 @@ fn an_act_or_a_reward_the_device_does_not_have_is_missing_and_a_value_beyond_is_
     assert_eq!(device.reward(bumper, -256), Err(Error::Argument));
 }
 
-/// device_frame_v1 (arithmetic.md, 16h; decision 71): one frame input read by two nodes, one reading input read by
-/// one node, a reader that decides, every tick replayed through the Rust binding.
+/// device_frame_v1 (arithmetic.md, 16h; decision 71): one frame input read by two views, one reading input read by
+/// one view, a reader that decides, every tick replayed through the Rust binding.
 #[test]
 fn a_frame_wired_and_a_tick_run_on_the_new_vector_set() {
     const SET: &str = "device_frame_v1";
@@ -558,10 +558,10 @@ fn a_frame_wired_and_a_tick_run_on_the_new_vector_set() {
     }
 }
 
-/// device_large_v1 (arithmetic.md, 11 and 16h; decision 93): a node of 512 units, which no radio frame carries, read by
+/// device_large_v1 (arithmetic.md, 11 and 16h; decision 93): a view of 512 units, which no radio frame carries, read by
 /// its device's reader from memory: every decision, before and after what it learns from the presses.
 #[test]
-fn a_node_no_radio_frame_carries_is_read_from_the_devices_memory() {
+fn a_view_no_radio_frame_carries_is_read_from_the_devices_memory() {
     const SET: &str = "device_large_v1";
     const FRAME_BYTES: usize = 8 * 16;
     let set = |name| set_vector(SET, name);

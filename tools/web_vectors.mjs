@@ -15,7 +15,7 @@ const TYPES = { u1: Uint8Array, "<i4": Int32Array, "<u4": Uint32Array, "<u2": Ui
 const TAUGHT = 1, REFERENCE = 2, COPY = 2;                               // n3e.conformance's bits
 const PRESS = 1, LEARNT = 2, RESET = 4, FORGET = 8, TARGET = 1, SIDE = 2, WAS_TAUGHT = 2, REFERENCED = 4;       // n3.h's
 const NOTHING = 255;                                                     // of done.bin: nothing was
-const COMPARED = ["decisions", "taken", "acting", "nodes", "readers", "heartbeat", "local", "copy"];
+const COMPARED = ["decisions", "taken", "acting", "views", "readers", "heartbeat", "local", "copy"];
 
 function stored(folder) {
   const { files, settings } = JSON.parse(readFileSync(new URL("manifest.json", folder)));
@@ -78,7 +78,7 @@ async function differing(name) {
     device.seen();                                                       // watched all along: it must change nothing
     const did = device.report(), sent = device.sent();
     compare("decisions", t, did.decisions);
-    compare("nodes", t, did.nodes);
+    compare("views", t, did.views);
     compare("readers", t, did.readers);
     compare("acting", t, did.acting);
     compare("heartbeat", t, slot(did.beats ? sent.slice(-did.beats) : [], given.heartbeat.width));

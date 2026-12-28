@@ -11,8 +11,8 @@
 #include "n3_device.h"
 #include "n3_internal.h"
 
-#define SET "node_v1"
-#define STATE_SET "node_state_v1" /* a node whose front keeps a state: the graph's parser and step */
+#define SET "view_v1"
+#define STATE_SET "view_state_v1" /* a view whose front keeps a state: the graph's parser and step */
 #define TICKS 360
 #define SLOTS 4
 #define SLOT 140
@@ -26,25 +26,25 @@
 #define MAX_MESSAGE 300
 #define SNAPSHOT_MAX 32768 /* room for any snapshot of the fuzzed devices */
 
-static uint32_t bundle_words[16384], mutated_words[16384], resolver_set_words[4096], reader_words[1024], natural_words[1024];
+static uint32_t bundle_words[16384], mutated_words[16384], resolver_set_words[4096], reader_words[1024], examples_words[1024];
 static uint32_t acting_words[1024];
 static n3_acting_t acting;
 static n3_rows_t rows;
-static n3_natural_t natural;
-static n3_natural_work_t natural_work;
+static n3_examples_t examples;
+static n3_refit_work_t examples_work;
 /* A reader's statistics, rows and refit work area, at the largest a reader has. */
-static uint64_t natural_memory[10240], rows_memory[2400], work_memory[4096];
+static uint64_t examples_memory[10240], rows_memory[2400], work_memory[4096];
 static uint32_t state_bundle_words[1024];
 static uint8_t inputs[TICKS][INPUT];
 static uint8_t (*heard)[SLOTS][SLOT]; /* TICKS of them, taken by main */
 static const uint8_t *bundle = (const uint8_t *)bundle_words;
 static uint8_t *mutated = (uint8_t *)mutated_words;
 static const uint8_t *resolver_set_bundle = (const uint8_t *)resolver_set_words, *reader_bundle = (const uint8_t *)reader_words,
-                     *natural_bundle = (const uint8_t *)natural_words, *acting_bundle = (const uint8_t *)acting_words;
+                     *examples_bundle = (const uint8_t *)examples_words, *acting_bundle = (const uint8_t *)acting_words;
 static const uint8_t *state_bundle = (const uint8_t *)state_bundle_words;
-static size_t bundle_len, resolver_set_len, reader_len, natural_len, acting_len, state_bundle_len;
-static n3_node_t node;
-static n3_node_state_t state;
+static size_t bundle_len, resolver_set_len, reader_len, examples_len, acting_len, state_bundle_len;
+static n3_view_t view;
+static n3_view_state_t state;
 static uint64_t state_memory[8192], reader_memory[8192], acting_memory[2048];
 static n3_reader_t reader;
 static n3_reader_state_t reader_state;
@@ -91,7 +91,7 @@ static int step(const uint8_t *input, const uint8_t *const *messages, const size
 {
     n3_report_t report;
     size_t written = 0;
-    return n3_node_step(&node, &state, NEXT(&state), input, messages, lengths, n, scratch, sizeof scratch, out, sizeof out, &written,
+    return n3_view_step(&view, &state, NEXT(&state), input, messages, lengths, n, scratch, sizeof scratch, out, sizeof out, &written,
                         &report);
 }
 
@@ -105,68 +105,68 @@ static void test_null_arguments_are_refused_not_followed(void)
     n3_header_t header;
     uint8_t card[N3_CARD_BYTES];
 
-    CHECK(n3_node_open(NULL, bundle, bundle_len, &n3_cores) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_open(&node, NULL, bundle_len, &n3_cores) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
-    CHECK(n3_node_start(&node, NULL, NULL, 0) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_start(NULL, &state, state_memory, sizeof state_memory) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_start(&node, &state, NULL, sizeof state_memory) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_start(&node, &state, (uint8_t *)state_memory + 4, sizeof state_memory - 8) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_start(&node, &state, state_memory, 1) == N3_ERR_BUFFER);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
-    CHECK(n3_node_step(NULL, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_open(NULL, bundle, bundle_len, &n3_cores) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_open(&view, NULL, bundle_len, &n3_cores) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_open(&view, bundle, bundle_len, &n3_cores) == N3_OK);
+    CHECK(n3_view_start(&view, NULL, NULL, 0) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_start(NULL, &state, state_memory, sizeof state_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_start(&view, &state, NULL, sizeof state_memory) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_start(&view, &state, (uint8_t *)state_memory + 4, sizeof state_memory - 8) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_start(&view, &state, state_memory, 1) == N3_ERR_BUFFER);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_step(NULL, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, NULL, &(n3_now_t){0}, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_step(&view, NULL, &(n3_now_t){0}, inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), NULL, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_step(&view, &state, NEXT(&state), NULL, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 1, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_step(&view, &state, NEXT(&state), inputs[0], NULL, NULL, 1, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT); /* one message announced, none given */
-    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, NULL, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_step(&view, &state, NEXT(&state), inputs[0], NULL, NULL, 0, NULL, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, NULL, sizeof out, &written,
+    CHECK(n3_view_step(&view, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, NULL, sizeof out, &written,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, NULL,
+    CHECK(n3_view_step(&view, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, NULL,
                        &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_step(&view, &state, NEXT(&state), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        NULL) == N3_ERR_ARGUMENT);
-    CHECK(state.counters.ticks == 0); /* every refusal left the node as it was */
+    CHECK(state.counters.ticks == 0); /* every refusal left the view as it was */
     CHECK(step(inputs[0], messages, lengths, 1) == N3_OK); /* a NULL message in the list is skipped */
-    CHECK(n3_node_mute(NULL, &state, 2) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_unmute(&node, NULL, 2) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_publish(&node, &state, 0, NULL, 250, &written) == N3_ERR_ARGUMENT);
-    n3_node_recalibrate(&node, NULL);
-    n3_node_card(&node, NULL, card);
-    n3_node_card(&node, &state, NULL);
+    CHECK(n3_view_mute(NULL, &state, 2) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_unmute(&view, NULL, 2) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_publish(&view, &state, 0, NULL, 250, &written) == N3_ERR_ARGUMENT);
+    n3_view_recalibrate(&view, NULL);
+    n3_view_card(&view, NULL, card);
+    n3_view_card(&view, &state, NULL);
     CHECK(n3_message_check(NULL, 10, &header) == N3_ERR_MESSAGE);
     CHECK(n3_message_check(heard[0][0] + 1, heard[0][0][0], NULL) == N3_ERR_ARGUMENT);
 }
 
 static void test_a_state_that_was_never_started_is_refused(void)
 {
-    n3_node_state_t blank;
+    n3_view_state_t blank;
     n3_report_t report;
     size_t written = 0;
     memset(&blank, 0, sizeof blank);
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
-    CHECK(n3_node_step(&node, &blank, NEXT(&blank), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_open(&view, bundle, bundle_len, &n3_cores) == N3_OK);
+    CHECK(n3_view_step(&view, &blank, NEXT(&blank), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_STATE);
-    CHECK(n3_node_mute(&node, &blank, 2) == N3_ERR_STATE);
-    CHECK(n3_node_start(&node, &blank, state_memory, sizeof state_memory) == N3_OK);
-    CHECK(n3_node_step(&node, &blank, NEXT(&blank), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_mute(&view, &blank, 2) == N3_ERR_STATE);
+    CHECK(n3_view_start(&view, &blank, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_step(&view, &blank, NEXT(&blank), inputs[0], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_OK);
 }
 
 /* A state no memory holds is never started: where size_t is 32 bits, its size does not fit one. */
 static void test_a_state_that_does_not_fit_is_not_started(void)
 {
-    static n3_node_t vast;
-    n3_node_state_t unstarted;
+    static n3_view_t vast;
+    n3_view_state_t unstarted;
     vast.units = 1;
     vast.front.units = 1;
     vast.front.declared.state_bytes = UINT32_MAX - 3u;
-    CHECK(n3_node_state_bytes(&vast) > UINT32_MAX - 3u);
-    CHECK(n3_node_start(&vast, &unstarted, state_memory, sizeof state_memory) == N3_ERR_BUFFER);
+    CHECK(n3_view_state_bytes(&vast) > UINT32_MAX - 3u);
+    CHECK(n3_view_start(&vast, &unstarted, state_memory, sizeof state_memory) == N3_ERR_BUFFER);
 }
 
 /* --- what a radio or a damaged bundle can deliver ---------------------------------------------------------------- */
@@ -207,12 +207,12 @@ static void test_a_version_this_runtime_does_not_read_is_unsupported(void)
     size_t needed = 0, slot = 0;
     memcpy(mutated, bundle, bundle_len);
     mutated[4] = 2;
-    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_cores) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_view_open(&view, mutated, bundle_len, &n3_cores) == N3_ERR_UNSUPPORTED);
     mutated[4] = 0;
-    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_cores) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_view_open(&view, mutated, bundle_len, &n3_cores) == N3_ERR_UNSUPPORTED);
     mutated[4] = 1;
     mutated[2] = 'C'; /* the magic: damaged */
-    CHECK(n3_node_open(&node, mutated, bundle_len, &n3_cores) == N3_ERR_BUNDLE);
+    CHECK(n3_view_open(&view, mutated, bundle_len, &n3_cores) == N3_ERR_BUNDLE);
     memcpy(mutated, device_words, device_len);
     mutated[4] = 2;
     CHECK(n3_device_needs(mutated, device_len, &n3_cores, &needed, NULL) == N3_ERR_UNSUPPORTED);
@@ -236,14 +236,14 @@ static void test_damaged_bundles_are_refused_or_run_safely(const uint8_t *origin
         if (next() % 4 == 0) {
             len = next() % original_len; /* cut short */
         }
-        status = n3_node_open(&node, mutated, len, &n3_cores);
+        status = n3_view_open(&view, mutated, len, &n3_cores);
         CHECK(status == N3_OK || is_error(status));
         if (status != N3_OK) {
             refused++;
             continue;
         }
         opened++;
-        if (n3_node_start(&node, &state, state_memory, sizeof state_memory) != N3_OK) {
+        if (n3_view_start(&view, &state, state_memory, sizeof state_memory) != N3_OK) {
             continue; /* its state does not fit the test's memory */
         }
         for (t = 0; t < 3; t++) {
@@ -293,14 +293,14 @@ static void test_forged_fronts_are_refused_or_run_safely(const uint8_t *original
         int status;
         memcpy(mutated, original, original_len);
         forge_front(mutated, original_len);
-        status = n3_node_open(&node, mutated, original_len, &n3_cores);
+        status = n3_view_open(&view, mutated, original_len, &n3_cores);
         CHECK(status == N3_OK || is_error(status));
         if (status != N3_OK) {
             refused++;
             continue;
         }
         opened++;
-        if (n3_node_start(&node, &state, state_memory, sizeof state_memory) != N3_OK) {
+        if (n3_view_start(&view, &state, state_memory, sizeof state_memory) != N3_OK) {
             continue;
         }
         for (t = 0; t < 3; t++) {
@@ -325,33 +325,33 @@ static void act_after(int t, int k)
     status = n3_acting_side(&reader, &reader_state, &acting, next() % 2 ? 1 : -1);
     CHECK(status == 0 || status == 1 || is_error(status));
     if (t == 1) {
-        status = n3_acting_taught(&reader, &reader_state, &acting, &rows, &natural_work);
+        status = n3_acting_taught(&reader, &reader_state, &acting, &rows, &examples_work);
         CHECK(status == N3_OK || is_error(status));
     }
     if (t == 2 && reader.receiver.n_senders > 0) {
         n3_sender_t sender;
         CHECK(n3_receiver_sender(&reader.receiver, (uint8_t)(k % reader.receiver.n_senders), &sender) == N3_OK);
         CHECK(n3_reader_mute(&reader, &reader_state, sender.id) == N3_OK);
-        status = n3_acting_refit(&reader, &reader_state, &acting, &rows, &natural_work);
+        status = n3_acting_refit(&reader, &reader_state, &acting, &rows, &examples_work);
         CHECK(status == 0 || status == 1 || is_error(status));
     }
     CHECK(n3_rows_check(&reader, &rows) == N3_OK);
 }
 
-/* The statistics of a natural reader, or the rows of one that acts, and the work area for their refit, over the
+/* The statistics of a reader of examples, or the rows of one that acts, and the work area for their refit, over the
  * tests' memory: each starts whatever the damaged bundle said, since it opened. */
 static void start_statistics(void)
 {
     const uint16_t d = (uint16_t)(reader.receiver.n_features + 1u);
-    if (reader.learns && reader.kind == N3_LEARN_NATURAL) {
-        CHECK(n3_natural_start(&reader, &natural, natural_memory, sizeof natural_memory) == N3_OK);
-        CHECK(n3_natural_work_start(&natural_work, d, reader.receiver.n_classes, work_memory,
-                                    sizeof work_memory) == N3_OK);
+    if (reader.learns && reader.kind == N3_LEARN_EXAMPLES) {
+        CHECK(n3_examples_start(&reader, &examples, examples_memory, sizeof examples_memory) == N3_OK);
+        CHECK(n3_refit_work_start(&examples_work, d, reader.receiver.n_classes, work_memory,
+                                  sizeof work_memory) == N3_OK);
     }
     if (reader.learns && reader.kind == N3_LEARN_ACTS) {
         CHECK(n3_rows_start(&reader, &rows, rows_memory, sizeof rows_memory) == N3_OK);
-        CHECK(n3_natural_work_start(&natural_work, d, reader.receiver.n_classes, work_memory,
-                                    sizeof work_memory) == N3_OK);
+        CHECK(n3_refit_work_start(&examples_work, d, reader.receiver.n_classes, work_memory,
+                                  sizeof work_memory) == N3_OK);
     }
 }
 
@@ -391,8 +391,8 @@ static void test_damaged_reader_bundles_are_refused_or_run_safely(const uint8_t 
                 act_after(t, k);
                 continue;
             }
-            status = reader.kind == N3_LEARN_NATURAL
-                         ? n3_natural_wrong(&reader, &reader_state, &natural, &natural_work, reader.moments)
+            status = reader.kind == N3_LEARN_EXAMPLES
+                         ? n3_examples_wrong(&reader, &reader_state, &examples, &examples_work, reader.moments)
                          : n3_reader_wrong(&reader, &reader_state, reader.moments);
             CHECK(status == 0 || status == 1 || is_error(status));
         }
@@ -434,8 +434,8 @@ static void test_any_message_is_heard_safely(void)
     size_t count;
     int k, status;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_open(&view, bundle, bundle_len, &n3_cores) == N3_OK);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_reader_open(&reader, resolver_set_bundle, resolver_set_len) == N3_OK);
     CHECK(n3_reader_start(&reader, &reader_state, reader_memory, sizeof reader_memory) == N3_OK);
     for (k = 0; k < MESSAGE_MUTATIONS; k++) {
@@ -723,13 +723,13 @@ static void test_statistics_within_their_bounds_refit_safely(void)
     for (k = 0; k < BUNDLE_MUTATIONS / 10; k++) {
         uint8_t r;
         for (r = 0; r < source->n_readers; r++) {
-            n3_natural_t *s;
+            n3_examples_t *s;
             uint8_t c;
             uint16_t i, l;
             if (source->reader_hosts[r].kept == N3_DEVICE_NO_SLOT) {
                 continue;
             }
-            s = &source->natural[source->reader_hosts[r].kept];
+            s = &source->examples[source->reader_hosts[r].kept];
             s->counted = (uint8_t)(next() & 1u);
             for (c = 0; c < s->n_classes; c++) {
                 const uint32_t n = next() % 4u == 0 ? next() % 0x80000000u : next() % 4u;
@@ -765,15 +765,15 @@ int main(int argc, char **argv)
     if (argc > 2 && strtoul(argv[2], NULL, 10) != 0) {
         rng = (uint32_t)strtoul(argv[2], NULL, 10);
     }
-    bundle_len = load_bundle(root, SET, "node.n3b", bundle_words, sizeof bundle_words);
+    bundle_len = load_bundle(root, SET, "view.n3b", bundle_words, sizeof bundle_words);
     resolver_set_len = load_bundle(root, "resolver_v1", "resolver.n3b", resolver_set_words, sizeof resolver_set_words);
     reader_len = load_bundle(root, "reader_v1", "resolver.n3b", reader_words, sizeof reader_words);
-    natural_len = load_bundle(root, "natural_v1", "resolver.n3b", natural_words, sizeof natural_words);
+    examples_len = load_bundle(root, "reader_examples_v1", "resolver.n3b", examples_words, sizeof examples_words);
     acting_len = load_bundle(root, "act_v1", "resolver.n3b", acting_words, sizeof acting_words);
     load_file(root, SET, "inputs.bin", inputs, sizeof inputs);
     TEST_TAKE(heard, TICKS);
     load_file(root, SET, "heard.bin", heard, TICKS * sizeof *heard);
-    state_bundle_len = load_bundle(root, STATE_SET, "node.n3b", state_bundle_words, sizeof state_bundle_words);
+    state_bundle_len = load_bundle(root, STATE_SET, "view.n3b", state_bundle_words, sizeof state_bundle_words);
     device_len = load_bundle(root, "device_v1", "device.n3b", device_words, sizeof device_words);
     demo_device.len = device_len;
     acting_device.len =
@@ -788,7 +788,7 @@ int main(int argc, char **argv)
     test_forged_fronts_are_refused_or_run_safely(state_bundle, state_bundle_len);
     test_damaged_reader_bundles_are_refused_or_run_safely(resolver_set_bundle, resolver_set_len);
     test_damaged_reader_bundles_are_refused_or_run_safely(reader_bundle, reader_len);
-    test_damaged_reader_bundles_are_refused_or_run_safely(natural_bundle, natural_len);
+    test_damaged_reader_bundles_are_refused_or_run_safely(examples_bundle, examples_len);
     test_damaged_reader_bundles_are_refused_or_run_safely(acting_bundle, acting_len);
     test_any_message_is_heard_safely();
     test_damaged_device_bundles_are_refused_or_run_safely(&demo_device);

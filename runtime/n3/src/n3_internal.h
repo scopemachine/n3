@@ -162,10 +162,10 @@ uint8_t n3_reader_decides(const n3_reader_t *reader, const n3_reader_state_t *st
 uint8_t n3_reader_instead(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_moment_t *moment);
 /* What its readout gives at an input, a value a class: with a reward, what was said alone (16n). */
 void n3_reader_said(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits);
-/* arithmetic.md, 16h: a node's codes from memory, taken into the round as n3_receiver_hear takes its message. */
-int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_node_codes_t *own);
+/* arithmetic.md, 16h: a view's codes from memory, taken into the round as n3_receiver_hear takes its message. */
+int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_view_codes_t *own);
 /* n3_reader_state_bytes and n3_reader_start for a reader handed the messages of only the senders in `heard`, a bit per
- * sender id: the others are nodes it reads from memory (16h), and no message of theirs is kept. NULL: all of them. */
+ * sender id: the others are views it reads from memory (16h), and no message of theirs is kept. NULL: all of them. */
 size_t n3_reader_bytes_hearing(const n3_reader_t *reader, const uint8_t *heard);
 int n3_reader_start_hearing(const n3_reader_t *reader, n3_reader_state_t *state, void *memory, size_t bytes,
                             const uint8_t *heard);
@@ -173,22 +173,22 @@ int n3_reader_start_hearing(const n3_reader_t *reader, n3_reader_state_t *state,
 const uint8_t *n3_reader_present(const n3_reader_t *reader, const n3_reader_state_t *state);
 /* A rebased reader's means taken back (16i): its accumulators from m and d, what lay below 1/256 starting from 0. */
 void n3_reader_take_means(const n3_reader_t *reader, n3_reader_state_t *state);
-/* Natural's refit, shared with the reader that acts (arithmetic.md, 16f and 16l). */
-void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work);
-int n3_ldl(uint16_t d, n3_natural_work_t *work, int64_t ridge, int64_t l_limit);
+/* The refit from examples, shared with the reader that acts (arithmetic.md, 16f and 16l). */
+void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_refit_work_t *work);
+int n3_ldl(uint16_t d, n3_refit_work_t *work, int64_t ridge, int64_t l_limit);
 
 /* Whether a work area serves a refit at d (started, and at least that large). */
-int n3_work_serves(const n3_natural_work_t *work, uint16_t d);
-/* A natural reader's statistics, emptied in the memory they already have. */
-void n3_natural_clear(const n3_reader_t *reader, n3_natural_t *natural);
+int n3_work_serves(const n3_refit_work_t *work, uint16_t d);
+/* The statistics of a reader of examples, emptied in the memory they already have. */
+void n3_examples_clear(const n3_reader_t *reader, n3_examples_t *examples);
 
 /* arithmetic.md, 16i: a snapshot's statistics, field by field: their length for a reader, written from a device's
  * statistics (returning past them), N3_OK when `in` is of the reader's shape and within its bounds (16f, 16l), else
  * N3_ERR_BUNDLE, and taken into them. */
-size_t n3_natural_snapshot_bytes(const n3_reader_t *reader);
-uint8_t *n3_natural_put(const n3_natural_t *natural, uint8_t *out);
-int n3_natural_valid(const n3_reader_t *reader, const uint8_t *in);
-void n3_natural_take(const n3_reader_t *reader, n3_natural_t *natural, const uint8_t *in);
+size_t n3_examples_snapshot_bytes(const n3_reader_t *reader);
+uint8_t *n3_examples_put(const n3_examples_t *examples, uint8_t *out);
+int n3_examples_valid(const n3_reader_t *reader, const uint8_t *in);
+void n3_examples_take(const n3_reader_t *reader, n3_examples_t *examples, const uint8_t *in);
 size_t n3_rows_snapshot_bytes(const n3_reader_t *reader);
 uint8_t *n3_rows_put(const n3_rows_t *rows, uint8_t *out);
 int n3_rows_valid(const n3_reader_t *reader, const uint8_t *in);
@@ -199,14 +199,14 @@ uint8_t n3_acting_first_group(const n3_acting_t *acting, uint8_t g);
 void n3_rows_clear(const n3_reader_t *reader, n3_rows_t *rows);
 
 /* What n3_health_start checks of its arguments, without any memory: its errors, in its order. */
-int n3_health_check(uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs, const uint8_t *units,
+int n3_health_check(uint8_t n_views, const uint8_t *senders, const uint8_t *inputs, const uint8_t *units,
                     uint32_t day_ticks, uint32_t commissioning_nights, uint8_t mute);
-/* The largest units and others' units among health's nodes, as a device's layout needs them. */
-int n3_health_sizes(uint8_t n_nodes, const uint8_t *inputs, const uint8_t *units, uint16_t *max_units,
+/* The largest units and others' units among health's views, as a device's layout needs them. */
+int n3_health_sizes(uint8_t n_views, const uint8_t *inputs, const uint8_t *units, uint16_t *max_units,
                     uint16_t *max_others);
-size_t n3_health_work_bytes_at(uint16_t max_units, uint16_t max_others, uint8_t n_nodes);
+size_t n3_health_work_bytes_at(uint16_t max_units, uint16_t max_others, uint8_t n_views);
 
-/* arithmetic.md, 16k: health's record of its nights, N3_DEVICE_DAYS_NODE(commissioning) bytes a node in id order;
+/* arithmetic.md, 16k: health's record of its nights, N3_DEVICE_DAYS_VIEW(commissioning) bytes a view in id order;
  * whether `in` is one 16g can give after `nights`; and taking it back, the day's sums emptied. */
 void n3_health_record(const n3_health_t *health, uint8_t *out);
 int n3_health_record_valid(const n3_health_t *health, const uint8_t *in, uint32_t nights);

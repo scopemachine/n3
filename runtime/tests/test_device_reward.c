@@ -12,7 +12,7 @@
 #include "n3_core.h"
 #include "n3_device.h" /* the tests look inside a device; a firmware never does */
 #include "n3_internal.h"
-#include "n3_worth.h"
+#include "n3_outcome.h"
 
 #define SET "device_act_v1"
 #define WORDS 8192u
@@ -310,14 +310,14 @@ static void test_a_reward_no_device_can_judge_is_refused_and_says_where(void)
 
 /* --- an output that decides (arithmetic.md, 16n) ---------------------------------------------------------------------- */
 
-#define DECIDING "device_label_v1" /* its night-light: off or on, by corrections; button-1 says "wrong", button-on says on */
+#define DECIDING "device_label_v1" /* its night-light: off or on, by steps; button-1 says "wrong", button-on says on */
 #define NIGHT_LIGHT 1
 #define LIGHT_WEIGHTS (17u * 2u) /* 16 features and what always weighs, a value a class */
 #define L 6u
 
 static int wrong_button, on_button;
 
-/* device_label_v1 with an outcome for `output`: the window, then what the words of its two buttons are worth. */
+/* device_label_v1 with an outcome for `output`: the window, then how much the words of its two buttons weigh. */
 static void with_outcome(uint8_t output, uint16_t version, const uint32_t *settings, size_t n)
 {
     const uint8_t count[4] = {1, 0, 0, 0};
@@ -340,7 +340,7 @@ static uint8_t *confirm_step(void)
     size_t len;
     uint8_t k;
     for (k = 0; n3_bundle_section((const uint8_t *)deciding_words, deciding_len, (uint16_t)(N3_TAG_PART + k), &part, &len) == N3_OK; k++) {
-        if (n3_bundle_section(part, len, N3_TAG_LEARNING, &learning, &len) == N3_OK && learning[1] == N3_LEARN_CORRECTIONS) {
+        if (n3_bundle_section(part, len, N3_TAG_LEARNING, &learning, &len) == N3_OK && learning[1] == N3_LEARN_STEPS) {
             return (uint8_t *)deciding_words + (learning - (const uint8_t *)deciding_words) + 4;
         }
     }
@@ -462,8 +462,8 @@ static void test_what_is_felt_reaches_the_moment_judged_and_is_told(void)
     CHECK(n3_device_seen_reward(device, 0, &seen) == N3_OK && seen.judged == 0 && seen.felt == 0);
 }
 
-/* "On" from its button is worth 5 and "wrong" from the other 40, against a scene where on costs 20. */
-static void test_a_press_counts_as_its_source_is_worth(void)
+/* "On" from its button weighs 5 and "wrong" from the other 40, against a scene where on costs 20. */
+static void test_a_press_counts_as_its_source_weighs(void)
 {
     with_outcome(NIGHT_LIGHT, 1, in_six_ticks, 3);
     open_deciding();
@@ -527,7 +527,7 @@ static void test_what_is_seen_of_it_adds_up(void)
     tick();
     CHECK(n3_device_seen_output_said(device, NIGHT_LIGHT, said, LIGHT_WEIGHTS) == N3_OK);
     CHECK(n3_device_seen_word(device, (uint8_t)wrong_button, &word) == N3_OK && word.named == 1 - word.was);
-    CHECK(sum_of(said, word.named) - sum_of(said, word.was) == 40LL * N3_WORTH_ONE);
+    CHECK(sum_of(said, word.named) - sum_of(said, word.was) == 40LL * N3_OUTCOME_ONE);
 }
 
 /* The scene it ran from never hurt: told so, staying stops being feared, in one word of the world's instead of never. */
@@ -554,7 +554,7 @@ static void test_what_would_have_come_reaches_the_choice_it_is_about(void)
 /* The largest a would carries, on either side of nothing, arrives whole. */
 static void test_what_would_have_come_arrives_whole(void)
 {
-    static const int32_t amounts[] = {-N3_WORTH_MAX, -1, 0, 1, N3_WORTH_MAX};
+    static const int32_t amounts[] = {-N3_OUTCOME_MAX, -1, 0, 1, N3_OUTCOME_MAX};
     size_t k;
     for (k = 0; k < sizeof amounts / sizeof amounts[0]; k++) {
         static int64_t weighed[LIGHT_WEIGHTS];
@@ -572,7 +572,7 @@ static void test_what_would_have_come_arrives_whole(void)
             tick();
         }
         CHECK(n3_device_seen_output(device, NIGHT_LIGHT, &output, weighed, LIGHT_WEIGHTS) == N3_OK);
-        CHECK(sum_of(weighed, 1) / 256 == (int64_t)amounts[k] * N3_WORTH_ONE / 256);
+        CHECK(sum_of(weighed, 1) / 256 == (int64_t)amounts[k] * N3_OUTCOME_ONE / 256);
     }
 }
 
@@ -607,7 +607,7 @@ static void test_calls_about_a_reward_an_output_does_not_have_are_refused(void)
           n3_device_done(device, -1, 0) == N3_ERR_ARGUMENT && n3_device_done(device, NIGHT_LIGHT, 2) == N3_ERR_ARGUMENT &&
           n3_device_done(NULL, NIGHT_LIGHT, 0) < 0);
     CHECK(n3_device_would(device, 0, 0, 1) == N3_ERR_ARGUMENT && n3_device_would(device, NIGHT_LIGHT, 2, 1) == N3_ERR_ARGUMENT &&
-          n3_device_would(device, NIGHT_LIGHT, 0, N3_WORTH_MAX + 1) == N3_ERR_ARGUMENT &&
+          n3_device_would(device, NIGHT_LIGHT, 0, N3_OUTCOME_MAX + 1) == N3_ERR_ARGUMENT &&
           n3_device_would(device, NIGHT_LIGHT, 0, INT32_MIN) == N3_ERR_ARGUMENT && n3_device_would(NULL, NIGHT_LIGHT, 0, 0) < 0);
     CHECK(n3_device_seen_reward(device, 1, &seen) == N3_ERR_ARGUMENT && n3_device_seen_reward(device, 0, NULL) == N3_ERR_ARGUMENT);
     CHECK(n3_device_seen_output_said(device, 0, room, 4) == N3_ERR_ARGUMENT &&
@@ -625,10 +625,10 @@ static void test_an_outcome_that_does_not_fit_its_output_is_refused(void)
         size_t n;
         int opens;
     } stated[] = {
-        {{1, 1, 1}, 3, 1},     {{N3_OUTCOME_WINDOW_MAX, N3_WORTH_MAX, N3_WORTH_MAX}, 3, 1},
+        {{1, 1, 1}, 3, 1},     {{N3_OUTCOME_WINDOW_MAX, N3_OUTCOME_MAX, N3_OUTCOME_MAX}, 3, 1},
         {{0, 1, 1}, 3, 0},     {{N3_OUTCOME_WINDOW_MAX + 1u, 1, 1}, 3, 0},
-        {{6, 0, 1}, 3, 0},     {{6, 1, N3_WORTH_MAX + 1u}, 3, 0},
-        {{6, 1}, 2, 0},        {{6, 1, 1, 1}, 4, 0}, /* a worth a source of its output, no fewer and no more */
+        {{6, 0, 1}, 3, 0},     {{6, 1, N3_OUTCOME_MAX + 1u}, 3, 0},
+        {{6, 1}, 2, 0},        {{6, 1, 1, 1}, 4, 0}, /* a weight a source of its output, no fewer and no more */
         {{6}, 0, 0},
     };
     n3_refusal_t refusal = {N3_REFUSAL_SIZES};
@@ -644,7 +644,7 @@ static void test_an_outcome_that_does_not_fit_its_output_is_refused(void)
     with_outcome(NIGHT_LIGHT, 1, in_six_ticks, 3);
     CHECK(n3_device_needs(bundle, bundle_len, &n3_cores, &bytes, &refusal) == N3_ERR_BUNDLE && refusal.at == N3_AT_WIRING);
     *confirm_step() = 0;
-    with_outcome(0, 1, (const uint32_t[]){6, 1, 1, 1}, 4); /* a natural reader's, which learns otherwise */
+    with_outcome(0, 1, (const uint32_t[]){6, 1, 1, 1}, 4); /* on a reader of examples, which learns otherwise */
     CHECK(n3_device_needs(bundle, bundle_len, &n3_cores, &bytes, &refusal) == N3_ERR_BUNDLE && refusal.at == N3_AT_WIRING);
     with_reward(N3_OUTCOME, 1, in_six_ticks, 1); /* an output that acts, and acts told of */
     CHECK(refused_at(&n3_cores, N3_ERR_BUNDLE, section_at + 4u));
@@ -729,7 +729,7 @@ int main(int argc, char **argv)
     test_before_it_felt_anything_a_reward_changes_nothing();
     test_it_comes_to_choose_what_feels_better_and_turns_when_that_does();
     test_what_is_felt_reaches_the_moment_judged_and_is_told();
-    test_a_press_counts_as_its_source_is_worth();
+    test_a_press_counts_as_its_source_weighs();
     test_what_is_seen_of_it_adds_up();
     test_what_would_have_come_reaches_the_choice_it_is_about();
     test_what_would_have_come_arrives_whole();

@@ -8,7 +8,7 @@ MUTE_NONE, MUTE_NIGHT, MUTE_DAY = 0, 1, 2
 
 @dataclass(frozen=True)
 class HealthSettings:
-    """What a device's health needs from its deployment: the input (sensor) each hosted node reads, by sender id; the
+    """What a device's health needs from its deployment: the input (sensor) each hosted view reads, by sender id; the
     day's ticks; the nights of commissioning; the mute (bundle.md, 17)."""
     inputs: dict
     day_ticks: int

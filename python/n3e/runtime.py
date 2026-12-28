@@ -1,8 +1,8 @@
 """The public face of n3's one runtime (the C runtime, reached through n3e._native).
 
-    Node, Reader, Device, DeviceLoop, Health, Liveness, Rhythm, Front, Slice
+    View, Reader, Device, DeviceLoop, Health, Liveness, Rhythm, Front, Slice
     N3Error          a call the runtime refused; .code is its N3_ERR_*
-    NodeReport, ReaderReport, Readout, AlarmState, HealthLine, HealthNight, DeviceTick, Night, LoopTick
+    ViewReport, ReaderReport, Readout, AlarmState, HealthLine, HealthNight, DeviceTick, Night, LoopTick
     C                the header's N3_* constants as a namespace; each is also a module-level name
     RUNTIME          the runtime as n3e.conformance takes it
 
@@ -22,7 +22,7 @@ from n3e.critics import outcome
 from n3e.critics.reward import Report as RewardReport
 
 globals().update(DEFINES)
-_NODE_REPORT, _READER_REPORT = struct.Struct("<BBBxIII16s"), struct.Struct("<BBBB16s")
+_VIEW_REPORT, _READER_REPORT = struct.Struct("<BBBxIII16s"), struct.Struct("<BBBB16s")
 SENT_NOTHING, SENT_PORTS = 0, N3_KIND_PORTS
 NO_DECISION, ROLE_ACTIVE = 255, 1
 
@@ -33,7 +33,7 @@ def _bundle_bytes(bundle, what):
                         f"builder parts go through {what}.from_parts")
     return bytes(bundle)
 
-# --- a node -------------------------------------------------------------------------------------------------------
+# --- a view -------------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class Now:
@@ -49,7 +49,7 @@ class Now:
 
 
 @dataclass(frozen=True)
-class NodeReport:
+class ViewReport:
     sent: int
     valid: int
     fired: int
@@ -60,7 +60,7 @@ class NodeReport:
     out: bytes
 
     def pack(self):
-        return _NODE_REPORT.pack(self.sent, self.valid, self.fired, self.novelty,
+        return _VIEW_REPORT.pack(self.sent, self.valid, self.fired, self.novelty,
                                  self.peer_deviation, self.cross_distance, self.card)
 
 
@@ -78,37 +78,37 @@ class AlarmState:
         return self.calibrated and not self.armed
 
 
-class Node:
+class View:
     def __init__(self, bundle):
-        self._bundle = _Bundle(_bundle_bytes(bundle, "Node"))
-        self._node = ffi.new("n3_node_t *")
-        _check(lib.n3_node_open(self._node, self._bundle.data, self._bundle.length, cores()), "n3_node_open")
-        self._state = ffi.new("n3_node_state_t *")
-        self._memory = _words(lib.n3_node_state_bytes(self._node))
-        _check(lib.n3_node_start(self._node, self._state, *_span(self._memory)), "n3_node_start")
-        self._scratch = ffi.new("uint8_t[]", max(1, self._node.scratch_bytes))
+        self._bundle = _Bundle(_bundle_bytes(bundle, "View"))
+        self._view = ffi.new("n3_view_t *")
+        _check(lib.n3_view_open(self._view, self._bundle.data, self._bundle.length, cores()), "n3_view_open")
+        self._state = ffi.new("n3_view_state_t *")
+        self._memory = _words(lib.n3_view_state_bytes(self._view))
+        _check(lib.n3_view_start(self._view, self._state, *_span(self._memory)), "n3_view_start")
+        self._scratch = ffi.new("uint8_t[]", max(1, self._view.scratch_bytes))
         self._out = ffi.new("uint8_t[]", C.N3_RADIO_FRAME_BYTES)
-        declared = self._node.front.declared
+        declared = self._view.front.declared
         self.frame_bytes = declared.in_h * declared.in_w * declared.in_c
-        peers = self._node.peers
+        peers = self._view.peers
         self.listening = []
-        if self._node.has_peers:
+        if self._view.has_peers:
             sender = ffi.new("n3_sender_t *")
             for k in range(peers.n_senders):
-                _check(lib.n3_receiver_sender(ffi.addressof(self._node, "peers"), k, sender), "n3_receiver_sender")
+                _check(lib.n3_receiver_sender(ffi.addressof(self._view, "peers"), k, sender), "n3_receiver_sender")
                 self.listening.append(sender.id)
         self._tick = None                                   # this tick's report and message, from sense to finish
 
     @classmethod
     def from_parts(cls, parts):
-        from n3e.parts import node_to_bundle
-        return cls(node_to_bundle(parts))
+        from n3e.parts import view_to_bundle
+        return cls(view_to_bundle(parts))
 
-    sender_id = property(lambda self: self._node.sender_id)
-    node_type = property(lambda self: self._node.node_type)
-    heartbeat_ticks = property(lambda self: self._node.heartbeat_ticks)
-    period_tenths = property(lambda self: self._node.period_tenths)
-    units = property(lambda self: self._node.units)
+    sender_id = property(lambda self: self._view.sender_id)
+    sender_type = property(lambda self: self._view.sender_type)
+    heartbeat_ticks = property(lambda self: self._view.heartbeat_ticks)
+    period_tenths = property(lambda self: self._view.period_tenths)
+    units = property(lambda self: self._view.units)
     muted = property(lambda self: _bit_ids(_bytes(self._state.muted, (len(self.listening) + 7) // 8),
                                          self.listening))
 
@@ -125,71 +125,71 @@ class Node:
     def frame(self, x):
         """The sensor frame as the tick takes it, refused before anything changes when its size is not the front's."""
         if not isinstance(x, np.ndarray) or x.dtype != np.uint8 or x.size != self.frame_bytes:
-            raise ValueError(f"node {self.sender_id} reads frames of {self.frame_bytes} uint8 bytes, not {x!r:.40}")
+            raise ValueError(f"view {self.sender_id} reads frames of {self.frame_bytes} uint8 bytes, not {x!r:.40}")
         return np.ascontiguousarray(x).tobytes()
 
     def step(self, x, heard=(), now=None):
         """One tick at `now`, a Now (the tick after its last when None)."""
         frame, messages = self.frame(x), _Messages(heard)
         written, report = ffi.new("size_t *"), ffi.new("n3_report_t *")
-        _check(lib.n3_node_step(self._node, self._state, self._now(now), frame, messages.pointers, messages.lengths, messages.count,
+        _check(lib.n3_view_step(self._view, self._state, self._now(now), frame, messages.pointers, messages.lengths, messages.count,
                                 self._scratch, len(self._scratch), self._out, len(self._out), written, report),
-               "n3_node_step")
+               "n3_view_step")
         return self._report(report, _bytes(self._out, written[0]))
 
     def sense(self, x, now=None):
-        """Steps 1 to 3: the ports message the node sends this tick (b"" if none)."""
+        """Steps 1 to 3: the ports message the view sends this tick (b"" if none)."""
         frame, written, report = self.frame(x), ffi.new("size_t *"), ffi.new("n3_report_t *")
-        _check(lib.n3_node_sense(self._node, self._state, self._now(now), frame, self._scratch, len(self._scratch), self._out,
-                                 len(self._out), written, report), "n3_node_sense")
+        _check(lib.n3_view_sense(self._view, self._state, self._now(now), frame, self._scratch, len(self._scratch), self._out,
+                                 len(self._out), written, report), "n3_view_sense")
         self._tick = (report, _bytes(self._out, written[0]))
         return self._tick[1]
 
-    fits_frame = property(lambda self: bool(self._node.fits_frame), doc="A radio frame carries its message (11).")
+    fits_frame = property(lambda self: bool(self._view.fits_frame), doc="A radio frame carries its message (11).")
 
     def codes(self):
-        """Experimental (16h): the node's codes as its last good tick left them, for the readers of its own device: the
-        runtime's n3_node_codes_t, read in place while the node lives."""
-        codes = ffi.new("n3_node_codes_t *")
-        _check(lib.n3_node_codes(self._node, self._state, codes), "n3_node_codes")
+        """Experimental (16h): the view's codes as its last good tick left them, for the readers of its own device: the
+        runtime's n3_view_codes_t, read in place while the view lives."""
+        codes = ffi.new("n3_view_codes_t *")
+        _check(lib.n3_view_codes(self._view, self._state, codes), "n3_view_codes")
         return codes[0]
 
     def listen(self, heard=()):
         messages, report = _Messages(heard), self._tick[0] if self._tick else ffi.new("n3_report_t *")
-        _check(lib.n3_node_listen(self._node, self._state, messages.pointers, messages.lengths, messages.count,
-                                  report), "n3_node_listen")
+        _check(lib.n3_view_listen(self._view, self._state, messages.pointers, messages.lengths, messages.count,
+                                  report), "n3_view_listen")
 
     def finish(self):
         report, out = self._tick if self._tick else (ffi.new("n3_report_t *"), b"")
-        _check(lib.n3_node_finish(self._node, self._state, report), "n3_node_finish")
+        _check(lib.n3_view_finish(self._view, self._state, report), "n3_view_finish")
         self._tick = None
         return self._report(report, out)
 
     @staticmethod
     def _report(report, out):
-        return NodeReport(report.sent, report.valid, report.fired, report.novelty,
+        return ViewReport(report.sent, report.valid, report.fired, report.novelty,
                           report.peer_deviation, report.cross_distance, _bytes(report.card, C.N3_CARD_BYTES), out)
 
     def card(self):
         card = ffi.new("uint8_t[]", C.N3_CARD_BYTES)
-        lib.n3_node_card(self._node, self._state, card)
+        lib.n3_view_card(self._view, self._state, card)
         return _bytes(card, len(card))
 
     def mute(self, sender_id):
-        _check(lib.n3_node_mute(self._node, self._state, sender_id), "n3_node_mute")
+        _check(lib.n3_view_mute(self._view, self._state, sender_id), "n3_view_mute")
 
     def unmute(self, sender_id):
-        _check(lib.n3_node_unmute(self._node, self._state, sender_id), "n3_node_unmute")
+        _check(lib.n3_view_unmute(self._view, self._state, sender_id), "n3_view_unmute")
 
     def recalibrate(self):
-        lib.n3_node_recalibrate(self._node, self._state)
+        lib.n3_view_recalibrate(self._view, self._state)
 
     def publish_calibration(self):
         """The calibration update (protocol.md, section 6): its fragments, one transmission each."""
         written, parts = ffi.new("size_t *"), []
-        for k in range(lib.n3_calibration_fragments(ffi.addressof(self._node, "calibration"))):
-            _check(lib.n3_node_publish(self._node, self._state, k, self._out, len(self._out), written),
-                   "n3_node_publish")
+        for k in range(lib.n3_calibration_fragments(ffi.addressof(self._view, "calibration"))):
+            _check(lib.n3_view_publish(self._view, self._state, k, self._out, len(self._out), written),
+                   "n3_view_publish")
             parts.append(_bytes(self._out, written[0]))
         return parts
 
@@ -201,7 +201,7 @@ class Node:
     @property
     def front_state(self):
         """The front's own state (front.md, 6)."""
-        return _bytes(self._state.front_state, self._node.front.declared.state_bytes)
+        return _bytes(self._state.front_state, self._view.front.declared.state_bytes)
 
 
 # --- a reader ---------------------------------------------------------------------------------------------------
@@ -248,28 +248,28 @@ class Reader:
         for k in range(receiver.n_senders):
             _check(lib.n3_receiver_sender(ffi.addressof(self._reader, "receiver"), k, sender), "n3_receiver_sender")
             self.senders.append(sender.id)
-        self.learns_naturally = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_NATURAL
+        self.keeps_examples = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_EXAMPLES
         self.acts = bool(self._reader.learns) and self._reader.kind == C.N3_LEARN_ACTS
-        self._natural = self._work = self._acting = self._rows = None
+        self._examples = self._work = self._acting = self._rows = None
         d = self._reader.receiver.n_features + 1             # the rows are [X_BIAS, input]
-        if self.learns_naturally:
-            self._natural, self._work = ffi.new("n3_natural_t *"), ffi.new("n3_natural_work_t *")
-            self._memory = [self._memory, _words(lib.n3_natural_bytes(self._reader)),
-                            _words(lib.n3_natural_work_bytes(d, receiver.n_classes))]
-            _check(lib.n3_natural_start(self._reader, self._natural, *_span(self._memory[1])), "n3_natural_start")
-            _check(lib.n3_natural_work_start(self._work, d, receiver.n_classes, *_span(self._memory[2])),
-                   "n3_natural_work_start")
+        if self.keeps_examples:
+            self._examples, self._work = ffi.new("n3_examples_t *"), ffi.new("n3_refit_work_t *")
+            self._memory = [self._memory, _words(lib.n3_examples_bytes(self._reader)),
+                            _words(lib.n3_refit_work_bytes(d, receiver.n_classes))]
+            _check(lib.n3_examples_start(self._reader, self._examples, *_span(self._memory[1])), "n3_examples_start")
+            _check(lib.n3_refit_work_start(self._work, d, receiver.n_classes, *_span(self._memory[2])),
+                   "n3_refit_work_start")
         if self.acts:
             self._acting, self._rows = ffi.new("n3_acting_t *"), ffi.new("n3_rows_t *")
-            self._work = ffi.new("n3_natural_work_t *")
+            self._work = ffi.new("n3_refit_work_t *")
             self._memory = [self._memory, _words(lib.n3_rows_bytes(self._reader)),
-                            _words(lib.n3_natural_work_bytes(d, receiver.n_classes)),
+                            _words(lib.n3_refit_work_bytes(d, receiver.n_classes)),
                             _words(lib.n3_acting_bytes(self._reader))]
             _check(lib.n3_acting_start(self._reader, self._acting, *_span(self._memory[3]), ffi.NULL),
                    "n3_acting_start")
             _check(lib.n3_rows_start(self._reader, self._rows, *_span(self._memory[1])), "n3_rows_start")
-            _check(lib.n3_natural_work_start(self._work, d, receiver.n_classes, *_span(self._memory[2])),
-                   "n3_natural_work_start")
+            _check(lib.n3_refit_work_start(self._work, d, receiver.n_classes, *_span(self._memory[2])),
+                   "n3_refit_work_start")
         self._out = ffi.new("uint8_t[]", C.N3_DECISION_BYTES)
 
     @classmethod
@@ -278,7 +278,7 @@ class Reader:
         return cls(reader_to_bundle(parts))
 
     sender_id = property(lambda self: self._reader.sender_id)
-    node_type = property(lambda self: C.N3_SENDER_READER)
+    sender_type = property(lambda self: C.N3_SENDER_READER)
     heartbeat_ticks = property(lambda self: self._reader.heartbeat_ticks)
     period_tenths = property(lambda self: self._reader.period_tenths)
     muted = property(lambda self: _bit_ids(_bytes(self._state.muted, (len(self.senders) + 7) // 8), self.senders))
@@ -299,9 +299,9 @@ class Reader:
         return Readout(weights.copy(), bias.copy())
 
     def step(self, heard=(), now=None, own=()):
-        """One tick at `now`, a Now (the tick after its last when None); `own`: the nodes of its own device, whose codes
+        """One tick at `now`, a Now (the tick after its last when None); `own`: the views of its own device, whose codes
         it reads from their memory (16h, experimental)."""
-        messages, own = _Messages(heard), ffi.new("n3_node_codes_t[]", [node.codes() for node in own])
+        messages, own = _Messages(heard), ffi.new("n3_view_codes_t[]", [view.codes() for view in own])
         written, report = ffi.new("size_t *"), ffi.new("n3_reader_report_t *")
         now = (now or Now(self._state.counters.ticks)).c()
         _check(lib.n3_reader_step_own(self._reader, self._state, now, own, len(own), messages.pointers, messages.lengths,
@@ -388,27 +388,27 @@ class Reader:
     def correct(self, right, late=0):
         """The class the last decision should have been; with `late`, the one at the moment that stood out most among that
         many of the last ticks (arithmetic.md, 16e)."""
-        if self.learns_naturally:
-            return _check(lib.n3_natural_correct(self._reader, self._state, self._natural, self._work, right, late),
-                          "n3_natural_correct")
+        if self.keeps_examples:
+            return _check(lib.n3_examples_correct(self._reader, self._state, self._examples, self._work, right, late),
+                          "n3_examples_correct")
         return _check(lib.n3_reader_correct(self._reader, self._state, right, late), "n3_reader_correct")
 
     def wrong(self, late=0):
-        if self.learns_naturally:
-            return _check(lib.n3_natural_wrong(self._reader, self._state, self._natural, self._work, late),
-                          "n3_natural_wrong")
+        if self.keeps_examples:
+            return _check(lib.n3_examples_wrong(self._reader, self._state, self._examples, self._work, late),
+                          "n3_examples_wrong")
         return _check(lib.n3_reader_wrong(self._reader, self._state, late), "n3_reader_wrong")
 
     def reset(self, day):
         """A reset (arithmetic.md, 16e; decisions 45 and 52): the past weighs one day of `day` presses."""
-        if self.learns_naturally:
-            return _check(lib.n3_natural_reset(self._reader, self._state, self._natural, self._work, int(day)),
-                          "n3_natural_reset")
+        if self.keeps_examples:
+            return _check(lib.n3_examples_reset(self._reader, self._state, self._examples, self._work, int(day)),
+                          "n3_examples_reset")
         return _check(lib.n3_reader_reset(self._reader, self._state, int(day)), "n3_reader_reset")
 
     def night(self):
-        return _check(lib.n3_natural_night(self._reader, self._state, self._natural or ffi.NULL,
-                                          self._work or ffi.NULL), "n3_natural_night")
+        return _check(lib.n3_examples_night(self._reader, self._state, self._examples or ffi.NULL,
+                                          self._work or ffi.NULL), "n3_examples_night")
 
     @property
     def input(self):
@@ -418,12 +418,12 @@ class Reader:
 
     @property
     def statistics(self):
-        """A natural reader's kept statistics (16f): per class its count, and the sum of its rows [X_BIAS, input]."""
-        if not self.learns_naturally:
+        """The kept statistics of a reader of examples (16f): per class its count, and the sum of its rows [X_BIAS, input]."""
+        if not self.keeps_examples:
             return None
-        k, d = self._natural.n_classes, self._natural.d
-        return SimpleNamespace(count=np.array([self._natural.count[c] for c in range(k)], np.int64),
-                               sum=np.array([[self._natural.sum[c * d + j] for j in range(d)] for c in range(k)], np.int64))
+        k, d = self._examples.n_classes, self._examples.d
+        return SimpleNamespace(count=np.array([self._examples.count[c] for c in range(k)], np.int64),
+                               sum=np.array([[self._examples.sum[c * d + j] for j in range(d)] for c in range(k)], np.int64))
 
 
 # --- a device -----------------------------------------------------------------------------------------------------
@@ -480,8 +480,8 @@ class Rhythm:
 @dataclass(frozen=True)
 class DeviceTick:
     """What one tick of a device did."""
-    frames: tuple           # the transmissions, in order: nodes' messages, decisions, the heartbeat
-    nodes: dict             # sender id -> the node's report
+    frames: tuple           # the transmissions, in order: views' messages, decisions, the heartbeat
+    views: dict             # sender id -> the view's report
     readers: dict           # sender id -> the reader's report
     heartbeats: tuple       # the heartbeat's frames; () when none was due
     night: object = None    # a Night when one ran before the tick's parts
@@ -502,7 +502,7 @@ class LoopTick:
     night: Night            # None when no night ran before it
     decisions: tuple        # per output, its reader's decision this tick
     frames: tuple
-    nodes: dict
+    views: dict
     readers: dict
     heartbeats: tuple
     window: object = None   # @experimental: the window that closed on this tick's observe, or None (arithmetic.md, 16g)
@@ -517,41 +517,41 @@ class LoopTick:
 
 class Device:
     """A device's tick as the application runs it (n3.h, the Rhythm Machine), with the reference's interface
-    (spec/arithmetic.md, section 16c): sense, its nodes in ascending sender id; finish, their listening, then its readers on
-    the nodes' codes in memory and what they heard, then the heartbeat when one is due. A reader reads its device's nodes
+    (spec/arithmetic.md, section 16c): sense, its views in ascending sender id; finish, their listening, then its readers on
+    the views' codes in memory and what they heard, then the heartbeat when one is due. A reader reads its device's views
     the same tick, and hears everything else the next. `health`, an n3e.health.HealthSettings, or None for none; the day is its
     day_ticks, or `day_ticks` without health (none when 0). The night runs when the device's time says (16j)."""
-    def __init__(self, device_id, nodes=(), readers=(), health=None, day_ticks=0):
-        self.nodes = {n.sender_id: n for n in sorted(nodes, key=lambda n: n.sender_id)}
+    def __init__(self, device_id, views=(), readers=(), health=None, day_ticks=0):
+        self.views = {n.sender_id: n for n in sorted(views, key=lambda n: n.sender_id)}
         self.readers = {r.sender_id: r for r in sorted(readers, key=lambda r: r.sender_id)}
-        hosted = sorted({**self.nodes, **self.readers}.items())
-        if len(hosted) != len(nodes) + len(readers):
+        hosted = sorted({**self.views, **self.readers}.items())
+        if len(hosted) != len(views) + len(readers):
             raise ValueError("every sender on a device has its own sender id")
         if not hosted:
-            raise ValueError("a device hosts at least one node or reader")
+            raise ValueError("a device hosts at least one view or reader")
         heartbeat_ticks, _, period = min((c.heartbeat_ticks, s, c.period_tenths) for s, c in hosted)
         self.device_id = device_id
-        self.rhythm = Rhythm(device_id, heartbeat_ticks, period, {s: c.node_type for s, c in hosted},
+        self.rhythm = Rhythm(device_id, heartbeat_ticks, period, {s: c.sender_type for s, c in hosted},
                              health.day_ticks if health is not None else day_ticks)
         self._local, self._ports, self._night = [], None, None  # sent the tick before; this tick's ports and night
         self.health = None if health is None else self._health(health)
 
     def _health(self, settings):
-        if set(settings.inputs) != set(self.nodes):
-            raise ValueError(f"health names an input for each node: {sorted(self.nodes)}")
-        return Health([(s, settings.inputs[s], n.units) for s, n in self.nodes.items()], settings.day_ticks,
+        if set(settings.inputs) != set(self.views):
+            raise ValueError(f"health names an input for each view: {sorted(self.views)}")
+        return Health([(s, settings.inputs[s], n.units) for s, n in self.views.items()], settings.day_ticks,
                       settings.commissioning_nights, settings.mute)
 
     def sense(self, inputs):
-        """inputs: node sender id -> its sensor frame. Starts the tick; returns the nodes' ports messages."""
-        if set(inputs) != set(self.nodes):
-            raise ValueError(f"one input per node: {sorted(self.nodes)}")
-        frames = {s: node.frame(inputs[s]) for s, node in self.nodes.items()}     # refused before anything changes
+        """inputs: view sender id -> its sensor frame. Starts the tick; returns the views' ports messages."""
+        if set(inputs) != set(self.views):
+            raise ValueError(f"one input per view: {sorted(self.views)}")
+        frames = {s: view.frame(inputs[s]) for s, view in self.views.items()}     # refused before anything changes
         now = self._now = self.rhythm.tick()
         self._night = Night(self._run_night()) if now.night else None
-        self._ports = {s: node.sense(np.frombuffer(frames[s], np.uint8), now) for s, node in self.nodes.items()}
+        self._ports = {s: view.sense(np.frombuffer(frames[s], np.uint8), now) for s, view in self.views.items()}
         if self.health is not None:
-            self.health.observe({s: node.code for s, node in self.nodes.items()}, now)
+            self.health.observe({s: view.code for s, view in self.views.items()}, now)
         return [p for p in self._ports.values() if p]
 
     def finish(self, heard=()):
@@ -559,24 +559,24 @@ class Device:
         if self._ports is None:
             raise RuntimeError("no tick in progress: call sense first")
         heard, before = list(heard), self._local
-        nodes = {}
-        for s, node in self.nodes.items():
-            node.listen(heard + [d for sender, d in before if sender != s])
-            nodes[s] = node.finish()
-        sent_now = [(s, r.out) for s, r in nodes.items() if r.out]
+        views = {}
+        for s, view in self.views.items():
+            view.listen(heard + [d for sender, d in before if sender != s])
+            views[s] = view.finish()
+        sent_now = [(s, r.out) for s, r in views.items() if r.out]
         readers = {}
         for s, reader in self.readers.items():
             local = [d for sender, d in before if sender in (*self.readers, self.device_id) and sender != s]
-            readers[s] = reader.step(heard + local, self._now, self.nodes.values())
+            readers[s] = reader.step(heard + local, self._now, self.views.values())
         sent_now += [(s, r.out) for s, r in readers.items() if r.out]
         for s, _ in sent_now:
             self.rhythm.transmitted(s)
         heartbeats = ()
         if self.rhythm.end_tick():
-            heartbeats = self.rhythm.heartbeat({**{s: r.card for s, r in nodes.items()},
+            heartbeats = self.rhythm.heartbeat({**{s: r.card for s, r in views.items()},
                                                 **{s: r.card for s, r in readers.items()}})
         self._local, self._ports = sent_now + [(self.device_id, frame) for frame in heartbeats], None
-        return DeviceTick(tuple(d for _, d in sent_now) + heartbeats, nodes, readers, heartbeats, self._night)
+        return DeviceTick(tuple(d for _, d in sent_now) + heartbeats, views, readers, heartbeats, self._night)
 
     def step(self, inputs, heard=()):
         self.sense(inputs)
@@ -588,17 +588,17 @@ class Device:
         """n ticks were skipped (16d): True when a heartbeat is due at the next tick."""
         return self.rhythm.missed(n)
 
-    def publish_calibration(self, node_id):
-        """A node's calibration update (protocol.md, section 7): its fragments, which count as the node speaking."""
-        if node_id not in self.nodes:
-            raise ValueError(f"node {node_id} is not on device {self.device_id}")
-        fragments = self.nodes[node_id].publish_calibration()
-        self.rhythm.transmitted(node_id)
+    def publish_calibration(self, view_id):
+        """A view's calibration update (protocol.md, section 7): its fragments, which count as the view speaking."""
+        if view_id not in self.views:
+            raise ValueError(f"view {view_id} is not on device {self.device_id}")
+        fragments = self.views[view_id].publish_calibration()
+        self.rhythm.transmitted(view_id)
         return fragments
 
     def _run_night(self):
-        """Health's night, its mutes and unmutes in every reader that hears those senders, then each natural reader's
-        refit (arithmetic.md, 16g). Returns health's report, or None without health."""
+        """Health's night, its mutes and unmutes in every reader that hears those senders, then the refit of each reader
+        of examples (arithmetic.md, 16g). Returns health's report, or None without health."""
         report = None if self.health is None else self.health.night()
         for reader in self.readers.values():
             if report is not None:
@@ -606,7 +606,7 @@ class Device:
                     reader.mute(s)
                 for s in (s for s in report.unmuted if reader.hears(s)):
                     reader.unmute(s)
-            if reader.learns_naturally:
+            if reader.keeps_examples:
                 reader.night()
         return report
 
@@ -629,13 +629,13 @@ class HealthLine:
 
 @dataclass(frozen=True)
 class HealthNight:
-    nodes: tuple
+    views: tuple
     named: list
     muted: list
     unmuted: list
 
-    def node(self, sender):
-        return next(n for n in self.nodes if n.sender == sender)
+    def view(self, sender):
+        return next(n for n in self.views if n.sender == sender)
 
 
 @dataclass(frozen=True)
@@ -662,13 +662,13 @@ def _known(value):
 
 def _health_night(report, inputs):
     """A night's n3_health_report_t, as the reference reports it; `inputs` names the runtime's input numbers."""
-    lines = [report.nodes[k] for k in range(report.n_nodes)]
-    nodes = tuple(HealthLine(n.sender, inputs[n.input], _known(n.worth), _known(n.inward), _known(n.between),
+    lines = [report.views[k] for k in range(report.n_views)]
+    views = tuple(HealthLine(n.sender, inputs[n.input], _known(n.worth), _known(n.inward), _known(n.between),
                              bool(n.flags & C.N3_HEALTH_FLAGGED), bool(n.flags & C.N3_HEALTH_DAMAGED),
                              bool(n.flags & C.N3_HEALTH_MUTED), _known(n.baseline), _known(n.severity))
                   for n in lines)
     named = list(dict.fromkeys(inputs[n.input] for n in lines if n.flags & C.N3_HEALTH_NAMED))
-    return HealthNight(nodes, named, [n.sender for n in lines if n.flags & C.N3_HEALTH_MUTED_TONIGHT],
+    return HealthNight(views, named, [n.sender for n in lines if n.flags & C.N3_HEALTH_MUTED_TONIGHT],
                        [n.sender for n in lines if n.flags & C.N3_HEALTH_UNMUTED_TONIGHT])
 
 
@@ -680,20 +680,20 @@ def _health_window(report, inputs):
 
 
 class Health:
-    def __init__(self, nodes, day_ticks, commissioning_nights, mute=0):
-        """nodes: (sender id, input, units) each, in ascending sender id; an input is any value, the runtime numbers
+    def __init__(self, views, day_ticks, commissioning_nights, mute=0):
+        """views: (sender id, input, units) each, in ascending sender id; an input is any value, the runtime numbers
         them in their order. `mute` is 0 none, 1 at night, 2 within the day too (bundle.md, 17)."""
-        nodes = [tuple(n) for n in nodes]
-        self._inputs = list(dict.fromkeys(i for _, i, _ in nodes))
-        self._senders = [s for s, _, _ in nodes]
+        views = [tuple(n) for n in views]
+        self._inputs = list(dict.fromkeys(i for _, i, _ in views))
+        self._senders = [s for s, _, _ in views]
         self.mute = mute
         self._health, self._work = ffi.new("n3_health_t *"), ffi.new("n3_health_work_t *")
-        input_ids = ffi.new("uint8_t[]", [self._inputs.index(i) for _, i, _ in nodes])
-        node_units = ffi.new("uint8_t[]", [u for _, _, u in nodes])
-        self._memory = _words(lib.n3_health_bytes(len(nodes), input_ids, node_units, commissioning_nights, mute))
+        input_ids = ffi.new("uint8_t[]", [self._inputs.index(i) for _, i, _ in views])
+        view_units = ffi.new("uint8_t[]", [u for _, _, u in views])
+        self._memory = _words(lib.n3_health_bytes(len(views), input_ids, view_units, commissioning_nights, mute))
         self._observed, self._day = 0, 0                 # the caller's time when it gives none (16j)
-        _check(lib.n3_health_start(self._health, *_span(self._memory), len(nodes), ffi.new("uint8_t[]", self._senders),
-                                   input_ids, node_units, day_ticks, commissioning_nights,
+        _check(lib.n3_health_start(self._health, *_span(self._memory), len(views), ffi.new("uint8_t[]", self._senders),
+                                   input_ids, view_units, day_ticks, commissioning_nights,
                                    mute),
                "n3_health_start")
         self._work_memory = _words(lib.n3_health_work_bytes(self._health))
@@ -701,11 +701,11 @@ class Health:
                "n3_health_work_start")
 
     def observe(self, z, now=None):
-        """z: sender id -> the node's codes this tick, at `now` (a Now; when None, the tick after the last observed,
+        """z: sender id -> the view's codes this tick, at `now` (a Now; when None, the tick after the last observed,
         its place in the day counted from the last night); refused with nothing changed unless one row of its units for
-        every node, each within the clamp of z."""
-        nodes = self._health.nodes
-        if set(z) != set(self._senders) or any(len(z[s]) != nodes[k].units for k, s in enumerate(self._senders)):
+        every view, each within the clamp of z."""
+        views = self._health.views
+        if set(z) != set(self._senders) or any(len(z[s]) != views[k].units for k, s in enumerate(self._senders)):
             raise ValueError(f"health observes the codes of {self._senders}, each of its units")
         rows = [ffi.from_buffer("int16_t[]", np.ascontiguousarray(z[s], np.int16)) for s in self._senders]
         now = now or Now(self._observed, self._day)
@@ -728,24 +728,24 @@ class Health:
             return None
         return _health_window(report, self._inputs)
 
-    def _node(self, sender):
-        return self._health.nodes[self._senders.index(sender)]
+    def _view(self, sender):
+        return self._health.views[self._senders.index(sender)]
 
     def others(self, sender):
         """Its mates and relations (16g), by sender id."""
-        nodes, me = self._health.nodes, self._senders.index(sender)
-        relations = [nodes[me].relations[k] for k in range(nodes[me].n_relations)]
+        views, me = self._health.views, self._senders.index(sender)
+        relations = [views[me].relations[k] for k in range(views[me].n_relations)]
         return [s for k, s in enumerate(self._senders)
-                if k != me and (nodes[k].input == nodes[me].input or k in relations)]
+                if k != me and (views[k].input == views[me].input or k in relations)]
 
     @property
     def muted(self):
-        return {s for k, s in enumerate(self._senders) if self._health.nodes[k].muted}
+        return {s for k, s in enumerate(self._senders) if self._health.views[k].muted}
 
     @property
     def baseline(self):
-        return {s: self._health.nodes[k].baseline for k, s in enumerate(self._senders)
-                if self._health.nodes[k].has_baseline}
+        return {s: self._health.views[k].baseline for k, s in enumerate(self._senders)
+                if self._health.views[k].has_baseline}
 
 
 # --- liveness -----------------------------------------------------------------------------------------------------
@@ -936,7 +936,7 @@ class DeviceLoop:
     def _output_index(self, name):
         return self._wired(lib.n3_device_output_index(self._device, name.encode()), "output", name)
 
-    def _decides_by_worth(self, output):
+    def _decides_by_outcome(self, output):
         return any(reward.critic == outcome.NAME and reward.output == output for reward in self.bundle.rewards)
 
     def _rewards(self):
@@ -986,11 +986,11 @@ class DeviceLoop:
     def missed(self, n):
         _check(lib.n3_device_missed(self._device, n), "n3_device_missed")
 
-    def seen_node(self, node):
-        """(@experimental) What a node gave at the last tick, by its place in ascending sender id: (its units, int32; the bytes
+    def seen_view(self, view):
+        """(@experimental) What a view gave at the last tick, by its place in ascending sender id: (its units, int32; the bytes
         its front keeps; whether its input was looked at) (arithmetic.md, 16m; by name: n3e.seen)."""
-        seen = ffi.new("n3_seen_node_t *")
-        _check(lib.n3_device_seen_node(self._device, node, seen), "n3_device_seen_node")
+        seen = ffi.new("n3_seen_view_t *")
+        _check(lib.n3_device_seen_view(self._device, view, seen), "n3_device_seen_view")
         return np.array(ffi.unpack(seen.units, seen.n_units), np.int32), _bytes(seen.keeps, seen.keeps_bytes), seen.looked == 1
 
     def seen_output(self, output):
@@ -1008,7 +1008,7 @@ class DeviceLoop:
         """(@experimental) The part of that which people said (16n), as seen_output's last two; None for an output that has no reward
         or acts."""
         place = self._output_index(output)
-        if not self._decides_by_worth(place):
+        if not self._decides_by_outcome(place):
             return None
         weighed = np.zeros(self._weighings(place, ffi.new("n3_seen_output_t *")), np.int64)
         _check(lib.n3_device_seen_output_said(self._device, place, ffi.from_buffer("int64_t[]", weighed), weighed.size),
@@ -1048,7 +1048,7 @@ class DeviceLoop:
 
     def _watch_rewards(self):
         for k, reward in enumerate(self.bundle.rewards):
-            if self._decides_by_worth(reward.output):
+            if self._decides_by_outcome(reward.output):
                 room = np.zeros((2, *self._weighings(reward.output, ffi.new("n3_seen_output_t *"))), np.int64)
                 _check(lib.n3_device_watch_reward(self._device, k, ffi.from_buffer("int64_t[]", room), room.size), "n3_device_watch_reward")
                 self._watched_rewards[k] = room
@@ -1089,12 +1089,12 @@ class DeviceLoop:
         def sent(slot):
             return _bytes(r.sent[slot], r.sent_len[slot]) if r.sent_len[slot] else b""
 
-        nodes = {r.node_sender[k]: NodeReport(n.sent, n.valid, n.fired, n.novelty,
+        views = {r.view_sender[k]: ViewReport(n.sent, n.valid, n.fired, n.novelty,
                                                   n.peer_deviation, n.cross_distance, _bytes(n.card, C.N3_CARD_BYTES),
                                                   sent(k))
-                 for k, n in ((k, r.nodes[k]) for k in range(r.n_nodes))}
+                 for k, n in ((k, r.views[k]) for k in range(r.n_views))}
         readers = {r.reader_sender[k]: ReaderReport(n.decision, n.role, n.used, n.sent,
-                                                          _bytes(n.card, C.N3_CARD_BYTES), sent(r.n_nodes + k))
+                                                          _bytes(n.card, C.N3_CARD_BYTES), sent(r.n_views + k))
                    for k, n in ((k, r.readers[k]) for k in range(r.n_readers))}
         health, win, acting_c = ffi.new("n3_health_report_t *"), ffi.new("n3_health_window_t *"), ffi.new("n3_device_acting_report_t *")
         _check(lib.n3_device_health(self._device, health), "n3_device_health")
@@ -1120,7 +1120,7 @@ class DeviceLoop:
                         resets=marked(feedback, r.feedback, C.N3_TOOK_RESET),
                         forgets=marked(feedback, r.feedback, C.N3_TOOK_FORGET),
                         night=night, decisions=tuple(r.decisions[k] for k in range(len(outputs))),
-                        frames=frames, nodes=nodes, readers=readers, heartbeats=frames[len(frames) - r.n_beats:],
+                        frames=frames, views=views, readers=readers, heartbeats=frames[len(frames) - r.n_beats:],
                         window=window,
                         targets=marked(feedback, acting_c.feedback, C.N3_TOOK_TARGET),
                         sides=marked(feedback, acting_c.feedback, C.N3_TOOK_SIDE),
@@ -1196,25 +1196,25 @@ class Front(_FrontRun):
         ports = front.declared.ports[0:front.declared.n_ports]
         units = sum(port.units for port in ports)
         if status == N3_ERR_UNSUPPORTED and units > C.N3_MAX_UNITS:
-            raise ValueError(f"the front gives {units} units; a node holds at most {C.N3_MAX_UNITS}, over all its ports")
+            raise ValueError(f"the front gives {units} units; a view holds at most {C.N3_MAX_UNITS}, over all its ports")
         _check(status, f"{name} {version}")
         super().__init__(front)
 
 
 class Slice:
-    """The vertical slice's steps on a node bundle and a receiver bundle, as the C runtime takes them."""
+    """The vertical slice's steps on a view bundle and a receiver bundle, as the C runtime takes them."""
 
-    def __init__(self, node_bundle, receiver_bundle):
-        self._node, self._receiver_bundle = _Bundle(node_bundle), _Bundle(receiver_bundle)
+    def __init__(self, view_bundle, receiver_bundle):
+        self._view, self._receiver_bundle = _Bundle(view_bundle), _Bundle(receiver_bundle)
         front = ffi.new("n3_front_t *")
-        _check(lib.n3_front_open(front, self._node.data, self._node.length, cores()), "n3_front_open")
+        _check(lib.n3_front_open(front, self._view.data, self._view.length, cores()), "n3_front_open")
         self._run = _FrontRun(front)
         self._ports, self._receiver = ffi.new("n3_ports_t *"), ffi.new("n3_receiver_t *")
         self._calibration = ffi.new("n3_calibration_t *")
-        _check(lib.n3_ports_open(self._ports, self._node.data, self._node.length), "n3_ports_open")
+        _check(lib.n3_ports_open(self._ports, self._view.data, self._view.length), "n3_ports_open")
         _check(lib.n3_receiver_open(self._receiver, self._receiver_bundle.data, self._receiver_bundle.length),
                "n3_receiver_open")
-        _check(lib.n3_calibration_open(self._calibration, self._node.data, self._node.length), "n3_calibration_open")
+        _check(lib.n3_calibration_open(self._calibration, self._view.data, self._view.length), "n3_calibration_open")
         self._round_memory = _words(lib.n3_round_bytes(self._receiver))
         self._codes = ffi.new("uint8_t[]", max(1, self._ports.units))
         self._out = ffi.new("uint8_t[]", C.N3_RADIO_FRAME_BYTES)
@@ -1224,7 +1224,7 @@ class Slice:
 
     @staticmethod
     def _header(h):
-        return ffi.new("n3_header_t *", {"sender_id": h.sender_id, "node_type": h.node_type, "sequence": h.sequence,
+        return ffi.new("n3_header_t *", {"sender_id": h.sender_id, "sender_type": h.sender_type, "sequence": h.sequence,
                                          "kind": h.kind, "trace_id": h.trace_id})
 
     def message(self, header, units):
@@ -1274,7 +1274,7 @@ class Slice:
 
 class _Runtime:
     """The C runtime as n3e.conformance replays a set on it."""
-    node, reader, device_loop = staticmethod(Node), staticmethod(Reader), staticmethod(DeviceLoop)
+    view, reader, device_loop = staticmethod(View), staticmethod(Reader), staticmethod(DeviceLoop)
     front, slice = staticmethod(Front), staticmethod(Slice)
     Device, Health, Liveness = Device, Health, Liveness
 

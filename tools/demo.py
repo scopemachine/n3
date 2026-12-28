@@ -3,23 +3,23 @@
     tools/run.sh demo python tools/demo.py        # seeds 1-4: out/demo/summary.md; seed 1: trace.json, trace.js
     tools/run.sh demo python tools/demo.py --seeds 8
 
-One board in a room: two light sensors (by the window, by the lamp), each read by two leaky-bank nodes (a quicker and
+One board in a room: two light sensors (by the window, by the lamp), each read by two leaky-bank views (a quicker and
 a slower bank), and two LEDs, a night light (on when the room is dark) and a reading light (on when it is too dim to
-read), each decided by a natural reader of all four nodes and corrected by a button. n³ builds the nodes, the readers
-and the device's health from the project's files: tools/demo/n3.toml names the four nodes, each an instance of
+read), each decided by a reader of examples of all four views and corrected by a button. n³ builds the views, the readers
+and the device's health from the project's files: tools/demo/n3.toml names the four views, each an instance of
 n³'s own leaky bank (spec/deployment.md, "The intakes n³ ships"); the demo hands the build its recording.
 
 Days are compressed: DAY ticks of the board's 100 ms stand for one day, with dawn, clouds, dusk and a lamp switched on
 in the evening. Someone presses an LED's button when it has been wrong for NOTICE ticks (a light that lags a switch by
 a second or two goes unnoticed), at most PRESSES a day.
 
-    day 0-1       commissioning: the readers learn from the presses; health records each node's worth
-    day DEATH     the lamp sensor breaks at midday: its wire open, it reads 0 from then on, which its nodes' stuck
+    day 0-1       commissioning: the readers learn from the presses; health records each view's worth
+    day DEATH     the lamp sensor breaks at midday: its wire open, it reads 0 from then on, which its views' stuck
                   rule takes for a dark room (0 is its resting reading); or shorted, it reads full scale (`bright`)
-    that night    or the next (its slower node's means still settle through the scored half of that day), health
-                  names the sensor and the device mutes its two nodes in both readers, which refit without them:
+    that night    or the next (its slower view's means still settle through the scored half of that day), health
+                  names the sensor and the device mutes its two views in both readers, which refit without them:
                   the LEDs read the window sensor alone
-    day REPAIR    the wire is fixed at dawn; after two good nights the nodes are heard again
+    day REPAIR    the wire is fixed at dawn; after two good nights the views are heard again
 
 The same days are lived twice from each seed, with health and without, so what health saves shows as LED errors and
 presses; a day's weather moves them as much, so the summary is over several seeds. Each night the readers refit
@@ -33,7 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
-from n3e.runtime import Device, Node, Reader
+from n3e.runtime import Device, View, Reader
 from n3e.project import build_project
 from n3e.runtime import NO_DECISION, SENT_NOTHING
 
@@ -83,21 +83,21 @@ def wishes(level):
 
 def build_device(recording, with_health):
     """The device built from the project's files, fitted on `recording` (ticks x sensors), from its bundles, and its
-    nodes' parts."""
+    views' parts."""
     (built,) = build_project(DEPLOYMENT, recordings={s: recording[:, k] for k, s in enumerate(SENSORS)}, day_ticks=DAY)
     bundles = built.bundles()
-    device = Device(built.device_id, [Node(bundles[p.name]) for p in built.nodes],
+    device = Device(built.device_id, [View(bundles[p.name]) for p in built.views],
                     [Reader(bundles[p.name]) for p in built.readers], built.health if with_health else None, DAY)
-    return device, built.nodes
+    return device, built.views
 
 
 # --- a life ---------------------------------------------------------------------------------------------------------
 
 def live(with_health, seed=1, fault="dark"):
     """The days lived once: per tick the LEDs' decisions and presses (both every tick, kept every EVERY-th), per day
-    the errors and presses, per night health's report; per node, its code every EVERY-th tick and the ticks it sent."""
+    the errors and presses, per night health's report; per view, its code every EVERY-th tick and the ticks it sent."""
     recording = room(RECORDING_DAYS, np.random.default_rng(seed + 1000))[1]
-    device, nodes = build_device(recording, with_health)
+    device, views = build_device(recording, with_health)
     level, readings, lamp = room(DAYS, np.random.default_rng(seed))
     dead = DEATH * DAY + int(DEATH_AT * DAY)
     readings[dead:REPAIR * DAY, SENSORS.index("light-lamp")] = FAULTS[fault]
@@ -105,20 +105,20 @@ def live(with_health, seed=1, fault="dark"):
     readers = list(device.readers.values())
     decided = np.zeros((len(level), len(OUTPUTS)), np.int64)
     pressed, nights = [], []
-    codes, sent = {p.sender_id: [] for p in nodes}, {p.sender_id: [] for p in nodes}
+    codes, sent = {p.sender_id: [] for p in views}, {p.sender_id: [] for p in views}
     streak, today = [0] * len(OUTPUTS), [0] * len(OUTPUTS)
     for t in range(len(level)):
         frames = {p.sender_id: np.full((1, 1), p.parts.sampler.sample(readings[t, SENSORS.index(p.input)]), np.uint8)
-                  for p in nodes}
+                  for p in views}
         tick = device.step(frames)
         if tick.night:
             nights.append(night(tick.night.health, t // DAY - 1))
             today = [0] * len(OUTPUTS)
         for s in codes:
-            if tick.nodes[s].sent != SENT_NOTHING:
+            if tick.views[s].sent != SENT_NOTHING:
                 sent[s].append(t)
             if t % EVERY == 0:
-                codes[s].append(device.nodes[s].code)
+                codes[s].append(device.views[s].code)
         for k, reader in enumerate(readers):
             decision = reader.decision
             decided[t, k] = 0 if decision == NO_DECISION else decision
@@ -131,16 +131,16 @@ def live(with_health, seed=1, fault="dark"):
     nights.append(night(device.step(frames).night.health, DAYS - 1))     # the last night, at the next dawn
     return {"health": with_health, "fault": fault, "level": level, "readings": readings, "lamp": lamp, "wish": wish,
             "decided": decided, "pressed": pressed, "nights": nights, "dead": dead, "codes": codes, "sent": sent,
-            "nodes": [{"sender": p.sender_id, "input": p.input, "bank": p.name.rsplit("-", 1)[1]} for p in nodes]}
+            "views": [{"sender": p.sender_id, "input": p.input, "bank": p.name.rsplit("-", 1)[1]} for p in views]}
 
 
 def night(report, day):
     if report is None:
-        return {"day": day, "nodes": [], "named": [], "muted": [], "unmuted": []}
+        return {"day": day, "views": [], "named": [], "muted": [], "unmuted": []}
     return {"day": day, "named": list(report.named), "muted": list(report.muted), "unmuted": list(report.unmuted),
-            "nodes": [{"sender": n.sender, "input": n.input, "worth": n.worth, "inward": n.inward,
+            "views": [{"sender": n.sender, "input": n.input, "worth": n.worth, "inward": n.inward,
                        "between": n.between, "flagged": n.flagged, "damaged": n.damaged, "muted": n.muted,
-                       "baseline": n.baseline, "severity": n.severity} for n in report.nodes]}
+                       "baseline": n.baseline, "severity": n.severity} for n in report.views]}
 
 
 # --- what it shows --------------------------------------------------------------------------------------------------
@@ -169,7 +169,7 @@ def checks(with_health, without):
     muted_days = slice(first_mute + 1, REPAIR)
     return {
         "named within a night of the death": bool(named) and named[0] in (DEATH, DEATH + 1),
-        "its two nodes muted when named": muted[:1] == named[:1],
+        "its two views muted when named": muted[:1] == named[:1],
         "heard again after the repair": bool(unmuted) and REPAIR + 1 <= unmuted[0] <= REPAIR + 3,
         "no sensor named falsely": not falsely,
         "the LEDs keep working while it is muted": bool(wrong[muted_days].size)
@@ -196,7 +196,7 @@ def summary(by_seed, fault):
         said = "; ".join([f"named {', '.join(n['named'])}"] * bool(n["named"]) +
                          [f"muted {n['muted']}"] * bool(n["muted"]) + [f"heard again {n['unmuted']}"] * bool(n["unmuted"]))
         worth = ", ".join(f"{x['sender']}: {x['worth'] / 65536:.2f}" if x["worth"] is not None else f"{x['sender']}: -"
-                          for x in n["nodes"])
+                          for x in n["views"])
         mean_wrong, mean_presses = wrong[:, :, day].mean(0), presses[:, :, day].sum(-1).mean(0)
         lines.append(f"| {day} | " + " | ".join(f"{mean_wrong[0, k]:.2f} / {mean_wrong[1, k]:.2f}"
                                                  for k in range(len(OUTPUTS)))
@@ -224,8 +224,8 @@ def trace(lives):
     first = lives[0]
     return {"day": DAY, "days": DAYS, "every": EVERY, "death": first["dead"], "repair": REPAIR * DAY,
             "sensors": list(SENSORS), "outputs": list(OUTPUTS),
-            "nodes": [{**n, "codes": np.array(first["codes"][n["sender"]]).T.tolist(), "sent": first["sent"][n["sender"]]}
-                      for n in first["nodes"]],
+            "views": [{**n, "codes": np.array(first["codes"][n["sender"]]).T.tolist(), "sent": first["sent"][n["sender"]]}
+                      for n in first["views"]],
             "level": np.round(first["level"][keep], 3).tolist(), "readings": first["readings"][keep].T.tolist(),
             "lamp": first["lamp"][keep].astype(int).tolist(), "wish": first["wish"][keep].T.tolist(),
             "lives": [{"health": life["health"], "decided": life["decided"][keep].T.tolist(),

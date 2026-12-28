@@ -681,7 +681,7 @@ int n3_acting_side(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
 
 /* The ridge on the target from the rows, over what is heard, into work->w; 0 when no rows or a bound did not hold. */
 static int solve(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_rows_t *rows,
-                 n3_natural_work_t *work)
+                 n3_refit_work_t *work)
 {
     const uint16_t d = rows->d;
     const int64_t n = rows->count;
@@ -730,7 +730,7 @@ static int solve(const n3_reader_t *reader, const n3_reader_state_t *state, cons
 
 /* The refit taken: W and B as refitted, keeping what was learnt at once since the last refit when `carry`. */
 static int refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
-                 n3_natural_work_t *work, int carry)
+                 n3_refit_work_t *work, int carry)
 {
     const uint16_t features = reader->receiver.n_features;
     int64_t fitted_bias;
@@ -756,7 +756,7 @@ static int refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_
 }
 
 int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
-                     n3_natural_work_t *work)
+                     n3_refit_work_t *work)
 {
     const int status = checked(reader, state, acting);
     if (status != N3_OK) {
@@ -834,7 +834,7 @@ int n3_acting_reference_input(const n3_reader_t *reader, n3_acting_t *acting, ui
 }
 
 int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
-                    n3_natural_work_t *work)
+                    n3_refit_work_t *work)
 {
     const int status = checked(reader, state, acting);
     if (status != N3_OK) {

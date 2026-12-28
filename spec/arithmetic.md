@@ -1,10 +1,10 @@
 # n³ integer arithmetic (v0, slice scope)
 
 Status: draft 3 (27 Nov 2026). Sections 1–8: the vertical slice (input → front → ports → v0 codes → receiver →
-decision). Sections 9–16: the node's own checks and its tick (milestone 4).
+decision). Sections 9–16: the view's own checks and its tick (milestone 4).
 **Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board) and
 checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
-(several nodes or devices) and anything no project uses yet; it may change or go without notice. Experimental here: peer
+(several views or devices) and anything no project uses yet; it may change or go without notice. Experimental here: peer
 deviation and cross-modal distance (section 12), mute and unmute (13), liveness (15) and the reader (16b, until the
 first project uses it); everything else is stable.
 
@@ -14,7 +14,7 @@ same integers for the same bundle and input. `spec/vectors/` holds the golden ve
 Conventions: integers are two's complement; `>>` on a signed value is an arithmetic shift (rounds toward −∞);
 `clamp(x, lo, hi)` limits x to [lo, hi]; all multi-byte values in bundles and messages are little-endian.
 
-A node's **front** turns its input into port units by a rule of its own (`front.md`), a graph's (`ops.md`) or a core's,
+A view's **front** turns its input into port units by a rule of its own (`front.md`), a graph's (`ops.md`) or a core's,
 which is not in this document: n³'s rules start at the units. No float appears on a device anywhere in this document; floats
 exist only in the host-side export (section 8).
 
@@ -48,19 +48,19 @@ away from zero). Example: with the factor 0.5 (m = 2³⁰, s = 0), −1 gives 0 
 ## 3. The front's rule
 
 The front's own (`front.md`, 1 and 3): a graph's operations (`ops.md`, 7), or a core's C. The fronts n³ ships have their
-rules, as graphs, under `fronts/`. No rule below depends on what a node's front runs.
+rules, as graphs, under `fronts/`. No rule below depends on what a view's front runs.
 
 ## 4. The front's units at the boundary
 
 At every step n³ checks that each unit u lies in [0, largest] for its port (section 5). A step whose front breaks it
-fails: the node's step returns an error and leaves the node's state as the tick found it (section 16), the front's
+fails: the view's step returns an error and leaves the view's state as the tick found it (section 16), the front's
 own state included (`front.md`, 6). A graph, whose ranges are checked when it opens, never breaks it.
 
 ## 5. Ports
 
 A front **declares its ports** (`front.md`, 2): for each port, in ascending port id (`protocol.md`, 2), its units and
 the largest value a unit can take, at most 2³¹ − 1. Everything after the front uses the units and nothing else of it:
-the codes (6), the node's standardised message (9), the checks (12-13) and the messages. A bundle's
+the codes (6), the view's standardised message (9), the checks (12-13) and the messages. A bundle's
 PORTS section lists the front's ports, with the same ids and units.
 
 ## 6. From a port value to its v0 code
@@ -102,7 +102,7 @@ A runtime rejects a bundle in which a logit could leave int32: `|bias[c]| + feat
 
 ## 7b. Published calibration and the sender table
 
-A node publishes two bytes per unit, in message order (`protocol.md`, section 6; bundle section CALIBRATION):
+A view publishes two bytes per unit, in message order (`protocol.md`, section 6; bundle section CALIBRATION):
 
 - **mean** m: the unit's usual code in 1/16 of a code step;
 - **spread** e: its spread in code steps on a log scale, `s = 2^((e − 128) / 16)` (16 steps per octave, 2⁻⁸ to 2⁸).
@@ -122,11 +122,11 @@ The third bound keeps the offset within its int16 (decision 89). A unit whose us
 spreads above zero, as a steady sensor's does, is read as if its spread were 1/32 of its usual code: about 0 at its
 usual code, and saturated once it moves by more than about a quarter of it. Every other unit is read as its spread says.
 
-A node standardises its own codes with the same table (section 9). Every sender table in a bundle is derived this
+A view standardises its own codes with the same table (section 9). Every sender table in a bundle is derived this
 way; bundles store the tables, not the calibrations, for the senders a receiver listens to. A **reader** derives its
-tables from its nodes' bytes with each unit's spread byte raised to at least its node's median one (the lower of the
-two middle ones of an even count): a unit quieter in the build's recordings than its node's typical unit is not turned
-up beyond it (decision 94). A node's own table and the tables it holds for its peers and partner keep the published
+tables from its views' bytes with each unit's spread byte raised to at least its view's median one (the lower of the
+two middle ones of an even count): a unit quieter in the build's recordings than its view's typical unit is not turned
+up beyond it (decision 94). A view's own table and the tables it holds for its peers and partner keep the published
 bytes, so its alarms hear a unit that seldom moves as loudly as its spread says.
 
 ## 8. Export rules (host side)
@@ -150,9 +150,9 @@ contract with devices, but two exports of the same model must agree too).
 
 `round` is to nearest, half away from zero, unless stated otherwise.
 
-## 9. The node's own standardised message
+## 9. The view's own standardised message
 
-A node derives its own table from the calibration it publishes (section 7b) and standardises its own codes with
+A view derives its own table from the calibration it publishes (section 7b) and standardises its own codes with
 the rule of section 7. Below, `z` is that vector, in 1/64 of a unit's spread.
 
 ## 11. Send policy
@@ -166,21 +166,21 @@ on send:                                  z_sent = z
 ```
 
 A tick without a ports message is a silent tick; heartbeats are the device's (section 16c). The policy decides what the
-radio carries; the readers of the node's own device read the node from the device's memory, not through it (section
+radio carries; the readers of the view's own device read the view from the device's memory, not through it (section
 16h).
 
-**A node no radio frame carries** *(experimental; decision 93)*. A node **fits a frame** when each of its ports has at
+**A view no radio frame carries** *(experimental; decision 93)*. A view **fits a frame** when each of its ports has at
 most 255 units (`protocol.md`, 3, whose count is a byte) and its ports message is at most 250 bytes. One that does not
 fit sends no ports message. Its policy runs all the same: when D > T, `z_sent = z` and novelty's alarm takes its value
 (section 16, step 3), but nothing is transmitted, its sequence number and `messages sent` do not move, and the tick's
-report says nothing was sent. Its card goes in the device's heartbeats as any node's. Whether a node fits follows from
+report says nothing was sent. Its card goes in the device's heartbeats as any view's. Whether a view fits follows from
 its PORTS section alone; nothing in the bundle states it.
 
 ## 12. Novelty, peer deviation and cross-modal distance
 
 All three are sums of squares of values in 1/64 units, as uint32.
 
-**Novelty.** With the node's `mean` (int16 per unit) and `basis` (int8, k directions × units, in 1/127):
+**Novelty.** With the view's `mean` (int16 per unit) and `basis` (int8, k directions × units, in 1/127):
 
 ```
 c[j] = z[j] − mean[j]
@@ -189,23 +189,23 @@ r[j] = (Σ over k of p[k] × basis[k][j] + 64) >> 7
 novelty = Σ over j of clamp(c[j] − r[j], −2047, 2047)²
 ```
 
-**Peer deviation.** The node keeps the last ports message of each sender it listens to (its peers, group 0 of its
+**Peer deviation.** The view keeps the last ports message of each sender it listens to (its peers, group 0 of its
 listening rule, section 7, and its partner): the first one per sender in a tick that the rule accepts and that fits
 one radio frame (250 bytes), with the tick it was heard. Any other accepted message renews the tick: a device
 heartbeat (kind 2, `protocol.md` section 5) for every sender it lists, a decision (kind 5) for its reader. A kept
 message **expires** when its peer has not been heard for more than `2 × heartbeat_ticks` ticks (a live peer's device
 sends at least a heartbeat every `heartbeat_ticks`).
 
-Peer deviation takes a value **only on ticks where the node sends a ports message** (section 16, step 6), and only if
+Peer deviation takes a value **only on ticks where the view sends a ports message** (section 16, step 6), and only if
 at least one kept message is from a peer that is neither muted nor expired. Then `feature` = the receiver rule over
 those kept messages, and `deviation = min(D(z), D(z_prev))` with `D(y) = Σ over j of (y[j] − feature[j])²`, where
-`z_prev` is the node's z of the tick before (on the first tick, `z_prev = z`). Otherwise there is no value.
+`z_prev` is the view's z of the tick before (on the first tick, `z_prev = z`). Otherwise there is no value.
 
-Why: every node's alarm then takes one value per change of its own view, the event rate the alarm rule was measured
+Why: every view's alarm then takes one value per change of what it sees, the event rate the alarm rule was measured
 at (E3, E7, E7b). Taking a value whenever a peer is heard let a faulty peer that sends on every tick feed the alarms
-of its healthy peers far faster than its own, so the healthy ones fired first and were blamed. Nodes
-do not share a clock, so a peer's message about a change may arrive in the tick of the node's own change or in the
-next one: the kept message is simply the peer's latest, and comparing with the closer of the node's last two
+of its healthy peers far faster than its own, so the healthy ones fired first and were blamed. Views
+do not share a clock, so a peer's message about a change may arrive in the tick of the view's own change or in the
+next one: the kept message is simply the peer's latest, and comparing with the closer of the view's last two
 messages keeps a late message from reading as a disagreement. A peer that really differs is far from both.
 
 **Cross-modal distance.** A projection has `mean` (int16 per unit), `matrix` (int8, units × k), `mult` and `shift`:
@@ -214,15 +214,15 @@ messages keeps a late message from reading as a disagreement. A peer that really
 v[k] = clamp(mbqm(Σ over j of (z[j] − mean[j]) × matrix[j][k], mult, shift), −8191, 8191)      (1/256 units)
 ```
 
-The node projects its own z with its own projection, and its partner's z (group 1 of the listening rule, when
+The view projects its own z with its own projection, and its partner's z (group 1 of the listening rule, when
 present) with the partner-side projection it keeps. `distance = min(E(z), E(z_prev))` with
 `E(y) = Σ over k of (v_own(y)[k] − v_partner[k])²`; k ≤ 16, `z_prev` as for peer deviation.
 
 Every `mean` lies within ±511 (the range of z), a projection's `shift` is at most 6 and its units at most 256, and a
-node has at most **1,024 units**, so no sum above leaves int32 and novelty stays within uint32; a runtime rejects a
+view has at most **1,024 units**, so no sum above leaves int32 and novelty stays within uint32; a runtime rejects a
 bundle that breaks any of them. The 1,024 is novelty's: its energy is at most 1,024 × 2047² = 4,290,774,016 < 2^32
 (1,025 units is the last that holds), and its sum over 16 directions leaves int32 past 1,042. The send policy's D (11)
-holds to 2,056. A node with peers or a partner (group 0 or 1 above) fits a frame, since a peer of its units has to.
+holds to 2,056. A view with peers or a partner (group 0 or 1 above) fits a frame, since a peer of its units has to.
 
 Export: novelty `mean = round(64 × μ)`, `basis = round(127 × direction)`. Projection (CCA, 10 dimensions,
 regularisation 1e-3 × mean variance, on standardised messages): `scale = max|P| / 127`, `matrix = round(P / scale)`,
@@ -246,7 +246,7 @@ stuck   = repeats ≥ (stuck_ticks > 0 ? stuck_ticks : heartbeat_ticks)
 
 With the parameters unset (`stuck_ticks` 0, no rest range) this is the rule as it was before 21 Nov 2026.
 
-`stuck` is the node card's flag bit 6 (`protocol.md`, section 5). A node whose input stays identical stops sending
+`stuck` is the view card's flag bit 6 (`protocol.md`, section 5). A view whose input stays identical stops sending
 ports messages and sends only heartbeats, so the flag shows in its first heartbeat after it gets stuck. Two
 different inputs with the same h (about 1 in 4 × 10⁹) read as one unchanged tick.
 
@@ -272,16 +272,16 @@ firing until re-armed.
 **Rebase** (when the score's reference group changes, as in quarantine): set `usual` and `threshold` (or start
 calibrating again if none are known), empty the window, `streak = 0`, armed.
 
-**Mute and unmute** (quarantine and the end of probation, decided above the node). The node leaves a muted sender out
+**Mute and unmute** (quarantine and the end of probation, decided above the view). The view leaves a muted sender out
 of its listening, or takes it back. When the set of muted peers of its own kind changes, the peer-deviation alarm
 rebases to the level for the new set: level 0 with every peer in, level i with only the i-th peer (in the bundle's
 order) out, and calibration again otherwise or when no such level is known.
 
 **Recalibrate** (calibration in place, at deployment): every alarm starts calibrating again on its next values, from
-the node's own site (its speaker, lighting, noise), ignoring preset levels. Presets stay possible and are recorded
+the view's own site (its speaker, lighting, noise), ignoring preset levels. Presets stay possible and are recorded
 as such in the bundle (`bundle.md`, section 11: the number of preset levels).
 
-**Health byte** (node card): `min(255, (run × 32 + usual / 2) / usual)`, 0 while calibrating: 32 means "as usual".
+**Health byte** (view card): `min(255, (run × 32 + usual / 2) / usual)`, 0 while calibrating: 32 means "as usual".
 
 Note: the experiments let a streak begin during calibration; here it begins when calibration ends.
 
@@ -303,11 +303,11 @@ suspected = elapsed × 4096 > 1957 × base                    (1957 / 256 = Φ �
 
 Why the quiet limit: a sender that sends on change may stay silent for a whole heartbeat period while its scene is
 still, and one heartbeat may be lost, so a silence within 3 periods says nothing about its health, however busy its
-rhythm was before. Without it, a node whose scene changed every tick (a mean gap of 100 ms) was suspected 0.8 s into
+rhythm was before. Without it, a view whose scene changed every tick (a mean gap of 100 ms) was suspected 0.8 s into
 a still scene, and its link read as down (held-out scenarios; decision 17). Detection takes at
 least 3 periods (6 s with a heartbeat every 2 s).
 
-Why an expected period before the first card: a node whose scene changes every tick never falls silent for a
+Why an expected period before the first card: a view whose scene changes every tick never falls silent for a
 heartbeat, so its card, and its period, may arrive only after its first still scene: too late for the quiet
 limit. A listener that joins late misses earlier heartbeats too. The expected period covers both until the card.
 
@@ -318,11 +318,11 @@ The mean is exact for the first 100 gaps and then an exponential average with we
 the quiet ones: `elapsed > 3 × period` when their period is known, otherwise those that are suspected themselves.
 It is a link alarm when there is at least one such sender and at least half of them are quiet.
 
-Why not three mean gaps when the period is unknown: a node that sends on change has sent no heartbeat yet, and its
+Why not three mean gaps when the period is unknown: a view that sends on change has sent no heartbeat yet, and its
 gaps between ports messages say nothing about its longest silence (the heartbeat period). Three mean gaps (about 2
-s for a microphone between utterances) made one quiet neighbour of a dead node look like a link outage.
+s for a microphone between utterances) made one quiet neighbour of a dead view look like a link outage.
 
-## 16. The node's tick
+## 16. The view's tick
 
 In this order: (1) The tick counter t (from 0) gives the trace id `t mod 65536`; uptime becomes t + 1. (2) Front (its
 units checked, section 4; a front's state after the step kept only when they pass, `front.md`, 6), codes, z; the input
@@ -330,11 +330,11 @@ check (section 12b). (3) Novelty; its alarm takes the value **only on ticks wher
 decision depends only on z and the policy's state, so it can be taken first). (4) Listening: the messages heard this
 tick update the kept peer messages (section 12); peer deviation (on ticks with a ports message) and cross-modal
 distance with their alarms, when they have a value. Muted (quarantined) senders are left out of both. (5) The send
-policy: a ports message or nothing; the node's sequence number counts its transmissions (ports messages and
-calibration fragments) and `messages sent` counts ports messages. The node card shows the state after (4); the device
+policy: a ports message or nothing; the view's sequence number counts its transmissions (ports messages and
+calibration fragments) and `messages sent` counts ports messages. The view card shows the state after (4); the device
 carries it in its heartbeat (section 16c). (6) `z_prev = z`.
 
-A node decides nothing and sends no heartbeat of its own: deciding is a reader's job (section 16b), keeping time
+A view decides nothing and sends no heartbeat of its own: deciding is a reader's job (section 16b), keeping time
 the device's (section 16c).
 
 Why novelty only on transmissions: a scene lasts several ticks, so values taken every tick are near copies of each
@@ -349,9 +349,9 @@ project depends on it. Experimental here: health (16g), with its project keys, i
 of the days it keeps (16k), and the calls that read its last night and window after a tick (16h); a reader that acts
 (16l), with its target, side, taught and reference calls, the call that reads its last tick (16h) and the calls that set
 its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind
-and shape (16h); the calls that give a node's codes and hand them to a reader (16h); what a device shows of its last tick (16m); rewards, of an
+and shape (16h); the calls that give a view's codes and hand them to a reader (16h); what a device shows of its last tick (16m); rewards, of an
 output that acts (`critics/reward.md`) or decides (16n), with the calls that tell a device what it did and felt; how an
-echo fades over skipped ticks, and a sense's own pace (16j); and natural readers (16f). No
+echo fades over skipped ticks, and a sense's own pace (16j); and readers of examples (16f). No
 experimental field sits inside a struct a stable call fills: the tick report (16h) holds stable fields only, and the
 experimental parts of a tick are read through experimental calls of their own after it. Everything else in sections 16b
 to 16n is stable.
@@ -361,21 +361,21 @@ to 16n is stable.
 A **reader** decides one output: it listens to senders, pools their latest messages and reads them out. Readers of
 one task settle among themselves which of them acts: the **resolver** role, set by the RESOLVER section. A reader is
 a component of its own, with its own sender id and bundle (RECEIVER with C > 0 classes, and RESOLVER: `bundle.md`,
-section 14), hosted by a device next to its nodes, or alone (a central receiver is a reader on a device with no
-nodes). It does not perceive: it reads the codes of the device's own nodes, as it does any sender's, only sooner and on
+section 14), hosted by a device next to its views, or alone (a central receiver is a reader on a device with no
+views). It does not perceive: it reads the codes of the device's own views, as it does any sender's, only sooner and on
 every tick (sections 16c and 16h).
 
-**State:** the last ports message kept from every sender of its table (as a node keeps its peers', section 12: the
+**State:** the last ports message kept from every sender of its table (as a view keeps its peers', section 12: the
 first one per sender per tick that fits one radio frame and has that sender's units), the tick each sender was last
 heard (any accepted message, a heartbeat for every sender it lists), the known readers of its task, the muted set,
 the decision it last announced, whether it is active, its tick counter, sequence number and decisions sent.
 
 **Its tick**, in this order: (1) the tick counter t gives the trace id `t mod 65536`; uptime becomes t + 1. (2) The
-messages heard this tick update the kept messages and the ticks last heard. A node of the reader's own device is not
+messages heard this tick update the kept messages and the ticks last heard. A view of the reader's own device is not
 heard by message: its codes are read from the device's memory (section 16h), and it counts as heard this tick. A sender
 becomes a **known reader** of the task when a decision message from it, or a heartbeat entry of sender type 5, carries a
 reader card of the same task. (3) **The decision**: the receiver rule of section 7 over the codes of its own device's
-nodes and the kept messages of other senders, those neither muted nor expired (not heard for more than `2 ×
+views and the kept messages of other senders, those neither muted nor expired (not heard for more than `2 ×
 heartbeat_ticks` ticks); `decision` = the lowest class with the largest logit, or 255 (none) when none qualifies. (4)
 **Who acts**: the reader is **active** unless a known reader with a lower sender id was heard within `2 ×
 heartbeat_ticks` ticks; otherwise it is on standby: it still decides, but sends nothing. So the lowest live id acts, a
@@ -385,7 +385,7 @@ active reader with a decision (not 255) sends a decision message (`protocol.md`,
 from the one it last announced, or when it has just become active. It takes a sequence number and counts in `decisions
 sent`.
 
-Mute and unmute leave a sender out of the decision and take it back, as at a node (section 13). Calibration updates
+Mute and unmute leave a sender out of the decision and take it back, as at a view (section 13). Calibration updates
 are not applied by readers yet (section 17).
 
 **In the report:** the decision (255 = none), the role (bit 0 active), the number of senders used, what was sent
@@ -393,7 +393,7 @@ are not applied by readers yet (section 17).
 
 ## 16c. The device and its Rhythm Machine
 
-A **device** is the hardware that runs n³: one radio, one clock, its actuators. It hosts nodes and readers (as many
+A **device** is the hardware that runs n³: one radio, one clock, its actuators. It hosts views and readers (as many
 as its memory and its tick hold, each with its own sender id from 1 to 254) and has a sender id of its own. Its **Rhythm Machine** is its sense of
 time, with three sides:
 
@@ -403,32 +403,32 @@ time, with three sides:
 - **entrainment**, synchronising with other rhythms: not specified yet (section 17).
 
 **The device's tick**, in this order: (1) The tick counter t (from 0) gives the heartbeat's trace id `t mod 65536`. (2)
-Every node, in ascending sender id, runs its tick (section 16) on its sensor's input and on what it heard: the radio
+Every view, in ascending sender id, runs its tick (section 16) on its sensor's input and on what it heard: the radio
 messages that arrived, and what the device sent the tick before: its other components' messages and its heartbeat (so a
-reader keeps its own device's silent nodes fresh, as any listener does). (3) Every reader, in ascending sender id, runs
-its tick (section 16b) on the same, and **reads the codes the device's nodes have this tick** from its memory (section
-16h: a reader reads its own device's nodes without delay). (4) Transmissions, in this order: the nodes' messages, the
+reader keeps its own device's silent views fresh, as any listener does). (3) Every reader, in ascending sender id, runs
+its tick (section 16b) on the same, and **reads the codes the device's views have this tick** from its memory (section
+16h: a reader reads its own device's views without delay). (4) Transmissions, in this order: the views' messages, the
 readers' decision messages, then the heartbeat if one is due.
 
 **The heartbeat.** The Rhythm Machine keeps a silent count per hosted sender: 0 after a tick in which that sender
 transmitted (a ports message, a calibration fragment or a decision), +1 after any other tick. A heartbeat is due when
-any count reaches the device's `heartbeat ticks`, the smallest over its nodes' POLICY and its readers' RESOLVER
+any count reaches the device's `heartbeat ticks`, the smallest over its views' POLICY and its readers' RESOLVER
 sections. It carries a card for every hosted sender in ascending sender id, each with the device's heartbeat period
 (the one that goes with the smallest `heartbeat ticks`) in byte 12, and sets every silent count to 0. Past 13 senders it
 goes in several frames (`protocol.md`, 5), all sent in that tick. The device's sequence number counts its heartbeats,
-not their frames. With one node, this is the rule of a node that sends its own heartbeats: a
+not their frames. With one view, this is the rule of a view that sends its own heartbeats: a
 heartbeat after `heartbeat ticks` silent ticks.
 
-Why one heartbeat per device: the nodes and readers of a device live and die together (one power supply, one
+Why one heartbeat per device: the views and readers of a device live and die together (one power supply, one
 radio, one program), so one proof of life serves them all, and it costs one frame instead of one per sender. A
 heartbeat also tells listeners which senders share a device: a correlated failure, as senders sharing a link are.
 
 ## 16d. Timing and ownership
 
-**The tick length is the device's, from measurement.** A tick must fit its worst case: every hosted node's and
+**The tick length is the device's, from measurement.** A tick must fit its worst case: every hosted view's and
 reader's tick, the night's work and the radio's. The tick length is therefore set per device from the worst-case tick measured on its board with its bundles,
 with a margin, not taken as a constant; the application's reaction time then decides which fronts a board can run.
-First measurement (ESP32-S3 at 240 MHz, portable kernels, the conv node of `node_v1`): 13.8 ms median per tick.
+First measurement (ESP32-S3 at 240 MHz, portable kernels, the conv view of `view_v1`): 13.8 ms median per tick.
 
 **Missed ticks (firm real time).** A tick that cannot start by its deadline is skipped, not queued: a late result is
 worth nothing, and a queue would make every later tick late too. The device tells its Rhythm Machine how many ticks
@@ -439,14 +439,14 @@ then it is local (logs). A watchdog that resets a hung device belongs to the dev
 
 **Ownership.** The runtime has no global state and allocates nothing; what it reads and what it changes are
 separate:
-- a **bundle**, and what is opened from it (node, reader, receiver), never changes after it is opened: any number
+- a **bundle**, and what is opened from it (view, reader, receiver), never changes after it is opened: any number
   of tasks or CPU cores may read it at once;
-- a **state** (node, reader, liveness, Rhythm Machine) is changed by its functions and has **one owner at a time**,
+- a **state** (view, reader, liveness, Rhythm Machine) is changed by its functions and has **one owner at a time**,
   the task that calls them. Ownership may move from task to task between calls; two tasks never call into the same
   state at once. Calls on different states are independent.
 
 Other tasks reach a state through its owner: by message (a new bundle), or by a
-copy (a node card). An application that must share a state guards it itself (a mutex); the runtime takes no locks,
+copy (a view card). An application that must share a state guards it itself (a mutex); the runtime takes no locks,
 so a tick never waits for a task of lower priority. A Rust binding enforces the rule at compile time (a step takes
 the state mutably; a state may move between threads but not be shared); in C it is a contract, which a port layer
 may check (the owner task recorded, compared at each call, in debug builds).
@@ -471,10 +471,11 @@ presses of one source between two ticks count once, and the last reset day, targ
 on a device (opening it, the wiring, the tick, `hear`, `missed`, a snapshot and its load, and the reads after a tick)
 is the ticking task's.
 
-## 16e. A reader that learns from corrections
+## 16e. A reader that learns from corrections: by steps
 
 A reader whose bundle has a LEARNING section (`bundle.md`, 15) **learns**: its readout learns from corrections on its
-mistakes (decision 26; corrections alone, decision 36, until natural is specified). Everything else is section 16b's.
+mistakes (decision 26), in the way the section names. By **steps**, this section's, each correction moves the readout that is
+there; from **examples** (16f) the reader keeps what each showed and refits from them all. Everything else is section 16b's.
 
 **State**, besides 16b's: the weights W[j][c] and biases B[c] (int32), which start as the RECEIVER readout's
 `weight × 2^14` and `bias × 2^14`, saturated to ±W_MAX; when rebased, a running mean m[j] and deviation d[j] per
@@ -584,15 +585,15 @@ On a reader that learns by a step, a reset changes no decision by itself (every 
 presses that follow outweigh the past.
 
 **A forget** (decision 55) goes back to the readout the bundle gave: W and B as at the start (16e, the fitted readout
-scaled up and saturated, and n: 1, or 0 when it is empty), for a reader of either kind; a natural reader's statistics are emptied as at the start
+scaled up and saturated, and n: 1, or 0 when it is empty), for a reader of either kind; the statistics of a reader of examples are emptied as at the start
 (16f). The rebase means and the last decision are untouched. A reset keeps what was taught at a day's weight (the
 studied default, `reteach`), a forget keeps nothing; a device may offer both.
 
 **Not yet:** refusing a burst of presses.
 
-## 16f. Natural: the readout refitted from kept statistics *(experimental)*
+## 16f. A reader that learns from examples: the readout refitted from kept statistics *(experimental)*
 
-A reader whose LEARNING section names the kind **natural** (`bundle.md`, 15) takes no step on a correction (decision
+A reader whose LEARNING section names the kind **examples** (`bundle.md`, 15) takes no step on a correction (decision
 44). It keeps statistics of the corrected moments, per class, and refits its readout from them at once and each night,
 as a ridge on the classes' means (decision 36). Its input, decision and rebasing are section 16e's. It reads at most
 128 features.
@@ -612,7 +613,7 @@ scales every class's statistics by 1/m (`n`, `s` and `G` by `rdiv(·, m)`), make
 at once; from then on every moment weighs one, so a day of presses outweighs the past as kept.
 
 **A correction** naming class k, when the last decision was neither k nor 255, folds that decision's input into k's
-statistics and refits; one that comes late, the moment's of 16e. A confirmation changes nothing: a natural reader has no
+statistics and refits; one that comes late, the moment's of 16e. A confirmation changes nothing: a reader of examples has no
 confirm step (decision 64). A class at N_MAX = 2^31 − 1 rows folds no more (its statistics stay).
 
 ```
@@ -671,44 +672,44 @@ Q = 20              L's fraction bits
    the features' means when they are not rebased, is below 2^31 for up to 128 features, so the refusal cannot happen
    on statistics of real rows.
 
-**Mutes are taken up** (decision 38): a muted node is not read as silence. Every refit runs over the features of the
+**Mutes are taken up** (decision 38): a muted view is not read as silence. Every refit runs over the features of the
 groups heard, those with a sender not muted (section 16b's muted set); for each feature i of a group whose every
 sender is muted, A's row and column are 0 but for A[i][i] = P, and b[i][c] = 0. Its weights then come out exactly 0
 and every other weight exactly as a refit without those features, since each term that meets them is 0. So the
-night after a mute (or a correction before it) refits the reader without the muted nodes, and the night after an
+night after a mute (or a correction before it) refits the reader without the muted views, and the night after an
 unmute with them again. A row folded while a group is muted holds 0 for its features, the level section 7 reads
 for a group nobody is present in.
 
 **The night** refits the same way; it changes the readout only once what the reader hears has changed (a mute or an
 unmute).
 
-The refit is natural's ridge (`docs/decisions.md`, 36 and 44) in integers: on statistics of 17 to 128 features it
+The refit is the ridge of `docs/decisions.md`, 36 and 44 (natural, there) in integers: on statistics of 17 to 128 features it
 decides as the float ridge on 99.7-100 % of moments, logits within 0.5 % (the integer refit probe, serial-experiments
 05). Its price: d^3 / 6 multiply-adds a refit (about 46,000 for 64 features), and for the kept statistics
 classes × (d (d + 1) / 2 + d) int64 and a count (17.7 KB a class for 64 features).
 
 ## 16g. Health on the device: the nightly score, the report and the mute *(experimental)*
 
-A device scores every node it hosts each night on the codes the node publishes (decision 34) and names a dead sensor
-in its report. Where its project states `health.mute` (decision 70; `bundle.md` 17) it also mutes the sensor's nodes,
+A device scores every view it hosts each night on the codes the view publishes (decision 34) and names a dead sensor
+in its report. Where its project states `health.mute` (decision 70; `bundle.md` 17) it also mutes the sensor's views,
 at night or within the day, and reinstates them when they score again; its readers take the mute up (16f, 16l).
 
-**What is scored.** At each look at its input (16j: every tick, unless the input has a pace of its own), a node's z
+**What is scored.** At each look at its input (16j: every tick, unless the input has a pace of its own), a view's z
 codes (section 7 through its own table: |z| ≤ 511, 1/64 of a standard deviation; a code beyond it is refused with
-nothing changed). A node's **mates** are the device's other nodes of the same input (a sensor); its **relations** are
-the two nodes of other inputs with the lowest sender ids on the device (fewer when there are fewer). Its **others** are
+nothing changed). A view's **mates** are the device's other views of the same input (a sensor); its **relations** are
+the two views of other inputs with the lowest sender ids on the device (fewer when there are fewer). Its **others** are
 its mates and relations, their codes concatenated in sender-id order: K units, as many as they send (the device's block
-holds their sums, decision 71). A node health scores sends at most 255 units and reads at most 3,060 from its others (K
-≤ 3060, what the bounds below are worked out for); a node beyond either is refused. Health runs on every node the device
-hosts, however many (decision 80): what it holds per node grows with K²/2 + K × U, so with the nodes that share a
+holds their sums, decision 71). A view health scores sends at most 255 units and reads at most 3,060 from its others (K
+≤ 3060, what the bounds below are worked out for); a view beyond either is refused. Health runs on every view the device
+hosts, however many (decision 80): what it holds per view grows with K²/2 + K × U, so with the views that share a
 sensor.
 
 **The day and its halves.** The day runs from one night to the next; it is D ticks long, a deployment's day (86,400 s)
 over its tick unless set otherwise. A tick is in the **fit** half while its place in the day (16j) is below D / 2, and
-in the **score** half after. A node's first look of the day, and one whose now says that ticks were skipped (16j), have
+in the **score** half after. A view's first look of the day, and one whose now says that ticks were skipped (16j), have
 no previous code and are not counted; skipped ticks are not observed, and the day still ends at D.
 
-**Running sums**, per node and half (int64; n at most 2^24 a half): the count n; for its own code y (U units) the sums Σ
+**Running sums**, per view and half (int64; n at most 2^24 a half): the count n; for its own code y (U units) the sums Σ
 y and Σ ‖y‖²; for its own code at the look before, p: Σ p, Σ p p^T and Σ p y^T; for the others' codes o, as they stand
 on that tick: Σ o, Σ o o^T and Σ o y^T. Every product is below 2^18, every sum below 2^42 (Σ ‖y‖², over U units, below
 2^50); a half at 2^24 ticks counts no more.
@@ -732,7 +733,7 @@ score:  ex, ey        the score half's means of x and y
         V[k][u] = Σ l rdiv(H[k][l] × W[l][u], 2^16)
         residual = Y − 2 Σ k,u rdiv(W[k][u] × J[k][u], 2^16) + Σ k,u rdiv(W[k][u] × V[k][u], 2^16)
         total = E_s[‖y‖²] − Σ u rdiv(ey_u^2, 2^8)                                              (about its own means)
-r2 = 0 if total ≤ 0 (a node that says nothing is worth nothing), if the fit is refused or if residual ≥ total;
+r2 = 0 if total ≤ 0 (a view that says nothing is worth nothing), if the fit is refused or if residual ≥ total;
      2^16 if residual ≤ 0; else 2^16 − rdiv(residual × 2^16, total)
 ```
 
@@ -746,44 +747,44 @@ arithmetic the ridge keeps |z| ≤ 2^32, |W| ≤ 511 / (2 × √(R / 2^8)) < 40 
 Σ i |W[i][u]| ≤ √K × 40 (2213 at K = 3060; the limit is 4096), but the means are rounded. Nothing bounds the
 residual by total: the score half may hold what the fit half never did.
 
-**The worth** (Q16): `worth = rdiv(r2(p → y) × (2^16 − r2(o → y)), 2^16)`; a node with no others has r2(o → y) = 0:
+**The worth** (Q16): `worth = rdiv(r2(p → y) × (2^16 − r2(o → y)), 2^16)`; a view with no others has r2(o → y) = 0:
 it follows on from itself (inward), and says what the others cannot (between).
 
-**The night**, in this order; nodes in sender-id order, inputs in the order of their lowest sender id. A node with
+**The night**, in this order; views in sender-id order, inputs in the order of their lowest sender id. A view with
 no score tonight is neither flagged nor reinstated, and its last scored night stays "the night before".
 
-- **flagged**: a node not muted is flagged when its worth is 0, or below PRUNE = 3277 (0.05) this night and the night
+- **flagged**: a view not muted is flagged when its worth is 0, or below PRUNE = 3277 (0.05) this night and the night
   before; it is **damaged** when its inward R², r2(p → y), is below PRUNE too;
-- **muted**: an input with two or more damaged flagged nodes is named in the report; on a device that mutes (`night` or
-  `day`) all its nodes are muted, unless that would leave the device with none heard; a node flagged alone is
+- **muted**: an input with two or more damaged flagged views is named in the report; on a device that mutes (`night` or
+  `day`) all its views are muted, unless that would leave the device with none heard; a view flagged alone is
   reported, not muted;
-- **reinstated**: a node muted before tonight scores on; a night it is not damaged and its worth is above 0 and at
+- **reinstated**: a view muted before tonight scores on; a night it is not damaged and its worth is above 0 and at
   least half its baseline (2 × worth ≥ baseline; worth ≥ GROW = 6554, 0.1, while it has none) is a good night, and
   after two good nights running it is heard again;
-- **commissioning**: the nights within the first `health.commissioning_s` record each node's worth; on the last of
+- **commissioning**: the nights within the first `health.commissioning_s` record each view's worth; on the last of
   them its **baseline** becomes their lower median (the report of that night carries it);
-- every reader the device hosts mutes and unmutes those of the senders it hears (16b), and then each natural reader
+- every reader the device hosts mutes and unmutes those of the senders it hears (16b), and then each reader of examples
   refits (16f), taking the night's mutes up.
 
-**The report**, each night, per node: sender id, worth, r2(p → y), r2(o → y) (Q16), flagged, damaged, muted, and
+**The report**, each night, per view: sender id, worth, r2(p → y), r2(o → y) (Q16), flagged, damaged, muted, and
 **severity** = clamp(rdiv((baseline − worth) × 256, baseline), 0, 255) once a baseline is known (0 when the baseline
 is 0); per input, whether it was named. Where it goes is the firmware's: its place on the wire is not yet specified.
 
-**Within the day** (decisions 41 and 70), only on a device that mutes `day`. Each node also keeps a **window**: the
+**Within the day** (decisions 41 and 70), only on a device that mutes `day`. Each view also keeps a **window**: the
 day's counted looks (those with a previous code) taken in runs of W = 250, the first 125 its fit half and the next 125
-its score half, with sums as the day's halves. The nodes of one input are looked at together, so their windows close
+its score half, with sums as the day's halves. The views of one input are looked at together, so their windows close
 together: when the 250th look is counted, each of them not muted is scored on it by the r2 and the worth above, the
 window's halves in place of the day's (N_MIN is the day's; a window's halves are always scored). An input is **named in
-the window** when two or more of its nodes score a worth of 0. An input named in this window and in its window before
-it, of the same day, has all its nodes muted, unless that would leave the device with none heard; every reader that
+the window** when two or more of its views score a worth of 0. An input named in this window and in its window before
+it, of the same day, has all its views muted, unless that would leave the device with none heard; every reader that
 hears them takes the mute up at once (16f, 16l). The window then starts again empty. The night drops an unfinished
-window and forgets the window before; so does a restart, since a snapshot keeps no window (16i). A node muted within the
+window and forgets the window before; so does a restart, since a snapshot keeps no window (16i). A view muted within the
 day is reinstated only by the night's rule, and the night's report marks it muted. **The window's report**, on the tick
 a window closes: per input whose window closed, whether it was named and whether it was muted then. Why two windows: on
 a still stretch a healthy camera's codes stay constant for half a lap, as a stuck camera's do, and one window names it
 (decision 70).
 
-Not yet: relations to nodes on other devices, wear's warning (decision 37), relevance and the classes redundant and
+Not yet: relations to views on other devices, wear's warning (decision 37), relevance and the classes redundant and
 unrelated.
 
 ## 16h. The device loop
@@ -796,14 +797,14 @@ high", "it erred low"), as the DEVICE section says. With rewards *(experimental;
 device **did** and what it **felt**. The device keeps its tick counter t, from 0, and per output the
 decision last acted on.
 
-**Sampling.** A node of a reading's input takes one byte, its SAMPLER table's entry for the reading, the reading
-first clamped to the table's range: `table[min(max(reading, low), low + n − 1) − low]`. A node of a frame's input
+**Sampling.** A view of a reading's input takes one byte, its SAMPLER table's entry for the reading, the reading
+first clamped to the table's range: `table[min(max(reading, low), low + n − 1) − low]`. A view of a frame's input
 takes the frame's bytes as they are, the front's input of the same shape.
 
 **A tick**, in this order:
 
 0. **The now**, from the Rhythm Machine (16j).
-1. **The readings.** Every input is read once: a frame filled once, the same bytes for each of its nodes. An input with
+1. **The readings.** Every input is read once: a frame filled once, the same bytes for each of its views. An input with
    a pace of its own *(experimental; 16j)* is read on the ticks of its looks, and between them its reading is the last
    one.
 2. **The rewards** *(experimental)*, in the REWARDS section's order. Each reward's critic (`critics/reward.md`) is told
@@ -814,8 +815,8 @@ takes the frame's bytes as they are, the front's input of the same shape.
    output's reader, as a side source's is in step 3. A reward for an output that decides has no critic: its reader takes
    what was done, what was felt (limited to ±255 a tick, as above) and what another class would have brought, and judges its open moments (16n).
 3. **Presses.** Each feedback source pressed since the last tick, in the DEVICE section's order, corrects its
-   output's reader: it names the source's class, or, for a source that names none, says "wrong" (16e; a natural
-   reader folds and refits, 16f), about the last decision, or, for a source that comes late, about what stood out most
+   output's reader: it names the source's class, or, for a source that names none, says "wrong" (16e; a reader
+   of examples folds and refits, 16f), about the last decision, or, for a source that comes late, about what stood out most
    (16e). Presses of one source between two ticks count once.
    **Forgets and resets** likewise, per source in the same order: a forget pends and takes its reader back to its
    bundle's readout (16e's forget); a reset pends with a whole-number day weight and scales its reader to one day of
@@ -830,40 +831,40 @@ takes the frame's bytes as they are, the front's input of the same shape.
    16l refuses it. A forget or a reset for an output that acts is refused when it is called.
 4. **The night,** when the tick's now says it is due (16j), so a night that skipped ticks passed over runs at the
    next tick: health's night (16g) when the device has health, the mutes and unmutes in every reader that hears
-   those senders (a reader that acts takes a change up at once, 16l), then every natural reader's nightly refit
+   those senders (a reader that acts takes a change up at once, 16l), then the nightly refit of every reader of examples
    (16f).
-5. **The parts,** as 16c: every node whose input was read, in ascending sender id, on its sampled reading; health
+5. **The parts,** as 16c: every view whose input was read, in ascending sender id, on its sampled reading; health
    observes the code of each that ran (16g); every reader on what the device sent the tick before (other than itself)
-   and its nodes' codes (below); the transmissions; the heartbeat when one is due.
+   and its views' codes (below); the transmissions; the heartbeat when one is due.
 6. **The actions**, in the DEVICE section's order. Each output whose reader decided (not 255) and whose decision
    differs from the one last acted on is acted on; each output that acts is acted on with its value, every tick.
    The action gets an `int32`: a class or a value.
 7. t advances by one. Skipped ticks advance it as 16d says; presses, targets and sides wait for the next tick, and so does
    what was done and felt, which adds up. A critic starts again with the device: no snapshot keeps it.
 
-A critic is told what the sensors read, whatever health mutes: a mute says which nodes a reader hears, and a critic hears
+A critic is told what the sensors read, whatever health mutes: a mute says which views a reader hears, and a critic hears
 none.
 
-**What a device's own readers read of its nodes** *(experimental; decision 93)*. A reader reads the nodes of its own
-device from the device's memory, on every tick: for each such node its table names, the node's codes as the node's last
+**What a device's own readers read of its views** *(experimental; decision 93)*. A reader reads the views of its own
+device from the device's memory, on every tick: for each such view its table names, the view's codes as the view's last
 good tick left them (section 16, step 2), standardised by the reader's own table for it (section 7), exactly as if a
 ports message of this tick had carried them. The quantisation is the message's: the same 4-bit codes, the same gain and
-offset, the same z. A node that has not yet had a good tick gives nothing, as a sender not yet heard. A node read so is
+offset, the same z. A view that has not yet had a good tick gives nothing, as a sender not yet heard. A view read so is
 never expired, and nothing of it is kept in the reader's memory; a muted one is left out (16b), and read again on the
-tick its mute is lifted. Where sections 16b to 16l speak of a sender's qualifying kept message, a node read so and not
+tick its mute is lifted. Where sections 16b to 16l speak of a sender's qualifying kept message, a view read so and not
 muted has one.
 
-So what a reader reads of its own device does not depend on the send policy (11), on whether the node fits a radio
-frame, on a mute that was lifted or on ticks that were skipped (16d): it is what the node senses now. The policy keeps
-deciding what the radio carries, and what the device's other nodes and other devices hear is what was sent. A node's
-ports message this tick, when there is one, goes to the radio and to the device's other nodes the tick after, and not to
+So what a reader reads of its own device does not depend on the send policy (11), on whether the view fits a radio
+frame, on a mute that was lifted or on ticks that were skipped (16d): it is what the view senses now. The policy keeps
+deciding what the radio carries, and what the device's other views and other devices hear is what was sent. A view's
+ports message this tick, when there is one, goes to the radio and to the device's other views the tick after, and not to
 its readers.
 
 Why the memory and not a message: a message is what a radio frame can carry (250 bytes) and what a policy lets through,
 and neither is a limit of a device that reads itself. Two rules that gave the readers messages the policy withheld
 (decisions 83 and 91) mended the second and left the first.
 
-A refused node or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
+A refused view or reader tick (16, 16b) sends nothing that tick, keeps its card as the state gives it, and leaves the
 rest of the tick to run.
 
 **The tick report** (`n3_device_tick`, sized) holds only stable fields: per feedback source the presses taken, which
@@ -885,9 +886,9 @@ side) and per output (acts, taught, referenced, judged: a reward's verdict moved
 The device keeps the last
 tick's experimental parts in its block until the next tick.
 
-**Messages from other devices** *(experimental; decision 81)*. A reader's table, or a node's peer table, may name a
-sender the device does not host: a node of another device of the project, where ids are unique. `n3_device_hear` takes
-one radio message that such a device sent, and keeps it when a part here hears its sender: a node's codes under that
+**Messages from other devices** *(experimental; decision 81)*. A reader's table, or a view's peer table, may name a
+sender the device does not host: a view of another device of the project, where ids are unique. `n3_device_hear` takes
+one radio message that such a device sent, and keeps it when a part here hears its sender: a view's codes under that
 sender, a heartbeat frame under the first such sender it lists. A message kept under a sender replaces the one before,
 so the last to arrive waits. The next tick's parts hear the kept messages beside what the device itself sent, by the
 same rules (16, 16e), and the tick empties them. A message nobody here hears is ignored (`N3_ERR_IGNORED`: a hosted or
@@ -895,7 +896,7 @@ unnamed sender, another kind), a malformed one refused. Nothing more is n³'s: w
 lost or late, and how two devices' ticks relate are the firmware's. When each tick's frames of one device arrive before
 the other's tick, the other decides as the reference's `Device.finish(heard)`. So a far sender expires as any: kept for
 2 × the reader's heartbeat ticks, counted in the reader's own, without being heard. Health scores the device's own
-nodes and mutes no far sender. A reader that acts takes each group heard from another device as an input of its own
+views and mutes no far sender. A reader that acts takes each group heard from another device as an input of its own
 (16l).
 
 A listener reads a sender's codes with the table its own bundle holds, and nothing in a message says which build the
@@ -907,7 +908,7 @@ refuse a bundle, in a refusal record the caller may give (or NULL), sized as the
 size as compiled; a size below the record's at 1.0 is refused, `N3_ERR_ARGUMENT`, with nothing done): what was being
 checked, in the order checked: the call's own arguments (a NULL, the list of cores, a block too short or not aligned to
 8), the bundle's head and its table of sections, the DEVICE section, a part (its row and its PART section), a reward (its
-entry and its critic), the reader each output, each feedback source and each reward names, health's settings for the device's nodes, and the memory the parts need,
+entry and its critic), the reader each output, each feedback source and each reward names, health's settings for the device's views, and the memory the parts need,
 laid out; the part, by its row in the DEVICE section, while a part was checked, or the reward, by its place in the REWARDS
 section; and the byte of the bundle where what
 was checked starts: 0 for the call and the head, the DEVICE section's payload for that section, the wiring, health and
@@ -935,10 +936,10 @@ The bytes, little-endian:
 | 1 | version, 2 |
 | 1 | the scope: 0 a copy, 1 local |
 | 1 | the device's readers |
-| 1 | the nodes health scores (0 without health) |
+| 1 | the views health scores (0 without health) |
 | 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
 | 4 | the length of every byte before the digest |
-| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs, the input it looks at (0 every input, else one more than the first of the reader's groups that hear it) (1 byte each), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a natural reader, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of corrections, the count n of its lessons (uint32; 16e), and, where its output has a reward (16n), then U (features × classes int32), A (classes int64), the usual q (features int32) and whether it has started (1 byte, then 3 bytes 0); its open moments are not kept, so what follows a restart judges nothing chosen before it |
+| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs, the input it looks at (0 every input, else one more than the first of the reader's groups that hear it) (1 byte each), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a reader of examples, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of steps, the count n of its lessons (uint32; 16e), and, where its output has a reward (16n), then U (features × classes int32), A (classes int64), the usual q (features int32) and whether it has started (1 byte, then 3 bytes 0); its open moments are not kept, so what follows a restart judges nothing chosen before it |
 | local only | the device's days (16k) |
 | local only | per reader that acts, in the device's order, its unit's **own reference** (16l): whether it is set (1 byte, then 3 bytes 0), its mean M′ and deviation S′ (features int32 each) |
 | 32 | the SHA-256 of every byte before it |
@@ -947,7 +948,7 @@ The bytes, little-endian:
 arrived whole, the same in every version (the magic, the version, the length it states and the digest keep their
 places): the magic, its length and the length it states, the digest; then its version, every one from 1.0's, 2, up to
 the device's own taken and another refused as unsupported (`N3_ERR_UNSUPPORTED`, decision 85); then the scope and the
-zeros, the fingerprint of the bundle the device was opened from, its readers and health's nodes as this device has
+zeros, the fingerprint of the bundle the device was opened from, its readers and health's views as this device has
 them, each readout as 16e can give it (W within ±W_MAX, B any int32 as 16f's refit gives it, m within ±511 × 256, d
 within 0 and 2 × 511 × 256, whether rebasing started 0 or 1; taken back, a[j] = m[j] × 2^r and e[j] = d[j] × 2^r, so
 what lay below 1/256 of a z unit starts again from 0), each acting reader's block within 16l's bounds (a look's input 0, or, for a look that runs with the reference set,
@@ -965,7 +966,7 @@ arrived whole, not who wrote it: a maker's signature comes with the bundle's, in
 own arguments (a device not open, a NULL); it did not arrive whole (its seal: the magic, the length it states, the
 digest; give it again); its version is not read here; it is another bundle's (its fingerprint, checked first of the
 head's fields); the rest of its head does not fit this device (the scope, the length it makes, the readers, health's
-nodes); a reader's readout or statistics (the reader's part, by its row in the DEVICE section); or, local, the days or
+views); a reader's readout or statistics (the reader's part, by its row in the DEVICE section); or, local, the days or
 the own references; with the byte of the snapshot where that starts: 0 for the call and the seal, else the version's,
 the fingerprint's, the scope's, the reader's readout or the days.
 
@@ -985,21 +986,21 @@ that acts (16l), so that the unit reads its sensors on the scale the readouts we
 against itself and not the unit it was taught on. A copy goes on learning as any device does: what was taught travels,
 and each unit adapts to its own body.
 
-**A copy carried into a bundle that adds nodes** (decision 95), on the host, for a sensor fitted after a unit learnt:
+**A copy carried into a bundle that adds views** (decision 95), on the host, for a sensor fitted after a unit learnt:
 n³'s builder takes a copy written by a device of the old bundle and gives one that a device of the new bundle takes.
-The new bundle has the same outputs, each reader of the same kind, classes, LEARNING and ACT, hearing every node the
-old one heard through the same sender table, and perhaps more nodes; a node is matched by the input it reads and by
-its table, a node of another device by its table. Each old feature's values move to the feature's place in the new
+The new bundle has the same outputs, each reader of the same kind, classes, LEARNING and ACT, hearing every view the
+old one heard through the same sender table, and perhaps more views; a view is matched by the input it reads and by
+its table, a view of another device by its table. Each old feature's values move to the feature's place in the new
 reader. Each new feature starts at nothing: its weights (W, and W° for a reader that acts) and its entries in every
 row and statistic 0 (s, G and the cross at its index, 16f and 16l); a reader that acts takes its teaching mean M = 0
-and deviation `S = floor(16 × 2^((e − 128) / 16) × gain + 1/2)`, in 1/256 of a z unit, with e its node's published
+and deviation `S = floor(16 × 2^((e − 128) / 16) × gain + 1/2)`, in 1/256 of a z unit, with e its view's published
 spread byte and gain the reader's table for it (the spread at which the reader reads the build's recordings, 7b); a
 rebased reader whose rebasing started takes the running mean 0 and the deviation S. The result carries the new
 bundle's fingerprint. Until it learns, the device acts and decides as the old one did: a weight of 0 reads nothing, and
 a refit over statistics with zeros at a feature gives every other weight as before (16f, mutes). A gate looks at the
 new input as at every input (16l). Refused, with nothing written: a copy of another bundle than the old, a local
-snapshot (its days and health's record are the old nodes'), an output added or taken away, a reader changed in
-anything but the nodes it hears, an old node missing or read through another table, and a node added that the device
+snapshot (its days and health's record are the old views'), an output added or taken away, a reader changed in
+anything but the views it hears, an old view missing or read through another table, and a view added that the device
 does not host (its calibration is not in the bundle).
 
 ## 16j. The device's time
@@ -1020,7 +1021,7 @@ day's length D (none on a device without a day), and the nights run.
 After the tick, t and the place advance by one. **Skipped ticks** (16d) advance t and the place by their number, and
 the count skipped.
 
-**The parts read the now.** A node's and a reader's tick (16, 16b) take t from it: the trace id is t mod 65536, the
+**The parts read the now.** A view's and a reader's tick (16, 16b) take t from it: the trace id is t mod 65536, the
 card's uptime t + 1, and a sender heard at tick t is fresh while the tick is at most t + 2 × heartbeat ticks.
 Health (16g) takes the place in the day for the halves and whether any tick was skipped. What a skipped tick
 means is each rule's:
@@ -1030,7 +1031,7 @@ means is each rule's:
 | freshness (16, 16b), uptime, trace ids | the time passed: they count |
 | silent counts and heartbeats (16c) | they count, so a heartbeat due in the gap goes at the next tick |
 | health's day (16g) | they did not happen: not observed, and the tick after them pairs with nothing; the day still ends at D |
-| a node's stuck count (12b), alarm windows (12), every running mean (16e, 16l; `ops.md`, 7.6) | they did not happen: the counts are of ticks run |
+| a view's stuck count (12b), alarm windows (12), every running mean (16e, 16l; `ops.md`, 7.6) | they did not happen: the counts are of ticks run |
 | a late word's moments (16e) | the time passed: they count |
 | what an intake's C keeps, the trace of 16l, a critic's marks and trace *(experimental)* | an echo fades over them (below) |
 
@@ -1094,17 +1095,17 @@ tick in k:
   later: a device that wakes looks with every sense that is ready, and no sensor is asked again sooner than it can
   answer. `n3_device_will_read` says beforehand whether the next tick looks at an input, for a sensor whose measurement
   is started ahead of the tick that takes it.
-- **On a look** the input is read, or its frame filled, and its nodes tick, each given a now of its own: the device's t,
+- **On a look** the input is read, or its frame filled, and its views tick, each given a now of its own: the device's t,
   night and place in the day, and as the ticks skipped `max(0, rdiv(s, k) − 1)`, with s the ticks since the look before,
   skipped ones and this one counted.
-- **On the other ticks** nobody asks it. Its reading is the last one read, for the report and for a critic; its nodes do
+- **On the other ticks** nobody asks it. Its reading is the last one read, for the report and for a critic; its views do
   not run: they send nothing, and keep their codes, their card and all they hold; and the readers read their codes, as
-  they read every node's: as its last good tick left them (16h).
+  they read every view's: as its last good tick left them (16h).
 
-So whatever a node counts in ticks it counts in looks: its stuck count (12b), its alarms' windows and holds (12), its
+So whatever a view counts in ticks it counts in looks: its stuck count (12b), its alarms' windows and holds (12), its
 means and its `delay`, how fast its echoes fade. The builder works each out for a tick of k device ticks, and an intake
 is written, and tried, as for a device that ticks as often as its sensor has something new. What is the device's stays
-in its ticks: the heartbeat, how fresh a message is, the night, a reader's means and moments. Health compares a node's
+in its ticks: the heartbeat, how fresh a message is, the night, a reader's means and moments. Health compares a view's
 look with its look before (16g). With k = 1 nothing differs, bit for bit.
 
 **What it is for.** A device of one pace takes the same picture k times. That is k times the work: the escape reflex
@@ -1114,17 +1115,17 @@ it is false k − 1 times in k: a picture less the one before says that nothing 
 sensor that it follows on from itself. In a small world of two sensors, the slower one broken so that it read at random,
 health gave it a worth of 0.25, 0.56 and 0.64 when it was looked at 2, 4 and 5 times for each new reading, more than
 while it was well (0.05 to 0.15), and never named it. Looked at only when it had something new it was worth 0.00, and
-named, on the first night, every time. A node whose intake remembers ten looks still follows on from itself, whatever
-its sensor does, and was worth about 0.5 there at any pace: only nodes that keep little of their own tell of such a
+named, on the first night, every time. A view whose intake remembers ten looks still follows on from itself, whatever
+its sensor does, and was worth about 0.5 there at any pace: only views that keep little of their own tell of such a
 sensor (16g; decision 108).
 
 The longest tick is one on which every sense is looked at, as the first is: that is the one a tick's length must hold
 (16d).
 
-Not yet: a node with a peer table on an input slower than the device, which would miss what its peers send between its
+Not yet: a view with a peer table on an input slower than the device, which would miss what its peers send between its
 looks (refused, `N3_ERR_UNSUPPORTED`); and a step longer than a tick (17).
 
-A node or reader on its own (a vector, a test) is given t by its caller, from 0 a tick. With no skipped tick, every
+A view or reader on its own (a vector, a test) is given t by its caller, from 0 a tick. With no skipped tick, every
 part's counts are the same as when each kept its own.
 
 A restart keeps the place in the day and the nights run, with health's record of them (16k); t starts again from 0.
@@ -1141,20 +1142,20 @@ mutes, instead of starting them again (decision 60). The section, little-endian,
 | 3 | 0 |
 | 4 | the place in the day, as the Rhythm Machine has it after the last tick |
 | 4 | the nights run |
-| per node health scores, in sender-id order | muted, good nights running, the last worth known, the baseline known, the worths commissioning recorded (1 byte each), 3 bytes 0, the last worth, the baseline (4 bytes each, Q16), then one worth per night of commissioning (4 bytes each), 0 past those recorded |
+| per view health scores, in sender-id order | muted, good nights running, the last worth known, the baseline known, the worths commissioning recorded (1 byte each), 3 bytes 0, the last worth, the baseline (4 bytes each, Q16), then one worth per night of commissioning (4 bytes each), 0 past those recorded |
 
 **Taking them back.** A device takes a local snapshot's days only when its nights of commissioning match its own and
-every field lies within what 16g can give it: the four marks 0 or 1; good nights running 1 only on a muted node; worths and baselines 0 to 2^16,
+every field lies within what 16g can give it: the four marks 0 or 1; good nights running 1 only on a muted view; worths and baselines 0 to 2^16,
 and 0 when not known; the worths recorded at most the nights run and the nights of commissioning, the rest 0; a
 baseline only once the nights run reach the nights of commissioning, and with worths recorded. Otherwise it refuses
 the snapshot and nothing changes. Taking them back:
 
 - sets the place in the day and the nights run, the Rhythm Machine's and health's;
-- sets each node's record as the bytes give it;
+- sets each view's record as the bytes give it;
 - starts the day's sums empty, and the next tick pairs with nothing (as after a night): the ticks of the day before
   the restart are not observed (16j), and a night whose fit half then holds fewer than N_MIN ticks gives no score
   (16g);
-- mutes, in every reader that hears it, each node the bytes say is muted, and unmutes the others.
+- mutes, in every reader that hears it, each view the bytes say is muted, and unmutes the others.
 
 What is not kept: t (a restart is a new life: t from 0, so uptime and trace ids start over), the silent counts and
 sequence numbers, and the day's sums.
@@ -1168,7 +1169,7 @@ and every so often between (16i) bounds how far a restart moves the night.
 ## 16l. A reader that acts *(experimental)*
 
 A reader whose LEARNING section names the kind **acts** (`bundle.md`, 15) drives an output that acts (decision 65):
-its action changes what its own nodes sense next, as a robot's steering does. It gives a whole value every tick
+its action changes what its own views sense next, as a robot's steering does. It gives a whole value every tick
 within its ACT section's range (`bundle.md`, 18), starts by being taught (a person drives), and then acts its
 readout, learning at once from targets and sides, rebased only behind the gate (decision 40). Its RECEIVER has one
 class and an empty readout; who it hears, its mutes, the known readers and who acts are 16b's. It reads at most 256
@@ -1186,7 +1187,7 @@ TRACE = 230      the side's trace keeps 230/256 of itself a tick
 
 **State**, besides 16b's: the **phase**, teaching or acting, and whether a look runs and at which input; the readout W[j]
 (int32) and B (int64), and W°[j], B°, the readout as last refitted (what was learnt at once since is W − W°); the
-teaching's **rows** (kept by a local snapshot, as natural's statistics, 16f and 16i): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
+teaching's **rows** (kept by a local snapshot, as the examples' statistics, 16f and 16i): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
 and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] for i ≤ l, and c[i] = Σ u[i] × t
 (int64); the **gate**: per feature a running mean m[j] (int32, kept with r more bits as a[j], int64, as 16e's) and
 square v[j] (int64), the ticks since they started,
@@ -1364,13 +1365,13 @@ weights of what was heard all along bit for bit as they were; what the muted inp
 below 2^32; b^T A^-1 b ≤ 2^8 E[t²] bounds |z[i]| below 2^19 √D[i] < 2^33, and the pivots, at least P_A, bound |L|
 below 256 (in Q20, 2^28). The refit is **refused**, and the readout kept, if D[0] ≤ 0, any later D[j] < P_A / 2, any
 |L| ≥ 2^28, any |z| or |w| ≥ 2^34, or |B°| > B_MAX: within these bounds every product stays below 2^63. Its price is
-natural's: d^3 / 6 multiply-adds (about 500,000 for 144 features).
+16f's: d^3 / 6 multiply-adds (about 500,000 for 144 features).
 
 **No night** (decision 65): a reader that acts takes no refit at night and carries nothing at night; the night
 reaches it only through health's mutes. A **forget** or a **reset** is for outputs that decide: a reader that acts
 refuses them.
 
-**Across restarts** (16i): the rows travel in a snapshot, as natural's statistics, taken back under 16i's rule with
+**Across restarts** (16i): the rows travel in a snapshot, as the examples' statistics, taken back under 16i's rule with
 these bounds: n ≤ N_A, |s[i]| ≤ 511 n, |G[i][l]| ≤ 511² n, G[i][i] ≥ 0, |c[i]| ≤ 511 × 2^15 n. The phase, the readouts W, B,
 W°, B° and the reference travel in the bytes 16i gives, and in a local snapshot the own reference, |M′| ≤ 511 × 256 and
 0 ≤ S′ ≤ 511 × 256, as M and S. What a restart drops: the running statistics (the gate is closed
@@ -1383,7 +1384,7 @@ target and a side were taken, and whether a refit ran or was refused.
 
 ## 16m. Seen from inside *(experimental)*
 
-What a device lets a watcher see of its last tick: what each node gave and keeps, what each of a reader's features
+What a device lets a watcher see of its last tick: what each view gave and keeps, what each of a reader's features
 weighed in its output, what a word was about and what it changed. It is for a person, or a tool of theirs, to see why it
 did what it did (decisions 106 and 110).
 
@@ -1395,7 +1396,7 @@ is gone once it is taken, and takes more room than a device should give unasked,
 
 **What is seen stands until the next tick**, or until what the device learnt is replaced (`n3_device_load`).
 
-**A node** (`n3_device_seen_node`, by its place in ascending sender id): the units its front gave at its last tick,
+**A view** (`n3_device_seen_view`, by its place in ascending sender id): the units its front gave at its last tick,
 int32, every port in order, before they are coded (6; of a tick the report says was refused, they mean nothing); and the state its front keeps (`front.md`, 6), as bytes. Of a core's
 state, each array starts on a multiple of 8 bytes, in the order of the core's struct (`front.md`, 8), so each can be read by
 its name. And whether its input was looked at on that tick (16j): 0 between the looks of a sense with a pace of its own.
@@ -1434,7 +1435,7 @@ took no press, and a target or a side, has `ago` 0, `was` and `named` 255.
 device the room (`n3_device_watch_word`, a press source and 2 × (features + 1) × classes int64: before, then after), and
 the device writes it when it takes a press of that source, whatever else happened to the reader on that tick. The sums
 before decide `was`. The sums after decide `named` where a mistake was corrected (16e), unless a weight is held at its
-bound; a natural reader (16f) weighs the word among all it was taught, and one need not turn it. A press about no moment
+bound; a reader of examples (16f) weighs the word among all it was taught, and one need not turn it. A press about no moment
 writes zeros. A source nobody lent room does nothing more than note its 4 bytes. The room is the device's to write until
 it is taken back (NULL and 0) or the device is opened again.
 
@@ -1474,7 +1475,7 @@ worth there after than before, `sum[c]` after less before, and the same of `alwa
 most first. Less than 0: it is worth less than was thought. And where an output has a reward, *why it decided that* says
 beside `by`, `always` and each `by[g]` how much of it was said.
 
-**By name.** The bundle names a device's inputs, outputs and feedback sources; its nodes, what they give and what they keep
+**By name.** The bundle names a device's inputs, outputs and feedback sources; its views, what they give and what they keep
 are places in it. The names are the host's: `n3 build` writes them beside the bundle (`deployment.md`, "The names of what is
 inside"), and a watcher reads the one through the other.
 
@@ -1482,7 +1483,7 @@ inside"), and a watcher reads the one through the other.
 the ticks it skipped. The same bits come out of the same ones wherever they are run (16h's vectors), so what a small
 device cannot send while it runs, a computer gives by playing those again.
 
-Not yet: what is inside n³'s own operations between a graph's input and its units; a natural reader's statistics (16f);
+Not yet: what is inside n³'s own operations between a graph's input and its units; the statistics of a reader of examples (16f);
 health's scores, which the nightly report gives (16g).
 
 ## 16n. A reward for an output that decides *(experimental)*
@@ -1504,7 +1505,7 @@ O = 8            the moments it holds open at most
 W_MAX = 2^24;  B_MAX = 2^40;  X_BIAS = 64 (16e's)
 ```
 
-**State**, besides 16e's for a reader of corrections: the worth's readout U[j][c] (int32) and A[c] (int64), which start
+**State**, besides 16e's for a reader of steps: the worth's readout U[j][c] (int32) and A[c] (int64), which start
 as the RECEIVER readout's `weight × 2^14` and `bias × 2^14`; the readout W and B of what was said, which here starts
 empty; the **usual** q[j] (int32, in 1/256 of an input's unit) and whether it has started; and up to O **open moments**,
 each with its input x, its class c, its S (below), what was felt since (int32), the ticks since (uint32), whether the
@@ -1589,8 +1590,8 @@ It says a fact about the world, so it moves the worth, and what is felt later ca
 
 **What a person says** is kept apart, in W and B. A press names a class k, or "wrong", which here may be said with any number of
 classes: then k is the best of the others by `logit`. It is about the last decision, or the moment 16e picks for a source that
-comes late; what was done there does not change that. In place of 16e's step, with w the units of reward its source is stated to
-be worth (`feedback.worth`), × ONE, and d what the readout decides at that moment now:
+comes late; what was done there does not change that. In place of 16e's step, with w the weight stated for its source, in
+units of reward (`feedback.weight`), × ONE, and d what the readout decides at that moment now:
 
 ```
 k = d:    nothing changes
@@ -1614,9 +1615,9 @@ So what was said comes to lead every other class by `lead` at that moment, at on
 - **A word about something new counts in full**, w. **One that goes against what was said there shares with those before it**: the
   first that does brings half of what it misses, the n-th 1 / (n + 1), and none less than turns the answer. Two things that look
   alike and are named in turns so settle between them, where whole steps would undo each other for ever.
-- **It counts as much as its source is worth**: no word brings what was said at its moment to lead by more than w. So who wins when
-  a person and what is felt disagree is the project's to state, in one number. A word worth less than what it goes against is not
-  obeyed, or gives way as that is felt; one worth more holds, also after the person is gone and it has become wrong, until
+- **It counts as much as its source weighs**: no word brings what was said at its moment to lead by more than w. So who wins when
+  a person and what is felt disagree is the project's to state, in one number. A word that weighs less than what it goes against is not
+  obeyed, or gives way as that is felt; one that weighs more holds, also after the person is gone and it has become wrong, until
   someone unsays it. No value is assumed.
 - **It only tells the classes apart**: the mean, taken off, changes no difference. However often people change their minds about one
   moment, and whatever is felt meanwhile, no two classes stand more than w apart there by what was said, nor any of them w from
@@ -1626,7 +1627,7 @@ n is the count of 16e's place, of the words that went against others: 0 at the s
 snapshot, and back to 0 by a forget.
 
 **A confirm step and a rebase shift** are not used: such an output states no `confirm_step` and no
-`rebase_s`, and is not natural.
+`rebase_s`, and learns by steps.
 
 **Forgets and resets.** A forget takes U and A back to the bundle's readout and empties W, B and n; the usual stays, the
 open moments are dropped. A reset scales W, B and n alone, as 16e's: it makes the words that follow outweigh those before, and what a
@@ -1659,13 +1660,13 @@ readings:
 And tic tac toe with no teacher, three moves in ten at random: 90.6 % of the positions keep their worth after 15,000
 games, the worst of three 88.9 (more is better; 58.7 never learning). **On n³ itself**, a player whose intake has a core, asked
 and told through the device's own calls, keeps 89.8 % over nine such lives (87.9 to 92.1), where the same rule outside n³ keeps
-90.2 on the same nine; and against that rule n³'s C gave the same weights at every one of 120,000 steps at random. A word worth half of a hit is obeyed in 6 of 10
-balls against it, one worth as much or more in all.
+90.2 on the same nine; and against that rule n³'s C gave the same weights at every one of 120,000 steps at random. A word that weighs half of a hit is obeyed in 6 of 10
+balls against it, one that weighs as much or more in all.
 
-By words, on 36 lives of the same fly on n³ itself, with a word worth 350 where a hit costs 250: what hits from one side is let touch in
+By words, on 36 lives of the same fly on n³ itself, with a word that weighs 350 where a hit costs 250: what hits from one side is let touch in
 all of 20 balls after 1 to 7 words, the other side still jumped from in 96 %. What comes slowly is harmless and what comes fast is not, which
 look much alike: right in 95 and 81 % after about 5 words when it is told after it felt what came of it, and in 80 and 86 % after about 11
-when told before (a coin gives 50; words that each take their whole step, 46 to 49 and 57 after 30). Any worth from 300 to 500 gives about the
+when told before (a coin gives 50; words that each take their whole step, 46 to 49 and 57 after 30). Any weight from 300 to 500 gives about the
 same, outside n³.
 
 **Not tried:** a real sensor; a feature that rests at two levels; two rewards for one output, which a bundle refuses.
@@ -1677,13 +1678,13 @@ slowly from having learnt to avoid what became harmless.
 
 ## 17. Not yet specified
 
-The compact projected message. Calibration updates at listening nodes and readers. A liveness rule for devices (all of a
+The compact projected message. Calibration updates at listening views and readers. A liveness rule for devices (all of a
 device's senders silent together: "device down"). **Entrainment**: every message carries its sender's tick counter (the
 trace id), so a listener can estimate the phase of every device it hears; aligning ticks to a reference, or to a shared
 time base when one is available, waits until the hardware milestone has measured real clock skew and radio delay. **A
 night aligned to a real clock** (an RTC, a gateway's time, stated in a project's deployment file): waits for a project
 that has one; until then the night comes D ticks after the last (16j), and a firmware that knows the time can move the
-place in the day forward with skipped ticks (16k). **A step longer than a tick**: a slow sense's node (16j, "A sense's
+place in the day forward with skipped ticks (16k). **A step longer than a tick**: a slow sense's view (16j, "A sense's
 own pace") still runs whole within the tick of its look, so the device's tick must hold it. To make the tick shorter
 than the step, the step is run beside the ticks, by a task of lower priority or another core, on the picture taken at
 its look, and the readers get what it gives at a tick fixed beforehand, a stated number of ticks after the look, whether

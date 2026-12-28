@@ -12,7 +12,7 @@ DEFAULT_THETA, DEFAULT_HEARTBEAT_TICKS = 0.85, 20
 @dataclass(frozen=True)
 class Policy:
     sender_id: int
-    node_type: int
+    sender_type: int
     heartbeat_ticks: int
     period_tenths: int
     change_threshold: int

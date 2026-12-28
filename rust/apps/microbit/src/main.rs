@@ -25,7 +25,7 @@ const RAM_ORIGIN: usize = 0x2000_0000;
 const PAINT: u32 = 0xA5A5_A5A5;
 const MARGIN: usize = 512; // left unpainted below the stack pointer: the painter's own frame
 const REPORTED: [&str; 5] =
-    ["n3_device_report_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t"];
+    ["n3_device_report_t", "n3_view_state_t", "n3_reader_state_t", "n3_examples_t", "n3_health_t"];
 
 extern "C" {
     static __sdata: u32;

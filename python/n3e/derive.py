@@ -49,15 +49,23 @@ def alarm_for_reaction(params, rate_per_s, reaction_s):
 
 
 def send_theta(deployment, heard_elsewhere=False):
-    """θ of a node's send policy (arithmetic.md, 11): 0 on a deployment of one device, whose messages never leave it
-    (decision 55), and for a node a reader of another device hears, which hears it only through what it sends
+    """θ of a view's send policy (arithmetic.md, 11): 0 on a deployment of one device, whose messages never leave it
+    (decision 55), and for a view a reader of another device hears, which hears it only through what it sends
     (decision 88); n³'s default elsewhere, and where the file states no devices."""
     return 0.0 if heard_elsewhere or len(deployment.devices or ()) == 1 else DEFAULT_THETA
 
 
-def tick_s(deployment):
-    """The device's tick length in seconds, as the project states it (arithmetic.md, section 16d)."""
-    return deployment.board.require("tick_ms", "every setting counted in ticks") / 1000
+def tick_s(device):
+    """The tick length of `device` in seconds, as the project states it (arithmetic.md, section 16d)."""
+    return device.require("tick_ms", "every setting counted in ticks") / 1000
+
+
+def tick_s_of(deployment, name):
+    """The tick length of the device that senses or decides `name`, which what is counted for it is counted in."""
+    device = deployment.device_of(name)
+    if device is None:
+        raise NotStated("devices", f"the tick that {name} is counted in")
+    return tick_s(device)
 
 
 def look_ticks(deployment, name):
@@ -65,7 +73,7 @@ def look_ticks(deployment, name):
     every_ms = deployment.input(name).every_ms
     if every_ms is None:
         return 1
-    tick_ms = tick_s(deployment) * 1000
+    tick_ms = tick_s_of(deployment, name) * 1000
     ticks, stated = round(every_ms / tick_ms), f"inputs.{name}.every_ms is {every_ms:g} ms"
     if ticks > LOOK_TICKS_MAX:
         raise ValueError(f"{stated}, {every_ms / tick_ms:g} ticks of {tick_ms:g} ms; an input is looked at every {LOOK_TICKS_MAX} "
@@ -78,8 +86,8 @@ def look_ticks(deployment, name):
 
 
 def look_s(deployment, name):
-    """How long from one look at input `name` to the next: the tick of the nodes that read it."""
-    return look_ticks(deployment, name) * tick_s(deployment)
+    """How long from one look at input `name` to the next: the tick of the views that read it."""
+    return look_ticks(deployment, name) * tick_s_of(deployment, name)
 
 
 def alarm_for_deployment(params, rate_per_s, deployment):
@@ -121,7 +129,7 @@ def seconds_kept(share, tick_length_s):
 
 def moments(deployment, output_name):
     """The ticks the reader of `output_name` keeps: the most any of its sources comes late."""
-    tick = tick_s(deployment)
+    tick = tick_s_of(deployment, output_name)
     kept = 0
     for source in deployment.feedback:
         if source.output == output_name:
@@ -139,18 +147,18 @@ def stuck_looks(deployment, name):
 
 
 def stuck_for_input(deployment, name, to_input):
-    """The stuck rule of input `name`: its stuck time in its looks, and its resting range mapped into the node's input
-    bytes by `to_input` (the node's encoding of one reading of this sensor)."""
+    """The stuck rule of input `name`: its stuck time in its looks, and its resting range mapped into the view's input
+    bytes by `to_input` (the view's encoding of one reading of this sensor)."""
     ticks, rest = stuck_looks(deployment, name), deployment.input(name).rest
     return Stuck(ticks=ticks, rest=None if rest is None else (to_input(rest[0]), to_input(rest[1])))
 
 
 def reader_learning(deployment, output):
-    """How the reader of `output` learns: from corrections where a reward says what its classes are worth (arithmetic.md, 16n); or
-    as outputs.learns states; or (decision 36) natural where its device keeps bytes across nights for the reader's statistics
-    and corrections on mistakes alone where it keeps none."""
+    """How the reader of `output` learns: by steps where a reward says what its classes are worth (arithmetic.md, 16n); or
+    as outputs.learns states; or (decision 36) from examples where its device keeps bytes across nights for their statistics
+    and by steps where it keeps none."""
     if deployment.reward_of(output) is not None:
-        return "corrections"
+        return "steps"
     stated = deployment.output(output).learns
     if stated is not None:
         return stated
@@ -158,7 +166,7 @@ def reader_learning(deployment, output):
     if deployment.devices is None:
         raise NotStated("devices", needed_for)
     kept = deployment.device_of(output).require("kept_bytes", needed_for)
-    return "natural" if kept > 0 else "corrections"
+    return "examples" if kept > 0 else "steps"
 
 
 def rebase_shift(deployment, output):
@@ -167,7 +175,7 @@ def rebase_shift(deployment, output):
     if not deployment.output(output).acts and deployment.reward_of(output) is not None:
         return 0
     seconds = deployment.output(output).require("rebase_s", f"the rebasing of {output}'s reader")
-    return rebase_shift_for(seconds, tick_s(deployment), f"outputs.{output}.rebase_s")
+    return rebase_shift_for(seconds, tick_s_of(deployment, output), f"outputs.{output}.rebase_s")
 
 
 def rebase_shift_for(seconds, tick, where="rebase_s"):
@@ -194,13 +202,13 @@ def window2_ticks(reaction_s, tick_s):
     return long_ticks, max(1, long_ticks // 6)
 
 
-def day_ticks(deployment):
+def day_ticks(device):
     """A device's day in its ticks (arithmetic.md, 16g): from one night to the next, 86,400 s."""
-    return round(DAY_S / tick_s(deployment))
+    return round(DAY_S / tick_s(device))
 
 
 def commissioning_nights(deployment):
     """The nights of commissioning (16g): the nights within the stated health.commissioning_s, at least one. A
     simulation that shortens its days keeps their number."""
-    seconds = deployment.health.require("commissioning_s", "each node's healthy baseline")
+    seconds = deployment.health.require("commissioning_s", "each view's healthy baseline")
     return max(1, math.ceil(seconds / DAY_S - 1e-9))

@@ -2,9 +2,6 @@
 project = "pads"
 format = 0
 
-[board]
-tick_ms = 100
-
 [needs]
 reaction_s = 1
 
@@ -27,11 +24,12 @@ from = "button"
 name = "board"
 inputs = ["pads"]
 outputs = ["lamp"]
+tick_ms = 100
 bytes = 8192
 kept_bytes = 0
 
-[[nodes]]
+[[views]]
 name = "holds"
-type = "intakes/holds"
+intake = "intakes/holds"
 input = "pads"
-args = { longest_s = 6 }
+intake_args = { longest_s = 6 }

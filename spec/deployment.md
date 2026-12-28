@@ -27,8 +27,6 @@ the results, in its bundles.
 | --- | --- | --- | --- |
 | `project` | text, required | the project's name | provenance |
 | `format` | whole number, required: 0 | the file's version (above, "Rules") | refusing a file newer than the builder |
-| `board.tick_ms` | number > 0 | the device's tick length, chosen from the measured worst case with a margin (`arithmetic.md` 16d) | every setting counted in ticks |
-| `board.worst_tick_ms` | number > 0 | the worst-case tick measured on the board with the project's bundles (the `bench` firmware) | checking that `tick_ms` holds it |
 | `needs.reaction_s` | number > 0 | how long a sustained change, or a recovery, may take to be confirmed | the alarm's window and hold (`defaults.md`, "Deriving settings") |
 | `[[inputs]]` | table per input | what the device senses | |
 | `inputs.name` | text, required, unique | the input's name | finding it |
@@ -37,19 +35,19 @@ the results, in its bundles.
 | `inputs.range` | [low, high], whole numbers; required for an input of readings, refused for a frame input | the raw readings it gives | checking the values below |
 | `inputs.rest` | [low, high] within `range`, or within 0 to 255 for a frame input | readings at which the sensor rests and may stay constant while healthy (a photoresistor in the dark) | the stuck rule (`arithmetic.md` 12b) |
 | `inputs.stuck_after_s` | number > 0 | how long a constant reading, outside `rest`, means the sensor is stuck | the stuck rule |
-| `inputs.every_ms` *(experimental)* | number > 0, a whole number of ticks, 1 to 256 of them; every tick when not stated | how often it has something new to say: a camera at 25 pictures a second, 40; a thermometer that takes two seconds to measure, 2000. The device asks it then, and not between | the input's looks, and all its nodes count in ticks (`arithmetic.md`, 16j) |
-| `inputs.recording` | text: a path, from the file's folder | readings recorded on this sensor, one for each time it is looked at: one whole number within `range` per line, empty lines and lines starting with `#` skipped; for a frame input, its frames as raw bytes, each height × width × channels in the input's order, back to back | what the nodes that read it are fitted on, unless their type says otherwise |
+| `inputs.every_ms` *(experimental)* | number > 0, a whole number of ticks, 1 to 256 of them; every tick when not stated | how often it has something new to say: a camera at 25 pictures a second, 40; a thermometer that takes two seconds to measure, 2000. The device asks it then, and not between | the input's looks, and all its views count in ticks (`arithmetic.md`, 16j) |
+| `inputs.recording` | text: a path, from the file's folder | readings recorded on this sensor, one for each time it is looked at: one whole number within `range` per line, empty lines and lines starting with `#` skipped; for a frame input, its frames as raw bytes, each height × width × channels in the input's order, back to back | what the views that read it are fitted on, unless their type says otherwise |
 | `[[outputs]]` | table per output | the decisions the project wants | a reader per output |
 | `outputs.name` | text, required, unique | the name n³ hands the decision to the project under | finding it |
 | `outputs.classes` | list of 2 to 255 texts, unique; required for an output that decides | the decisions it can take | the reader's classes, in this order |
-| `outputs.acts` | true or false; false when not stated | whether the output acts: its action changes what its own nodes sense next, as a robot's steering does (decision 65) | a reader that acts (`arithmetic.md`, 16l) |
+| `outputs.acts` | true or false; false when not stated | whether the output acts: its action changes what its own views sense next, as a robot's steering does (decision 65) | a reader that acts (`arithmetic.md`, 16l) |
 | `outputs.range` | [low, high], whole numbers within ±32,767, low < high; required for an output that acts | the values it gives, in the output's own unit | the ACT section's range |
 | `outputs.safe` | whole number within `range`; required for an output that acts | the value it gives before it is taught and whenever it hears nothing usable (a turn of 0, motors stopped) | the ACT section's safe value |
 | `outputs.slew_per_s` | number > 0 | the most the value may move in a second; not stated, no limit | the ACT section's slew, ⌊slew_per_s × tick length⌋ a tick, at least 1 |
 | `outputs.rebase_s` | number ≥ 0 | about how long a level must last for the reader to take it as the new usual: slower changes are taken away, faster ones read; 0 when the level itself is what the output answers (not rebased). For an output that acts, more than 0: the gate's window, about how long the world must have moved before the reader rebases (a simulated robot: a lap) | the reader's rebase shift (`arithmetic.md`, 16e and 16l) |
-| `outputs.learns` *(experimental)* | "natural" or "corrections"; when not stated, natural where its device keeps bytes and corrections where it keeps none; for an output that decides | how it learns from presses (below, "Natural or corrections") | the kind of its reader (`arithmetic.md`, 16e and 16f) |
+| `outputs.learns` *(experimental)* | "examples" or "steps"; when not stated, examples where its device keeps bytes and steps where it keeps none; for an output that decides | how it learns from presses (below, "Examples or steps") | the kind of its reader (`arithmetic.md`, 16e and 16f) |
 | `outputs.step` | number, 0 < step ≤ 1; required for an output that acts, and refused for one that decides, whose reader sizes its steps itself (`arithmetic.md`, 16e) | the share of its error a target removes at once (a simulated robot: 0.5) | the reader's step, round(step × 256) in 1/256, at least 1 (`arithmetic.md`, 16l) |
-| `outputs.confirm_step` | number, 0 ≤ confirm_step ≤ 1; 0 when not stated | the share of the error a press removes when the decision already was the class it names, for a reader that learns from corrections alone; 0: such a press changes nothing | the reader's confirm step, round(confirm_step × 256) in 1/256, at least 1 when not 0 (`arithmetic.md`, 16e); refused on a natural reader (decision 64) |
+| `outputs.confirm_step` | number, 0 ≤ confirm_step ≤ 1; 0 when not stated | the share of the error a press removes when the decision already was the class it names, for a reader that learns by steps; 0: such a press changes nothing | the reader's confirm step, round(confirm_step × 256) in 1/256, at least 1 when not 0 (`arithmetic.md`, 16e); refused on a reader of examples (decision 64) |
 | `outputs.reader` | text: a type's file (below, "Naming a type"), `readers/reflexes` | the output's reader type (below, "Reader types"); n³'s standard reader when not stated | building its reader |
 | `outputs.reader_args` | table | the arguments the reader type takes, by name | building its reader |
 | `[[feedback]]` | table per source of corrections | what corrects which output | how its reader learns |
@@ -59,7 +57,7 @@ the results, in its bundles.
 | `feedback.side_step` | number > 0, in the output's unit; required for a side source | how far a side moves the output on its recent inputs (a simulated robot: a twentieth of its range) | the ACT section's side step, rounded, at least 1 |
 | `feedback.class` | text: one of its output's classes | what a press from this source says: "it should be this class now"; not stated, a press says "wrong", which names the other class of an output of two | the correction a press makes (`arithmetic.md`, 16h) |
 | `feedback.delay_s` *(experimental)* | number ≥ 0; 0 when not stated | the longest a press comes after what it is about (a person speaks about a second after a touch or a clap: 2). It is then about what stood out most in that time. For things that are brief: where a condition lasts, as the dusk does, leave it out | how far back a press reaches, and what the reader keeps for it (`arithmetic.md`, 16e) |
-| `feedback.worth` *(experimental)* | whole number, 1 to 1,023, in units of reward; required for a press on an output with a reward, refused elsewhere | how much what this source says counts against what is felt. Less than what it may go against: what is felt wins in time. More: the word holds until it is unsaid, also once it is wrong | the most that what was said comes to lead by at its moment (`arithmetic.md`, 16n) |
+| `feedback.weight` *(experimental)* | whole number, 1 to 1,023, in units of reward; required for a press on an output with a reward, refused elsewhere | how much what this source says counts against what is felt. Less than what it may go against: what is felt wins in time. More: the word holds until it is unsaid, also once it is wrong | the most that what was said comes to lead by at its moment (`arithmetic.md`, 16n) |
 | `[[rewards]]` *(experimental)* | table per reward | what the device feels about an output, good or bad, late and about nothing in particular: which way one that acts erred (`critics/reward.md`), or what each class of one that decides is worth (`arithmetic.md`, 16n) | how that output learns without a person |
 | `rewards.name` | text, required, unique | the name the firmware gives it by (`n3_device_reward`) | finding it |
 | `rewards.output` | text, required: a stated output, with no other reward | the output it is about. For one that decides, state `name`, `output` and `delay_s` alone | |
@@ -70,18 +68,20 @@ the results, in its bundles.
 | `rewards.changes` | table: per act, the list of the readings of `reads` that it changes itself, `[]` for none | what is no news about the world, since the device did it (what was eaten smells no more); not stated, n³'s critic learns it | the own effect (`critics/reward.md`, 3) |
 | `rewards.critic` | text: a type's file (below, "Naming a type"), `critics/bumps` | what judges it (below, "Critics"); n³'s own critic when not stated | building it |
 | `rewards.critic_args` | table | the arguments a project's critic takes, by name | building it |
-| `health.mute` | `"night"` or `"day"` | whether the device mutes a dead sensor, and when: at night, or also within the day on two windows in a row; not stated, health reports and mutes nothing (decision 70). Under an output that acts, state it where faults last: the night mute comes after the fault's day, and costs if the sensor is well again by then (decision 70) | the mute (`arithmetic.md`, 16g; `bundle.md` 17); `day` doubles health's memory per node |
-| `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | the nights of commissioning that set each node's baseline, against which the report measures severity (`arithmetic.md`, 16g; not derived yet) |
-| `[[devices]]` | table per device | which board senses and decides what, within what budget | where nodes and readers run |
+| `health.mute` | `"night"` or `"day"` | whether the device mutes a dead sensor, and when: at night, or also within the day on two windows in a row; not stated, health reports and mutes nothing (decision 70). Under an output that acts, state it where faults last: the night mute comes after the fault's day, and costs if the sensor is well again by then (decision 70) | the mute (`arithmetic.md`, 16g; `bundle.md` 17); `day` doubles health's memory per view |
+| `health.commissioning_s` | number > 0 | for how long after installation the sensors are known to be good | the nights of commissioning that set each view's baseline, against which the report measures severity (`arithmetic.md`, 16g; not derived yet) |
+| `[[devices]]` | table per device | which board senses and decides what, within what budget | where views and readers run |
 | `devices.name` | text, required, unique | the device's name | finding it |
-| `devices.inputs`, `devices.outputs` | lists of stated inputs and outputs | what this device senses and decides | where nodes and readers run |
+| `devices.inputs`, `devices.outputs` | lists of stated inputs and outputs | what this device senses and decides | where views and readers run |
+| `devices.tick_ms` | number > 0 | the device's tick length, chosen from the measured worst case with a margin (`arithmetic.md` 16d). Devices of one project may tick at different lengths | every setting counted in ticks, each in the ticks of the device it runs on |
+| `devices.worst_tick_ms` | number > 0 | the worst-case tick measured on the board with the project's bundles (the `bench` firmware) | checking that `tick_ms` holds it |
 | `devices.bytes` | whole number > 0 | the block n³ gets on this device: its parts' states, statistics and scratch | refused when what the device's bundle needs is more (below, "A device's block") |
-| `devices.kept_bytes` | whole number ≥ 0 | what the firmware keeps for n³ across restarts (flash): a local snapshot (`arithmetic.md`, 16i) | how its readers learn (decision 36): natural with some, corrections alone with 0; a device whose largest local snapshot does not fit is refused; with 0 the build checks none, and what the firmware keeps (a corrections reader's readout, the days) is its own |
-| `[[nodes]]` | table per node | the nodes n³ builds, each an instance of an intake (below, "Intakes") | the device's nodes |
-| `nodes.name` | text, required, unique among nodes, outputs and devices | the node's name, and its bundle's | finding it |
-| `nodes.type` | text, required: a type's file (below, "Naming a type"), `intakes/light` | the node's intake | building the node |
-| `nodes.input` | text, required: a stated input | what the node reads; the node runs on that input's device | building and placing the node |
-| `nodes.args` | table | the arguments the intake takes, by name | building the node |
+| `devices.kept_bytes` | whole number ≥ 0 | what the firmware keeps for n³ across restarts (flash): a local snapshot (`arithmetic.md`, 16i) | how its readers learn (decision 36): from examples with some, by steps with 0; a device whose largest local snapshot does not fit is refused; with 0 the build checks none, and what the firmware keeps (the readout of a reader of steps, the days) is its own |
+| `[[views]]` | table per view | the views n³ builds, each an instance of an intake (below, "Intakes") | the device's views |
+| `views.name` | text, required, unique among views, outputs and devices | the view's name, and its bundle's | finding it |
+| `views.intake` | text, required: an intake's file (below, "Naming a type"), `intakes/light` | how the view reads its input | building the view |
+| `views.input` | text, required: a stated input | what the view reads; the view runs on that input's device | building and placing the view |
+| `views.intake_args` | table | the arguments the intake takes, by name | building the view |
 
 **Refused**, besides a key stated with the wrong type or out of range: a name stated twice among inputs, outputs or
 devices; an output while no input is stated (nothing could serve it); feedback for an output that is not stated, or
@@ -90,13 +90,13 @@ acts without `range`, `safe` or a `rebase_s` above 0, or with `classes` or `conf
 `slew_per_s` on an output that decides; a press on an output that acts, a target or a side on one that decides; a
 side without `side_step`, two sides for one output, or `class` or `delay_s` on a target or a side; a reward for an output that is not
 stated, a second one for an output, one for an output that decides with any key but `name`, `output` and `delay_s`, or whose output states `rebase_s` above 0,
-a `confirm_step` or `learns = "natural"`, a press on such an output without `worth`, `worth` on any other, one whose `side_step` is not its output's side source's, one that reads
+a `confirm_step` or `learns = "examples"`, a press on such an output without `weight`, `weight` on any other, one whose `side_step` is not its output's side source's, one that reads
 a frame, another device's input or a range too wide, an act stated twice, `changes` that leaves an act out or names what the
 reward does not read, or `critic_args` without a `critic`; an output that acts
 on a device that keeps no bytes for its rows (16l keeps them, decision 65); a
 device's input or output that is not stated; an input or an output on two devices, or, once devices are stated, on
-none. A node whose front runs a core the runtime was not built with is refused when its bundle is opened
-(`front.md`, 4). A node's name stated twice, or also an output's or a device's; a node on an input that is not
+none. A view whose front runs a core the runtime was not built with is refused when its bundle is opened
+(`front.md`, 4). A view's name stated twice, or also an output's or a device's; a view on an input that is not
 stated; a type that names no file. When a project is built (`n3e.project`): a file that is not there, or holds no
 intake (no reader type), or several and no class named; an instance whose intake does not take its input's kind and
 range; a sample outside 0 to 255.
@@ -113,39 +113,39 @@ project has, and what they are called, is the project's choice. A place that sta
 
 | Setting | From | Rule |
 | --- | --- | --- |
-| Tick length | `board.tick_ms` | as stated; refused when `worst_tick_ms` is larger |
-| An input's looks | `inputs.every_ms`, the tick length | one tick in k = every_ms ÷ tick_ms, refused when that is not a whole number, or beyond 256 (`derive.look_ticks`). **What is counted in ticks and is a node's is counted in its input's looks**, k ticks long: its stuck ticks, its alarm's window and hold, the `tick_s`, `shift_for` and `fades` of its intake. Health is refused for an input looked at fewer than 502 times a day (16g) |
+| Tick length, per device | `devices.tick_ms` | as stated; refused when `worst_tick_ms` is larger. What is counted for an input or an output is counted in the ticks of the device that senses or decides it |
+| An input's looks | `inputs.every_ms`, the tick length | one tick in k = every_ms ÷ tick_ms, refused when that is not a whole number, or beyond 256 (`derive.look_ticks`). **What is counted in ticks and is a view's is counted in its input's looks**, k ticks long: its stuck ticks, its alarm's window and hold, the `tick_s`, `shift_for` and `fades` of its intake. Health is refused for an input looked at fewer than 502 times a day (16g) |
 | Alarm window and hold | `needs.reaction_s`, the event rate measured on site | `defaults.md`, "Deriving settings" (`derive.alarm_for_deployment`) |
-| Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the node's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the node's input bytes (`derive.stuck_for_input`) |
-| How an output's reader learns | `outputs.acts`, `outputs.learns`, the `kept_bytes` of the device that decides it | an output that acts: a reader that acts, its rows in the kept bytes (`arithmetic.md`, 16l: a count and the sums of its rows, their gram and their products with the target), refused when they do not fit; an output that decides: as `outputs.learns` states, and when it states nothing natural when they are more than 0 (16f: per class a count and the sum and gram of its rows, `build.natural_bytes`), corrections on mistakes alone at 0 (decision 36; `derive.reader_learning`). `n3 derive` says which, and that `outputs.learns` chooses when it was not stated |
+| Stuck ticks, rest range | `inputs.stuck_after_s`, `inputs.rest`, the tick length, the view's encoding of the sensor's readings | ticks = ⌈stuck_after_s ÷ tick length⌉ (at least 1, at most 65,535): never sooner than stated; rest mapped into the view's input bytes (`derive.stuck_for_input`) |
+| How an output's reader learns | `outputs.acts`, `outputs.learns`, the `kept_bytes` of the device that decides it | an output that acts: a reader that acts, its rows in the kept bytes (`arithmetic.md`, 16l: a count and the sums of its rows, their gram and their products with the target), refused when they do not fit; an output that decides: as `outputs.learns` states, and when it states nothing, from examples when they are more than 0 (16f: per class a count and the sum and gram of its rows), by steps at 0 (decision 36; `derive.reader_learning`). `n3 derive` says which, and that `outputs.learns` chooses when it was not stated |
 | An output's rebase shift | `outputs.rebase_s`, the tick length | r = round(log2(rebase_s ÷ tick length)), so that the running statistics' time constant, 2^r ticks, is about rebase_s; refused unless 1 ≤ r ≤ 16 (`bundle.md`, 15); 0 when rebase_s is 0 (`derive.rebase_shift`); for an output that acts, the gate's window |
 | How far back a press reaches | `feedback.delay_s`, the tick length | ⌈delay_s ÷ tick length⌉ ticks, refused beyond 255; its output's reader keeps the most its sources reach (`arithmetic.md`, 16e: per tick, two bytes a feature and eight more) (`derive.late_ticks`) |
 | An output that acts | `outputs.range`, `safe`, `slew_per_s`, the `side_step` of its side source or its reward, the tick length | the ACT section (`bundle.md`, 18): the range and safe value as stated, the slew a tick, the side step rounded (0 with neither); the reader starts empty and teaching (16l) |
-| A reward's window, for an output that decides | `rewards.delay_s`, the tick length | ⌈delay_s ÷ tick length⌉ ticks, refused beyond 65,536; its reader learns from corrections whatever its device keeps, and needs no feedback source (`arithmetic.md`, 16n) |
+| A reward's window, for an output that decides | `rewards.delay_s`, the tick length | ⌈delay_s ÷ tick length⌉ ticks, refused beyond 65,536; its reader learns by steps whatever its device keeps, and needs no feedback source (`arithmetic.md`, 16n) |
 | A reward's critic, n³'s own | `rewards.delay_s`, `reads`, `acts`, `changes`, the tick length | the horizon, the smallest power of two at least twice the longest delay in ticks, and the own effect (`critics/reward.md`, 3; `n3e.critics.reward.derive`); refused beyond 31 readings and acts together, or a horizon of 4,096 ticks |
-| A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the nodes it hears | an empty readout over the nodes' units (one group per node, in the order given), learning from corrections on its mistakes: refused while the output has no feedback; natural where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
-| A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each node it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the nodes of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
-| Ids | the devices, `[[nodes]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its nodes in the order of `[[nodes]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
-| The nodes a reader hears | its device's nodes, its reader type | the nodes its type's `hears` names, one group each in that order; by default every node on its device, in ascending sender id (`project.build_project`). A type may also name nodes of the project's other devices *(experimental)*, heard by message (`arithmetic.md`, 16h) |
-| A node's input bytes | the intake's `sample`, `inputs.range`, `inputs.shape` | for readings, the sample of every reading in the range, each a whole number 0 to 255, as a table; the node's experience and stuck rest range are sampled through it (`project.sample_table`); for a frame, its bytes as they are, with no table |
-| A node's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the node sends at on its experience (or an alarm the builder chooses knowingly); the readers decide (`build.node_parts`) |
-| A node's send threshold θ | the devices; from the project: the nodes each reader type hears | 0 on a project of one device (decision 55) and for a node that a reader of another device hears (decision 88); n³'s default elsewhere (`defaults.md`); set once every reader type has said what it hears, before the alarm's rate is measured (`derive.send_theta`, `project.build_project`) |
+| A reader's bundle, per output | `outputs.classes`, the rebase shift, how the reader learns, the feedback that corrects the output, the tick length; from the project: the views it hears | an empty readout over the views' units (one group per view, in the order given), learning from corrections on its mistakes, by steps: refused while the output has no feedback; from examples where its device keeps bytes (a refit from kept statistics, no step), refused when its statistics do not fit them; the heartbeat period from the tick; the task, the output's place among the outputs, from 1 (`build.reader_parts`) |
+| A device's health | `health.commissioning_s`, `health.mute`, the tick length; from the project: the input each view it hosts reads | the day, 86,400 s in ticks (a simulation may shorten it); the nights of commissioning, ⌈commissioning_s ÷ 86,400⌉, at least 1 (a shortened day keeps their number); the mute as stated, none when not; the views of one device only (`arithmetic.md`, 16g; `derive.day_ticks`, `derive.commissioning_nights`, `build.health_settings`) |
+| Ids | the devices, `[[views]]` and `[[outputs]]`, in the file's order | from 1, for each device: the device, then its views in the order of `[[views]]`, then a reader per output it decides in the order of `[[outputs]]`; refused beyond 254 (`project.assign_ids`) |
+| The views a reader hears | its device's views, its reader type | the views its type's `hears` names, one group each in that order; by default every view on its device, in ascending sender id (`project.build_project`). A type may also name views of the project's other devices *(experimental)*, heard by message (`arithmetic.md`, 16h) |
+| A view's input bytes | the intake's `sample`, `inputs.range`, `inputs.shape` | for readings, the sample of every reading in the range, each a whole number 0 to 255, as a table; the view's experience and stuck rest range are sampled through it (`project.sample_table`); for a frame, its bytes as they are, with no table |
+| A view's bundle, per input | the input's stated keys, the tick length, `needs.reaction_s`; from the project: the front, its encoding of a reading into the front's input bytes, and its recorded experience | codes and calibration fitted on the experience, the stuck rule and rest range above, the heartbeat period from the tick, the alarm's window and hold from the reaction time and the rate the view sends at on its experience (or an alarm the builder chooses knowingly); the readers decide (`build.view_parts`) |
+| A view's send threshold θ | the devices; from the project: the views each reader type hears | 0 on a project of one device (decision 55) and for a view that a reader of another device hears (decision 88); n³'s default elsewhere (`defaults.md`); set once every reader type has said what it hears, before the alarm's rate is measured (`derive.send_theta`, `project.build_project`) |
 | Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3e.intakes.leaky_bank.derived_shifts`), when its instance states none; other fronts open (`defaults.md`, Deriving settings) |
 | Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the intake's `sample()` |
-| Corrections step | the lessons so far, a starting readout as one, how far the right class is from being decided | the device's own, at each correction (`arithmetic.md`, 16e) |
+| The size of a step | the lessons so far, a starting readout as one, how far the right class is from being decided | the device's own, at each correction (`arithmetic.md`, 16e) |
 | Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
-| Heard set | device `bytes`, node units, relevance on the experience | open (decision 53): all nodes by default today (`project.build_project`); pruning by scored relevance awaits the 03 stage 2 job |
+| Heard set | device `bytes`, view units, relevance on the experience | open (decision 53): all views by default today (`project.build_project`); pruning by scored relevance awaits the 03 stage 2 job |
 
-**Warned of** (`build.UnitAtCeiling`): a unit that the node's own table (`arithmetic.md`, 7b) reads at the end of its
-scale, ±511, on more than 1 tick in 32 of the node's own recording. A value lies 8 of its spreads from its mean on at most
+**Warned of** (`build.UnitAtCeiling`): a unit that the view's own table (`arithmetic.md`, 7b) reads at the end of its
+scale, ±511, on more than 1 tick in 32 of the view's own recording. A value lies 8 of its spreads from its mean on at most
 1 tick in 64, whatever its distribution, so past twice that the unit is not read as its spread says, and what it does is
 hardly heard. It is how a steady sensor read before decision 89. The bundle is written all the same.
 
 ## A device's block
 
 n³ holds a device in one block of memory its firmware gives it, with no heap (decision 68): `n3_device_open` lays the
-device out in the block from its bundle, each part sized to its own needs (a node's front, a reader's statistics or
-rows at its features and classes, health at its nodes and nights of commissioning, the scratch the largest of them
+device out in the block from its bundle, each part sized to its own needs (a view's front, a reader's statistics or
+rows at its features and classes, health at its views and nights of commissioning, the scratch the largest of them
 needs). The device is opaque: a firmware reaches it only through n³'s calls, so no layout of n³'s reaches the
 firmware's compiler. Nothing is allocated after the device opens.
 
@@ -158,15 +158,15 @@ device that `N3_PROJECT` and `N3_DEVICE` name. A block too small for the bundle 
 (`N3_ERR_BUFFER`), with nothing written; one larger than needed leaves the rest unused, so one firmware runs any
 bundle its block holds.
 
-**What still fixes a limit** (decision 71): every part is laid out from its bundle (a front's state, the senders a node
+**What still fixes a limit** (decision 71): every part is laid out from its bundle (a front's state, the senders a view
 or reader keeps, a receiver's senders and groups, a reader's features, classes and readout, the units health scores and
 their others, a frame input's bytes), so what limits a project's sizes is its block and its tick, and else only a format
-or an arithmetic bound, each with its reason: the formats' (ids 1 to 254, so 253 parts a device beside its own; a node
-that other devices or nodes hear, within one radio frame; names of 31 bytes; 255 inputs, outputs and feedback sources;
-255 nights of commissioning; a shape's sides and channels to 65,535), novelty's arithmetic (1,024 units a node),
-health's (on a device that has it, a node of at most 255 units whose mates and relations send at most 3,060 together)
-and the readers' (4,096 features for a reader of corrections, 128 for a natural reader, 256 for one that acts). A device
-beyond them does not open: `N3_ERR_BUNDLE`, or `N3_ERR_UNSUPPORTED` for a node of more units than it takes.
+or an arithmetic bound, each with its reason: the formats' (ids 1 to 254, so 253 parts a device beside its own; a view
+that other devices or views hear, within one radio frame; names of 31 bytes; 255 inputs, outputs and feedback sources;
+255 nights of commissioning; a shape's sides and channels to 65,535), novelty's arithmetic (1,024 units a view),
+health's (on a device that has it, a view of at most 255 units whose mates and relations send at most 3,060 together)
+and the readers' (4,096 features for a reader of steps, 128 for a reader of examples, 256 for one that acts). A device
+beyond them does not open: `N3_ERR_BUNDLE`, or `N3_ERR_UNSUPPORTED` for a view of more units than it takes.
 
 ## What a build writes
 
@@ -203,8 +203,8 @@ places their names, for a person or a tool to read what a device shows (`arithme
 | --- | --- |
 | `format`, `device`, `tick_us` | 1; the device's name; its tick |
 | `inputs` | each `name`, its `shape` for a frame, null for a reading, and `every`, how many ticks from one look at it to the next |
-| `nodes` | in ascending sender id: `name`, `sender`, `input`; `gives`, `[name, how many units]` in order, as the intake's `runs` or `gives` states them; `keeps`, for each thing a core keeps its `name`, `at` which byte of the state, `count`, `type` (`u8` to `i64`) and `fades_s` (null: it stays). What n³'s own operations keep has no name |
-| `outputs` | in the bundle's order: `name`, whether it `acts`, its `columns` (its classes, or `value` alone), and what its reader `hears`: the features in order, for each node, or nodes read as one, its `nodes` and what each `gives` |
+| `views` | in ascending sender id: `name`, `sender`, `input`; `gives`, `[name, how many units]` in order, as the intake's `runs` or `gives` states them; `keeps`, for each thing a core keeps its `name`, `at` which byte of the state, `count`, `type` (`u8` to `i64`) and `fades_s` (null: it stays). What n³'s own operations keep has no name |
+| `outputs` | in the bundle's order: `name`, whether it `acts`, its `columns` (its classes, or `value` alone), and what its reader `hears`: the features in order, for each view, or views read as one, its `views` and what each `gives` |
 | `feedback`, `acts`, `rewards` | the names by which each is told, with the `output` it is about and a source's `kind` |
 | `paces` | how long everything in it lasts, shortest first: `what`, in words, `kind` (`echo`, `usual` or `time`, 16j) and `seconds`: the tick, a look at each input slower than it, each echo an intake keeps, how far back each late source reaches, the trace of an output that acts, the marks and the trace of a reward's critic, what is usual to it and how surprised it usually is, or what a project's own keeps that fades, each output's usual where it is rebased, the heartbeat, the day. What was learnt has no pace. For a person to see at a glance what a pause of a given length takes from the device, and what it leaves |
 
@@ -226,7 +226,7 @@ word). Of a reward of an output that decides, `n3e.seen.taught` says what its la
 - **The `.wasm` is compiled where `clang` and `wasm-ld` are**; elsewhere the build says so, and `sh web/compile.sh` does it on a
   machine that has them. One of an older build never stays beside a newer bundle.
 - **`node web/check.mjs` says whether the page's device is the one that was built.** The build plays a life of 600 ticks to the
-  device here, stretches of what its nodes were fitted on and readings at random, every kind of feedback its file states, a restart and a long sleep, and keeps
+  device here, stretches of what its views were fitted on and readings at random, every kind of feedback its file states, a restart and a long sleep, and keeps
   (`web/check.json`) a digest of each tick: what it did and sent, all that is inside (16m), and every 50 ticks what it had learnt. The
   check plays the same life to the page's device and names the first tick at which the two part.
 - **A page keeps what its person taught it** with `snapshot()` and `load()`, as a firmware does with `n3_device_snapshot`.
@@ -235,8 +235,8 @@ word). Of a reward of an output that decides, `n3e.seen.taught` says what its la
 
 **An intake is how a project takes in what a sensor says**: what it takes, what it computes of it, and what it grows up on.
 It is a Python class (decision 47; `docs/architecture.md`, 14.3) that inherits `n3e.v1.Intake`, and all a project adds to n³
-for a new kind of node. It runs while the project is built, never on a device. n³ creates one object per instance, with
-the instance's `args`, and reads:
+for a new kind of view. It runs while the project is built, never on a device. n³ creates one object per instance, with
+the view's `intake_args`, and reads:
 
 | Member | Required | What it gives |
 | --- | --- | --- |
@@ -253,21 +253,21 @@ the instance's `args`, and reads:
 `takes`, `core`, `gives`, `settings`, `keeps` and `fades` are attributes, of the class or set by its `__init__`; the last four may
 be methods of `build` instead. An intake that states both `runs` and `core`, or neither, is refused.
 
-`build` (`n3e.v1.Build`) offers what an intake may depend on: `tick_s`, how long from one of its ticks to the next (its
+`build` (`n3e.v1.IntakeBuild`) offers what an intake may depend on: `tick_s`, how long from one of its ticks to the next (its
 input's looks, when that has a pace of its own), `reaction_s` (`needs.reaction_s`, `None` when not stated), the
 instance's `input` and `recording()`; `shift_for(seconds)`, the `shift` of `ops.leaky` whose memory is nearest to that
 time; and `file(name)`, a file its arguments name, from the project's folder. For a project's own tests, `try_on(inputs,
 tick_s)` gives what the intake answers, by name, on readings or frames run in order from the start.
 
-What an intake computes is the node's front (`front.md`). A core is found by the intake that names it: a project lists and
+What an intake computes is the view's front (`front.md`). A core is found by the intake that names it: a project lists and
 registers nothing.
 
 ### The intakes n³ ships
 
-Named from `nodes.type` as a project's own are, with their arguments in `nodes.args`; a project that uses one writes no
+Named from `views.intake` as a project's own are, with their arguments in `views.intake_args`; a project that uses one writes no
 Python for it.
 
-| `type` | Takes | Arguments | What it computes |
+| `intake` | Takes | Arguments | What it computes |
 | --- | --- | --- | --- |
 | `n3/intakes/leaky_bank` | any reading, on a linear scale of its range | `time_constants_s`, seconds, fastest first; when not stated, derived from `needs.reaction_s` (below, "Derived settings"), refused without it. `jitter_s`, seconds; none when not stated | the level, how far it stands above and below its slower means, its jitter (`fronts/leaky-bank.md`) |
 | `n3/intakes/conv` | any frame of one channel | `trunk`, required: the file of the trained layers (`n3e.intakes.conv.save_trunk`). `pools`, a 2 × 2 max pool after each layer or not, `[true, true]` when not stated. `act_percentile`, 100 when not stated (`fronts/conv.md`, 5) | the last layer's map and each layer's sums (`fronts/conv.md`) |
@@ -276,33 +276,33 @@ One that is nearly what a project needs is inherited: `class Dark(LeakyBank)` wi
 
 ## Reader types
 
-A reader type is a Python class (decision 48; `docs/architecture.md`, 14.3b) that inherits `n3e.v1.ReaderV1`, in a
+A reader type is a Python class (decision 48; `docs/architecture.md`, 14.3b) that inherits `n3e.v1.Reader`, in a
 file of the project that an output's `reader` names. It runs while the project is built, never on a device, and
-configures a reader whose rule the runtimes have (`arithmetic.md`, 16e and 16f). Every member is optional; `ReaderV1`
+configures a reader whose rule the runtimes have (`arithmetic.md`, 16e and 16f). Every member is optional; `Reader`
 itself is n³'s standard reader.
 
 | Member | What it gives | By default |
 | --- | --- | --- |
-| `hears(build)` | the names of the nodes it reads, each once, at least one: its device's, and *(experimental)* those of the project's other devices | `build.nodes`: every node on its device, in ascending sender id |
-| `learning(build)` | `Natural(rebase_s)` or `Corrections(rebase_s, confirm_step)`: refused when the output has no feedback, when `outputs.learns` states the other, and for a natural reader whose statistics do not fit its device's `kept_bytes` | `build.standard_learning()`: as `outputs.learns` states, or natural with kept bytes and corrections without (decision 36), rebased by `outputs.rebase_s` |
-| `readout(build)` | `(weights, bias)`: int8 features × classes and, per class, a whole number of -256 to 256, its readout before any feedback; a bias beyond that is refused, since the reader would start with it cut (`arithmetic.md`, 16e). Refused with a natural reader: its first refit, at the first press, is from its statistics alone and would drop it | empty |
+| `hears(build)` | the names of the views it reads, each once, at least one: its device's, and *(experimental)* those of the project's other devices | `build.views`: every view on its device, in ascending sender id |
+| `learning(build)` | `Examples(rebase_s)` or `Steps(rebase_s, confirm_step)`: refused when the output has no feedback, when `outputs.learns` states the other, and for a reader of examples whose statistics do not fit its device's `kept_bytes` | `build.standard_learning()`: as `outputs.learns` states, or examples with kept bytes and steps without (decision 36), rebased by `outputs.rebase_s` |
+| `readout(build)` | `(weights, bias)`: int8 features × classes and, per class, a whole number of -256 to 256, its readout before any feedback; a bias beyond that is refused, since the reader would start with it cut (`arithmetic.md`, 16e). Refused with a reader of examples: its first refit, at the first press, is from its statistics alone and would drop it | empty |
 
-`build` (`n3e.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `nodes` by name, the
-`other_nodes` of the project's other devices, each node's `units`, `standard_learning()`, and `features(node,
-readings)`: what a reader hears of a node over ticks, given what the node's input reads (or its frame) at each, run in
+`build` (`n3e.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `views` by name, the
+`other_views` of the project's other devices, each view's `units`, `standard_learning()`, and `features(view,
+readings)`: what a reader hears of a view over ticks, given what the view's input reads (or its frame) at each, run in
 order from a fresh state, one row per tick and one number per unit (of an input with a pace of its own only the readings
-at its looks are taken, and what the node gave then stands between them; `arithmetic.md`, 16j), in 1/64 of the unit's
-usual spread, before any rebasing (`arithmetic.md`, 7b). A type works its starting readout out from them. `n3 derive`
-asks a type how it learns without fitting its nodes: one that looks at their units or features to choose is said to
+at its looks are taken, and what the view gave then stands between them; `arithmetic.md`, 16j), in 1/64 of the unit's
+usual spread, before any rebasing (`arithmetic.md`, 7b); refused for a view of a device whose tick is another. A type works its starting readout out from them. `n3 derive`
+asks a type how it learns without fitting its views: one that looks at their units or features to choose is said to
 choose when it is built. A reader's rebase shift comes from `rebase_s` as `outputs.rebase_s` does. For an output that
-acts, a reader type chooses only the nodes it hears (`hears`): its reader is n³'s reader that acts (`arithmetic.md`,
+acts, a reader type chooses only the views it hears (`hears`): its reader is n³'s reader that acts (`arithmetic.md`,
 16l; decision 65), built from the output's keys.
 
-### Natural or corrections
+### Examples or steps
 
 Both learn from the same presses, on mistakes alone, and either can be right for an output. What tells them apart:
 
-| | Natural (`arithmetic.md`, 16f) | Corrections (16e) |
+| | Examples (`arithmetic.md`, 16f) | Steps (16e) |
 | --- | --- | --- |
 | What a press does | is kept with every one before it, and the readout is worked out again from all of them | moves the readout that is there, always enough to turn the answer, and by less as presses add up (more slowly so with a `rebase_s` above 0) |
 | Reads better | when few presses cover several situations, or a class appears that was never taught | when the wish changes, or a press is sometimes a slip |
@@ -310,10 +310,10 @@ Both learn from the same presses, on mistakes alone, and either can be right for
 | A starting readout | dropped at the first press, so refused | counts as one lesson, and is moved from there |
 | Needs | `kept_bytes` for its statistics (they grow with the square of the features), at most 128 features | a count, and at most 4,096 features |
 
-A reader of corrections that starts empty learns only from the moments it was pressed at. Where a person presses only as a slow
+A reader of steps that starts empty learns only from the moments it was pressed at. Where a person presses only as a slow
 reading crosses their limit, those are all alike, with opposite answers, and the last can turn the answer everywhere: on a made-up
-room and its fan, 16 of 48 devices ended below 80 % right, and none of the natural ones (`docs/guide.md`). Give it a starting
-readout ("Reader types"), or let it be natural.
+room and its fan, 16 of 48 devices ended below 80 % right, and none of those that learn from examples (`docs/guide.md`). Give it a starting
+readout ("Reader types"), or let it learn from examples.
 
 **How sure the starting readout is, its size says**, and no key does. Where it puts a class 256 ahead of the others it holds as
 a lesson does, and the first press shares with it; written smaller it gives way sooner. Write large what whoever makes the
@@ -366,9 +366,9 @@ more than one device is refused too.
 
 ## Planned: the rest of the project's boundary
 
-Decision 31: a project states its boundary and n³ builds the inside: the nodes (each from its intake), a
+Decision 31: a project states its boundary and n³ builds the inside: the views (each from its intake), a
 reader per output, the links, health and the membership; a project may design intakes (above), and n³ derives
-the rest of each node, gives the parts their ids and wires them. Still to come, each with the part of n³ that uses
+the rest of each view, gives the parts their ids and wires them. Still to come, each with the part of n³ that uses
 it, and each key it needs entering the file with it (decision 74):
 
 - the derivation of the representation and learning settings from stated needs (decision 53): front time constants and jitter, the encoding sampler, the rebase time and the heard set; each formula waits on the serial-experiments 03 stage 2 job, and until then the project still states them explicitly;
@@ -378,9 +378,9 @@ it, and each key it needs entering the file with it (decision 74):
 - feedback sources of a third kind, a reset: "forget what I taught you about this output"; the reset itself is
   specified in `arithmetic.md` 16e and 16f (decisions 45 and 52), its weight passed by the firmware; what remains
   is naming its source in the file, for the device to call it;
-- refusing a device whose budget cannot hold one node and its reader, once fronts and readers declare their sizes;
+- refusing a device whose budget cannot hold one view and its reader, once fronts and readers declare their sizes;
 - a tick budget per device, with the candidates fitted within it;
-- the corrections expected a day, with the corrections step derived from them.
+- the corrections expected a day, with the size of a step derived from them.
 
 The boundary as a whole, for one board (the keys above; the project's own keys left out):
 
@@ -417,7 +417,7 @@ name = "board-a"
 inputs = ["light"]
 outputs = ["led-1", "led-2"]
 bytes = 65536
-kept_bytes = 131072               # 0, or outputs.learns: the readers learn from corrections alone
+kept_bytes = 131072               # above 0, so the readers learn from examples; at 0, by steps
 ```
 
 ## Example
@@ -427,9 +427,6 @@ The first project's file, abridged (light-habit `deployment.toml`):
 ```toml
 project = "light-habit"
 format = 0
-
-[board]
-tick_ms = 100               # n³'s default tick: a press shows on its LED within 100 ms
 
 [needs]
 # reaction_s: to state
@@ -456,7 +453,8 @@ from = "button-1"           # its pin is the firmware's, not n³'s
 name = "smart-lights"
 inputs = ["light"]
 outputs = ["led-1", "led-2"]
-kept_bytes = 0              # corrections on mistakes alone
+tick_ms = 100               # a press shows on its LED within 100 ms
+kept_bytes = 0              # its readers learn by steps
 
 [resolver]                  # the project's own table: n³ leaves it alone
 checkpoint_after_s = 172800

@@ -3,18 +3,18 @@
  "kind": "device",
  "settings": {
   "empty": [
-   "nodes",
+   "views",
    "heartbeat",
    "acting"
   ]
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-27",
+  "date": "2026-12-28",
   "data": "procedural (tools/make_vectors.py, sides)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "device": "tools/demo/large.toml built on a day of 600 ticks: a camera of 8 x 16 (a 3 x 3 patch that jumps about one half for 15 ticks, then the other) read by a node of 512 units in one port, a leaky-bank node of one light sensor, a reader of corrections over both; button-1 pressed on the tick after each mistake"
+  "device": "tools/demo/large.toml built on a day of 600 ticks: a camera of 8 x 16 (a 3 x 3 patch that jumps about one half for 15 ticks, then the other) read by a view of 512 units in one port, a leaky-bank view of one light sensor, a reader of steps over both; button-1 pressed on the tick after each mistake"
  },
  "bundles": {
   "device.n3b": "4def4fa12b68dd61a84b3197102a2fb4fc0233cf9a9f6f9e9d60a06e02d78b5a"
@@ -77,7 +77,7 @@
    ],
    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
-  "nodes": {
+  "views": {
    "dtype": "u1",
    "shape": [
     0,

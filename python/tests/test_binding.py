@@ -19,7 +19,7 @@ SETS = sorted(p.parent.name for p in COMMITTED.glob("*/manifest.json"))
 def test_every_struct_has_the_compilers_size_and_field_offsets(tmp_path):
     """cffi lays the structs out from the declarations alone: each size and offset must be gcc's."""
     probes = _native.layout_probes()
-    assert {"n3_node_t", "n3_node_state_t", "n3_reader_state_t", "n3_natural_t", "n3_health_t"} <= {t for t, _ in probes}
+    assert {"n3_view_t", "n3_view_state_t", "n3_reader_state_t", "n3_examples_t", "n3_health_t"} <= {t for t, _ in probes}
     program = tmp_path / "layout.c"
     program.write_text('#include <stddef.h>\n#include <stdio.h>\n#include "n3.h"\n#include "n3_core.h"\n'
                        'int main(void) {\n'
@@ -33,7 +33,7 @@ def test_every_struct_has_the_compilers_size_and_field_offsets(tmp_path):
 
 def test_the_constants_are_the_headers():
     assert (runtime.N3_OK, runtime.N3_ERR_BUNDLE, runtime.N3_MAX_HOSTED, runtime.N3_CARD_BYTES) == (0, -1, 253, 16)
-    assert runtime.N3_NATURAL_FEATURES == 128 and runtime.N3_ACT_FEATURES == 256
+    assert runtime.N3_EXAMPLES_FEATURES == 128 and runtime.N3_ACT_FEATURES == 256
 
 
 @pytest.mark.parametrize("name", SETS)
@@ -54,7 +54,7 @@ def test_a_slices_round_memory_lives_while_the_round_hears(monkeypatch):
 
     monkeypatch.setattr(runtime, "_words", tracked)
     folder = COMMITTED / "slice_v1"
-    path = runtime.Slice((folder / "node.n3b").read_bytes(), (folder / "receiver.n3b").read_bytes())
+    path = runtime.Slice((folder / "view.n3b").read_bytes(), (folder / "receiver.n3b").read_bytes())
     alive = []
 
     def heard():
@@ -83,10 +83,10 @@ def test_a_damaged_front_case_is_named_on_the_runtime(tmp_path):
 
 
 def test_a_damaged_bundle_is_refused_with_the_runtimes_own_error():
-    data = bytearray((COMMITTED / "node_v1" / "node.n3b").read_bytes())
+    data = bytearray((COMMITTED / "view_v1" / "view.n3b").read_bytes())
     data[0] ^= 0xFF
     with pytest.raises(runtime.N3Error) as refused:
-        runtime.Node(bytes(data))
+        runtime.View(bytes(data))
     assert refused.value.code == runtime.N3_ERR_BUNDLE
 
 
@@ -111,11 +111,11 @@ def test_a_device_block_that_does_not_fit_is_refused_before_anything_is_written(
 
 
 def test_a_wrong_frame_is_refused_before_anything_changes():
-    node = runtime.Node((COMMITTED / "node_v1" / "node.n3b").read_bytes())
-    device = runtime.Device(40, nodes=[node])
+    view = runtime.View((COMMITTED / "view_v1" / "view.n3b").read_bytes())
+    device = runtime.Device(40, views=[view])
     with pytest.raises(ValueError, match="bytes"):
-        device.step({node.sender_id: np.zeros(3, np.uint8)})
-    assert device.step({node.sender_id: np.zeros((14, 14), np.uint8)}).nodes[node.sender_id].sent == runtime.SENT_PORTS
+        device.step({view.sender_id: np.zeros(3, np.uint8)})
+    assert device.step({view.sender_id: np.zeros((14, 14), np.uint8)}).views[view.sender_id].sent == runtime.SENT_PORTS
 
 
 def test_a_reader_on_the_runtime_hears_and_is_muted_by_sender_id():
@@ -130,11 +130,11 @@ def test_a_reader_on_the_runtime_hears_and_is_muted_by_sender_id():
         reader.mute(250)
 
 
-def test_a_node_tick_in_three_calls_is_the_tick_in_one():
-    """sense, listen, finish: what a device of several nodes needs, the same reports as step's, refused out of order."""
-    data = (COMMITTED / "node_v1" / "node.n3b").read_bytes()
-    inputs = np.frombuffer((COMMITTED / "node_v1" / "inputs.bin").read_bytes(), np.uint8).reshape(-1, 14, 14)
-    whole, phased = runtime.Node(data), runtime.Node(data)
+def test_a_view_tick_in_three_calls_is_the_tick_in_one():
+    """sense, listen, finish: what a device of several views needs, the same reports as step's, refused out of order."""
+    data = (COMMITTED / "view_v1" / "view.n3b").read_bytes()
+    inputs = np.frombuffer((COMMITTED / "view_v1" / "inputs.bin").read_bytes(), np.uint8).reshape(-1, 14, 14)
+    whole, phased = runtime.View(data), runtime.View(data)
     with pytest.raises(runtime.N3Error) as refused:
         phased.listen()
     assert refused.value.code == runtime.N3_ERR_STATE

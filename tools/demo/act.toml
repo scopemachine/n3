@@ -1,14 +1,11 @@
 # The demo's board with an output that acts (spec/deployment.md; decision 65), as a robot steers by two cameras: the
-# same light sensors and node types as n3.toml, two lights each read by a quicker and a slower view, an output that
+# same light sensors and intakes as n3.toml, two lights each read by a quicker and a slower view, an output that
 # acts (steer: a value every tick, taught by a hand that drives it, corrected by a line that says which side it erred,
-# hearing the quicker views alone) beside an output that decides on a natural reader, and health. Built by
+# hearing the quicker views alone) beside an output that decides on a reader of examples, and health. Built by
 # tools/make_vectors.py into device_act_v1.
 
 project = "n3-demo-act"
 format = 0
-
-[board]
-tick_ms = 100
 
 [needs]
 reaction_s = 30
@@ -65,28 +62,29 @@ commissioning_s = 172800
 name = "board"
 inputs = ["light-left", "light-right"]
 outputs = ["steer", "night-light"]
-kept_bytes = 131072                   # the natural reader's statistics and the rows of the reader that acts
+tick_ms = 100
+kept_bytes = 131072                   # the statistics of the reader of examples and the rows of the reader that acts
 
-[[nodes]]
+[[views]]
 name = "left-quick"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-left"
-args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
-[[nodes]]
+[[views]]
 name = "left-slow"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-left"
-args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }
+intake_args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }
 
-[[nodes]]
+[[views]]
 name = "right-quick"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-right"
-args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
-[[nodes]]
+[[views]]
 name = "right-slow"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-right"
-args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }
+intake_args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }

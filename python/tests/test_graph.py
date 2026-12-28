@@ -59,7 +59,7 @@ def test_conv_as_a_graph_gives_its_vectors(name, blob, count, inputs, units):
     (PROBE_BANK, (1, 14, 2), 44),                                # the probe bank
     (((1, 4, 6), (3,)), (1, 4, 1), 20),                          # bank_demo's bank
     (((2, 5, 7), (4,)), (1, 4, 1), 20),                          # a slower one (test_device)
-    (((1, 3, 5, 7), (4,)), (1, 6, 1), 24),                       # node_state_v1's bank
+    (((1, 3, 5, 7), (4,)), (1, 6, 1), 24),                       # view_state_v1's bank
     (((2, 4, 6, 8), (5,)), (1, 6, 1), 24),                       # a slower one (health_v1)
     (((0, 0, 0), (3,)), (1, 4, 1), 20),                          # means that never lag
     (((1, 4), (4,)), (1, 2, 1), 16),                            # the project's probe

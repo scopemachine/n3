@@ -1,15 +1,15 @@
-/* A node's ticks on a device of its own against the node vector sets (spec/vectors/README.md), the device's Rhythm
- * Machine and the alarm rule by hand, a front that keeps a state (front.md, 6), and what the node refuses.
+/* A view's ticks on a device of its own against the view vector sets (spec/vectors/README.md), the device's Rhythm
+ * Machine and the alarm rule by hand, a front that keeps a state (front.md, 6), and what the view refuses.
  *
- *   test_node <vectors root> [node set ...]     (with no set named, node_v1 and node_state_v1)
+ *   test_view <vectors root> [view set ...]     (with no set named, view_v1 and view_state_v1)
  */
 #include "check.h"
 #include "n3.h"
 #include "n3_internal.h"
 #include "probe_core.h"
 
-#define SET "node_v1" /* the tests after the replays use its bundle and inputs */
-#define STATE_SET "node_state_v1"
+#define SET "view_v1" /* the tests after the replays use its bundle and inputs */
+#define STATE_SET "view_state_v1"
 #define TICKS 360
 #define SLOT 140
 #define INPUT 196
@@ -17,7 +17,7 @@
 #define MAX_TICKS 360 /* a replayed set's largest sizes */
 #define MAX_SLOTS 4
 #define MAX_INPUT 196
-#define DEVICE 40 /* node_v1's device (its manifest's settings) */
+#define DEVICE 40 /* view_v1's device (its manifest's settings) */
 enum { OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE };
 
 static const char *const standard_sets[] = {SET, STATE_SET};
@@ -30,9 +30,9 @@ static uint8_t expected_out[MAX_TICKS * SLOT], expected_report[MAX_TICKS * REPOR
 static char manifest[4096];
 static const uint8_t *bundle = (const uint8_t *)bundle_words, *state_bundle = (const uint8_t *)state_bundle_words;
 static size_t bundle_len, state_bundle_len;
-static n3_node_t node;
-static n3_node_state_t state;
-/* A node's state memory, at the largest a node set has: units, listened senders and the front's state. */
+static n3_view_t view;
+static n3_view_state_t state;
+/* A view's state memory, at the largest a view set has: units, listened senders and the front's state. */
 static uint64_t state_memory[8192], twin_memory[8192];
 
 static void pack_report(const n3_report_t *r, uint8_t *packed)
@@ -63,24 +63,24 @@ static void device_tick_ends(n3_rhythm_t *rhythm, uint8_t sender, const uint8_t 
     }
 }
 
-/* One tick, whole or in its three calls (sense, listen, finish), as a device that runs several nodes does it. */
+/* One tick, whole or in its three calls (sense, listen, finish), as a device that runs several views does it. */
 static int tick(int phased, const uint8_t *input, const uint8_t *const *messages, const size_t *lengths, size_t n,
                 uint8_t *scratch, size_t scratch_len, uint8_t *out, size_t out_len, size_t *written, n3_report_t *report)
 {
     int status;
     if (!phased) {
-        return n3_node_step(&node, &state, NEXT(&state), input, messages, lengths, n, scratch, scratch_len, out, out_len, written,
+        return n3_view_step(&view, &state, NEXT(&state), input, messages, lengths, n, scratch, scratch_len, out, out_len, written,
                             report);
     }
-    status = n3_node_sense(&node, &state, NEXT(&state), input, scratch, scratch_len, out, out_len, written, report);
+    status = n3_view_sense(&view, &state, NEXT(&state), input, scratch, scratch_len, out, out_len, written, report);
     if (status == N3_OK) {
-        status = n3_node_listen(&node, &state, messages, lengths, n, report);
+        status = n3_view_listen(&view, &state, messages, lengths, n, report);
     }
-    return status == N3_OK ? n3_node_finish(&node, &state, report) : status;
+    return status == N3_OK ? n3_view_finish(&view, &state, report) : status;
 }
 
 /* One set: its sizes from its files and the front its bundle declares, its settings from its manifest. */
-static void test_the_node_reproduces_a_golden_stream(const char *root, const char *set, int phased)
+static void test_the_view_reproduces_a_golden_stream(const char *root, const char *set, int phased)
 {
     static uint8_t scratch[4096]; /* static: the board's 16 KB main task cannot hold the tests' buffers (PSRAM there) */
     const uint8_t *replay = (const uint8_t *)replay_words, *messages[MAX_SLOTS];
@@ -94,32 +94,32 @@ static void test_the_node_reproduces_a_golden_stream(const char *root, const cha
     muted = manifest_number(manifest, "mute");
     device = manifest_number(manifest, "device");
     CHECK(muted >= 0 && muted <= 255 && device >= 0 && device <= 255);
-    replay_len = load_bundle(root, set, "node.n3b", replay_words, sizeof replay_words);
-    CHECK(n3_node_open(&node, replay, replay_len, &n3_cores) == N3_OK);
-    CHECK(node.scratch_bytes <= sizeof scratch);
-    input_bytes = (size_t)node.front.declared.in_h * node.front.declared.in_w * node.front.declared.in_c;
+    replay_len = load_bundle(root, set, "view.n3b", replay_words, sizeof replay_words);
+    CHECK(n3_view_open(&view, replay, replay_len, &n3_cores) == N3_OK);
+    CHECK(view.scratch_bytes <= sizeof scratch);
+    input_bytes = (size_t)view.front.declared.in_h * view.front.declared.in_w * view.front.declared.in_c;
     ticks = load_bundle(root, set, "ops.bin", ops, sizeof ops);
     slots = load_bundle(root, set, "heard.bin", heard, HEARD_BYTES) / (ticks * SLOT);
     CHECK(input_bytes <= MAX_INPUT && slots <= MAX_SLOTS);
     CHECK(load_bundle(root, set, "inputs.bin", given, sizeof given) == ticks * input_bytes);
     CHECK(load_bundle(root, set, "out.bin", expected_out, sizeof expected_out) == ticks * SLOT);
     CHECK(load_bundle(root, set, "report.bin", expected_report, sizeof expected_report) == ticks * REPORT);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
-    CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, node.heartbeat_ticks, node.period_tenths, &node.sender_id,
-                          &node.node_type, 1, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
-    CHECK(node.scratch_bytes == 0 || n3_node_step(&node, &state, NEXT(&state), given, messages, lengths, 0, scratch,
-                                                  node.scratch_bytes - 1, out, sizeof out, &written,
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_rhythm_start(&rhythm, (uint8_t)device, view.heartbeat_ticks, view.period_tenths, &view.sender_id,
+                          &view.sender_type, 1, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
+    CHECK(view.scratch_bytes == 0 || n3_view_step(&view, &state, NEXT(&state), given, messages, lengths, 0, scratch,
+                                                  view.scratch_bytes - 1, out, sizeof out, &written,
                                                   &report) == N3_ERR_BUFFER);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), given, messages, lengths, 0, scratch, sizeof scratch, out,
-                       n3_message_size(&node.ports) - 1, &written, &report) == N3_ERR_BUFFER);
-    CHECK(state.counters.ticks == 0); /* a refused tick leaves the node as it was */
+    CHECK(n3_view_step(&view, &state, NEXT(&state), given, messages, lengths, 0, scratch, sizeof scratch, out,
+                       n3_message_size(&view.ports) - 1, &written, &report) == N3_ERR_BUFFER);
+    CHECK(state.counters.ticks == 0); /* a refused tick leaves the view as it was */
     for (t = 0; t < ticks; t++) {
         if (ops[t] == OP_MUTE) {
-            CHECK(n3_node_mute(&node, &state, (uint8_t)muted) == N3_OK);
+            CHECK(n3_view_mute(&view, &state, (uint8_t)muted) == N3_OK);
         } else if (ops[t] == OP_RECALIBRATE) {
-            n3_node_recalibrate(&node, &state);
+            n3_view_recalibrate(&view, &state);
         } else if (ops[t] == OP_UNMUTE) {
-            CHECK(n3_node_unmute(&node, &state, (uint8_t)muted) == N3_OK);
+            CHECK(n3_view_unmute(&view, &state, (uint8_t)muted) == N3_OK);
         }
         for (n = 0, s = 0; s < slots; s++) {
             const uint8_t *slot = heard + (t * slots + s) * SLOT;
@@ -131,39 +131,39 @@ static void test_the_node_reproduces_a_golden_stream(const char *root, const cha
         (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
         CHECK(tick(phased, given + t * input_bytes, messages, lengths, n, scratch, sizeof scratch, out, sizeof out,
                    &written, &report) == N3_OK);
-        device_tick_ends(&rhythm, node.sender_id, report.card, out, sizeof out, &written);
+        device_tick_ends(&rhythm, view.sender_id, report.card, out, sizeof out, &written);
         pack_report(&report, packed);
         CHECK(memcmp(packed, expected_report + t * REPORT, REPORT) == 0);
         CHECK(written == expected_out[t * SLOT] && memcmp(out, expected_out + t * SLOT + 1, written) == 0);
     }
 }
 
-/* What the readers of the node's own device read of it (arithmetic.md, 16h): nothing before its first good tick, then its
+/* What the readers of the view's own device read of it (arithmetic.md, 16h): nothing before its first good tick, then its
  * codes as its last good tick left them, whatever the send policy did with them. */
-static void test_a_nodes_codes_are_read_where_its_last_good_tick_left_them(const char *root)
+static void test_a_views_codes_are_read_where_its_last_good_tick_left_them(const char *root)
 {
     static uint8_t scratch[4096];
     uint8_t out[SLOT], sent[SLOT];
     size_t t, ticks, n, written = 0, silent = 0;
-    n3_node_codes_t codes, before;
-    n3_node_state_t unstarted;
+    n3_view_codes_t codes, before;
+    n3_view_state_t unstarted;
     n3_report_t report;
 
-    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &n3_cores) == N3_OK && node.change_threshold > 0);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_open(&view, state_bundle, state_bundle_len, &n3_cores) == N3_OK && view.change_threshold > 0);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
     memset(&unstarted, 0, sizeof unstarted);
     memset(&codes, 0xA5, sizeof codes);
     before = codes;
-    CHECK(n3_node_codes(&node, &unstarted, &codes) == N3_ERR_STATE && n3_node_codes(NULL, &state, &codes) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_codes(&node, NULL, &codes) == N3_ERR_ARGUMENT && n3_node_codes(&node, &state, NULL) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_codes(&view, &unstarted, &codes) == N3_ERR_STATE && n3_view_codes(NULL, &state, &codes) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_codes(&view, NULL, &codes) == N3_ERR_ARGUMENT && n3_view_codes(&view, &state, NULL) == N3_ERR_ARGUMENT);
     CHECK(memcmp(&codes, &before, sizeof codes) == 0); /* a refused call changes nothing */
-    CHECK(n3_node_codes(&node, &state, &codes) == N3_OK && codes.codes == NULL && codes.units == node.units);
+    CHECK(n3_view_codes(&view, &state, &codes) == N3_OK && codes.codes == NULL && codes.units == view.units);
     ticks = load_bundle(root, STATE_SET, "inputs.bin", given, sizeof given);
     for (t = 0; t < ticks; t++) {
-        CHECK(n3_node_step(&node, &state, NEXT(&state), given + t, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out,
+        CHECK(n3_view_step(&view, &state, NEXT(&state), given + t, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out,
                            &written, &report) == N3_OK);
-        CHECK(n3_node_codes(&node, &state, &codes) == N3_OK && codes.codes != NULL);
-        CHECK(codes.sender_id == node.sender_id && codes.units == node.units);
+        CHECK(n3_view_codes(&view, &state, &codes) == N3_OK && codes.codes != NULL);
+        CHECK(codes.sender_id == view.sender_id && codes.units == view.units);
         silent += written == 0;
         if (written != 0) {
             CHECK(n3_message_codes(out, written, sent, sizeof sent, &n) == N3_OK && n == codes.units);
@@ -175,9 +175,9 @@ static void test_a_nodes_codes_are_read_where_its_last_good_tick_left_them(const
     }
     CHECK(silent > 0); /* or the stream shows nothing the messages do not */
     memcpy(sent, codes.codes, codes.units);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), given, NULL, NULL, 0, scratch, node.scratch_bytes - 1, out, sizeof out,
+    CHECK(n3_view_step(&view, &state, NEXT(&state), given, NULL, NULL, 0, scratch, view.scratch_bytes - 1, out, sizeof out,
                        &written, &report) == N3_ERR_BUFFER);
-    CHECK(n3_node_codes(&node, &state, &codes) == N3_OK && memcmp(codes.codes, sent, codes.units) == 0);
+    CHECK(n3_view_codes(&view, &state, &codes) == N3_OK && memcmp(codes.codes, sent, codes.units) == 0);
 }
 
 /* The three calls in order, each refused out of it with nothing changed; a refused sense leaves no tick open. */
@@ -189,26 +189,26 @@ static void test_a_tick_in_three_calls_is_refused_out_of_order(void)
     n3_report_t report;
     uint32_t ticks;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
-    CHECK(n3_node_listen(&node, &state, NULL, NULL, 0, &report) == N3_ERR_STATE);
-    CHECK(n3_node_finish(&node, &state, &report) == N3_ERR_STATE);
-    CHECK(n3_node_sense(&node, &state, NEXT(&state), inputs[0], scratch, node.scratch_bytes - 1, out, sizeof out, &written,
+    CHECK(n3_view_open(&view, bundle, bundle_len, &n3_cores) == N3_OK);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_listen(&view, &state, NULL, NULL, 0, &report) == N3_ERR_STATE);
+    CHECK(n3_view_finish(&view, &state, &report) == N3_ERR_STATE);
+    CHECK(n3_view_sense(&view, &state, NEXT(&state), inputs[0], scratch, view.scratch_bytes - 1, out, sizeof out, &written,
                         &report) == N3_ERR_BUFFER);
-    CHECK(n3_node_listen(&node, &state, NULL, NULL, 0, &report) == N3_ERR_STATE);
-    CHECK(n3_node_sense(&node, &state, NEXT(&state), inputs[0], scratch, sizeof scratch, out, sizeof out, &written, &report) == N3_OK);
+    CHECK(n3_view_listen(&view, &state, NULL, NULL, 0, &report) == N3_ERR_STATE);
+    CHECK(n3_view_sense(&view, &state, NEXT(&state), inputs[0], scratch, sizeof scratch, out, sizeof out, &written, &report) == N3_OK);
     ticks = state.counters.ticks;
-    CHECK(n3_node_sense(&node, &state, NEXT(&state), inputs[1], scratch, sizeof scratch, out, sizeof out, &written, &report) ==
+    CHECK(n3_view_sense(&view, &state, NEXT(&state), inputs[1], scratch, sizeof scratch, out, sizeof out, &written, &report) ==
           N3_ERR_STATE);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[1], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_step(&view, &state, NEXT(&state), inputs[1], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_ERR_STATE);
     CHECK(state.counters.ticks == ticks);
-    CHECK(n3_node_listen(&node, &state, NULL, NULL, 1, &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_listen(&node, &state, NULL, NULL, 0, &report) == N3_OK);
-    CHECK(n3_node_finish(&node, NULL, &report) == N3_ERR_ARGUMENT);
-    CHECK(n3_node_finish(&node, &state, &report) == N3_OK);
-    CHECK(n3_node_finish(&node, &state, &report) == N3_ERR_STATE);
-    CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[1], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+    CHECK(n3_view_listen(&view, &state, NULL, NULL, 1, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_listen(&view, &state, NULL, NULL, 0, &report) == N3_OK);
+    CHECK(n3_view_finish(&view, NULL, &report) == N3_ERR_ARGUMENT);
+    CHECK(n3_view_finish(&view, &state, &report) == N3_OK);
+    CHECK(n3_view_finish(&view, &state, &report) == N3_ERR_STATE);
+    CHECK(n3_view_step(&view, &state, NEXT(&state), inputs[1], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                        &report) == N3_OK);
 }
 
@@ -248,7 +248,7 @@ static void test_the_alarm_rule_by_hand(void)
     CHECK(alarm.run == 65535);
 }
 
-static void test_the_node_publishes_its_calibration(void)
+static void test_the_view_publishes_its_calibration(void)
 {
     uint8_t out[256], count = 0;
     static uint16_t gain[N3_MAX_UNITS]; /* static: the board's task stack is 16 KB */
@@ -260,21 +260,21 @@ static void test_the_node_publishes_its_calibration(void)
     uint16_t sequence;
     uint8_t k;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
-    CHECK(node.units == 252 && node.scratch_bytes == 2964 && node.has_peers);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
-    CHECK(n3_node_mute(&node, &state, 77) == N3_ERR_MISSING);
+    CHECK(n3_view_open(&view, bundle, bundle_len, &n3_cores) == N3_OK);
+    CHECK(view.units == 252 && view.scratch_bytes == 2964 && view.has_peers);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_mute(&view, &state, 77) == N3_ERR_MISSING);
     sequence = state.counters.sequence;
-    for (k = 0; k < n3_calibration_fragments(&node.calibration); k++) {
-        CHECK(n3_node_publish(&node, &state, k, out, sizeof out, &written) == N3_OK);
+    for (k = 0; k < n3_calibration_fragments(&view.calibration); k++) {
+        CHECK(n3_view_publish(&view, &state, k, out, sizeof out, &written) == N3_OK);
         CHECK(n3_calibration_read(out, written, &header, &version, &first, &count, &mean, &spread) == N3_OK);
-        CHECK(header.sender_id == node.sender_id && header.sequence == (uint16_t)(sequence + k));
-        CHECK(version == node.front_version);
+        CHECK(header.sender_id == view.sender_id && header.sequence == (uint16_t)(sequence + k));
+        CHECK(version == view.front_version);
         n3_calibration_table(mean, spread, count, gain + first, offset + first);
     }
     CHECK(k == 3 && state.counters.sequence == (uint16_t)(sequence + 3));
-    CHECK(memcmp(gain, state.gain, 2u * node.units) == 0 && memcmp(offset, state.offset, 2u * node.units) == 0);
-    CHECK(n3_node_publish(&node, &state, 3, out, sizeof out, &written) == N3_ERR_MISSING);
+    CHECK(memcmp(gain, state.gain, 2u * view.units) == 0 && memcmp(offset, state.offset, 2u * view.units) == 0);
+    CHECK(n3_view_publish(&view, &state, 3, out, sizeof out, &written) == N3_ERR_MISSING);
 }
 
 static void test_a_senders_counters(void)
@@ -291,7 +291,7 @@ static void test_a_senders_counters(void)
 /* As python/tests/test_rhythm.py. */
 static void test_the_devices_rhythm_machine(void)
 {
-    static const uint8_t ids[3] = {1, 3, 21}, types[3] = {N3_SENDER_NODE, N3_SENDER_NODE, N3_SENDER_READER};
+    static const uint8_t ids[3] = {1, 3, 21}, types[3] = {N3_SENDER_VIEW, N3_SENDER_VIEW, N3_SENDER_READER};
     uint8_t cards[3][N3_CARD_BYTES], out[N3_HEARTBEAT_BYTES(3)], count = 0;
     n3_rhythm_t rhythm;
     n3_header_t header;
@@ -326,7 +326,7 @@ static void test_the_devices_rhythm_machine(void)
     }
     CHECK(n_beats == 2 && beats[0] == 2 && beats[1] == 5 && written == N3_HEARTBEAT_BYTES(3));
     CHECK(n3_heartbeat_check(out, written, &header, &count) == N3_OK && count == 3);
-    CHECK(header.sender_id == 50 && header.node_type == N3_SENDER_DEVICE && header.sequence == 1 && header.trace_id == 5);
+    CHECK(header.sender_id == 50 && header.sender_type == N3_SENDER_DEVICE && header.sequence == 1 && header.trace_id == 5);
     CHECK(out[9] == 1 && out[27] == 3 && out[45] == 21 && out[46] == N3_SENDER_READER);
     CHECK(out[11 + N3_CARD_PERIOD] == 15 && out[11] == 7); /* every card gets the device's period, nothing else changes */
     CHECK(n3_rhythm_transmitted(&rhythm, 9) == N3_ERR_MISSING);
@@ -366,7 +366,7 @@ static void test_a_heartbeat_of_thirty_senders_takes_three_frames(void)
     uint8_t frame, k, sender = 0;
     for (k = 0; k < 30; k++) {
         ids[k] = (uint8_t)(k + 1);
-        types[k] = N3_SENDER_NODE;
+        types[k] = N3_SENDER_VIEW;
     }
     memset(cards, 7, sizeof cards);
     CHECK(n3_rhythm_start(&rhythm, 50, 1, 20, ids, types, 30, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
@@ -410,15 +410,15 @@ static void test_a_malformed_heartbeat_is_rejected(void)
     CHECK(n3_heartbeat_check(NULL, 10, &header, &count) == N3_ERR_MESSAGE);
 }
 
-static void test_a_bundle_without_a_nodes_parts_is_not_a_node(const char *root)
+static void test_a_bundle_without_a_views_parts_is_not_a_view(const char *root)
 {
     static uint32_t words[1024];
-    n3_node_t other;
-    const size_t len = load_bundle(root, "slice_v1", "node.n3b", words, sizeof words); /* a front and ports only */
-    CHECK(n3_node_open(&other, (const uint8_t *)words, len, &n3_cores) == N3_ERR_MISSING);
+    n3_view_t other;
+    const size_t len = load_bundle(root, "slice_v1", "view.n3b", words, sizeof words); /* a front and ports only */
+    CHECK(n3_view_open(&other, (const uint8_t *)words, len, &n3_cores) == N3_ERR_MISSING);
 }
 
-/* Steps the node `ticks` times on one constant frame of `value` (one byte of it `odd`) from a fresh state; returns
+/* Steps the view `ticks` times on one constant frame of `value` (one byte of it `odd`) from a fresh state; returns
  * the stuck flags as bits, tick 0 lowest. */
 static uint32_t stuck_flags(uint8_t value, uint8_t odd, int ticks)
 {
@@ -432,9 +432,9 @@ static uint32_t stuck_flags(uint8_t value, uint8_t odd, int ticks)
     int t;
     memset(frame, value, sizeof frame);
     frame[0] = odd;
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
     for (t = 0; t < ticks; t++) {
-        CHECK(n3_node_step(&node, &state, NEXT(&state), frame, messages, lengths, 0, scratch, sizeof scratch, out, sizeof out,
+        CHECK(n3_view_step(&view, &state, NEXT(&state), frame, messages, lengths, 0, scratch, sizeof scratch, out, sizeof out,
                            &written, &report) == N3_OK);
         flags |= (report.card[11] & N3_FLAG_STUCK) ? (1u << t) : 0;
     }
@@ -443,19 +443,19 @@ static uint32_t stuck_flags(uint8_t value, uint8_t odd, int ticks)
 
 static void test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone(void)
 {
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
-    CHECK(node.stuck_ticks == 0 && node.rest_low > node.rest_high); /* node_v1: n3's default rule */
-    node.stuck_ticks = 5;
+    CHECK(n3_view_open(&view, bundle, bundle_len, &n3_cores) == N3_OK);
+    CHECK(view.stuck_ticks == 0 && view.rest_low > view.rest_high); /* view_v1: n3's default rule */
+    view.stuck_ticks = 5;
     CHECK(stuck_flags(200, 200, 7) == 0x60); /* stuck from the sixth identical tick */
-    node.rest_low = 0;
-    node.rest_high = 10;
+    view.rest_low = 0;
+    view.rest_high = 10;
     CHECK(stuck_flags(3, 3, 30) == 0);       /* constant, but resting */
     CHECK(stuck_flags(3, 11, 7) == 0x60);    /* one byte outside the rest range: not resting */
 }
 
 static void test_missed_ticks_count_as_silence_and_advance_the_devices_time(void)
 {
-    static const uint8_t ids[1] = {1}, types[1] = {N3_SENDER_NODE};
+    static const uint8_t ids[1] = {1}, types[1] = {N3_SENDER_VIEW};
     n3_rhythm_t rhythm;
     CHECK(n3_rhythm_start(&rhythm, DEVICE, 3, 20, ids, types, 1, 0, rhythm_memory, sizeof rhythm_memory) == N3_OK);
     (void)n3_rhythm_tick(&rhythm, &(n3_now_t){0});
@@ -470,7 +470,7 @@ static void test_missed_ticks_count_as_silence_and_advance_the_devices_time(void
  * due at the next tick. */
 static void test_the_rhythm_hands_every_tick_its_now(void)
 {
-    static const uint8_t ids[1] = {1}, types[1] = {N3_SENDER_NODE};
+    static const uint8_t ids[1] = {1}, types[1] = {N3_SENDER_VIEW};
     n3_rhythm_t rhythm;
     n3_now_t now;
     uint32_t k;
@@ -489,7 +489,7 @@ static void test_the_rhythm_hands_every_tick_its_now(void)
     CHECK(n3_rhythm_missed(&rhythm, 100) >= 0 && n3_rhythm_tick(&rhythm, &now) == N3_OK && !now.night && now.tick == 100);
 }
 
-/* arithmetic.md, 16j: a tick, `skipped` of them before it: whether a look falls on it, and the skipped its nodes are told. */
+/* arithmetic.md, 16j: a tick, `skipped` of them before it: whether a look falls on it, and the skipped its views are told. */
 static int looks(n3_look_t *look, uint32_t *t, uint32_t skipped, uint32_t *told)
 {
     n3_now_t now = {0, 0, 0, 0}, own;
@@ -528,33 +528,33 @@ static void test_a_sense_is_looked_at_when_it_has_something_new(void)
 
 /* --- a graph front that keeps a state (front.md, 6) -------------------------------------------------------------- */
 
-static n3_node_t twin;
-static n3_node_state_t twin_state;
+static n3_view_t twin;
+static n3_view_state_t twin_state;
 static const uint8_t light[12] = {40, 41, 39, 200, 202, 199, 201, 60, 58, 61, 120, 121};
 
-static int light_tick(const n3_node_t *n, n3_node_state_t *s, uint8_t value, n3_report_t *report)
+static int light_tick(const n3_view_t *n, n3_view_state_t *s, uint8_t value, n3_report_t *report)
 {
     static uint8_t scratch[256], out[SLOT];
     size_t written;
     memset(report, 0, sizeof *report);
-    return n3_node_step(n, s, NEXT(s), &value, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
+    return n3_view_step(n, s, NEXT(s), &value, NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
 }
 
-static int probe_tick_at(const n3_node_t *n, n3_node_state_t *s, const n3_now_t *now, int t, n3_report_t *report)
+static int probe_tick_at(const n3_view_t *n, n3_view_state_t *s, const n3_now_t *now, int t, n3_report_t *report)
 {
     static uint8_t scratch[4096], out[SLOT];
     size_t written;
     memset(report, 0, sizeof *report);
-    return n3_node_step(n, s, now, inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
+    return n3_view_step(n, s, now, inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written, report);
 }
 
-static int probe_tick(const n3_node_t *n, n3_node_state_t *s, int t, n3_report_t *report)
+static int probe_tick(const n3_view_t *n, n3_view_state_t *s, int t, n3_report_t *report)
 {
     return probe_tick_at(n, s, NEXT(s), t, report);
 }
 
-/* Two nodes run the core that counts its ticks; one of them has a tick that fails, which it must not count. */
-static void test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass(void)
+/* Two views run the core that counts its ticks; one of them has a tick that fails, which it must not count. */
+static void test_a_stateful_view_keeps_its_fronts_state_only_from_steps_that_pass(void)
 {
     uint8_t *probed;
     size_t len;
@@ -562,59 +562,59 @@ static void test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pas
     int t, same = 1;
 
     TEST_TAKE(probed, bundle_len + 1024);
-    len = probe_node(probed, bundle, bundle_len);
+    len = probe_view(probed, bundle, bundle_len);
     probe_adds = 0;
-    CHECK(n3_node_open(&node, probed, len, &probe_cores) == N3_OK && n3_node_open(&twin, probed, len, &probe_cores) == N3_OK);
-    CHECK(node.scratch_bytes == PROBE_STATE + node.front.declared.scratch_bytes); /* the state after the step, then its own */
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
-    CHECK(n3_node_start(&twin, &twin_state, twin_memory, sizeof twin_memory) == N3_OK);
+    CHECK(n3_view_open(&view, probed, len, &probe_cores) == N3_OK && n3_view_open(&twin, probed, len, &probe_cores) == N3_OK);
+    CHECK(view.scratch_bytes == PROBE_STATE + view.front.declared.scratch_bytes); /* the state after the step, then its own */
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_start(&twin, &twin_state, twin_memory, sizeof twin_memory) == N3_OK);
     for (t = 0; t < 6; t++) {
-        CHECK(probe_tick(&node, &state, t, &report) == N3_OK && probe_tick(&twin, &twin_state, t, &twin_report) == N3_OK);
+        CHECK(probe_tick(&view, &state, t, &report) == N3_OK && probe_tick(&twin, &twin_state, t, &twin_report) == N3_OK);
     }
     CHECK(n3_rd32(state.front_state) == 6);
     probe_adds = -256;
-    CHECK(probe_tick(&node, &state, 6, &report) == N3_ERR_FRONT);
+    CHECK(probe_tick(&view, &state, 6, &report) == N3_ERR_FRONT);
     CHECK(n3_rd32(state.front_state) == 6); /* the state after a failed step is not kept */
     probe_adds = 0;
     for (t = 6; t < 12; t++) {
-        CHECK(probe_tick(&node, &state, t, &report) == N3_OK && probe_tick(&twin, &twin_state, t, &twin_report) == N3_OK);
+        CHECK(probe_tick(&view, &state, t, &report) == N3_OK && probe_tick(&twin, &twin_state, t, &twin_report) == N3_OK);
         same &= report.sent == twin_report.sent && report.novelty == twin_report.novelty;
     }
     CHECK(same && n3_rd32(state.front_state) == 12 && n3_rd32(twin_state.front_state) == 12);
-    CHECK(probe_tick_at(&node, &state, &(n3_now_t){14, 0, 0, 2}, 12, &report) == N3_OK);
+    CHECK(probe_tick_at(&view, &state, &(n3_now_t){14, 0, 0, 2}, 12, &report) == N3_OK);
     CHECK(n3_rd32(state.front_state) == 12 / 4 + 1); /* two ticks were skipped, and it halves on each (16j) */
 }
 
-static void test_a_front_starts_fresh_when_the_node_starts(void)
+static void test_a_front_starts_fresh_when_the_view_starts(void)
 {
     uint8_t fresh[4096];
     n3_report_t report;
     int t;
 
-    CHECK(n3_node_open(&node, state_bundle, state_bundle_len, &n3_cores) == N3_OK);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
-    CHECK(n3_front_start(&node.front, fresh, sizeof fresh) == N3_OK);
+    CHECK(n3_view_open(&view, state_bundle, state_bundle_len, &n3_cores) == N3_OK);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_front_start(&view.front, fresh, sizeof fresh) == N3_OK);
     CHECK(memcmp(state.front_state, fresh, 24) == 0);
     for (t = 0; t < 12; t++) {
-        CHECK(light_tick(&node, &state, light[t], &report) == N3_OK);
+        CHECK(light_tick(&view, &state, light[t], &report) == N3_OK);
     }
     CHECK(memcmp(state.front_state, fresh, 24) != 0);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(memcmp(state.front_state, fresh, 24) == 0);
 }
 
-/* protocol.md, 1 and 5: the header's byte 4, the node card's bytes 2, 3 and 10 and its flags 3 and 4 are 0. */
-static void test_a_nodes_reserved_bytes_are_0(void)
+/* protocol.md, 1 and 5: the header's byte 4, the view card's bytes 2, 3 and 10 and its flags 3 and 4 are 0. */
+static void test_a_views_reserved_bytes_are_0(void)
 {
     static uint8_t scratch[4096], out[SLOT];
     size_t written = 0;
     n3_report_t report;
     int t, zero = 1;
 
-    CHECK(n3_node_open(&node, bundle, bundle_len, &n3_cores) == N3_OK);
-    CHECK(n3_node_start(&node, &state, state_memory, sizeof state_memory) == N3_OK);
+    CHECK(n3_view_open(&view, bundle, bundle_len, &n3_cores) == N3_OK);
+    CHECK(n3_view_start(&view, &state, state_memory, sizeof state_memory) == N3_OK);
     for (t = 0; t < 40; t++) {
-        CHECK(n3_node_step(&node, &state, NEXT(&state), inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
+        CHECK(n3_view_step(&view, &state, NEXT(&state), inputs[t], NULL, NULL, 0, scratch, sizeof scratch, out, sizeof out, &written,
                            &report) == N3_OK);
         zero &= (written == 0 || out[4] == 0) && report.card[2] == 0 && report.card[3] == 0 && report.card[10] == 0;
         zero &= (report.card[11] & 0x18) == 0;
@@ -626,37 +626,37 @@ int main(int argc, char **argv)
 {
     int k;
     if (argc < 2) {
-        fprintf(stderr, "usage: %s <vectors root> [node set ...]\n", argv[0]);
+        fprintf(stderr, "usage: %s <vectors root> [view set ...]\n", argv[0]);
         return 2;
     }
     TEST_TAKE(heard, HEARD_BYTES);
-    bundle_len = load_bundle(argv[1], SET, "node.n3b", bundle_words, sizeof bundle_words);
-    state_bundle_len = load_bundle(argv[1], STATE_SET, "node.n3b", state_bundle_words, sizeof state_bundle_words);
+    bundle_len = load_bundle(argv[1], SET, "view.n3b", bundle_words, sizeof bundle_words);
+    state_bundle_len = load_bundle(argv[1], STATE_SET, "view.n3b", state_bundle_words, sizeof state_bundle_words);
     load_file(argv[1], SET, "inputs.bin", inputs, sizeof inputs);
     for (k = 0; argc == 2 && k < (int)(sizeof standard_sets / sizeof standard_sets[0]); k++) {
-        test_the_node_reproduces_a_golden_stream(argv[1], standard_sets[k], 0);
-        test_the_node_reproduces_a_golden_stream(argv[1], standard_sets[k], 1);
+        test_the_view_reproduces_a_golden_stream(argv[1], standard_sets[k], 0);
+        test_the_view_reproduces_a_golden_stream(argv[1], standard_sets[k], 1);
     }
     for (k = 2; k < argc; k++) {
-        test_the_node_reproduces_a_golden_stream(argv[1], argv[k], 0);
-        test_the_node_reproduces_a_golden_stream(argv[1], argv[k], 1);
+        test_the_view_reproduces_a_golden_stream(argv[1], argv[k], 0);
+        test_the_view_reproduces_a_golden_stream(argv[1], argv[k], 1);
     }
     test_a_tick_in_three_calls_is_refused_out_of_order();
-    test_a_nodes_codes_are_read_where_its_last_good_tick_left_them(argv[1]);
-    test_the_node_publishes_its_calibration();
+    test_a_views_codes_are_read_where_its_last_good_tick_left_them(argv[1]);
+    test_the_view_publishes_its_calibration();
     test_the_alarm_rule_by_hand();
     test_a_senders_counters();
     test_the_devices_rhythm_machine();
     test_the_rhythm_machine_refuses_what_it_cannot_carry();
     test_a_heartbeat_of_thirty_senders_takes_three_frames();
     test_a_malformed_heartbeat_is_rejected();
-    test_a_bundle_without_a_nodes_parts_is_not_a_node(argv[1]);
+    test_a_bundle_without_a_views_parts_is_not_a_view(argv[1]);
     test_missed_ticks_count_as_silence_and_advance_the_devices_time();
     test_the_rhythm_hands_every_tick_its_now();
     test_a_sense_is_looked_at_when_it_has_something_new();
     test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone();
-    test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass();
-    test_a_front_starts_fresh_when_the_node_starts();
-    test_a_nodes_reserved_bytes_are_0();
-    return report("test_node");
+    test_a_stateful_view_keeps_its_fronts_state_only_from_steps_that_pass();
+    test_a_front_starts_fresh_when_the_view_starts();
+    test_a_views_reserved_bytes_are_0();
+    return report("test_view");
 }

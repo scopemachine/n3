@@ -1,4 +1,4 @@
-"""The bundle (spec/bundle.md): a node, a receiver or a reader as bytes."""
+"""The bundle (spec/bundle.md): a view, a receiver or a reader as bytes."""
 import hashlib
 import struct
 from dataclasses import dataclass, fields
@@ -50,7 +50,7 @@ SAMPLES_MAX = 1 << 16
 
 @dataclass(frozen=True, eq=False)
 class Sampler:
-    """A node's sampler for a scalar input (bundle.md, 16): the front's input byte per reading, from `low` on."""
+    """A view's sampler for a scalar input (bundle.md, 16): the front's input byte per reading, from `low` on."""
     low: int
     table: np.ndarray
 
@@ -138,7 +138,7 @@ def _read_ports(r):
     return tuple(ports)
 
 
-# --- listeners: a receiver, or the peers a node listens to ---------------------------------------------------
+# --- listeners: a receiver, or the peers a view listens to ---------------------------------------------------
 
 def _write_table(table):
     """Gain then offset; together they are a multiple of 4 bytes, and both callers put 4 bytes before them."""
@@ -165,10 +165,10 @@ def _read_listener(r):
     return Receiver(senders, r.array("i1", features * n_classes).reshape(features, n_classes), bias)
 
 
-# --- the node's own parts --------------------------------------------------------------------------------------
+# --- the view's own parts --------------------------------------------------------------------------------------
 
 def _write_policy(p):
-    return _POLICY.pack(p.sender_id, p.node_type, p.heartbeat_ticks, p.period_tenths, p.change_threshold,
+    return _POLICY.pack(p.sender_id, p.sender_type, p.heartbeat_ticks, p.period_tenths, p.change_threshold,
                         p.front_version, p.stuck_ticks, p.rest_low, p.rest_high)
 
 
@@ -356,15 +356,15 @@ _DEVICE, _PART, _FEEDBACK = struct.Struct("<BBBBBBBBII"), struct.Struct("<BBBx")
 _REWARDS, _REWARD = struct.Struct("<B3x"), struct.Struct("<HBBB3xI")      # the count; what follows a reward's two names
 _INPUT = struct.Struct("<BBHHH")                       # an input's kind, reserved, its height, width, channels (bundle.md, 17)
 FEEDBACK_KINDS = ("press", "target", "side")            # bundle.md, 17: what a feedback source gives
-_KINDS = {"node": 1, "reader": 2}
+_KINDS = {"view": 1, "reader": 2}
 READING, FRAME_INPUT = 0, 1
 
 
 @dataclass(frozen=True)
 class DevicePart:
-    kind: str                       # "node" or "reader"
+    kind: str                       # "view" or "reader"
     sender_id: int
-    index: int                      # a node's input, a reader's output, in the DEVICE section's order
+    index: int                      # a view's input, a reader's output, in the DEVICE section's order
     bundle: bytes
 
 
@@ -485,7 +485,7 @@ def _check_outcome(reward, reader, sources):
         raise ValueError(f"device bundle: reward {reward.name!r} is for an output that decides and learns, not output {reward.output}")
     learning, features = reader.learning, reader.receiver.weights.shape[0]
     if (learning.kind, learning.rebase_shift, learning.confirm) != (0, 0, 0) or features > outcome.FEATURES or len(reader.receiver.bias) < 2:
-        raise ValueError(f"device bundle: reward {reward.name!r} is for a reader of corrections, not rebased and with no confirm step, of "
+        raise ValueError(f"device bundle: reward {reward.name!r} is for a reader of steps, not rebased and with no confirm step, of "
                          f"two classes or more and at most {outcome.FEATURES} features")
     if reward.reads or reward.acts:
         raise ValueError(f"device bundle: reward {reward.name!r} is told no readings and no acts")
@@ -615,19 +615,19 @@ def _feedback(name, output, named, kind, late):
 
 def _check_part(part, inputs_kinds, inputs_shapes, inputs):
     bundle = read_bundle(part.bundle)
-    if part.kind == "node":
+    if part.kind == "view":
         if bundle.policy is None or bundle.front is None:
-            raise ValueError(f"device bundle: part {part.sender_id} is not a node bundle")
+            raise ValueError(f"device bundle: part {part.sender_id} is not a view bundle")
         kind, shape = inputs_kinds[part.index], inputs_shapes[part.index]
         if kind == READING:
             if bundle.sampler is None:
-                raise ValueError(f"device bundle: node {part.sender_id} has no SAMPLER section")
+                raise ValueError(f"device bundle: view {part.sender_id} has no SAMPLER section")
         else:
             if bundle.sampler is not None:
-                raise ValueError(f"device bundle: node {part.sender_id} of a frame has a SAMPLER section")
+                raise ValueError(f"device bundle: view {part.sender_id} of a frame has a SAMPLER section")
             if tuple(bundle.front.declared.input_shape) != shape:
                 raise ValueError(
-                    f"device bundle: node {part.sender_id}'s front reads {tuple(bundle.front.declared.input_shape)}, "
+                    f"device bundle: view {part.sender_id}'s front reads {tuple(bundle.front.declared.input_shape)}, "
                     f"not its frame {shape} of input {inputs[part.index]!r}")
         sender = bundle.policy.sender_id
     else:

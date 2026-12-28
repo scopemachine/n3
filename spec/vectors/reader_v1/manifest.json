@@ -7,12 +7,12 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-27",
+  "date": "2026-12-28",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "reader": "rebase shift 8, from an empty readout; presses (op 4) when wrong about 'on while dim' (below 100), with a chance of 0.2 a tick",
-  "node": "a graph of the leaky-bank light node (node_state_v1's bank), theta 0, on the reader's device 40: its ports messages in slot 0, the device's heartbeat of the tick before in slot 1"
+  "view": "a graph of the leaky-bank light view (view_state_v1's bank), theta 0, on the reader's device 40: its ports messages in slot 0, the device's heartbeat of the tick before in slot 1"
  },
  "bundles": {
   "resolver.n3b": "69b59e8dcf7e7936b8a67987c93009f56ef0f6dd3a43367d823eb90d55cd05a0"

@@ -8,9 +8,6 @@
 project = "starter"
 format = 0
 
-[board]
-tick_ms = 100                         # it senses and decides ten times a second
-
 [needs]
 reaction_s = 5                        # how soon it must have taken in a change that lasts
 
@@ -35,13 +32,14 @@ from = "button"                       # a press says "wrong". With more than two
 name = "board"
 inputs = ["light"]
 outputs = ["lamp"]
+tick_ms = 100                         # it senses and decides ten times a second
 bytes = 32768                         # the memory n³ may take
-kept_bytes = 4096                     # what the firmware keeps through a restart. Above 0 it learns "natural": by what each
-                                      # answer has looked like. At 0 it learns "corrections": each press moves what is there.
-                                      # An output may state either, as learns = "corrections": spec/deployment.md, "Natural or
-                                      # corrections", says which suits what
+kept_bytes = 4096                     # what the firmware keeps through a restart. Above 0 it learns from "examples": by what each
+                                      # answer has looked like. At 0 it learns by "steps": each press moves what is there.
+                                      # An output may state either, as learns = "steps": spec/deployment.md, "Examples or steps",
+                                      # says which suits what
 
-[[nodes]]
+[[views]]
 name = "level"
-type = "n3/intakes/leaky_bank"        # the reading's level, and how it stands against its slower means
+intake = "n3/intakes/leaky_bank"        # the reading's level, and how it stands against its slower means
 input = "light"

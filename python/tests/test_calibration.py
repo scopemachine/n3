@@ -4,10 +4,10 @@ import pytest
 
 from n3e.calibration import (FRAGMENT_UNITS, POW, Published, apply_fragment, fragments, parse_fragment, publish,
                             read_floored, table_of)
-from n3e.message import KIND_CALIBRATION, SENDER_NODE, Calibration, Header, fit_calibration
+from n3e.message import KIND_CALIBRATION, SENDER_VIEW, Calibration, Header, fit_calibration
 from n3e.receiver import SenderTable, sender_table, standardise
 
-HEADER = Header(5, SENDER_NODE, 0, KIND_CALIBRATION, 0)
+HEADER = Header(5, SENDER_VIEW, 0, KIND_CALIBRATION, 0)
 
 
 def spec_gain(e):
@@ -71,16 +71,16 @@ def test_published_bytes_follow_the_calibration():
     assert p.spread.tolist() == [round(128 + 16 * np.log2(15 * 0.2 / 3.0))] * 4 == [128] * 4
 
 
-def test_a_reader_reads_a_unit_quieter_than_its_node_at_the_nodes_median_spread():
-    """Decision 94: what a reader derives its table from floors each unit's spread at its node's median; the published
-    bytes, which the node's own table and its alarms use, stay as they are."""
+def test_a_reader_reads_a_unit_quieter_than_its_view_at_the_views_median_spread():
+    """Decision 94: what a reader derives its table from floors each unit's spread at its view's median; the published
+    bytes, which the view's own table and its alarms use, stay as they are."""
     published = Published(np.array([16, 32, 48, 64], np.uint8), np.array([40, 128, 130, 150], np.uint8))
     floored = read_floored(published)
     assert floored.spread.tolist() == [128, 128, 130, 150] and (floored.mean == published.mean).all()
     assert published.spread.tolist() == [40, 128, 130, 150]
 
 
-def test_a_nodes_median_spread_is_the_lower_middle_and_a_lone_unit_is_its_own():
+def test_a_views_median_spread_is_the_lower_middle_and_a_lone_unit_is_its_own():
     assert read_floored(Published(np.zeros(2, np.uint8), np.array([10, 200], np.uint8))).spread.tolist() == [10, 200]
     assert read_floored(Published(np.zeros(1, np.uint8), np.array([3], np.uint8))).spread.tolist() == [3]
 

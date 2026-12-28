@@ -1,4 +1,4 @@
-"""arithmetic.md section 16f: natural, a reader's readout refitted from the statistics it keeps (bundle.md, 15)."""
+"""arithmetic.md section 16f: from examples, a reader's readout refitted from the statistics it keeps (bundle.md, 15)."""
 from dataclasses import replace
 
 import numpy as np
@@ -8,20 +8,20 @@ from n3e.bundle import read_bundle
 from n3e.calibration import table_of
 from n3e.policy import ResolverPolicy
 from n3e.runtime import C, ffi
-from n3e.reader import NATURAL, Learning
+from n3e.reader import EXAMPLES, Learning
 from n3e.receiver import Receiver, SenderTable
 from n3e.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
 from n3e.runtime import NO_DECISION
 from tests.helpers import light, on_runtime
-from tests.test_reader import T, fed_parts, holding, light_node, ports, reader_parts, run
+from tests.test_reader import T, fed_parts, holding, light_view, ports, reader_parts, run
 
-ALPHA = 0.1                         # natural's ridge (16f)
+ALPHA = 0.1                         # the refit's ridge (16f)
 X_BIAS = 64                         # a row's bias entry
 N_MAX = (1 << 31) - 1               # a class's rows: it folds no more
 
 
-def natural(shift=0):
-    return Learning.natural(rebase_shift=shift)
+def examples(shift=0):
+    return Learning.examples(rebase_shift=shift)
 
 
 def rows(n, features, classes, rng, mean=0.0):
@@ -42,11 +42,11 @@ def kept_arrays(stats):
 
 
 def kept(x, y, classes, counted=False, senders=None):
-    """A natural reader of x's features whose kept statistics (the device's kept bytes, 16f) hold the rows of x, class
+    """A reader of examples of x's features whose kept statistics (the device's kept bytes, 16f) hold the rows of x, class
     y each: per class the count, and the sum and gram (its upper triangle, row by row) of [X_BIAS, x]."""
-    reader = on_runtime(fed_parts([0] * x.shape[1], [0] * x.shape[1], natural(), classes) if senders is None
+    reader = on_runtime(fed_parts([0] * x.shape[1], [0] * x.shape[1], examples(), classes) if senders is None
                         else senders)
-    stats, u = reader._natural, np.hstack([np.full((len(x), 1), X_BIAS), x]).astype(np.int64)
+    stats, u = reader._examples, np.hstack([np.full((len(x), 1), X_BIAS), x]).astype(np.int64)
     sums, grams = kept_arrays(stats)
     upper = np.triu_indices(u.shape[1])
     for c in range(classes):
@@ -65,7 +65,7 @@ def refit(x, y, classes, counted=False, senders=None):
 
 
 def float_ridge(x, y, classes):
-    """Natural's ridge in floats, every class weighing the same (a reader built empty): the reference."""
+    """The ridge in floats, every class weighing the same (a reader built empty): the reference."""
     u = np.hstack([np.full((len(x), 1), float(X_BIAS)), x.astype(float)])
     present = [c for c in range(classes) if (y == c).any()]
     gram, cross = np.zeros((u.shape[1], u.shape[1])), np.zeros((u.shape[1], classes))
@@ -80,27 +80,27 @@ def float_ridge(x, y, classes):
 
 # --- the bundle -----------------------------------------------------------------------------------------------------
 
-def test_a_natural_reader_reads_back_with_its_kind():
-    parts = reader_parts(light_node(), natural(12))
+def test_a_reader_of_examples_reads_back_with_its_kind():
+    parts = reader_parts(light_view(), examples(12))
     back = from_bundle(to_bundle(parts)).learning
-    assert back == natural(12) and back.kind == NATURAL and back.step == 0
+    assert back == examples(12) and back.kind == EXAMPLES and back.step == 0
 
 
-@pytest.mark.parametrize("bad", [dict(kind=NATURAL, step=1), dict(kind=2, step=0), dict(kind=0, step=1)])
+@pytest.mark.parametrize("bad", [dict(kind=EXAMPLES, step=1), dict(kind=2, step=0), dict(kind=0, step=1)])
 def test_a_kind_and_step_that_do_not_go_together_are_refused(bad):
     with pytest.raises(ValueError):
         Learning(**bad)
 
 
 def test_a_reader_of_more_features_than_the_runtime_keeps_is_refused():
-    most = int(C.N3_NATURAL_FEATURES)
-    on_runtime(fed_parts([0] * most, [0] * most, natural()))
+    most = int(C.N3_EXAMPLES_FEATURES)
+    on_runtime(fed_parts([0] * most, [0] * most, examples()))
     with pytest.raises(ValueError, match="N3_ERR_BUNDLE"):
-        on_runtime(fed_parts([0] * (most + 1), [0] * (most + 1), natural()))
+        on_runtime(fed_parts([0] * (most + 1), [0] * (most + 1), examples()))
 
 
 def test_a_damaged_kind_is_refused():
-    data = bytearray(to_bundle(reader_parts(light_node(), natural())))
+    data = bytearray(to_bundle(reader_parts(light_view(), examples())))
     data[-3] = 2
     with pytest.raises(ValueError):
         read_bundle(bytes(data))
@@ -110,7 +110,7 @@ def test_a_damaged_kind_is_refused():
 
 def test_folding_keeps_each_class_count_sum_and_gram_of_its_rows_with_the_bias_first():
     scale = np.array([64, 16, 4, 1, 0, 8])
-    reader = on_runtime(fed_parts(16 * scale, -128 * scale, natural(), classes=3))
+    reader = on_runtime(fed_parts(16 * scale, -128 * scale, examples(), classes=3))
     codes, rows_in, classes_in = np.random.default_rng(1).integers(0, 16, (50, len(scale))), [], []
     for t, c in enumerate(codes):
         decision = reader.step([ports(c, t)]).decision
@@ -119,7 +119,7 @@ def test_folding_keeps_each_class_count_sum_and_gram_of_its_rows_with_the_bias_f
         rows_in.append(reader.input.copy())
         classes_in.append(right)
     u, y = np.hstack([np.full((50, 1), X_BIAS), np.array(rows_in)]), np.array(classes_in)
-    stats = reader._natural
+    stats = reader._examples
     _, grams = kept_arrays(stats)
     for c in range(3):
         uc = u[y == c]
@@ -129,8 +129,8 @@ def test_folding_keeps_each_class_count_sum_and_gram_of_its_rows_with_the_bias_f
 
 
 def test_a_class_at_its_limit_folds_no_more():
-    reader = holding([3, 4], learning=natural())
-    reader._natural.count[1] = N_MAX
+    reader = holding([3, 4], learning=examples())
+    reader._examples.count[1] = N_MAX
     reader.step([ports([0, 0])])
     before = reader.statistics.sum[1].copy()
     reader.correct(1)
@@ -185,11 +185,11 @@ def test_the_refit_is_deterministic():
     assert np.array_equal(a.weights, b.weights) and np.array_equal(a.bias, b.bias)
 
 
-# --- a natural reader -----------------------------------------------------------------------------------------------
+# --- a reader of examples -----------------------------------------------------------------------------------------------
 
 def test_a_correction_folds_the_decision_input_and_refits_at_once():
-    node_parts = light_node()
-    reader, _, _ = run(node_parts, reader_parts(node_parts, natural()), light(3))
+    view_parts = light_view()
+    reader, _, _ = run(view_parts, reader_parts(view_parts, examples()), light(3))
     x = reader.input.copy()
     assert reader.wrong()
     assert reader.statistics.count.tolist() == [0, 1]                        # the empty readout said off (0)
@@ -200,58 +200,58 @@ def test_a_correction_folds_the_decision_input_and_refits_at_once():
 def test_a_reset_scales_the_statistics_to_weigh_one_day_and_counts_them():
     x, y = rows(200, 10, 2, np.random.default_rng(6))
     reader = kept(x, y, 2)
-    assert not reader._natural.counted
+    assert not reader._examples.counted
     assert reader.statistics.count.sum() > 0
     counts, sums = reader.statistics.count.copy(), reader.statistics.sum.copy()
     reader.reset(2)
-    assert reader._natural.counted
+    assert reader._examples.counted
     halves = lambda v: np.where(v >= 0, (v + 1) // 2, -((-v + 1) // 2))
     assert reader.statistics.count.tolist() == halves(counts).tolist()
     assert np.array_equal(reader.statistics.sum, halves(sums))
 
 
 def test_a_reset_after_folds_leaves_the_day_weighing_the_past():
-    node_parts, stream = light_node(), light(200, seed=4)
+    view_parts, stream = light_view(), light(200, seed=4)
     wish = (stream[:, 0, 0] < 120).astype(int)
-    reader, _, presses = run(node_parts, reader_parts(node_parts, natural()), stream, wish)
+    reader, _, presses = run(view_parts, reader_parts(view_parts, examples()), stream, wish)
     assert presses > 0
     before = reader.statistics.count.copy()
     reader.reset(3)
     after = reader.statistics.count
-    assert reader._natural.counted and np.all(after * 3 <= before + 1) and np.all(after >= 0)
+    assert reader._examples.counted and np.all(after * 3 <= before + 1) and np.all(after >= 0)
 
 
 def test_only_a_mistake_is_folded():
-    node_parts = light_node()
-    reader, _, _ = run(node_parts, reader_parts(node_parts, natural()), light(3))
+    view_parts = light_view()
+    reader, _, _ = run(view_parts, reader_parts(view_parts, examples()), light(3))
     assert not reader.correct(reader.decision)
     assert reader.statistics.count.sum() == 0
 
 
 def test_the_night_refits_to_the_same_readout_when_nothing_else_changed():
-    node_parts, stream = light_node(), light(400, seed=3)
+    view_parts, stream = light_view(), light(400, seed=3)
     wish = (stream[:, 0, 0] < 120).astype(int)
-    reader, _, presses = run(node_parts, reader_parts(node_parts, natural()), stream, wish)
+    reader, _, presses = run(view_parts, reader_parts(view_parts, examples()), stream, wish)
     before = reader.readout.weights.copy(), reader.readout.bias.copy()
     reader.night()
     assert presses > 0 and np.array_equal(reader.readout.weights, before[0])
     assert np.array_equal(reader.readout.bias, before[1])
 
 
-def test_a_natural_reader_learns_on_when_dark_from_a_few_presses():
+def test_a_reader_of_examples_learns_on_when_dark_from_a_few_presses():
     """As 16e's test: the LED on (1) when dim, a press when the reader is wrong, at most one in ten ticks."""
-    node_parts, stream = light_node(), light(1600, seed=21)
+    view_parts, stream = light_view(), light(1600, seed=21)
     wish = (stream[:, 0, 0] < 120).astype(int)
     rng = np.random.default_rng(0)
-    _, decisions, presses = run(node_parts, reader_parts(node_parts, natural()), stream, wish,
+    _, decisions, presses = run(view_parts, reader_parts(view_parts, examples()), stream, wish,
                                 lambda t: rng.random() < 0.1)
     late = np.array(decisions[800:]) == wish[800:]
     assert presses <= 20 and late.mean() > 0.95, (presses, late.mean())
 
 
 def test_a_reader_that_steps_has_no_night():
-    node_parts = light_node()
-    reader, _, _ = run(node_parts, reader_parts(node_parts), light(3))
+    view_parts = light_view()
+    reader, _, _ = run(view_parts, reader_parts(view_parts), light(3))
     with pytest.raises(ValueError, match="N3_ERR_ARGUMENT"):
         reader.night()
 
@@ -259,11 +259,11 @@ def test_a_reader_that_steps_has_no_night():
 # --- mutes taken up (decision 38) -----------------------------------------------------------------------------------
 
 def two_groups():
-    """A natural reader of 9 features: sender 4's group of 6, then sender 5's of 3."""
+    """A reader of examples of 9 features: sender 4's group of 6, then sender 5's of 3."""
     tables = (SenderTable(4, 0, np.zeros(6, np.uint16), np.zeros(6, np.int16)),
               SenderTable(5, 1, np.zeros(3, np.uint16), np.zeros(3, np.int16)))
     return ReaderParts(Receiver(tables, np.zeros((9, 2), np.int8), np.zeros(2, np.int32)),
-                       ResolverPolicy(21, 1, 20, 20), natural())
+                       ResolverPolicy(21, 1, 20, 20), examples())
 
 
 def test_a_refit_without_a_muted_group_gives_its_features_zero_and_the_rest_exactly_as_if_it_were_not_there():
@@ -290,28 +290,28 @@ def test_a_mute_that_comes_and_goes_over_two_nights_gives_the_readout_back_bit_f
     reader.night()
     assert np.array_equal(reader.readout.weights, weights) and np.array_equal(reader.readout.bias, bias)
 
-def two_node_reader():
-    """A natural reader of two light nodes (senders 4 and 5), each a group of its own: the demo's shape."""
-    first = light_node()
+def two_view_reader():
+    """A reader of examples of two light views (senders 4 and 5), each a group of its own: the demo's shape."""
+    first = light_view()
     second = replace(first, policy=replace(first.policy, sender_id=5))
     tables = tuple(SenderTable(n.policy.sender_id, g, *table_of(n.calibration)) for g, n in enumerate((first, second)))
     units = sum(len(t.gain) for t in tables)
     parts = ReaderParts(Receiver(tables, np.zeros((units, 2), np.int8), np.zeros(2, np.int32)),
-                          ResolverPolicy(21, 1, 20, 20), natural())
+                          ResolverPolicy(21, 1, 20, 20), examples())
     return first, second, parts
 
 
 def run_two(first, second, parts, stream, wish, mute_at=None):
-    """Both nodes and the reader on one device; a press every seventh tick the reader is wrong."""
+    """Both views and the reader on one device; a press every seventh tick the reader is wrong."""
     a, b, reader = on_runtime(first), on_runtime(second), on_runtime(parts)
     for t, x in enumerate(stream):
         if t == mute_at:
             reader.mute(5)
         heard = []
-        for node in (a, b):
-            out = node.sense(x)
-            node.listen()
-            node.finish()
+        for view in (a, b):
+            out = view.sense(x)
+            view.listen()
+            view.finish()
             heard += [out] if out else []
         reader.step(heard)
         if reader.decision not in (NO_DECISION, wish[t]) and t % 7 == 0:
@@ -319,8 +319,8 @@ def run_two(first, second, parts, stream, wish, mute_at=None):
     return reader
 
 
-def test_the_night_after_a_mute_refits_without_the_muted_node_and_after_the_unmute_with_it_again():
-    first, second, parts = two_node_reader()
+def test_the_night_after_a_mute_refits_without_the_muted_view_and_after_the_unmute_with_it_again():
+    first, second, parts = two_view_reader()
     stream = light(300, seed=4)
     half = parts.receiver.weights.shape[0] // 2
     reader = run_two(first, second, parts, stream, (stream[:, 0, 0] < 120).astype(int))
@@ -333,8 +333,8 @@ def test_the_night_after_a_mute_refits_without_the_muted_node_and_after_the_unmu
     assert reader.readout.weights[half:].any()                                  # heard again, read again
 
 
-def test_a_correction_while_muted_refits_without_the_muted_node_and_folds_zeros_for_it():
-    first, second, parts = two_node_reader()
+def test_a_correction_while_muted_refits_without_the_muted_view_and_folds_zeros_for_it():
+    first, second, parts = two_view_reader()
     stream = light(400, seed=5)
     half = parts.receiver.weights.shape[0] // 2
     reader = run_two(first, second, parts, stream, (stream[:, 0, 0] < 120).astype(int), mute_at=100)

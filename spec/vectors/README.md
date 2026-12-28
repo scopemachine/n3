@@ -9,13 +9,13 @@ later runtime must still run (decision 85).
 
 All files are raw arrays, C order, little-endian, without headers.
 
-Licence: the inputs of `slice_v1`, `node_v1` and `conv_v1` are MNIST digits and FSDD clips (through `fixtures/`), so these sets
+Licence: the inputs of `slice_v1`, `view_v1` and `conv_v1` are MNIST digits and FSDD clips (through `fixtures/`), so these sets
 are shared under CC BY-SA, unlike the rest of the spec (Apache-2.0). Planned: regenerate them from procedural inputs
 (the shapes and counting generators), so that the spec can travel under one licence.
 
 ## slice_v1
 
-The vertical slice: 64 events, 2 senders (ids 1 and 2) running `node.n3b`; the receiver in `receiver.n3b`
+The vertical slice: 64 events, 2 senders (ids 1 and 2) running `view.n3b`; the receiver in `receiver.n3b`
 averages them and reads a digit (10 classes). Events 0–55 are MNIST test digits, 56–63 are edge inputs (black,
 white, two checkerboards, four noise images). Sender 2 sees each scene shifted by one pixel, with noise.
 
@@ -35,29 +35,29 @@ Given: `inputs.bin`, `present.bin`. E = 64 events, S = 2 senders.
 | `gain.bin` | uint16 | S × 252 | The table a receiver rebuilds from that update (`arithmetic.md`, section 7b): equal to the receiver bundle's |
 | `offset.bin` | int16 | S × 252 | |
 
-Message headers: node type 1, kind 1, sequence number = (65530 + event) mod 65536,
+Message headers: sender type 1, kind 1, sequence number = (65530 + event) mod 65536,
 trace id = (event × 257) mod 65536. A sender's message is built even when the receiver does not hear it.
 
-## node_v1
+## view_v1
 
-One imagery node (sender 4) for 360 ticks on a device of its own (device 40: `arithmetic.md`, section 16c), with two
+One imagery view (sender 4) for 360 ticks on a device of its own (device 40: `arithmetic.md`, section 16c), with two
 peers of its kind (senders 2 and 3, on device 30) and a sound partner (sender 9) (`arithmetic.md`, section 16).
 Scenes stay 1 to 6 ticks; ticks 110–164 are perfectly still; from tick 200 the camera is
 brighter; from tick 225 the partner's microphone is dead (silent clips). The still stretch repeats exactly, so it shows
 the stuck flag (`arithmetic.md`, section 12b); the brighter camera shows in novelty and peer deviation, the dead
 microphone in the cross-modal distance. The peers' device sends a heartbeat listing both every 20 ticks (slot 3).
-Sender 2 is muted at tick 250 and unmuted at 310, and the node recalibrates its alarms at 340. While the standard is
+Sender 2 is muted at tick 250 and unmuted at 310, and the view recalibrates its alarms at 340. While the standard is
 pre-alpha the set keeps its name when the rules change; it is regenerated with them.
 
 Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 2, `device` = 40.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
-| `inputs.bin` | uint8 | 360 × 14 × 14 | The node's input at each tick |
+| `inputs.bin` | uint8 | 360 × 14 × 14 | The view's input at each tick |
 | `ops.bin` | uint8 | 360 | Before the tick: 0 nothing, 1 mute the sender in `mute`, 2 recalibrate, 3 unmute the sender in `mute` |
 | `heard.bin` | uint8 | 360 × 4 × 140 | Message slots that arrive for the tick (peer 2, peer 3, the partner, the peers' device heartbeat): byte 0 = length (0 = none), then the bytes, zero padded. Some are lost, cut short, of another kind, from a stranger, or repeated |
-| `out.bin` | uint8 | 360 × 140 | The device's transmission as a slot: the node's ports message (138), the device's heartbeat (27) or nothing |
-| `report.bin` | uint8 | 360 × 32 | sent kind, valid bits, fired bits, a zero byte; novelty, peer deviation, cross-modal distance (uint32 each); the 16-byte node card |
+| `out.bin` | uint8 | 360 × 140 | The device's transmission as a slot: the view's ports message (138), the device's heartbeat (27) or nothing |
+| `report.bin` | uint8 | 360 × 32 | sent kind, valid bits, fired bits, a zero byte; novelty, peer deviation, cross-modal distance (uint32 each); the 16-byte view card |
 
 The alarm rule here is window 20, hold 10, 3 sd, calibrate 100, and 40 for novelty, which takes one value per ports
 message (shorter than the default, to keep the stream small).
@@ -65,8 +65,8 @@ message (shorter than the default, to keep the stream small).
 ## resolver_v1
 
 One reader (sender 24, task 1) for 360 ticks on a device of its own (device 60: `arithmetic.md`, sections 16b and
-16c). It listens to whom node_v1's node listens to (senders 2 and 3, the partner 9) with a random 10-class readout,
-and hears node_v1's slots 0–2. Slot 3 carries reader 20 of the same task: its decisions at ticks 150–159 and a
+16c). It listens to whom view_v1's view listens to (senders 2 and 3, the partner 9) with a random 10-class readout,
+and hears view_v1's slots 0–2. Slot 3 carries reader 20 of the same task: its decisions at ticks 150–159 and a
 heartbeat of its device listing it at tick 190, so reader 24 stands by from 150 to 230 (40 ticks after it last heard
 20), and acts otherwise. Sender 2 is muted at 250 and unmuted at 310.
 
@@ -75,7 +75,7 @@ Given: `ops.bin`, `heard.bin`. Settings: `mute` = 2, `device` = 60.
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
 | `ops.bin` | uint8 | 360 | Before the tick: 0 nothing, 1 mute the sender in `mute`, 3 unmute it (4, a press, is reader_v1's) |
-| `heard.bin` | uint8 | 360 × 4 × 140 | Message slots, as in node_v1; slot 3 holds reader 20's messages where it has one, else the peers' device heartbeat |
+| `heard.bin` | uint8 | 360 × 4 × 140 | Message slots, as in view_v1; slot 3 holds reader 20's messages where it has one, else the peers' device heartbeat |
 | `out.bin` | uint8 | 360 × 140 | The device's transmission as a slot: a decision (24), the device's heartbeat (27) or nothing |
 | `report.bin` | uint8 | 360 × 20 | decision (255: none), role (1: active), senders used, sent kind; the 16-byte reader card |
 
@@ -99,7 +99,7 @@ a front's vectors (`front.md`, 5).
 
 | Case | Inputs | What it covers |
 | --- | --- | --- |
-| `imagery` | 20 × 14 × 14 × 1: 12 MNIST test digits and the 8 edge inputs of slice_v1 | node_v1's front (the developed imagery trunk) |
+| `imagery` | 20 × 14 × 14 × 1: 12 MNIST test digits and the 8 edge inputs of slice_v1 | view_v1's front (the developed imagery trunk) |
 | `sound` | 8 × 14 × 14 × 1: FSDD clips | the fixtures' sound trunk |
 | `three-layers` | 8 × 9 × 7 × 3: random bytes | random parameters: three input channels, 3 × 1 and 1 × 1 kernels, a third layer |
 
@@ -123,26 +123,26 @@ Per case, the files of conv_v1.
 
 The operations' own vectors (`ops.md`; `graph`, version 2). The conv and leaky-bank cases are kept under
 their graph names, giving the same units as conv_v1 and leaky_bank_v1, plus a graph of every operation over signed
-values and every storage, and a camera node's views.
+values and every storage, and a robot camera's view.
 
 | Case | Inputs | What it covers |
 | --- | --- | --- |
-| `conv-imagery` | 20 × 14 × 14 × 1 | node's front, as in conv_v1 |
+| `conv-imagery` | 20 × 14 × 14 × 1 | view's front, as in conv_v1 |
 | `conv-sound` | 8 × 14 × 14 × 1 | sound trunk, as in conv_v1 |
 | `conv-three-layers` | 8 × 9 × 7 × 3 | random three-layer parameters, as in conv_v1 |
 | `leaky-bank-probe` | 800 × 1 × 1 × 1 | the probe's bank, as in leaky_bank_v1 |
 | `leaky-bank-two-means` | 64 × 1 × 1 × 1 | the smallest bank, as in leaky_bank_v1 |
 | `leaky-bank-widest` | 300 × 1 × 1 × 1 | the largest bank, as in leaky_bank_v1 |
 | `every-operation` | 60 × 3 × 4 × 2: random bytes, the first six 255 and the next six 0 | all twelve operations (OpsV1 and OpsV2): a mean's difference, a scaled mean, a distance from a second mean, a convolution, pooling, sums, an average pool, a delayed mean and a two-tap resample |
-| `camera-views` | 40 × 28 × 28 × 3: a moving 8 × 8 patch with noise | a robot camera node: luma by `resample` (three taps, about 0.299, 0.587, 0.114, shift 8), `avgpool2` to 14 × 14, a frame difference by `delay` and `sub`, a log-polar `resample` of 14 × 14 (four bilinear taps), 3 × 3 `conv2d`, `maxpool2`, a second `conv2d`, `sum_space`, `concat` and a 1 × 1 `conv2d` to 16 units |
+| `camera-views` | 40 × 28 × 28 × 3: a moving 8 × 8 patch with noise | a robot camera view: luma by `resample` (three taps, about 0.299, 0.587, 0.114, shift 8), `avgpool2` to 14 × 14, a frame difference by `delay` and `sub`, a log-polar `resample` of 14 × 14 (four bilinear taps), 3 × 3 `conv2d`, `maxpool2`, a second `conv2d`, `sum_space`, `concat` and a 1 × 1 `conv2d` to 16 units |
 
 Per case, the files of conv_v1.
 
-## node_state_v1
+## view_state_v1
 
-One light node (sender 4) whose front keeps a state, for 360 ticks on a device of its own (device 40): a leaky bank
+One light view (sender 4) whose front keeps a state, for 360 ticks on a device of its own (device 40): a leaky bank
 with means at shifts 1, 3, 5 and 7 and a jitter at 4 (8 units, 24 bytes of state), starting fresh (`front.md`, 6).
-It sends on the light's changes, 23 ports messages in 360 ticks. The node listens to nobody: the ports
+It sends on the light's changes, 23 ports messages in 360 ticks. The view listens to nobody: the ports
 messages of a stranger (sender 77) arrive every seventh tick and are ignored. The inputs are procedural, so the set
 is shared under the spec's licence.
 
@@ -151,17 +151,17 @@ Given: `inputs.bin`, `ops.bin`, `heard.bin`. Settings: `mute` = 77 (no tick mute
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
 | `inputs.bin` | uint8 | 360 × 1 × 1 | The light at each tick |
-| `ops.bin` | uint8 | 360 | Before the tick, as in node_v1: 0 at every tick |
-| `heard.bin` | uint8 | 360 × 1 × 140 | One message slot, as in node_v1: the stranger's ports message at ticks 3, 10, 17 … |
-| `out.bin` | uint8 | 360 × 140 | The device's transmission as a slot: the node's ports message, the device's heartbeat or nothing |
-| `report.bin` | uint8 | 360 × 32 | As in node_v1 |
+| `ops.bin` | uint8 | 360 | Before the tick, as in view_v1: 0 at every tick |
+| `heard.bin` | uint8 | 360 × 1 × 140 | One message slot, as in view_v1: the stranger's ports message at ticks 3, 10, 17 … |
+| `out.bin` | uint8 | 360 × 140 | The device's transmission as a slot: the view's ports message, the device's heartbeat or nothing |
+| `report.bin` | uint8 | 360 × 32 | As in view_v1 |
 
 ## reader_v1
 
-One reader that learns (sender 25, task 1, `arithmetic.md`, 16e) of a light node, for 600 ticks. The
-node is node_state_v1's leaky bank (sender 4), built on this set's own light and sending every change of its codes
+One reader that learns (sender 25, task 1, `arithmetic.md`, 16e) of a light view, for 600 ticks. The
+view is view_state_v1's leaky bank (sender 4), built on this set's own light and sending every change of its codes
 (θ = 0), as a project of one device builds it. The reader starts from an empty two-class readout, rebases its input at
-shift 8, so that its n-th lesson removes 1/√n of its error (16e). It was run on the node's device (40), so it heard the node's ports messages
+shift 8, so that its n-th lesson removes 1/√n of its error (16e). It was run on the view's device (40), so it heard the view's ports messages
 the same tick (on 292 of the 600) and the device's heartbeat the tick after (16c). The presses are a user's who wants the LED on (class 1) while the
 light is below 100: when the reader was wrong, a press came before the next tick with a chance of 0.2. The reader
 reads "off" until the first press at tick 10, takes 10 presses, and is right on 92 % of the last third. The inputs are
@@ -174,29 +174,29 @@ Given: `ops.bin`, `heard.bin`. Settings: `mute` = 4 (no tick mutes), `device` = 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
 | `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 4 a press ("wrong" to the last decision: `n3_reader_wrong`) |
-| `heard.bin` | uint8 | 600 × 2 × 140 | Message slots, as in node_v1: the node's ports message of the tick, the node's device heartbeat of the tick before |
+| `heard.bin` | uint8 | 600 × 2 × 140 | Message slots, as in view_v1: the view's ports message of the tick, the view's device heartbeat of the tick before |
 | `out.bin` | uint8 | 600 × 140 | The device's transmission as a slot: a decision (24), the device's heartbeat (27) or nothing |
 | `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |
 
-## natural_v1
+## reader_examples_v1
 
-The demo's shape (`arithmetic.md`, 16f): two light sensors, each read by a leaky-bank node on device 40
-(senders 4 and 5, node_state_v1's bank, θ = 0; the second light is the first with its own noise), and a **natural** reader of
-both (sender 25, task 1; one group per node), starting empty and rebasing at shift 8. The user wants the LED on while
+The demo's shape (`arithmetic.md`, 16f): two light sensors, each read by a leaky-bank view on device 40
+(senders 4 and 5, view_state_v1's bank, θ = 0; the second light is the first with its own noise), and a reader that learns from **examples**, of
+both (sender 25, task 1; one group per view), starting empty and rebasing at shift 8. The user wants the LED on while
 the first light is below 100 and presses as in reader_v1: a press folds the input of the last decision into the right
-class and refits at once. The second node is muted at tick 220 and unmuted at 400 (decision 38: the next refit runs
+class and refits at once. The second view is muted at tick 220 and unmuted at 400 (decision 38: the next refit runs
 without its features, whose weights come out 0, then with them again); nights (op 5) at 150, 300 and 450 refit too.
 11 presses, the first at tick 3; right on 86 % of the last third (the light ramps slowly through the wish's threshold,
 where a reader that steps errs at the same ticks). The readout after every tick is part of the set, so a refit must
 agree in every weight, not only in the decisions.
 
-Given: `ops.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `natural` (a reader's
+Given: `ops.bin`, `heard.bin`. Settings: `mute` = 5 (the second view), `device` = 60. Kind: `examples` (a reader's
 outputs and the readout).
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
-| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 1 mute sender 5, 3 unmute it, 4 a press (`n3_natural_wrong`), 5 a night (`n3_natural_night`) |
-| `heard.bin` | uint8 | 600 × 3 × 140 | Message slots: the two nodes' ports messages of the tick, the device's heartbeat of the tick before |
+| `ops.bin` | uint8 | 600 | Before the tick: 0 nothing, 1 mute sender 5, 3 unmute it, 4 a press (`n3_examples_wrong`), 5 a night (`n3_examples_night`) |
+| `heard.bin` | uint8 | 600 × 3 × 140 | Message slots: the two views' ports messages of the tick, the device's heartbeat of the tick before |
 | `out.bin` | uint8 | 600 × 140 | As in reader_v1 |
 | `report.bin` | uint8 | 600 × 20 | As in resolver_v1 |
 | `readout.bin` | int32 | 600 × 34 | After the tick: the weights (features × classes, row by row), then the biases |
@@ -204,25 +204,25 @@ outputs and the readout).
 ## act_v1
 
 A reader that acts (`arithmetic.md`, 16l; decision 65), as a robot steers by two cameras round a track: two light
-sensors, each read by a leaky-bank node on device 40 (senders 4 and 5, node_state_v1's bank, θ = 0, each its own light), and
-a reader that acts on both (sender 26, task 1; one group per node, each its own input), range -1000 to 1000, safe 0,
+sensors, each read by a leaky-bank view on device 40 (senders 4 and 5, view_state_v1's bank, θ = 0, each its own light), and
+a reader that acts on both (sender 26, task 1; one group per view, each its own input), range -1000 to 1000, safe 0,
 slew 120 a tick, side step 40, the gate's window 2^6 ticks, a target's step 128. Each light repeats a lap of 64 ticks
 (the gate's window, as a simulated robot's is a lap) with fresh noise; the wish is four times the first light less the second.
 A person drives for 200 ticks (a target every tick, op 6), the device is taught at 200 (op 8), then acts: a target
 where it is more than 200 off (at a chance of 0.15 a tick), a side (op 7) where it is more than 80 off (0.3). Both
-lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second node is muted at
+lights are dimmed by half over ticks 330-429 while the wish stays the undimmed scene's; the second view is muted at
 460 and unmuted at 540 (the reader takes each up at once: the muted group's weights come out 0); a reference is asked
-at 580 (op 9), and its look of 16 ticks takes the unit's own; at 610 a reference at the second node's input alone
+at 580 (op 9), and its look of 16 ticks takes the unit's own; at 610 a reference at the second view's input alone
 (op 10, value 1, its group), whose look takes that input's own and keeps the first's. 200 targets and 28 sides; after teaching the mean error is 27 against a constant's 122;
 the gate is open on 87 % of dim ticks and on no calm tick. The readout after every tick is part of the set.
 
-Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second node), `device` = 60. Kind: `acting`.
+Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second view), `device` = 60. Kind: `acting`.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
 | `ops.bin` | uint8 | 640 | Before the tick: 0 nothing, 1 mute sender 5, 3 unmute it (each taken up: `n3_acting_refit`), 6 a target (`n3_acting_target`), 7 a side (`n3_acting_side`), 8 taught (`n3_acting_taught`), 9 a reference (`n3_acting_reference`), 10 a reference at one input (`n3_acting_reference_input`) |
 | `values.bin` | int32 | 640 | The op's value: the target, the side (+1 or -1) or the group whose input a reference looks at; 0 otherwise |
-| `heard.bin` | uint8 | 640 × 3 × 140 | Message slots: the two nodes' ports messages of the tick, the device's heartbeat of the tick before |
+| `heard.bin` | uint8 | 640 × 3 × 140 | Message slots: the two views' ports messages of the tick, the device's heartbeat of the tick before |
 | `out.bin` | uint8 | 640 × 140 | As in reader_v1 |
 | `report.bin` | uint8 | 640 × 20 | As in resolver_v1 (the decision is 0 while a message qualifies, 255 otherwise) |
 | `acting.bin` | uint8 | 640 × 8 | After the tick (`n3_acting_tick`): the value (int32), the phase (0 teaching, 1 acting), the gate open, the tick usable, a zero byte |
@@ -231,33 +231,33 @@ Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second no
 ## health_v1
 
 Health on the device (`arithmetic.md`, 16g): the demo's device, two light sensors (inputs 0 and 1), each read by a
-quicker and a slower leaky-bank node (senders 4 and 6: node_state_v1's bank; 5 and 7: shifts 2, 4, 6 and 8, a
+quicker and a slower leaky-bank view (senders 4 and 6: view_state_v1's bank; 5 and 7: shifts 2, 4, 6 and 8, a
 jitter at 5).
 Days of 600 ticks, two nights of commissioning. The second sensor sticks (reads 128) on day 2 and is named and muted
-that night; the first sticks on days 3 and 4 as well: its quicker node's slower means still settle on the first of
-them, so one node is damaged and reported alone; the second night both are, and the first sensor is named but not
+that night; the first sticks on days 3 and 4 as well: its quicker view's slower means still settle on the first of
+them, so one view is damaged and reported alone; the second night both are, and the first sensor is named but not
 muted, since nobody would be heard. Two good days hear the second sensor again (night 6), and day 7 is half a day,
-so nobody is scored. The set checks the score's arithmetic alone: the codes are given, not the nodes.
+so nobody is scored. The set checks the score's arithmetic alone: the codes are given, not the views.
 
-Given: `ops.bin`, `codes.bin`. Settings: `nodes` = [[sender, input, units], ...] in sender-id order (8 units each),
+Given: `ops.bin`, `codes.bin`. Settings: `views` = [[sender, input, units], ...] in sender-id order (8 units each),
 `day_ticks` = 600, `commissioning_nights` = 2, `mute` = 1. Kind: `health`.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
 | `ops.bin` | uint8 | 4508 | 0: a tick, whose codes the event's row holds; 5: a night (its row is zeros) |
-| `codes.bin` | int16 | 4508 × 4 × 8 | Per node, its z codes of the tick (`arithmetic.md`, section 7) |
-| `report.bin` | int32 | 8 × 4 × 6 | Per night and node: worth, r2(p → y), r2(o → y) (Q16), baseline, severity, flags; -1 for none. Flags: 1 flagged, 2 damaged, 4 muted (after the night), 8 its input named tonight, 16 muted tonight, 32 heard again tonight |
+| `codes.bin` | int16 | 4508 × 4 × 8 | Per view, its z codes of the tick (`arithmetic.md`, section 7) |
+| `report.bin` | int32 | 8 × 4 × 6 | Per night and view: worth, r2(p → y), r2(o → y) (Q16), baseline, severity, flags; -1 for none. Flags: 1 flagged, 2 damaged, 4 muted (after the night), 8 its input named tonight, 16 muted tonight, 32 heard again tonight |
 | `windows.bin` | uint8 | 0 × 6 | Empty: the mute is at night, so no window closes |
 
 ## health_day_v1
 
-Health within the day (`arithmetic.md`, 16g "Within the day"): two sensors of two nodes each, as `health_v1`, on a day
+Health within the day (`arithmetic.md`, 16g "Within the day"): two sensors of two views each, as `health_v1`, on a day
 of 1000 ticks (W = 250: three windows a day), one night of commissioning. On day 1 input 0's codes are constant from
 tick 10, so it is named in the windows closing at events 1251 and 1501 and muted at 1501 within the day; input 1's
 codes are constant over ticks 376 to 500 (window 1's score half), so it is named only at 1501 and not muted. Healthy
 days hear input 0 again at the fourth night, after two good nights.
 
-Given: `ops.bin`, `codes.bin`. Settings: `nodes` as `health_v1`, `day_ticks` = 1000, `commissioning_nights` = 1,
+Given: `ops.bin`, `codes.bin`. Settings: `views` as `health_v1`, `day_ticks` = 1000, `commissioning_nights` = 1,
 `mute` = 2. Kind: `health`.
 
 | File | Type | Shape | Content |
@@ -270,10 +270,10 @@ Given: `ops.bin`, `codes.bin`. Settings: `nodes` as `health_v1`, `day_ticks` = 1
 ## device_v1
 
 The device loop (`arithmetic.md`, 16h) on a device bundle (`bundle.md`, 17): the demo project (`tools/demo`) built on
-a day of 600 ticks, four leaky-bank nodes with their samplers (senders 2 to 5, two to a light sensor), two natural
-readers (6: `night-light`, 7: `reading-light`), health after two nights of commissioning. 1,801 ticks: three days and
+a day of 600 ticks, four leaky-bank views with their samplers (senders 2 to 5, two to a light sensor), two readers
+of examples (6: `night-light`, 7: `reading-light`), health after two nights of commissioning. 1,801 ticks: three days and
 the tick that runs the third night. The lamp's sensor (`light-lamp`) reads 0 from tick 900 to 1499; the third night
-names it and mutes its two nodes in both readers. `button-1` is pressed before every 97th tick, `button-2` before
+names it and mutes its two views in both readers. `button-1` is pressed before every 97th tick, `button-2` before
 every 131st. A runtime opens the bundle, wires the inputs, outputs and feedback sources by name and replays the ticks.
 
 All four device sets are of one kind, `device`, and are replayed alike. Given: `device.n3b`, `readings.bin`,
@@ -293,7 +293,7 @@ which keeps the sets within a board's flash partition.
 | `acted.bin` | int32 | 1801 × 2 | What each output was acted on with at the tick: a decision, or an acting output's value; -2^31 when it was not acted on |
 | `taken.bin` | uint16 | 1801 × 8 | What the tick took, a bit per source or output in the DEVICE section's order: presses, presses that changed the readout, resets, forgets, targets, sides (per source), taught, references (per output) |
 | `acting.bin` | uint8 | 1801 × 2 × 8 | Per output, its acting report as in `act_v1`; zeros for an output that decides |
-| `nodes.bin` | uint8 | 1801 × 4 × 32 | Each node's report of the tick, packed as in `node_v1` |
+| `views.bin` | uint8 | 1801 × 4 × 32 | Each view's report of the tick, packed as in `view_v1` |
 | `readers.bin` | uint8 | 1801 × 2 × 20 | Each reader's report of the tick, packed as in `resolver_v1` |
 | `heartbeat.bin` | uint8 | 1801 × 140 | The device's heartbeat at the tick, as a slot (length byte, bytes, zeros); length 0 when none was due |
 | `nights.bin` | int32 | 3 × 4 × 6 | Health's report each night, as in `health_v1` |
@@ -305,7 +305,7 @@ which keeps the sets within a board's flash partition.
 The device loop with `health.mute = "day"`: the demo project as `device_v1` (`tools/demo/day.toml`, which differs
 only in the mute) for three days and a tick, the lamp's sensor reading 0 from tick 600. Day 1's windows do not name it
 (its slower means still move); day 2's name it at ticks 1450 and 1700 and mute it at 1700, rather than at the third
-night, and both readers take it up on that tick. Its nodes', heartbeat and acting reports are left out
+night, and both readers take it up on that tick. Its views', heartbeat and acting reports are left out
 (`settings.empty`), to keep the sets within the board's partition.
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
@@ -330,7 +330,7 @@ for a day of 2,400 ticks and a tick more. 7 ticks are skipped before tick 300 an
 sensor reads 0 from tick 400. A window is 250 looks: the window's sensor closes one about every 250 ticks and the lamp's
 about every 500; the lamp's name it at ticks 1003 and 1503 and mute it at 1503. `readings.bin` holds a reading of the
 lamp's sensor at every tick, new each time: a runtime that asked it more often, or on other ticks, would decide
-otherwise. Its nodes', heartbeat and acting reports are left out (`settings.empty`).
+otherwise. Its views', heartbeat and acting reports are left out (`settings.empty`).
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `skipped.bin`. Kind: `device`.
 
@@ -357,11 +357,11 @@ ticks are **skipped** (`n3_device_missed`). Saves before ticks 601, 1201 and 180
 30 ticks skipped before tick 1900, within day 4; a restart before tick 2050 from the save before tick 2000, so the
 night comes 50 ticks later than it would have, and what the readers took in between (a press at tick 2036) is lost with the statistics, then 20 ticks skipped (the time the device was off); 40 ticks skipped
 before tick 2980, across day 5's night, which runs at that tick. Six nights: the third names the lamp and mutes its
-two nodes; the fourth, its day's sums lost to the restart, scores no node yet keeps the lamp muted with its baseline;
+two views; the fourth, its day's sums lost to the restart, scores no view yet keeps the lamp muted with its baseline;
 the fifth and sixth score it well, and the sixth hears it again. The first 1,801 ticks are `device_v1`'s.
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `saves.bin`, `restarts.bin`, `skipped.bin`. Kind: `device`.
-Left out (`settings.empty`): `nodes`, `heartbeat`, `acting`.
+Left out (`settings.empty`): `views`, `heartbeat`, `acting`.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
@@ -382,8 +382,8 @@ Left out (`settings.empty`): `nodes`, `heartbeat`, `acting`.
 ## device_label_v1
 
 Labelled presses and confirmations (`arithmetic.md`, 16e and 16h; `bundle.md`, 15 and 17; decisions 63 and 64):
-`tools/demo/labels.toml` built on a day of 600 ticks, two leaky-bank nodes (senders 2 and 3, one to a light sensor), a
-natural reader for `scene` (4: dark, dim, bright) and a reader of corrections for `night-light` (5: off, on; not
+`tools/demo/labels.toml` built on a day of 600 ticks, two leaky-bank views (senders 2 and 3, one to a light sensor), a
+reader of examples for `scene` (4: dark, dim, bright) and a reader of steps for `night-light` (5: off, on; not
 rebased, so its steps shrink; confirm step 64; its starting readout says on when it is dark, and counts as one lesson).
 Five feedback sources: `button-dark`, `button-dim` and `button-bright` name their class of `scene`; `button-1` says "wrong" to `night-light`; `button-on`
 names its "on". 1,201 ticks: two days and the tick that runs the second night, no health. Before every 37th tick the
@@ -401,7 +401,7 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
 | `acted.bin` | int32 | 1201 × 2 | As in `device_v1` |
 | `taken.bin` | uint16 | 1201 × 8 | As in `device_v1` |
 | `acting.bin` | uint8 | 1201 × 2 × 8 | As in `device_v1` |
-| `nodes.bin` | uint8 | 1201 × 2 × 32 | As in `device_v1` |
+| `views.bin` | uint8 | 1201 × 2 × 32 | As in `device_v1` |
 | `readers.bin` | uint8 | 1201 × 2 × 20 | As in `device_v1` |
 | `heartbeat.bin` | uint8 | 1201 × 140 | As in `device_v1` |
 | `nights.bin` | int32 | 0 × 2 × 6 | Empty: no health |
@@ -412,9 +412,9 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
 
 An output that acts on the device loop (`arithmetic.md`, 16h, 16i and 16l; `bundle.md`, 17 and 18; decisions 65,
 67 and 76): `tools/demo/act.toml` built on a day of 600 ticks, act_v1's track on the demo's board. Two light sensors
-(`light-left`, `light-right`), each read by a quicker and a slower leaky-bank node (senders 2 to 5); `steer` acts
+(`light-left`, `light-right`), each read by a quicker and a slower leaky-bank view (senders 2 to 5); `steer` acts
 (reader 6: range -1000 to 1000, safe 0, slew 120 a tick, side step 40, the gate's window 2^6 ticks, a target's step
-128; its reader type hears the two quicker nodes alone); `night-light` decides on a natural reader (7); health after
+128; its reader type hears the two quicker views alone); `night-light` decides on a reader of examples (7); health after
 two nights of commissioning. Three feedback sources in this order: `hand` (a target for `steer`), `line` (a side for
 `steer`) and `button-1` (a press for `night-light`, before every 97th tick). Each light repeats a lap of 64 ticks with
 fresh noise; steer's wish is four times the left light less the right.
@@ -423,10 +423,10 @@ fresh noise; steer's wish is four times the left light less the right.
 it is more than 200 off (at a chance of 0.15 a tick), else a side where it is more than 80 off (0.3). Both lights at
 40 % over ticks 700-799, the wish still the undimmed scene's (act_v1 dims them by half; on this board half leaves the
 gate shut, decision 89). Saves before ticks 601, 1001 and 1201 (a local and a copy snapshot); a **restart** before
-tick 1050 on the local snapshot saved before 1001 (the natural reader's statistics and steer's rows taken back), so its
+tick 1050 on the local snapshot saved before 1001 (the statistics of the reader of examples and steer's rows taken back), so its
 nights come 49 ticks later.
-The right light reads 0 from tick 1300; the third night, at tick 1849, names it and mutes its two nodes, and `steer`
-takes the mute up at once (it hears one node from then on). Before tick 2100 a **copy**: another unit, with nothing
+The right light reads 0 from tick 1300; the third night, at tick 1849, names it and mutes its two views, and `steer`
+takes the mute up at once (it hears one view from then on). Before tick 2100 a **copy**: another unit, with nothing
 of its own, takes the copy snapshot saved before 1201, and `steer` is asked its reference there. The copy's right sensor
 reads 0.85 x + 150 of what the first unit's read; its days start again, so its first night (at 2700) commissions.
 211 targets and 219 sides; after teaching the mean error is 46 against a constant's 80, 97 while dim, 45 on the copy
@@ -434,7 +434,7 @@ reads 0.85 x + 150 of what the first unit's read; its days start again, so its f
 its look 15 ticks after the dim; it opens on no calm tick, and stays closed through the copy's look and after it.
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `saves.bin`, `restarts.bin`. Kind:
-`device`, as `device_v1` replays it. Left out (`settings.empty`): `nodes`, `heartbeat`.
+`device`, as `device_v1` replays it. Left out (`settings.empty`): `views`, `heartbeat`.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |
@@ -457,10 +457,10 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `
 ## device_frame_v1
 
 A frame input and a reading input on one device (`arithmetic.md`, 16h; decision 71): `tools/demo/frame.toml` built
-on a day of 600 ticks: one frame input `camera` (8 × 8 × 3, a moving pattern with noise), two graph nodes of it
+on a day of 600 ticks: one frame input `camera` (8 × 8 × 3, a moving pattern with noise), two graph views of it
 (`camera-mean`: `avgpool2` then `sum_space`; `camera-peak`: `maxpool2`, `avgpool2` then `sum_space`), one
-leaky-bank node of the light sensor (`light`), and a natural reader (`scene`) over all three. `button-1` is
-pressed before every 61st tick. Left out (`settings.empty`): `nodes`, `heartbeat`, to keep the set within the
+leaky-bank view of the light sensor (`light`), and a reader of examples (`scene`) over all three. `button-1` is
+pressed before every 61st tick. Left out (`settings.empty`): `views`, `heartbeat`, to keep the set within the
 board's partition.
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `frames.bin`. Kind: `device`, as `device_v1` replays it.
@@ -483,14 +483,14 @@ input's bytes per tick, concatenated in the DEVICE section's order (one frame of
 
 ## device_large_v1
 
-A node larger than one radio frame, on its device (`arithmetic.md`, 11 and 16h; decision 93): `tools/demo/large.toml`
+A view larger than one radio frame, on its device (`arithmetic.md`, 11 and 16h; decision 93): `tools/demo/large.toml`
 built on a day of 600 ticks: a frame input `camera` (8 × 16 × 1: a bright 3 × 3 patch that jumps about one half of the
-frame for 15 ticks, then about the other), one graph node of it (`camera-change`: what each pixel gained and lost against
-two leaky pasts, 512 units in one port, whose ports message would be 266 bytes, so it sends none), one leaky-bank node of
-the light sensor (`light`), and a reader of corrections (`side`) that reads both from the device's memory. `button-1` is
+frame for 15 ticks, then about the other), one graph view of it (`camera-change`: what each pixel gained and lost against
+two leaky pasts, 512 units in one port, whose ports message would be 266 bytes, so it sends none), one leaky-bank view of
+the light sensor (`light`), and a reader of steps (`side`) that reads both from the device's memory. `button-1` is
 pressed on the tick after each mistake about the half the patch is in: 8 presses, and the reader, which starts empty, is
-right on 97 % of the last 60 ticks (more is better; one answer always would be right on half). A runtime that read a node
-only through its messages would never see `camera-change`. Left out (`settings.empty`): `nodes`, `heartbeat`, `acting`;
+right on 97 % of the last 60 ticks (more is better; one answer always would be right on half). A runtime that read a view
+only through its messages would never see `camera-change`. Left out (`settings.empty`): `views`, `heartbeat`, `acting`;
 with them and more ticks the set would not fit the board's partition.
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `frames.bin`. Kind: `device`, with the frame input's bytes as in
@@ -512,8 +512,8 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `frames.bin`. Kind: `device`
 ## device_outcome_v1
 
 A reward for an output that decides (`arithmetic.md`, 16n; `bundle.md`, 19): `tools/demo/outcome.toml` built on a day of 600
-ticks, a leaky-bank node (sender 2) of one light sensor and a lamp of three classes (off, dim, full) on a reader of corrections, with
-the reward `comfort` (a window of 3 ticks) and two buttons, `button-off` and `button-full`, that name their class and are worth 20.
+ticks, a leaky-bank view (sender 2) of one light sensor and a lamp of three classes (off, dim, full) on a reader of steps, with
+the reward `comfort` (a window of 3 ticks) and two buttons, `button-off` and `button-full`, that name their class and weigh 20.
 What is liked is full below 1000, off from 2500 and dim between. Before a tick, 8 is felt when what was done two ticks before was the
 liked class, −8 when it was another. The lamp is busy on half the ticks, does another class than it decided on one in twenty,
 and is told now and then what the liked class would have brought. A button is pressed for the liked class on one tick in fifty; from
@@ -526,7 +526,7 @@ class always would on 43 % (more is better); in the dark of the last hundred tic
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `saves.bin`, `restarts.bin`, `skipped.bin`, and what became of its decisions,
 `done.bin`, `would.bin` and `felt.bin`, told before the tick after the presses, in that order. Kind: `device`. Left out
-(`settings.empty`): `nodes`, `heartbeat`, `acting`.
+(`settings.empty`): `views`, `heartbeat`, `acting`.
 
 | File | Type | Shape | Content |
 | --- | --- | --- | --- |

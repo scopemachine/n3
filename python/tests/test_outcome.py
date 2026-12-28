@@ -14,7 +14,7 @@ from tests.test_seen import HERE, LET_GO, PRESSED, Pads, build
 
 PROJECT = (HERE / "outside" / "project" / "n3.toml").read_text()
 COMFORT = '[[rewards]]\nname = "comfort"\noutput = "lamp"\ndelay_s = 0.55\n\n'          # six ticks of 0.1 s
-FELT = {'from = "button"': 'from = "button"\nworth = 40', "[[devices]]": COMFORT + "[[devices]]"}
+FELT = {'from = "button"': 'from = "button"\nweight = 40', "[[devices]]": COMFORT + "[[devices]]"}
 NOBODY = {'[[feedback]]\noutput = "lamp"\nfrom = "button"\n\n': "", "[[devices]]": COMFORT + "[[devices]]"}
 
 
@@ -68,7 +68,7 @@ def test_a_lamp_nobody_teaches_comes_to_do_what_is_liked(tmp_path):
 
 
 def test_why_tells_what_it_felt_from_what_it_was_told(felt):
-    """It learnt by itself that on is liked; then a person, whose word is worth 40, says otherwise."""
+    """It learnt by itself that on is liked; then a person, whose word weighs 40, says otherwise."""
     pads = still(lives(Pads(felt), 40))
     learnt = pads.record()["outputs"]["lamp"]
     why = seen.why(learnt)
@@ -144,13 +144,13 @@ def test_its_window_is_among_its_paces(felt):
 def test_it_is_built_as_the_project_states_it(felt):
     (reward,) = read_device_bundle(felt.device_bundle()).rewards
     assert (reward.name, reward.output, reward.reads, reward.acts, reward.critic) == ("comfort", 0, (), (), "outcome")
-    assert outcome.Settings.read(reward.settings) == outcome.Settings(window=6, worths=(40,))
+    assert outcome.Settings.read(reward.settings) == outcome.Settings(window=6, word_weights=(40,))
     (reader,) = [read_bundle(p.bundle) for p in read_device_bundle(felt.device_bundle()).parts if p.kind == "reader"]
     assert reader.learning.rebase_shift == 0 and reader.learning.confirm == 0
 
 
 def test_it_learns_from_what_it_feels_whatever_its_device_keeps(tmp_path):
-    """Where a device keeps bytes an output learns naturally from presses: one with a reward does not."""
+    """Where a device keeps bytes an output learns from examples: one with a reward does not."""
     kept = build("project", tmp_path, **FELT, **{"kept_bytes = 0": "kept_bytes = 16384", "bytes = 8192": "bytes = 65536"})
     assert lives(Pads(kept), 30).record()["outputs"]["lamp"]["decided"] == "on"
 
@@ -172,11 +172,11 @@ def test_its_window_covers_the_delay_in_whole_ticks(tmp_path, delay_s, ticks):
 
 
 @pytest.mark.parametrize("change, message", [
-    ({'worth = 40': ""}, "worth"),                                                  # nobody assumes what a word is worth
-    ({'worth = 40': "worth = 0"}, "worth"),
-    ({'worth = 40': "worth = 1024"}, "worth"),
-    ({'worth = 40': "worth = 1.5"}, "worth"),
-    ({'worth = 40': "worth = true"}, "worth"),
+    ({'weight = 40': ""}, "weight"),                                                 # nobody assumes how much a word weighs
+    ({'weight = 40': "weight = 0"}, "weight"),
+    ({'weight = 40': "weight = 1024"}, "weight"),
+    ({'weight = 40': "weight = 1.5"}, "weight"),
+    ({'weight = 40': "weight = true"}, "weight"),
     ({"delay_s = 0.55\n": ""}, "delay_s"),
     ({"delay_s = 0.55": "delay_s = 0"}, "delay_s"),
     ({"delay_s = 0.55": "delay_s = 0.55\nacts = [\"near\"]"}, "acts"),
@@ -184,7 +184,7 @@ def test_its_window_covers_the_delay_in_whole_ticks(tmp_path, delay_s, ticks):
     ({"delay_s = 0.55": 'delay_s = 0.55\ncritic = "critics/mine"'}, "critic"),
     ({"rebase_s = 0": "rebase_s = 100"}, "rebase_s"),
     ({"rebase_s = 0": "rebase_s = 0\nconfirm_step = 0.1"}, "confirm_step"),
-    ({"rebase_s = 0": 'rebase_s = 0\nlearns = "natural"'}, "natural"),
+    ({"rebase_s = 0": 'rebase_s = 0\nlearns = "examples"'}, "examples"),
 ])
 def test_what_it_states_wrongly_is_refused(change, message):
     text = stated()
@@ -195,9 +195,9 @@ def test_what_it_states_wrongly_is_refused(change, message):
         parse(text)
 
 
-def test_a_words_worth_is_for_an_output_with_a_reward():
-    with pytest.raises(ValueError, match="worth"):
-        parse(PROJECT.replace('from = "button"', 'from = "button"\nworth = 40'))
+def test_a_words_weight_is_for_an_output_with_a_reward():
+    with pytest.raises(ValueError, match="weight"):
+        parse(PROJECT.replace('from = "button"', 'from = "button"\nweight = 40'))
 
 
 def test_a_delay_longer_than_it_waits_is_refused_by_name(tmp_path):

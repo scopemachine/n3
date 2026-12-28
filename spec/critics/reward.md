@@ -47,7 +47,7 @@ step, and on a tick where a verdict moved it the source's side does not count. A
 source beside them.
 
 **What judges is the project's choice**: the critic this document gives, which n³ ships and uses when a reward names none,
-or one of the project's own (section 11). Neither reads anything of n³'s inside, nor any node's units (decision 90, probe
+or one of the project's own (section 11). Neither reads anything of n³'s inside, nor any view's units (decision 90, probe
 `marks_floor`).
 
 The C of n³'s critic is `runtime/n3/src/n3_reward.c`, its tests `runtime/tests/test_reward.c` and
@@ -86,7 +86,7 @@ give it. The critic gives the sign of a verdict; the direction says which way th
 
 A setting either follows from what the project states, through a rule, or is a constant carried from an experiment.
 The table says which, for each one. A project states the reward's longest delay, in seconds (`rewards.delay_s`). The tick is
-the project's (`board.tick_ms`). An unstated delay is refused, never defaulted (decision 21).
+the project's (`devices.tick_ms`). An unstated delay is refused, never defaulted (decision 21).
 
 | Setting | Value | Derived from | How it stands |
 | --- | --- | --- | --- |

@@ -3,10 +3,10 @@
 runtime that reproduces the files has matched it at every step.
 
   slice     input bytes -> ports -> message bytes -> receiver decision
-  node      a node's ticks on a device of its own: what it sends, what its checks say, its node card
+  view      a view's ticks on a device of its own: what it sends, what its checks say, its view card
   resolver  a reader's ticks on a device of its own: its decisions, its role, its card
   liveness  arrivals -> who is suspected, and whether it looks like the link
-  health    a device's nodes' codes and its nights -> the night's report on each node
+  health    a device's views' codes and its nights -> the night's report on each view
   device    a device bundle, its readings, presses and calls, and optionally saves, restarts and skipped ticks -> every
             tick of its device loop and every snapshot it wrote (16h, 16i, 16j, 16k, 16l)
   reward    the reward critic n³ ships (spec/critics/reward.md): per case, its settings and each tick's reward,
@@ -18,7 +18,7 @@ keep a long set within the board's partition, and checking skips them.
 A front's own set (front.md, 5) goes through the same check_vectors, case by case.
 
 The harness replays a set on the C runtime, reached through n3e.runtime; `runtime` is that binding's RUNTIME, which
-offers front, slice, node, reader, device_loop, Device, Health and Liveness.
+offers front, slice, view, reader, device_loop, Device, Health and Liveness.
 """
 import hashlib
 import json
@@ -30,13 +30,13 @@ import numpy as np
 from n3e.bundle import read_device_bundle
 from n3e.runtime import NO_DECISION, RUNTIME
 from n3e.front import vector_file
-from n3e.message import KIND_CALIBRATION, KIND_PORTS, SENDER_NODE, Header
+from n3e.message import KIND_CALIBRATION, KIND_PORTS, SENDER_VIEW, Header
 import n3e.graph  # noqa: F401  (the operations the vectors' fronts run on)
 from n3e.critics.reward import OWN_EFFECTS, Critic, Settings
 
 MANIFEST = "manifest.json"
 SEQUENCE_START, TRACE_STEP = 65530, 257        # slice: the sequence number wraps and both trace id bytes get used
-SLOT_BYTES = 140                               # node: one message slot = its length, the bytes, zero padding
+SLOT_BYTES = 140                               # view: one message slot = its length, the bytes, zero padding
 FRAGMENT_SLOT = 250                            # slice: a calibration fragment's slot
 OP_STEP, OP_MUTE, OP_RECALIBRATE, OP_UNMUTE, OP_WRONG, OP_NIGHT = 0, 1, 2, 3, 4, 5
 OP_TARGET, OP_SIDE, OP_TAUGHT, OP_REFERENCE, OP_REFERENCE_INPUT = 6, 7, 8, 9, 10      # a reader that acts (16l)
@@ -48,16 +48,16 @@ _EVENT = struct.Struct("<IBB2x")               # liveness: time (ms), sender ind
 # --- slice ---------------------------------------------------------------------------------------------------
 
 def run_slice(bundles, given, settings, runtime=RUNTIME):
-    """inputs: (events, senders, h, w); present: (events, senders). Every sender runs the node bundle on its own
+    """inputs: (events, senders, h, w); present: (events, senders). Every sender runs the view bundle on its own
     input; the receiver hears the senders present."""
-    path = runtime.slice(bundles["node.n3b"], bundles["receiver.n3b"])
+    path = runtime.slice(bundles["view.n3b"], bundles["receiver.n3b"])
     inputs, present, sender_ids = given["inputs"], given["present"].astype(bool), settings["senders"]
     events = len(inputs)
     columnar, wide, messages = [], [], []
     for k, sender_id in enumerate(sender_ids):
         units = path.front(inputs[:, k])
         joined = np.hstack(units)
-        messages.append([path.message(Header(sender_id, SENDER_NODE, (SEQUENCE_START + e) % 65536, KIND_PORTS,
+        messages.append([path.message(Header(sender_id, SENDER_VIEW, (SEQUENCE_START + e) % 65536, KIND_PORTS,
                                              (e * TRACE_STEP) % 65536), joined[e]) for e in range(events)])
         columnar.append(units[0])
         wide.append(units[1])
@@ -73,7 +73,7 @@ def calibration_update(path, sender_ids, events, version):
     """Each sender's calibration update after its messages, and the tables a receiver rebuilds from it."""
     sent, gains, offsets = [], [], []
     for sender_id in sender_ids:
-        header = Header(sender_id, SENDER_NODE, 0, KIND_CALIBRATION, events % 65536)
+        header = Header(sender_id, SENDER_VIEW, 0, KIND_CALIBRATION, events % 65536)
         parts = path.fragments(header, version, (SEQUENCE_START + events) % 65536)
         gain, offset = path.table(parts)
         sent.append(slots(parts, FRAGMENT_SLOT))
@@ -82,7 +82,7 @@ def calibration_update(path, sender_ids, events, version):
     return {"calibration": np.stack(sent), "gain": np.stack(gains), "offset": np.stack(offsets)}
 
 
-# --- node ------------------------------------------------------------------------------------------------------
+# --- view ------------------------------------------------------------------------------------------------------
 
 def slots(messages, width=SLOT_BYTES):
     """Messages (bytes, at most width − 1 each; b"" = none) -> an array of slots: length byte, bytes, zero padding."""
@@ -104,24 +104,24 @@ def only_frame(tick):
     return tick.frames[0] if tick.frames else b""
 
 
-def run_node(bundles, given, settings, runtime=RUNTIME):
-    """One node on a device of its own (device id in settings). inputs: (events, h, w); ops: (events,) what happens
+def run_view(bundles, given, settings, runtime=RUNTIME):
+    """One view on a device of its own (device id in settings). inputs: (events, h, w); ops: (events,) what happens
     before each tick (OP_*); heard: (events, k, SLOT_BYTES) the messages that arrive for each tick. Outputs: the
-    device's transmission slot (a ports message or a heartbeat) and the node's packed report of each tick."""
-    node = runtime.node(bundles["node.n3b"])
-    device = runtime.Device(settings["device"], nodes=[node])
-    sender = next(iter(device.nodes))
+    device's transmission slot (a ports message or a heartbeat) and the view's packed report of each tick."""
+    view = runtime.view(bundles["view.n3b"])
+    device = runtime.Device(settings["device"], views=[view])
+    sender = next(iter(device.views))
     out, report = [], []
     for x, op, arrived in zip(given["inputs"], given["ops"], given["heard"]):
         if op == OP_MUTE:
-            node.mute(settings["mute"])
+            view.mute(settings["mute"])
         elif op == OP_RECALIBRATE:
-            node.recalibrate()
+            view.recalibrate()
         elif op == OP_UNMUTE:
-            node.unmute(settings["mute"])
+            view.unmute(settings["mute"])
         tick = device.step({sender: x}, heard_messages(arrived))
         out.append(only_frame(tick))
-        report.append(np.frombuffer(tick.nodes[sender].pack(), np.uint8))
+        report.append(np.frombuffer(tick.views[sender].pack(), np.uint8))
     return {"out": slots(out), "report": np.stack(report)}
 
 
@@ -130,12 +130,12 @@ def run_node(bundles, given, settings, runtime=RUNTIME):
 def run_reader(bundles, given, settings, runtime=RUNTIME):
     """One reader on a device of its own (device id in settings). ops: (events,) before the tick, OP_MUTE or
     OP_UNMUTE of the sender in `mute`, OP_WRONG (a press: the last decision was wrong, arithmetic.md 16e), OP_NIGHT
-    (a natural reader's nightly refit, 16f), else 0; heard: (events, k, SLOT_BYTES). Outputs: the device's
-    transmission slot (a decision or a heartbeat) and the reader's packed report of each tick; for a natural reader
+    (the nightly refit of a reader of examples, 16f), else 0; heard: (events, k, SLOT_BYTES). Outputs: the device's
+    transmission slot (a decision or a heartbeat) and the reader's packed report of each tick; for a reader of examples
     also its readout after each tick (the weights, features x classes, then the biases, int32)."""
     reader = runtime.reader(bundles["resolver.n3b"])
     device = runtime.Device(settings["device"], readers=[reader])
-    sender, natural = next(iter(device.readers)), reader.learns_naturally
+    sender = next(iter(device.readers))
     out, report, readout = [], [], []
     for op, arrived in zip(given["ops"], given["heard"]):
         if op == OP_MUTE:
@@ -149,10 +149,10 @@ def run_reader(bundles, given, settings, runtime=RUNTIME):
         tick = device.step({}, heard_messages(arrived))
         out.append(only_frame(tick))
         report.append(np.frombuffer(tick.readers[sender].pack(), np.uint8))
-        if natural:
+        if reader.keeps_examples:
             readout.append(np.concatenate([reader.readout.weights.ravel(), reader.readout.bias]).astype(np.int32))
     outputs = {"out": slots(out), "report": np.stack(report)}
-    return outputs | ({"readout": np.stack(readout)} if natural else {})
+    return outputs | ({"readout": np.stack(readout)} if reader.keeps_examples else {})
 
 
 def run_acting(bundles, given, settings, runtime=RUNTIME):
@@ -206,13 +206,13 @@ FLAGGED, DAMAGED, MUTED, NAMED, MUTED_TONIGHT, UNMUTED_TONIGHT = 1, 2, 4, 8, 16,
 
 
 def run_health(bundles, given, settings, runtime=RUNTIME):
-    """codes: (events, nodes, units) int16, a node's first `units` entries its z; ops: (events,) OP_STEP observes the
-    event's codes, OP_NIGHT is a night. Settings: nodes [[sender, input, units]], day_ticks, commissioning_nights, mute."""
-    nodes = [tuple(n) for n in settings["nodes"]]
-    health, report, windows = runtime.Health(nodes, settings["day_ticks"], settings["commissioning_nights"],
+    """codes: (events, views, units) int16, a view's first `units` entries its z; ops: (events,) OP_STEP observes the
+    event's codes, OP_NIGHT is a night. Settings: views [[sender, input, units]], day_ticks, commissioning_nights, mute."""
+    views = [tuple(n) for n in settings["views"]]
+    health, report, windows = runtime.Health(views, settings["day_ticks"], settings["commissioning_nights"],
                                              settings["mute"]), [], []
     distinct = []
-    for _, inp, _ in nodes:
+    for _, inp, _ in views:
         if inp not in distinct:
             distinct.append(inp)
     # windows.bin: one row per closed window, its event index (uint32) and per input its flags (1 named, 2 muted)
@@ -220,7 +220,7 @@ def run_health(bundles, given, settings, runtime=RUNTIME):
         if op == OP_NIGHT:
             report.append(_health_lines(health.night()))
         else:
-            health.observe({s: codes[k, :u] for k, (s, _, u) in enumerate(nodes)})
+            health.observe({s: codes[k, :u] for k, (s, _, u) in enumerate(views)})
             win = health.window()
             if win is not None:
                 row = list(struct.pack("<I", e)) + [0] * len(distinct)
@@ -231,7 +231,7 @@ def run_health(bundles, given, settings, runtime=RUNTIME):
                 windows.append(row)
     cols = 4 + len(distinct)
     windows_arr = np.array(windows, np.uint8).reshape(len(windows), cols) if windows else np.zeros((0, cols), np.uint8)
-    return {"report": np.array(report, np.int64).reshape(len(report), len(nodes), HEALTH_FIELDS),
+    return {"report": np.array(report, np.int64).reshape(len(report), len(views), HEALTH_FIELDS),
             "windows": windows_arr}
 
 
@@ -241,7 +241,7 @@ def _none(value):
 
 def _health_lines(night):
     lines = []
-    for n in night.nodes:
+    for n in night.views:
         flags = (FLAGGED * n.flagged | DAMAGED * n.damaged | MUTED * n.muted | NAMED * (n.input in night.named)
                  | MUTED_TONIGHT * (n.sender in night.muted) | UNMUTED_TONIGHT * (n.sender in night.unmuted))
         lines.append([_none(n.worth), _none(n.inward), _none(n.between), _none(n.baseline), _none(n.severity), flags])
@@ -287,8 +287,8 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     device takes the last local snapshot back; RESTART_COPY: another unit takes the last copy) and skipped (the ticks
     skipped); an absent array means none. Outputs per tick: each output's decision, what it was acted on with
     (NOT_ACTED: nothing), what the tick took (8 bit fields: presses, learnt, resets, forgets, targets, sides, taught,
-    referenced), each output's acting report (zeros for one that decides), each node's and reader's packed report and
-    the heartbeat's slot; per night with health, its report on each node; per save, the local snapshot and the copy."""
+    referenced), each output's acting report (zeros for one that decides), each view's and reader's packed report and
+    the heartbeat's slot; per night with health, its report on each view; per save, the local snapshot and the copy."""
     device = read_device_bundle(bundles["device.n3b"])
     ticks, now, acted = len(given["readings"]), [0], []
     inputs, outputs = device.inputs, device.outputs
@@ -304,7 +304,7 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
     handles = [loop.feedback(name) for name in feedback]
     give = {"press": lambda h, v: loop.press(h), "target": lambda h, v: loop.target(h, v),
             "side": lambda h, v: loop.side(h, v)}
-    out = {name: [] for name in ("decisions", "nodes", "readers", "heartbeat", "nights", "taken", "acting", "windows")}
+    out = {name: [] for name in ("decisions", "views", "readers", "heartbeat", "nights", "taken", "acting", "windows")}
     local, copy = [], []
     for t in range(ticks):
         now[0] = t
@@ -337,22 +337,22 @@ def run_device(bundles, given, settings, runtime=RUNTIME):
                 row[4 + k] = (1 if line and line.named else 0) | (2 if line and line.muted else 0)
             out["windows"].append(row)
         out["decisions"].append(tick.decisions)
-        out["nodes"].append([np.frombuffer(r.pack(), np.uint8) for r in tick.nodes.values()])
+        out["views"].append([np.frombuffer(r.pack(), np.uint8) for r in tick.views.values()])
         out["readers"].append([np.frombuffer(r.pack(), np.uint8) for r in tick.readers.values()])
         out["heartbeat"].append(b"".join(tick.heartbeats))     # a vector set's devices beat in one frame
         out["taken"].append(_taken(tick, feedback, outputs))
         out["acting"].append([np.frombuffer(_ACTING.pack(a.value, a.phase, a.gate_open, a.usable), np.uint8)
                               if (a := tick.acting.get(name)) else np.zeros(_ACTING.size, np.uint8)
                               for name in outputs])
-    n_nodes, nights = len(out["nodes"][0]), out["nights"]
+    n_views, nights = len(out["views"][0]), out["nights"]
     rows = lambda snapshots: np.array([np.frombuffer(s, np.uint8) for s in snapshots],   # noqa: E731
                                       np.uint8).reshape(len(snapshots), -1 if snapshots else 0)
     cols = 4 + len(inputs)
     windows_arr = np.array(out["windows"], np.uint8).reshape(len(out["windows"]), cols) if out["windows"] else np.zeros((0, cols), np.uint8)
     return {"decisions": np.array(out["decisions"]), "acted": np.array(acted, np.int64),
             "taken": np.array(out["taken"]), "acting": np.array(out["acting"]),
-            "nodes": np.array(out["nodes"]), "readers": np.array(out["readers"]), "heartbeat": slots(out["heartbeat"]),
-            "nights": np.array(nights, np.int64).reshape(len(nights), n_nodes, HEALTH_FIELDS),
+            "views": np.array(out["views"]), "readers": np.array(out["readers"]), "heartbeat": slots(out["heartbeat"]),
+            "nights": np.array(nights, np.int64).reshape(len(nights), n_views, HEALTH_FIELDS),
             "windows": windows_arr,
             "local": rows(local), "copy": rows(copy)}
 
@@ -377,15 +377,15 @@ def give_outcomes(loop, given, t):
 KINDS = {"slice": (run_slice, {"inputs": "u1", "present": "u1"},
                    {"columnar": "u1", "wide": "<i4", "messages": "u1", "features": "<i2", "logits": "<i4", "decisions": "u1",
                     "calibration": "u1", "gain": "<u2", "offset": "<i2"}),
-         "node": (run_node, {"inputs": "u1", "ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
+         "view": (run_view, {"inputs": "u1", "ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
          "resolver": (run_reader, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1"}),
-         "natural": (run_reader, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1", "readout": "<i4"}),
+         "examples": (run_reader, {"ops": "u1", "heard": "u1"}, {"out": "u1", "report": "u1", "readout": "<i4"}),
          "acting": (run_acting, {"ops": "u1", "values": "<i4", "heard": "u1"},
                     {"out": "u1", "report": "u1", "acting": "u1", "readout": "<i8"}),
          "liveness": (run_liveness, {"events": "u1"}, {"state": "u1"}),
          "health": (run_health, {"ops": "u1", "codes": "<i2"}, {"report": "<i4", "windows": "u1"}),
          "device": (run_device, {"readings": "<i4", "presses": "u1"},
-                    {"decisions": "u1", "acted": "<i4", "taken": "<u2", "acting": "u1", "nodes": "u1",
+                    {"decisions": "u1", "acted": "<i4", "taken": "<u2", "acting": "u1", "views": "u1",
                      "readers": "u1", "heartbeat": "u1", "nights": "<i4", "windows": "u1", "local": "u1", "copy": "u1"})}
 
 # kind -> dtypes of the given arrays a set may leave out (absent means none)

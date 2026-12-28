@@ -4,9 +4,6 @@
 project = "n3-demo"
 format = 0
 
-[board]
-tick_ms = 100
-
 [needs]
 reaction_s = 30                       # a lasting change of light, or a recovery, confirmed within half a minute
 
@@ -51,30 +48,31 @@ commissioning_s = 172800              # the first two days after installation
 name = "board"
 inputs = ["light-window", "light-lamp"]
 outputs = ["night-light", "reading-light"]
-kept_bytes = 65536                    # the readers keep their statistics across nights: natural (decision 36)
+tick_ms = 100
+kept_bytes = 65536                    # the readers keep their statistics across nights: from examples (decision 36)
 
 # Each light sensor read by two views: a quicker bank for switches and coverings, a slower one for dusk and the lamp.
 # Time constants in seconds of the compressed day; the slowest under a tenth of it, as the probe bank's is of a real one.
-[[nodes]]
+[[views]]
 name = "window-quick"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-window"
-args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
-[[nodes]]
+[[views]]
 name = "window-slow"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-window"
-args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }
+intake_args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }
 
-[[nodes]]
+[[views]]
 name = "lamp-quick"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-lamp"
-args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
-[[nodes]]
+[[views]]
 name = "lamp-slow"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-lamp"
-args = { time_constants_s = [1.6, 3.2, 6.4, 12.8], jitter_s = [3.2] }
+intake_args = { time_constants_s = [1.6, 3.2, 6.4, 12.8], jitter_s = [3.2] }

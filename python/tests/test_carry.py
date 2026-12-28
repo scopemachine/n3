@@ -1,5 +1,5 @@
-"""arithmetic.md 16i, "A copy carried into a bundle that adds nodes" (decision 95): what a device of one bundle learnt,
-carried on the host into a bundle with the same outputs and nodes and some nodes more, a sensor fitted after it learnt."""
+"""arithmetic.md 16i, "A copy carried into a bundle that adds views" (decision 95): what a device of one bundle learnt,
+carried on the host into a bundle with the same outputs and views and some views more, a sensor fitted after it learnt."""
 import shutil
 from dataclasses import dataclass
 
@@ -23,13 +23,13 @@ rest = [0, 5]
 stuck_after_s = 300
 
 [[outputs]]"""
-MIDDLE_NODE = """[[nodes]]
+MIDDLE_VIEW = """[[views]]
 name = "middle-quick"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-middle"
-args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 
-[[nodes]]
+[[views]]
 name = "right-quick\""""
 NIGHT_LIGHT = """[[outputs]]
 name = "night-light"
@@ -46,10 +46,10 @@ from = "button-1"
 
 def with_middle(text):
     """The demo's acting board with a third light between the two, read by a quicker view written between theirs: the
-    ids after it shift, and both readers hear it (steer hears the quicker views, night-light every node)."""
+    ids after it shift, and both readers hear it (steer hears the quicker views, night-light every view)."""
     text = text.replace("[[outputs]]", MIDDLE_INPUT, 1)
     text = text.replace('inputs = ["light-left", "light-right"]', 'inputs = ["light-left", "light-middle", "light-right"]')
-    return text.replace('[[nodes]]\nname = "right-quick"', MIDDLE_NODE)
+    return text.replace('[[views]]\nname = "right-quick"', MIDDLE_VIEW)
 
 
 @dataclass(frozen=True)
@@ -125,7 +125,7 @@ def lived(bundle, copy, ticks=700):
 def groups(bundle, output):
     """The input each group of `output`'s reader reads, by group, and its units."""
     device = read_device_bundle(bundle)
-    inputs = {p.sender_id: device.inputs[p.index] for p in device.parts if p.kind == "node"}
+    inputs = {p.sender_id: device.inputs[p.index] for p in device.parts if p.kind == "view"}
     reader = read_bundle(next(p.bundle for p in device.parts
                               if p.kind == "reader" and device.outputs[p.index] == output))
     return [(inputs[s.sender_id], s) for s in sorted(reader.receiver.senders, key=lambda s: s.group)]
@@ -196,9 +196,9 @@ def test_every_old_value_moves_to_its_features_place(board):
 def calibration_spread(board, output, added):
     """16 × 2^((e − 128) / 16) × gain, rounded, for each of the middle light's units as `output`'s reader reads it."""
     device = read_device_bundle(board.new)
-    node = next(p for p in device.parts if p.kind == "node" and device.inputs[p.index] == "light-middle")
+    view = next(p for p in device.parts if p.kind == "view" and device.inputs[p.index] == "light-middle")
     (table,) = [s for name, s in groups(board.new, output) if name == "light-middle"]
-    e = read_bundle(node.bundle).calibration.spread.astype(float)
+    e = read_bundle(view.bundle).calibration.spread.astype(float)
     spread = np.floor(16 * 2 ** ((e - 128) / 16) * table.gain.astype(float) + 0.5).astype(np.int64)
     assert len(spread) == len(added)
     return spread
@@ -234,7 +234,7 @@ def recalibrated(demo):
 
 
 def missing(demo):
-    slow = '[[nodes]]\nname = "right-slow"'
+    slow = '[[views]]\nname = "right-slow"'
     return changed(demo, "missing.toml", lambda text: text[:text.index(slow)])
 
 
@@ -251,7 +251,7 @@ def without_night_light(demo):
 
 @pytest.mark.parametrize("new, refused", [
     (recalibrated, "another table"),
-    (missing, "no node"),
+    (missing, "no view"),
     (stepped, "changed"),
     (without_night_light, "outputs"),
 ])

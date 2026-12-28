@@ -101,7 +101,7 @@ def trace(build, shape):
 
 
 def front(build, shape=(1, 1, 1)):
-    """(the front that computes `build`, its ports' segments), as n3e.node.build_node takes them."""
+    """(the front that computes `build`, its ports' segments), as n3e.view.build_view takes them."""
     traced = trace(build, shape)
     return make_front(g.GRAPH, traced.graph), traced.segments
 

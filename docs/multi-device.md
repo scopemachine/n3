@@ -9,31 +9,31 @@ lab world, not from boards.
 
 | n³ gives | The project states | The firmware does |
 | --- | --- | --- |
-| each device's nodes, readers and heartbeats; a reader that hears the nodes of other devices (`n3_device_hear`, 16h) | which reader hears which device's nodes: the topology | carries each tick's frames to the devices that hear them, and says how late or lost they are |
-| the sender ids, unique across the project | the devices and the node names | how two devices' ticks relate |
+| each device's views, readers and heartbeats; a reader that hears the views of other devices (`n3_device_hear`, 16h) | which reader hears which device's views: the topology | carries each tick's frames to the devices that hear them, and says how late or lost they are |
+| the sender ids, unique across the project | the devices, each with its own tick length, and the view names | how two devices' ticks relate |
 
 A message no part of a device hears is ignored; a far sender expires like any other, after twice the reader's
-heartbeat ticks. Health scores a device's own nodes only and mutes no far sender (16h).
+heartbeat ticks. Health scores a device's own views only and mutes no far sender (16h).
 
 ## Stating who hears whom
 
-A reader type names the nodes it reads (`deployment.md`, reader types). `build.nodes` are its device's;
-`build.other_nodes` are those of the project's other devices, and a reader may take any subset of them:
+A reader type names the views it reads (`deployment.md`, reader types). `build.views` are its device's;
+`build.other_views` are those of the project's other devices, and a reader may take any subset of them:
 
 ```python
-from n3e.v1 import ReaderV1
+from n3e.v1 import Reader
 
-HEARS = {0: (), 1: (0,), 2: (1,)}      # device k hears the nodes of the devices listed: here a one-way chain
+HEARS = {0: (), 1: (0,), 2: (1,)}      # device k hears the views of the devices listed: here a one-way chain
 
 
-class Across(ReaderV1):
+class Across(Reader):
     def hears(self, build):
         me = int(build.name.rsplit("d", 1)[-1])          # the output is named beat-d<k>
-        others = tuple(node for node in build.other_nodes if int(node.split("-d")[1].split("-")[0]) in HEARS[me])
-        return build.nodes + others
+        others = tuple(view for view in build.other_views if int(view.split("-d")[1].split("-")[0]) in HEARS[me])
+        return build.views + others
 ```
 
-Node and output names carry the device's number (`own-d3-node`, `beat-d3`) so a reader can tell whose node is whose.
+View and output names carry the device's number (`own-d3-view`, `beat-d3`) so a reader can tell whose view is whose.
 The firmware then hands each device's frames (the ones a tick's report lists) to exactly the devices that hear it,
 through `n3_device_hear`.
 
@@ -76,12 +76,12 @@ The reason is not the distance. A one-way row carries a wave to 12 devices and a
 a device renewing what it hears from the one before, as a relay does, is what carries it, while neighbours that also
 hear the next one push errors back.
 
-**The radio.** n³ builds a node that a reader of another device hears with θ = 0, so that it sends every change of its
+**The radio.** n³ builds a view that a reader of another device hears with θ = 0, so that it sends every change of its
 codes (decision 88): a pair hearing each other through the default θ (0.85) kept turns but lost the taught beat on all
-five seeds, and came back from no knock. A node no other device hears keeps the default θ, and its own device's readers
-still read its every change, from the device's memory (decision 93). A node whose message is longer than a radio frame
+five seeds, and came back from no knock. A view no other device hears keeps the default θ, and its own device's readers
+still read its every change, from the device's memory (decision 93). A view whose message is longer than a radio frame
 is read by them only: the build refuses it a reader of another device. The radio column above was measured with every
-node at θ = 0; a heard node sends 2.3 to 2.9 times what it would at the default θ.
+view at θ = 0; a heard view sends 2.3 to 2.9 times what it would at the default θ.
 
 ## What is not known
 
@@ -90,14 +90,14 @@ node at θ = 0; a heard node sends 2.3 to 2.9 times what it would at the default
   and most stop keeping a beat. Hearing the two before does not help, taught with both always there or with one dropped now and then (R4d: 0 to 0.2 of the chains).
   Only a star, where every follower hears the first directly, survives a follower's failure, and not the first's.
   Everyone hearing everyone survives a device that stops from 12 devices (0.80 of the chains), not one that keeps
-  speaking (0.2 to 0.4). A device that speaks wrongly is not muted by health, which scores a device's own nodes only
+  speaking (0.2 to 0.4). A device that speaks wrongly is not muted by health, which scores a device's own views only
   (16h). So a one-way chain suits a row where a failure is repaired or stops the whole machine; one that must keep
   going needs more than a wiring, and no wiring tried gives the rhythm and the failure at once.
 - **A bad radio:** with 10 ticks of lag and a fifth of the messages lost, nothing came back, not even for a pair.
 - **Boards and bodies:** nothing here ran on a board, on legs, or with physics. A walker's own count of its stride did
   not replace the stride it was given.
-- **A phase sense** (how long since a device's own output last flipped) was tried as an extra node: it matched taught
-  pushes for a pair and did worse than plain pushes from three devices on, at twice the radio. n³ has no such node.
+- **A phase sense** (how long since a device's own output last flipped) was tried as an extra view: it matched taught
+  pushes for a pair and did worse than plain pushes from three devices on, at twice the radio. n³ has no such view.
 - **Size of the evidence:** five seeds a case; an edge at 0.8 is a hint, not a limit.
 
 ## Where it comes from

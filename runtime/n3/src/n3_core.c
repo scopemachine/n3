@@ -234,7 +234,7 @@ const char *n3_core_refusal(const n3_core_t *core, const uint8_t *blob, size_t l
     }
     for (k = 0; k < sizes.names; k++) {
         if (sizes.units[k] == 0 || sizes.units[k] > N3_MAX_UNITS || sizes.largest[k] == 0 || sizes.largest[k] > INT32_MAX) {
-            return "it gives a name no units, or more than a node holds";
+            return "it gives a name no units, or more than a view holds";
         }
     }
     if (sizes.takes.height - 1u >= UINT16_MAX || sizes.takes.width - 1u >= UINT16_MAX ||

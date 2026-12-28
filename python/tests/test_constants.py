@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from n3e import conformance, reader
+from n3e import conformance, deployment, reader
 
 C = Path(__file__).resolve().parents[2] / "runtime"
 
@@ -21,8 +21,9 @@ PAIRS = [
     ("n3/include/n3.h", "N3_HEALTH_NAMED", conformance.NAMED),
     ("n3/include/n3.h", "N3_HEALTH_MUTED_TONIGHT", conformance.MUTED_TONIGHT),
     ("n3/include/n3.h", "N3_HEALTH_UNMUTED_TONIGHT", conformance.UNMUTED_TONIGHT),
-    ("n3/include/n3.h", "N3_LEARN_CORRECTIONS", reader.CORRECTIONS),
-    ("n3/include/n3.h", "N3_LEARN_NATURAL", reader.NATURAL),
+    ("n3/include/n3.h", "N3_LEARN_STEPS", reader.STEPS),
+    ("n3/include/n3.h", "N3_LEARN_EXAMPLES", reader.EXAMPLES),
+    ("n3/include/n3.h", "N3_OUTCOME_MAX", deployment.UNITS_MAX),
 ]
 
 _DEFINE = re.compile(r"^#define\s+(\w+)\s+(.+?)\s*(?:/\*.*)?$")

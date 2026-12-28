@@ -222,7 +222,7 @@ int n3_heartbeat_check(const uint8_t *message, size_t len, n3_header_t *header, 
     }
     if (header != NULL) {
         header->sender_id = message[0];
-        header->node_type = message[1];
+        header->sender_type = message[1];
         header->sequence = n3_rd16(message + 2);
         header->kind = message[5];
         header->trace_id = n3_rd16(message + 6);

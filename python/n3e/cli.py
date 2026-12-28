@@ -74,7 +74,7 @@ def _learns(deployment, folder, output):
     try:
         learning = learning_of(deployment, folder, output)
     except OnlyWhenBuilt:
-        return "how it learns is chosen when it is built, from its nodes (n3 inspect says it of the bundle)"
+        return "how it learns is chosen when it is built, from its views (n3 inspect says it of the bundle)"
     if not output.acts and deployment.reward_of(output.name) is not None:
         return f"learns what each class is worth from what it feels ({deployment.reward_of(output.name).name}), and from words"
     rebased = f"rebase shift {learning.rebase_shift}" if learning.rebase_shift else "not rebased"
@@ -86,7 +86,7 @@ def _why(deployment, output):
     if output.acts or output.learns is not None or output.reader is not None:
         return ""
     keeps = "bytes" if deployment.device_of(output.name).kept_bytes else "none"
-    return f" (its device keeps {keeps}; {output.name} may state learns = \"natural\" or \"corrections\")"
+    return f" (its device keeps {keeps}; {output.name} may state learns = \"examples\" or \"steps\")"
 
 
 def _looked_at(deployment, name):
@@ -103,8 +103,7 @@ def derive_command(args):
         print(f"nothing derived: {refused}", file=sys.stderr)
         return 1
     derived, folder = _Derivation(), Path(args.deployment).resolve().parent
-    tick = derived("tick", lambda: derive.tick_s(deployment))
-    print(f"project {deployment.project}" + (f", tick {round(tick * 1000)} ms" if tick else ""))
+    print(f"project {deployment.project}")
     for found in deployment.inputs:
         looked = derived(f"input {found.name}", lambda: _looked_at(deployment, found.name))
         if looked:
@@ -114,13 +113,13 @@ def derive_command(args):
         if learns:
             print(f"output {output.name}: {learns}")
     for device in deployment.devices or ():
-        day = derived(f"device {device.name}", lambda: derive.day_ticks(deployment))
+        day = derived(f"device {device.name}", lambda: derive.day_ticks(device))
         if deployment.health.commissioning_s is None:       # no health, as build_project takes it
             health = "no health"
         else:
             health = f"commissioning {derive.commissioning_nights(deployment)} nights"
         if day:
-            print(f"device {device.name}: day {day} ticks, {health}")
+            print(f"device {device.name}: tick {device.tick_ms:g} ms, day {day} ticks, {health}")
     for problem in dict.fromkeys(derived.problems):
         print(f"not derived, {problem}")
     return 1 if derived.problems else 0
@@ -135,11 +134,11 @@ def _describe(bundle):
     if bundle.policy is not None:
         p, front = bundle.policy, bundle.front
         units = sum(port.count for port in bundle.ports)
-        return (f"node, sender {p.sender_id}, front {front.runs.name} {front.runs.version}, {units} units, "
+        return (f"view, sender {p.sender_id}, front {front.runs.name} {front.runs.version}, {units} units, "
                 f"heartbeat every {p.heartbeat_ticks} ticks")
     if bundle.receiver is not None:
         return f"receiver, {bundle.receiver.weights.shape[1]} classes over {len(bundle.receiver.senders)} senders"
-    raise ValueError("neither a node, a reader nor a receiver")
+    raise ValueError("neither a view, a reader nor a receiver")
 
 
 def _describe_device(device):
@@ -148,9 +147,9 @@ def _describe_device(device):
              f"{device.day_ticks} ticks, " + (f"health after {device.commissioning_nights} nights of commissioning"
                                               if device.commissioning_nights else "no health")]
     for part in device.parts:
-        if part.kind == "node":
+        if part.kind == "view":
             every = device.inputs_every[part.index]
-            lines.append(f"  node {part.sender_id} reads {device.inputs[part.index]}{f' every {every} ticks' if every > 1 else ''}: "
+            lines.append(f"  view {part.sender_id} reads {device.inputs[part.index]}{f' every {every} ticks' if every > 1 else ''}: "
                          f"{_describe(read_bundle(part.bundle))}")
         else:
             lines.append(f"  reader {part.sender_id} decides {device.outputs[part.index]}: "
@@ -166,7 +165,7 @@ def _describe_reward(device, r):
     from n3e.critics import outcome
     if r.critic == outcome.NAME:
         settings = outcome.Settings.read(r.settings)
-        words = [f"{f.name} {worth}" for f, worth in zip((f for f in device.feedback if f.output == r.output), settings.worths)]
+        words = [f"{f.name} {weight}" for f, weight in zip((f for f in device.feedback if f.output == r.output), settings.word_weights)]
         return (f"  reward {r.name} says what each class of {device.outputs[r.output]} is worth, within {settings.window} ticks"
                 + (f"; a word counts: {', '.join(words)}" if words else ""))
     return (f"  reward {r.name} judges {device.outputs[r.output]} by the critic {r.critic} {r.version}, from {len(r.reads)} "
@@ -231,7 +230,7 @@ def _finish_the_page(folder, device):
         return False
     if compiled:
         print(f"{page}: the device for a page, which serves these files and opens Device.from(\"{device.name}\") (n3.js); "
-              f"`node {folder / 'web' / 'check.mjs'}` checks it against this computer")
+              f"`view {folder / 'web' / 'check.mjs'}` checks it against this computer")
     else:
         print(f"{page}: the device for a page but for its {device.name}.wasm, since clang or wasm-ld is not here: run "
               f"`sh {folder / 'web' / 'compile.sh'}` where they are")
@@ -257,7 +256,7 @@ def build_command(args):
     whole = True
     for (folder, device), need in zip(folders, needs):
         path = folder / f"{device.name}.n3b"
-        parts = ", ".join(f"{p.name} {p.sender_id}" for p in (*device.nodes, *device.readers))
+        parts = ", ".join(f"{p.name} {p.sender_id}" for p in (*device.views, *device.readers))
         print(f"{path}: {path.stat().st_size} bytes; device {device.device_id}; {parts}")
         print(f"{path}: n3 needs a block of {need:,} bytes for it (the host's layout)")
         if not bundles_alone:
@@ -329,9 +328,9 @@ def parser():
     p.add_argument("bundle")
     p.add_argument("snapshot")
     p.set_defaults(run=snapshot_command)
-    p = commands.add_parser("carry", help="a copy of what a device learnt, carried into a bundle that adds nodes")
+    p = commands.add_parser("carry", help="a copy of what a device learnt, carried into a bundle that adds views")
     p.add_argument("old", help="the bundle the copy was written on")
-    p.add_argument("new", help="the bundle with the nodes added")
+    p.add_argument("new", help="the bundle with the views added")
     p.add_argument("copy")
     p.add_argument("--out", required=True)
     p.set_defaults(run=carry_command)

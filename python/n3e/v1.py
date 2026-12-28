@@ -5,11 +5,12 @@
                  core in C), what it grows up on
     Reading      what an intake takes: a kind and a range of readings
     Frame        what an intake takes: a kind and a shape, frames as they are
-    Build        what an intake may depend on while it is built
+    IntakeBuild  what an intake may depend on while it is built
     ops          n³'s operations, which an intake composes (n3e.ops)
-    ReaderV1     a reader type: the nodes it hears, how it learns, its readout before any feedback
-    Natural      a reader that keeps what each correction showed, and works its readout out again from all of them (decision 36)
-    Corrections  a reader that learns from its mistakes alone, by a step that n³ sizes
+    Reader       a reader type: the views it hears, how it learns, its readout before any feedback
+    Examples     how a reader learns: it keeps what each press on a mistake showed, summed up, and works its readout out again
+                 from all of them (decision 36)
+    Steps        how a reader learns: each press on a mistake moves the readout it has, by a step that n³ sizes
     ReaderBuild  what a reader type may depend on while it is built
     Critic       how a project judges a reward, in C of its own
     CriticBuild  what a critic may depend on while it is built
@@ -40,7 +41,7 @@ class Frame:
         object.__setattr__(self, "shape", tuple(self.shape))
 
 
-class Build:
+class IntakeBuild:
     """What an intake sees while it is built: the tick's length, its instance's input, and how soon the project must react
     (needs.reaction_s; None when not stated)."""
 
@@ -60,7 +61,7 @@ class Build:
         return max(0, floor(log2(max(seconds / self.tick_s, 1)) + 0.5))
 
     def file(self, name):
-        """A file the instance's args name, from the project's folder."""
+        """A file the view's intake_args name, from the project's folder."""
         path = self._folder / name
         if not path.is_file():
             raise ValueError(f"{path} is not there")
@@ -124,7 +125,7 @@ class Intake:
         seconds. For a project's tests."""
         import numpy as np
         from n3e.front import run_front
-        front = self.front(Build(tick_s, None, None))
+        front = self.front(IntakeBuild(tick_s, None, None))
         made, _ = front.make()
         x = inputs if isinstance(self.takes, Frame) else [[[self.sample(reading)]] for reading in inputs]
         units = np.hstack(run_front(made, np.asarray(x, np.uint8)))
@@ -143,11 +144,11 @@ class _Composed:
         return self._intake.runs(x, self._context)
 
     def make(self):
-        """(the front, its port segments), as n3e.node.build_node takes them."""
+        """(the front, its port segments), as n3e.view.build_view takes them."""
         return ops.front(self.build, self.shape)
 
     def made_on(self, experience):
-        """`make`, its scales found on what the node grows up on (the front's input, n x shape); here they are known."""
+        """`make`, its scales found on what the view grows up on (the front's input, n x shape); here they are known."""
         return self.make()
 
     def told(self):
@@ -236,7 +237,7 @@ class Critic:
 
 
 @dataclass(frozen=True)
-class Natural:
+class Examples:
     rebase_s: float = 0             # the time constant of its running statistics; 0: not rebased
 
     def __post_init__(self):
@@ -245,14 +246,14 @@ class Natural:
 
 
 @dataclass(frozen=True)
-class Corrections:
+class Steps:
     rebase_s: float = 0
     confirm_step: float = 0         # the share a press on a right decision removes (decision 64); 0: none
 
     def __post_init__(self):
         if not 0 <= self.confirm_step <= 1:
-            raise ValueError(f"a reader of corrections takes a confirm step of 0 to 1, not {self.confirm_step!r}")
-        Natural(self.rebase_s)
+            raise ValueError(f"a reader of steps takes a confirm step of 0 to 1, not {self.confirm_step!r}")
+        Examples(self.rebase_s)
 
 
 class ReaderBuild:
@@ -260,31 +261,31 @@ class ReaderBuild:
 
     def __init__(self, tick_s, name, classes, units, standard_learning, other_units=None, features=None):
         self.tick_s, self.name, self.classes = tick_s, name, tuple(classes or ())
-        self.nodes, self.other_nodes = tuple(units), tuple(other_units or ())  # its device's; the project's others
+        self.views, self.other_views = tuple(units), tuple(other_units or ())  # its device's; the project's others
         self.units = {**units, **(other_units or {})}
         self._standard_learning, self._features = standard_learning, features
 
     def standard_learning(self):
-        """As outputs.learns states; or n³'s choice (decision 36), Natural with kept bytes and Corrections without."""
+        """As outputs.learns states; or n³'s choice (decision 36), Examples with kept bytes and Steps without."""
         return self._standard_learning()
 
-    def features(self, node, readings):
-        """(n, units): what a reader hears of `node`, by name, over n ticks, given what the node's input reads (or its frame) at each,
+    def features(self, view, readings):
+        """(n, units): what a reader hears of `view`, by name, over n ticks, given what the view's input reads (or its frame) at each,
         run in order from a fresh state: how far each unit lies from its usual value, in 1/64 of its usual spread, before any
         rebasing (arithmetic.md, 7b). What a born readout is worked out from."""
-        return self._features(node, readings)
+        return self._features(view, readings)
 
 
-class ReaderV1:
-    """A reader type. Every member is optional: ReaderV1 itself is n³'s standard reader."""
+class Reader:
+    """A reader type. Every member is optional: Reader itself is n³'s standard reader."""
 
     def hears(self, build):
-        """The names of the nodes it reads, each once, at least one: its device's (build.nodes), and, experimental,
-        those of the project's other devices (build.other_nodes), heard by message (arithmetic.md, 16h)."""
-        return build.nodes
+        """The names of the views it reads, each once, at least one: its device's (build.views), and, experimental,
+        those of the project's other devices (build.other_views), heard by message (arithmetic.md, 16h)."""
+        return build.views
 
     def learning(self, build):
-        """Natural or Corrections."""
+        """Examples or Steps."""
         return build.standard_learning()
 
     def readout(self, build):

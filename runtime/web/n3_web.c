@@ -12,9 +12,9 @@ extern unsigned char __heap_base; /* the linker's: where the module's own memory
 
 /* All of it words, in the order n3.js reads them. */
 static struct {
-    uint32_t night, n_nodes, n_readers, n_outputs, n_feedback, n_frames;
+    uint32_t night, n_views, n_readers, n_outputs, n_feedback, n_frames;
     const uint8_t *feedback, *decisions;
-    const n3_report_t *nodes;
+    const n3_report_t *views;
     const n3_reader_report_t *readers;
     const uint8_t *const *frames;
     const size_t *frame_len;
@@ -24,7 +24,7 @@ static struct {
 } ticked;
 
 /* n3.js reads these by their bytes. */
-_Static_assert(offsetof(n3_seen_node_t, keeps) == 4 && offsetof(n3_seen_node_t, looked) == 14, "n3_seen_node_t");
+_Static_assert(offsetof(n3_seen_view_t, keeps) == 4 && offsetof(n3_seen_view_t, looked) == 14, "n3_seen_view_t");
 _Static_assert(sizeof(n3_seen_output_t) == 4 && offsetof(n3_seen_output_t, decided) == 3, "n3_seen_output_t");
 _Static_assert(sizeof(n3_seen_word_t) == 4 && offsetof(n3_seen_word_t, named) == 3, "n3_seen_word_t");
 _Static_assert(offsetof(n3_seen_reward_t, felt) == 4 && offsetof(n3_seen_reward_t, before) == 8 && offsetof(n3_seen_reward_t, after) == 16 &&
@@ -81,14 +81,14 @@ EXPORT("tick") int tick(n3_device_t *device)
         return status;
     }
     ticked.night = report.night;
-    ticked.n_nodes = report.n_nodes;
+    ticked.n_views = report.n_views;
     ticked.n_readers = report.n_readers;
     ticked.n_outputs = report.n_outputs;
     ticked.n_feedback = report.n_feedback;
     ticked.n_frames = report.n_frames;
     ticked.feedback = report.feedback;
     ticked.decisions = report.decisions;
-    ticked.nodes = report.nodes;
+    ticked.views = report.views;
     ticked.readers = report.readers;
     ticked.frames = report.frames;
     ticked.frame_len = report.frame_len;

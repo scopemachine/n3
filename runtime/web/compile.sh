@@ -14,7 +14,7 @@ bundle="$(ls "${folder}"/page/*.n3b)"
 # What n3.js calls of n3.h, and n3_cores, which it opens the bundle with.
 set --
 for call in needs open press reset forget target side act_index did reward_index reward taught reference reference_input \
-    feedback missed will_read hear snapshot load seen_node seen_output seen_word watch_word done would seen_output_said \
+    feedback missed will_read hear snapshot load seen_view seen_output seen_word watch_word done would seen_output_said \
     seen_reward watch_reward; do
     set -- "$@" "-Wl,--export=n3_device_${call}"
 done

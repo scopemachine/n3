@@ -1,6 +1,6 @@
-/* Tick timing. The node of spec/vectors/node_v1 runs its 360 golden ticks REPEATS times with its state, scratch, input
- * and heard messages in internal RAM, and every n3_node_step is timed in CPU cycles. Two runs: the bundle memory-mapped
- * from its flash partition (as a deployed node holds it) and the bundle copied to internal RAM. Every tick's output is
+/* Tick timing. The view of spec/vectors/view_v1 runs its 360 golden ticks REPEATS times with its state, scratch, input
+ * and heard messages in internal RAM, and every n3_view_step is timed in CPU cycles. Two runs: the bundle memory-mapped
+ * from its flash partition (as a deployed view holds it) and the bundle copied to internal RAM. Every tick's output is
  * checked against the golden stream, so a timing is only reported for correct ticks. Lines start with "n3-bench:". */
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,7 +16,7 @@
 #define CYCLES_PER_US CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ
 #define BUNDLE_SUBTYPE 0x40
 
-static n3_node_t node;
+static n3_view_t view;
 static golden_runner_t runner;
 static uint32_t bundle_copy[16384];
 
@@ -36,15 +36,15 @@ static void run(const char *where, const uint8_t *bundle, size_t len, const gold
     const size_t n = GOLDEN_TICKS * REPEATS;
     int correct = 0, worst_tick = 0;
     const esp_cpu_cycle_count_t opened = esp_cpu_get_cycle_count();
-    if (n3_node_open(&node, bundle, len, &n3_cores) != N3_OK) {
+    if (n3_view_open(&view, bundle, len, &n3_cores) != N3_OK) {
         printf("n3-bench: %s: the bundle does not open\n", where);
         return;
     }
     const uint32_t open_cycles = (uint32_t)(esp_cpu_get_cycle_count() - opened);
     for (int r = 0; r < REPEATS; r++) {
-        golden_restart(&node, &runner);
+        golden_restart(&view, &runner);
         for (int t = 0; t < GOLDEN_TICKS; t++) {
-            correct += golden_tick(&node, &runner, g, t, &cycles[r * GOLDEN_TICKS + t]);
+            correct += golden_tick(&view, &runner, g, t, &cycles[r * GOLDEN_TICKS + t]);
             if (cycles[r * GOLDEN_TICKS + t] > cycles[worst_tick]) {
                 worst_tick = r * GOLDEN_TICKS + t;
             }
@@ -74,11 +74,11 @@ void app_main(void)
     }
     uint32_t *cycles = heap_caps_malloc(GOLDEN_TICKS * REPEATS * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
     if (cycles == NULL || g.bundle_len > sizeof bundle_copy || memcmp(mapped, g.bundle, g.bundle_len) != 0) {
-        printf("n3-bench: the bundle partition does not hold node_v1's bundle\n");
+        printf("n3-bench: the bundle partition does not hold view_v1's bundle\n");
         return;
     }
     memcpy(bundle_copy, g.bundle, g.bundle_len);
-    printf("n3-bench: node state %u bytes, internal RAM free %u bytes\n", (unsigned)sizeof runner.state,
+    printf("n3-bench: view state %u bytes, internal RAM free %u bytes\n", (unsigned)sizeof runner.state,
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     run("bundle in flash", mapped, g.bundle_len, &g, cycles);
     run("bundle in RAM", (const uint8_t *)bundle_copy, g.bundle_len, &g, cycles);

@@ -12,12 +12,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from n3e import seen
-from n3e.critics.outcome import WORTH_MAX
+from n3e.critics.outcome import UNITS_MAX
 from n3e.runtime import NO_DECISION, DeviceLoop, N3Error
 
 FORMAT, TICKS = 1, 600
 OFTEN, SPEAKS = 0.25, 0.05                           # how likely at a tick: what is felt, or a target while taught; a word
-STRANGE, RUNS, RUN = 24, 4, 25                       # moments at random; stretches of what its nodes grew up on, and their ticks
+STRANGE, RUNS, RUN = 24, 4, 25                       # moments at random; stretches of what its views grew up on, and their ticks
 HELD_MOST = 8                                        # ticks of a moment at random
 MOST_BYTES = 1 << 20                                 # of each of the two kinds of moment: a camera meets fewer
 DIGEST = 16                                          # hexadecimal digits of each
@@ -42,7 +42,7 @@ def life(device, names, seed=1):
 
 def _met(device, rng):
     """(the moments, the stretches of them it may meet, by their places): half the stretches are one moment at random, which is
-    far from what it knows, held; half a run of what its nodes grew up on, in order."""
+    far from what it knows, held; half a run of what its views grew up on, in order."""
     size = max(1, sum(int(np.prod(shape)) for kind, shape in zip(device.inputs_kinds, device.inputs_shapes) if kind))
     strange, run = (max(2, min(most, MOST_BYTES // (runs * size))) for most, runs in ((STRANGE, 1), (RUN, RUNS)))
     moments = [_at_random(device, rng) for _ in range(strange)]
@@ -56,22 +56,22 @@ def _met(device, rng):
 
 
 def _known(device, rng, ticks):
-    """By input, what a node that reads it was fitted on, from somewhere in it on: frames, or readings it takes for the same."""
+    """By input, what a view that reads it was fitted on, from somewhere in it on: frames, or readings it takes for the same."""
     known = {}
-    for node in device.nodes:
-        lived, sampler = np.asarray(node.experience), node.parts.sampler
+    for view in device.views:
+        lived, sampler = np.asarray(view.experience), view.parts.sampler
         at = (int(rng.integers(len(lived))) + np.arange(ticks)) % len(lived)
         if sampler is None:
-            known[node.input] = [frame.astype(np.uint8).tobytes() for frame in lived[at]]
+            known[view.input] = [frame.astype(np.uint8).tobytes() for frame in lived[at]]
         else:
             reads = {int(byte): sampler.low + k for k, byte in reversed(list(enumerate(sampler.table)))}
-            known[node.input] = [reads[int(byte)] for byte in lived[at].reshape(ticks)]
+            known[view.input] = [reads[int(byte)] for byte in lived[at].reshape(ticks)]
     return known
 
 
 def _at_random(device, rng):
     """Every input at random: a frame as bright as it happens to be, a reading anywhere in its range."""
-    ranges = {node.input: node.parts.sampler for node in device.nodes}
+    ranges = {view.input: view.parts.sampler for view in device.views}
     met = {}
     for name, frame, shape in zip(device.inputs, device.inputs_kinds, device.inputs_shapes):
         if frame:
@@ -105,7 +105,7 @@ def _told(device, rng, t):
         if output.parts.act is None and rng.random() < OFTEN:                # of one that decides: busy, or another done instead
             told.append(["done", output.name, None if rng.random() < 0.8 else str(rng.choice(output.columns))])
         if output.parts.act is None and rng.random() < SPEAKS:
-            told.append(["would", output.name, str(rng.choice(output.columns)), int(rng.integers(-WORTH_MAX, WORTH_MAX + 1))])
+            told.append(["would", output.name, str(rng.choice(output.columns)), int(rng.integers(-UNITS_MAX, UNITS_MAX + 1))])
     acting = [reader.name for reader in device.readers if reader.parts.act is not None]
     if t == ACTING_FROM:
         told += [["taught", name] for name in acting]

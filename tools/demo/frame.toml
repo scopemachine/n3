@@ -1,12 +1,9 @@
 # The demo's board with a camera (spec/deployment.md, inputs.shape; decision 71): one frame input of 8 x 8 x 3 bytes
-# read by two graph nodes, one reading input read by a leaky bank, one natural reader of all three. Built by
+# read by two graph views, one reading input read by a leaky bank, one reader of examples of all three. Built by
 # tools/make_vectors.py into device_frame_v1.
 
 project = "n3-demo-frame"
 format = 0
-
-[board]
-tick_ms = 100
 
 [needs]
 reaction_s = 30
@@ -38,20 +35,21 @@ from = "button-1"
 name = "board"
 inputs = ["camera", "light"]
 outputs = ["scene"]
-kept_bytes = 65536                    # the reader keeps its statistics: natural (decision 36)
+tick_ms = 100
+kept_bytes = 65536                    # the reader keeps its statistics: from examples (decision 36)
 
-[[nodes]]
+[[views]]
 name = "camera-mean"
-type = "intakes/camera:CameraMean"
+intake = "intakes/camera:CameraMean"
 input = "camera"
 
-[[nodes]]
+[[views]]
 name = "camera-peak"
-type = "intakes/camera:CameraPeak"
+intake = "intakes/camera:CameraPeak"
 input = "camera"
 
-[[nodes]]
+[[views]]
 name = "light-1"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light"
-args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }

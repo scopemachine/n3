@@ -1,5 +1,5 @@
-"""Messages between devices (spec/arithmetic.md, 16h, experimental): a reader may hear a node of another device of
-the project, and the device takes what that node sent through n3_device_hear. How it travelled stays outside n3."""
+"""Messages between devices (spec/arithmetic.md, 16h, experimental): a reader may hear a view of another device of
+the project, and the device takes what that view sent through n3_device_hear. How it travelled stays outside n3."""
 import sys
 import textwrap
 
@@ -20,8 +20,6 @@ TICKS = 900
 HOUSE = """
 project = "house"
 format = 0
-[board]
-tick_ms = 100
 [needs]
 reaction_s = 30
 [[inputs]]
@@ -46,21 +44,23 @@ from = "button"
 name = "lamp"
 inputs = ["window"]
 outputs = ["led"]
+tick_ms = 100
 kept_bytes = 0
 [[devices]]
 name = "porch"
 inputs = ["door"]
+tick_ms = 100
 kept_bytes = 0
-[[nodes]]
+[[views]]
 name = "window-light"
-type = "lights:Level"
+intake = "lights:Level"
 input = "window"
-args = { time_constants_s = [0.2, 1.6] }
-[[nodes]]
+intake_args = { time_constants_s = [0.2, 1.6] }
+[[views]]
 name = "door-light"
-type = "lights:Level"
+intake = "lights:Level"
 input = "door"
-args = { time_constants_s = [0.2, 1.6] }
+intake_args = { time_constants_s = [0.2, 1.6] }
 """
 
 SOLO = HOUSE.replace('''[[inputs]]
@@ -71,26 +71,27 @@ stuck_after_s = 300
 ''', "").replace('''[[devices]]
 name = "porch"
 inputs = ["door"]
+tick_ms = 100
 kept_bytes = 0
-''', "").replace('''[[nodes]]
+''', "").replace('''[[views]]
 name = "door-light"
-type = "lights:Level"
+intake = "lights:Level"
 input = "door"
-args = { time_constants_s = [0.2, 1.6] }
+intake_args = { time_constants_s = [0.2, 1.6] }
 ''', "")
 
 ACROSS = """
-    from n3e.v1 import ReaderV1
+    from n3e.v1 import Reader
 
-    class Across(ReaderV1):
+    class Across(Reader):
         def hears(self, build):
-            return build.nodes + build.other_nodes
+            return build.views + build.other_views
 """
 
 ALONE = """
-    from n3e.v1 import ReaderV1
+    from n3e.v1 import Reader
 
-    class Across(ReaderV1):
+    class Across(Reader):
         pass
 """
 
@@ -127,39 +128,67 @@ def lamp_loop(build):
 
 
 def reference(build):
-    return Device(build.device_id, [on_runtime(p.parts) for p in build.nodes],
+    return Device(build.device_id, [on_runtime(p.parts) for p in build.views],
                   [on_runtime(p.parts) for p in build.readers], build.health, DAY)
 
 
 def window_frames(build, t):
-    return {p.sender_id: np.full((1, 1), p.parts.sampler.sample(READINGS["window"][t]), np.uint8) for p in build.nodes}
+    return {p.sender_id: np.full((1, 1), p.parts.sampler.sample(READINGS["window"][t]), np.uint8) for p in build.views}
 
 
-def test_a_reader_may_name_a_node_of_another_device(tmp_path):
+def test_a_reader_may_name_a_view_of_another_device(tmp_path):
     lamp, porch = house(tmp_path)
     (reader,) = lamp.readers
     heard = {s.sender_id for s in reader.parts.receiver.senders}
-    assert heard == {p.sender_id for p in (*lamp.nodes, *porch.nodes)}
-    assert porch.nodes[0].sender_id not in {p.sender_id for p in lamp.nodes} and not porch.readers
+    assert heard == {p.sender_id for p in (*lamp.views, *porch.views)}
+    assert porch.views[0].sender_id not in {p.sender_id for p in lamp.views} and not porch.readers
+
+
+SLOW_PORCH = HOUSE.replace('inputs = ["door"]\ntick_ms = 100', 'inputs = ["door"]\ntick_ms = 200')
+
+
+def test_each_device_of_a_project_ticks_at_its_own_length(tmp_path):
+    """The porch's 300 s without a change are 1,500 of its ticks of 200 ms; the lamp's are 3,000 of 100 ms."""
+    lamp, porch = house(tmp_path, toml=SLOW_PORCH)
+    assert [read_device_bundle(d.device_bundle()).tick_us for d in (lamp, porch)] == [100_000, 200_000]
+    assert [d.views[0].parts.policy.stuck_ticks for d in (lamp, porch)] == [3000, 1500]
+    assert [d.views[0].parts.policy.period_tenths for d in (lamp, porch)] == [20, 40]
+
+
+LOOKS_ACROSS = """
+    from n3e.v1 import Reader
+
+    class Across(Reader):
+        def hears(self, build):
+            build.features("door-light", [0, 4095])
+            return build.views + build.other_views
+"""
+
+
+def test_what_a_reader_hears_tick_by_tick_of_a_device_of_another_tick_is_refused(tmp_path):
+    """Between two devices of one tick it is a row a tick; with two, no one row is right."""
+    house(tmp_path / "one", LOOKS_ACROSS)
+    with pytest.raises(ValueError, match="door-light.*200 ms.*100 ms"):
+        house(tmp_path / "two", LOOKS_ACROSS, SLOW_PORCH)
 
 
 def test_the_standard_reader_still_hears_its_own_device_only(tmp_path):
     lamp, _ = house(tmp_path, ALONE)
-    assert [s.sender_id for s in lamp.readers[0].parts.receiver.senders] == [p.sender_id for p in lamp.nodes]
+    assert [s.sender_id for s in lamp.readers[0].parts.receiver.senders] == [p.sender_id for p in lamp.views]
 
 
-def test_a_node_another_device_hears_sends_every_change_of_its_codes(tmp_path):
-    """The lamp's reader hears the porch's node, which then sends every change (θ 0, decision 88); the lamp's own node,
+def test_a_view_another_device_hears_sends_every_change_of_its_codes(tmp_path):
+    """The lamp's reader hears the porch's view, which then sends every change (θ 0, decision 88); the lamp's own view,
     heard on its device alone, keeps n³'s default, as both do while the lamp hears only itself."""
     def thresholds(lamp, porch):
-        return [p.parts.policy.change_threshold for p in (*lamp.nodes, *porch.nodes)]
+        return [p.parts.policy.change_threshold for p in (*lamp.views, *porch.views)]
 
     def default(part):
         return change_threshold(DEFAULT_THETA, part.parts.calibration.mean.size)
 
     across, alone = house(tmp_path / "across"), house(tmp_path / "alone", ALONE)
-    assert thresholds(*across) == [default(across[0].nodes[0]), 0] and default(across[0].nodes[0]) > 0
-    assert thresholds(*alone) == [default(p) for p in (*alone[0].nodes, *alone[1].nodes)]
+    assert thresholds(*across) == [default(across[0].views[0]), 0] and default(across[0].views[0]) > 0
+    assert thresholds(*alone) == [default(p) for p in (*alone[0].views, *alone[1].views)]
 
 
 def test_two_devices_on_a_perfect_link_are_the_reference(tmp_path):
@@ -167,7 +196,7 @@ def test_two_devices_on_a_perfect_link_are_the_reference(tmp_path):
     lamp, porch = house(tmp_path)
     loop, clock = lamp_loop(lamp)
     button, by_hand, far = loop.feedback("button"), reference(lamp), Porch(porch)
-    door = porch.nodes[0].sender_id
+    door = porch.views[0].sender_id
     heard_door = 0
     for t in range(TICKS):
         clock[0] = t
@@ -186,7 +215,7 @@ def test_two_devices_on_a_perfect_link_are_the_reference(tmp_path):
     assert loop.tick().readers[lamp.readers[0].sender_id].used == 2
 
 
-def test_a_device_that_hears_nothing_expires_the_far_node(tmp_path):
+def test_a_device_that_hears_nothing_expires_the_far_view(tmp_path):
     lamp, porch = house(tmp_path)
     loop, clock = lamp_loop(lamp)
     far, reader = Porch(porch), lamp.readers[0].sender_id
@@ -216,7 +245,7 @@ def test_a_far_device_that_ticks_half_as_often_is_still_heard(tmp_path):
 def test_only_the_newest_message_of_a_sender_waits_for_the_tick(tmp_path):
     lamp, porch = house(tmp_path)
     far = Porch(porch)
-    door = porch.nodes[0].sender_id
+    door = porch.views[0].sender_id
     sent = [m for t in range(TICKS) for m in far.frames(t) if m[0] == door]
     other = next(m for m in sent if m[8:] != sent[-1][8:])
 
@@ -238,10 +267,10 @@ def test_a_message_nobody_on_the_device_hears_is_ignored(tmp_path):
     lamp, porch = house(tmp_path)
     loop, _ = lamp_loop(lamp)
     far = Porch(porch)
-    door_message = next(m for m in far.frames(0) if m[0] == porch.nodes[0].sender_id)
+    door_message = next(m for m in far.frames(0) if m[0] == porch.views[0].sender_id)
     assert loop.hear(door_message) is True
     own = loop.tick().frames[0]
-    assert loop.hear(own) is False                                            # the lamp's own node
+    assert loop.hear(own) is False                                            # the lamp's own view
     assert loop.hear(bytes((250,)) + door_message[1:]) is False               # a sender no part hears
     with pytest.raises(ValueError, match="MESSAGE"):
         loop.hear(door_message[:5])
@@ -255,21 +284,21 @@ def test_a_device_of_a_project_of_its_own_hears_no_one(tmp_path):
     assert all(loop.hear(message) is False for message in Porch(porch).frames(0))
 
 
-def test_the_far_node_is_in_the_readers_table_of_the_bundle_only(tmp_path):
+def test_the_far_view_is_in_the_readers_table_of_the_bundle_only(tmp_path):
     """No new section: what a device hears is what its parts' sender tables name and it does not host."""
     lamp, porch = house(tmp_path)
     bundle = read_device_bundle(lamp.device_bundle())
-    assert porch.nodes[0].sender_id not in {p.sender_id for p in bundle.parts}
+    assert porch.views[0].sender_id not in {p.sender_id for p in bundle.parts}
 
 
-def test_a_devices_own_reader_hears_its_node_every_tick_whatever_theta(tmp_path):
-    """The lamp in a project of two devices (the default theta withholds a quiet node's frames from the radio) decides and
-    learns as the same lamp alone (theta 0): its own reader reads its node's codes every tick, not only the sent frames.
+def test_a_devices_own_reader_hears_its_view_every_tick_whatever_theta(tmp_path):
+    """The lamp in a project of two devices (the default theta withholds a quiet view's frames from the radio) decides and
+    learns as the same lamp alone (theta 0): its own reader reads its view's codes every tick, not only the sent frames.
     A press learns from the codes the reader keeps, so pressed often, one stale tick parts the two."""
     two, alone = house(tmp_path / "two", ALONE)[0], house(tmp_path / "one", ALONE, SOLO)[0]
     (loop_two, clock_two), (loop_one, clock_one) = lamp_loop(two), lamp_loop(alone)
     button_two, button_one = loop_two.feedback("button"), loop_one.feedback("button")
-    node_two, withheld = two.nodes[0].sender_id, 0
+    view_two, withheld = two.views[0].sender_id, 0
 
     def learnt(loop):
         return Snapshot.parse(loop.snapshot("copy")).body
@@ -280,7 +309,7 @@ def test_a_devices_own_reader_hears_its_node_every_tick_whatever_theta(tmp_path)
             loop_two.press(button_two)
             loop_one.press(button_one)
         got_two, got_one = loop_two.tick(), loop_one.tick()
-        withheld += not got_two.nodes[node_two].sent
+        withheld += not got_two.views[view_two].sent
         assert got_two.decisions == got_one.decisions, t
         assert learnt(loop_two) == learnt(loop_one), t
     assert withheld > 100, "the default theta must withhold frames here, or the test shows nothing"

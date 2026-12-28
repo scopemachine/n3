@@ -36,9 +36,9 @@ def test_what_the_guide_shows_is_what_it_claims(played):
     constant = max(float(share) for body in tried for share in re.findall(r"always given, (?:[\d.]+ % to )?([\d.]+) %", body))
     assert len(tried) == 2
     assert min(least("after, elsewhere", tried)) > 90 > constant and min(least("after a restart", tried)) > 90
-    natural, started = least("before teaching", tried)
-    assert natural < constant < started
-    assert "learns natural" in played[1] and all("said to be stuck after" in body for body in tried)
+    empty, started = least("before teaching", tried)
+    assert empty < constant < started
+    assert "learns from examples" in played[1] and all("said to be stuck after" in body for body in tried)
 
 
 def test_its_firmware_runs_from_the_folder_its_build_wrote(played, tmp_path):

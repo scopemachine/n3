@@ -14,7 +14,7 @@ network more than its parts. About forty experiment jobs and a board later, some
 | The first design assumed | What the runs showed | So the architecture |
 | --- | --- | --- |
 | nodes learn their encoders on the device | never paid under a reader a device could have: four tries in closed worlds (`audit`, `meaning`, `gate`, `memory`), none in rendered pictures (`transfer`, -0.1) | fixes the fronts; learning lives in the readers (decision 42) |
-| a node is an agent: it learns, wires itself, negotiates | what pays is that nodes **differ** (`scaling`, `transfer`) and that each can be **scored and muted** (`health`); learned wiring reads as random (`assembly`, `sweep`, `adapt`) | makes a node a fixed view of a sensor that can be scored and switched off |
+| a node is an agent: it learns, wires itself, negotiates | what pays is that they **differ** (`scaling`, `transfer`) and that each can be **scored and muted** (`health`); learned wiring reads as random (`assembly`, `sweep`, `adapt`) | makes it a **view**: a fixed way of seeing a sensor, that can be scored and switched off |
 | a colony of devices over radio is the unit | health and readers work per device (decision 34; `diagnosis`); nothing yet needed a radio | makes the **device** the unit of hardware; several devices only where sensors sit apart (decision 43) |
 | learning without labels is the thesis | the goal is adaptation on a device's budget; a few corrections beat thousands of labels (`meaning`), a side of a mistake needs no person (`route`) | treats feedback as a budget of kinds: corrections, sides, at once or at night |
 | membership churns members by novelty | swaps and stand-ins cost 4 to 16 points in calm (`diagnosis`, `newcomers`, `succession`) | keeps membership for coverage only, and repair for health |
@@ -29,7 +29,7 @@ What n³ promises is not a network that learns but **a local system that adapts*
 > per device. n³ builds the rest to fit it: many cheap, fixed, different views of each sensor; a reader per output that
 > learns fast from little feedback and consolidates at night; and a device that names its broken sensors, stops
 > listening to them, and tells its readers so. Everything runs where the sensors are: no cloud, no host training after
-> youth (the build, where each node is fitted on recorded experience), no gradients; integer rules, the same result on every runtime.
+> youth (the build, where each view is fitted on recorded experience), no gradients; integer rules, the same result on every runtime.
 
 Its focus is small and medium systems (decision 72): a single device sized to its budget, or a robot or body made of
 a few such devices. An item joins the plan only when a project of that size needs it.
@@ -46,7 +46,7 @@ What would be new, as far as the literature checked shows (section 13):
 
 ## 2. Three layers
 
-n³ draws one line and holds it: **it starts at the units.** How a node turns what it senses into units is the
+n³ draws one line and holds it: **it starts at the units.** How a view turns what it senses into units is the
 project's business, its intake's; everything from the units on is n³'s, in three layers.
 
 **Figure 1. The whole.** Read left to right: what the project states enters at the left, the three layers are n³'s,
@@ -77,7 +77,7 @@ flowchart LR
     end
     subgraph L3["3. Keep itself: health, per device"]
         direction TB
-        S["each node scored<br/>every night"]
+        S["each view scored<br/>every night"]
         REP["the report<br/>which sensor, how bad"]
         M["mute, reinstate"]
         S --> REP --> M
@@ -96,14 +96,14 @@ flowchart LR
 
 | Layer | Does | Learns? | Stands |
 | --- | --- | --- | --- |
-| **1. Perceive** | turns each sensor into many different codes, through fronts chosen once | no: fixed on the device | settled (`scaling`, `genomes`, `transfer`; node learning closed) |
+| **1. Perceive** | turns each sensor into many different codes, through fronts chosen once | no: fixed on the device | settled (`scaling`, `genomes`, `transfer`; view learning closed) |
 | **2. Adapt** | reads the codes into each output; learns from feedback | yes: fast, and consolidated at night | settled for decisions (`meaning`, `overnight`, `transfer`); for actions settled in part, open in part (`route`, `reroute`) |
-| **3. Keep itself** | scores every node, reports, mutes a dead sensor, tells the readers | no weights; it decides whom to hear | settled (`health`, `wear`, `route`, `reroute`) |
+| **3. Keep itself** | scores every view, reports, mutes a dead sensor, tells the readers | no weights; it decides whom to hear | settled (`health`, `wear`, `route`, `reroute`) |
 
 | Party | Owns | Through | n³ checks |
 | --- | --- | --- | --- |
 | **n³** | the three layers, the guard, the protocol, the clock | its spec, its runtimes (Python, C), its golden vectors | itself, bit for bit across runtimes |
-| **An intake's author** | how bytes become a view (a sampler) or units (an encoder): a leaky bank, random features, prototypes, conv, anything | an **intake** (14.3) under the front contract (5.2), without changing n³ | its behaviour at the boundary: declared ports and ranges, budget, determinism, its own vectors |
+| **An intake's author** | how a reading becomes bytes (a sampler) or bytes become units (an encoder): a leaky bank, random features, prototypes, conv, anything | an **intake** (14.3) under the front contract (5.2), without changing n³ | its behaviour at the boundary: declared ports and ranges, budget, determinism, its own vectors |
 | **A project** | what is sensed, decided or done, what feedback exists, how fast, within what budget, on which devices | the **deployment file** (section 3) | the file: stated, in range, within the boards' limits |
 
 The clock and the protocol run under all three (section 9); the guard joins them with growth (7.3).
@@ -118,13 +118,13 @@ seconds, never ticks; what is not stated is absent, never defaulted; n³ reads o
 | **inputs**: kind, range, rate, rest range, placement | a photoresistor, 0-4095, 10 Hz, on board A | which samplers and encoders can serve it; the stuck rule |
 | **outputs**: each decision or action wanted, its classes or range, when it is needed, where it goes; where the health report goes | LED 1 on or off, on change, to its pin; a turn rate every tick; the report to the USB log | a reader per output, of the kind it needs (6.1); the report (7.1) |
 | **feedback**: which sources exist, for which output, of which kind (a correction, or only the side of a mistake), about how often, how late | button 1 corrects LED 1, a few presses a day; a person says "stay" a second or two after the touch it is about; a line sensor gives the side for the steering | how the reader learns: at night, at once, or both (section 6) |
-| **commissioning**: when its sensors are known to be good | the first 7 days after installation | each node's healthy baseline, against which the report measures severity (7.1) |
+| **commissioning**: when its sensors are known to be good | the first 7 days after installation | each view's healthy baseline, against which the report measures severity (7.1) |
 | **health**: whether a dead sensor is muted, `night` or `day` | `day` | the mute at night, or within the day too (7.1); unstated, health reports and mutes nothing |
-| **timing**: reaction time, tick | confirm a change within 30 s; 100 ms ticks | alarm windows, step budgets |
-| **budget**, per device: bytes, operations per tick (later energy), bytes kept across nights | 64 KB, 20 ms of 100, 128 KB of flash | how many nodes, which candidates fit; natural or corrections alone; the mute within the day (8.1) |
-| **devices**: which board has which inputs, outputs and feedback | board A: light, LED 1, LED 2, two buttons | where nodes and readers run |
+| **timing**: reaction time | confirm a change within 30 s | alarm windows |
+| **budget**, per device: bytes, operations per tick (later energy), bytes kept across nights | 64 KB, 20 ms of 100, 128 KB of flash | how many views, which candidates fit; readers that keep examples, or that step alone; the mute within the day (8.1) |
+| **devices**: which board has which inputs, outputs and feedback, and its tick | board A: light, LED 1, LED 2, two buttons; ticks of 100 ms | where views and readers run; every count of ticks, step budgets |
 
-A project may design intakes (section 14): what a node takes in, its sampler and what it computes. n³
+A project may design intakes (section 14): what a view takes in, its sampler and what it computes. n³
 derives everything after the units, gives the parts their ids and wires them. The keys not built yet are listed in `spec/deployment.md`, "Planned".
 
 ## 4. Where learning lives
@@ -134,10 +134,10 @@ output learns, fast; the codes themselves do not** (decision 42).
 
 | What | Speed | Stands |
 | --- | --- | --- |
-| a reader's refit or step on a correction | at once, seconds | settled: 20 corrections a task a day read better than a readout refitted daily on 600 labelled moments (`meaning`); refitted from natural's statistics at each press, the new classes' first days read 4.1 points better as the day is lived, the night unchanged (`awake`); a robot drove best from 25 corrections in 34 days taken at once (`route`), -85 % on new seeds (`reroute`); light-habit's LEDs each learn a behaviour of their own from their buttons (the maintainer's report from the board, 30 Nov 2026, to be recorded) |
-| a reader's nightly refit (natural) | nights | settled: names a class youth never showed from 20 corrections a day, costs at most 0.3 where nothing is new (`overnight`, `transfer`); slow on a small budget, about 8 days at 5 a day |
+| a reader's refit or step on a correction | at once, seconds | settled: 20 corrections a task a day read better than a readout refitted daily on 600 labelled moments (`meaning`); refitted from the examples' statistics at each press, the new classes' first days read 4.1 points better as the day is lived, the night unchanged (`awake`); a robot drove best from 25 corrections in 34 days taken at once (`route`), -85 % on new seeds (`reroute`); light-habit's LEDs each learn a behaviour of their own from their buttons (the maintainer's report from the board, 30 Nov 2026, to be recorded) |
+| a reader's nightly refit (from examples) | nights | settled: names a class youth never showed from 20 corrections a day, costs at most 0.3 where nothing is new (`overnight`, `transfer`); slow on a small budget, about 8 days at 5 a day |
 | whom a reader hears (take-up of newcomers and mutes) | the night it happens | settled (`newcomers`, `route`; decisions 35, 38) |
-| which nodes exist (growth for coverage) | nights to weeks | open (`long-life`) |
+| which views exist (growth for coverage) | nights to weeks | open (`long-life`) |
 | the fronts and their codes | never on the device | closed for what the senses have shown (above); **open for what they have not**: something new is lost at the code (5.4) |
 
 This is the shape of the fast learners in biology (all from memory): the fly's mushroom body expands odours through a
@@ -149,27 +149,28 @@ out to build it; the runs led there.
 
 ## 5. Layer 1: perceive
 
-### 5.1 A node is a fixed view
+### 5.1 A view is fixed
 
-A node is **a front and its code, scored as one**: a sampler (how bytes become a view: a crop, one colour channel, a
-time constant) and an encoder (how a view becomes units), both the intake's, with the calibration that turns units into
+A view is **a front and its code, scored as one**: a sampler (what of the sensor it takes: a crop, one colour channel, a
+time constant) and an encoder (how that becomes units), both the intake's, with the calibration that turns units into
 codes. It is published once and keeps its meaning: its code is a contract its readers rely on, which holds because the
 front does not change on the device (decision 42).
 
-What a node is no longer: a learner, a wirer of its own links, an agent that negotiates its place. What it still is,
+What a view is not, though the first design's node was: a learner, a wirer of its own links, an agent that negotiates
+its place. (The decisions up to 112 and the experiments' records say "node" for what is a view here.) What it still is,
 because the runs pay for it:
 
-- **a unit of diversity**: different views of one sensor add up where copies do not (32 different cheap nodes 0.665
+- **a unit of diversity**: different views of one sensor add up where copies do not (32 different cheap views 0.665
   against 32 siblings 0.521, `scaling`; +2.4 in rendered pictures, `transfer`), and cheap untrained fronts beat
-  trained ones of the same bytes (`genomes`, `scaling`); nodes differ by default (decision 25);
-- **a unit of health**: each node is scored every night, and a sensor is named from its nodes (7.1);
+  trained ones of the same bytes (`genomes`, `scaling`); views differ by default (decision 25);
+- **a unit of health**: each view is scored every night, and a sensor is named from its views (7.1);
 - **a sender**: it sends its code when it changes, and its heartbeat says it is alive.
 
-**Codes.** Units become codes by the node's published calibration (decision 4): standardised, packed two per byte, sent
-as now. The calibration is part of the node's published contract; it changes only when a front is installed, with a
+**Codes.** Units become codes by the view's published calibration (decision 4): standardised, packed two per byte, sent
+as now. The calibration is part of the view's published contract; it changes only when a front is installed, with a
 calibration update so receivers rebuild their tables.
 
-**A node alone** is complete (decision 10): with a reader over its own codes it perceives and decides, with its own
+**A view alone** is complete (decision 10): with a reader over its own codes it perceives and decides, with its own
 checks (5.3) and its guard (7.3). Neighbours add relations (8.2), which serve health.
 
 **Figure 2. One sensor, many views.** One camera feeds three fronts that see it differently; each publishes a code.
@@ -188,7 +189,7 @@ flowchart LR
 
 ### 5.2 The front contract
 
-A node's front is what turns bytes into units, under one contract (decisions 30, 32 and 99, `spec/front.md`). It runs one of
+A view's front is what turns bytes into units, under one contract (decisions 30, 32 and 99, `spec/front.md`). It runs one of
 two things: a **graph** of n³'s operations, which every runtime runs (14.4), or a **core**, C of a project's own compiled
 with the runtime (14.3). A project writes neither as such: it writes an intake, and n³ makes the front.
 
@@ -203,7 +204,7 @@ leaky bank's time constants, random features' projections; a trained conv only t
 membership. `learn` (a front moving towards a target) is **parked** (section 10).
 
 **n³ checks**, at the boundary: a conformance harness runs a front on its vectors in every runtime, bit for bit; at run
-time an output outside its declared range is an error, never a crash, and the node's card flags the front until it
+time an output outside its declared range is an error, never a crash, and the view's card flags the front until it
 changes front (decision 33); the worst tick is measured with the front in place; parameters and state are **opaque** to
 the rest of n³, which versions, signs, stores and rolls them back without reading them.
 
@@ -222,7 +223,7 @@ of the operations (14.4):
 | standard samplers | crop, blur, one colour channel, log-polar, frame difference; for a scalar stream, time constants and differences | none | parameters from a seed |
 
 A probe on the board's light (21 Nov 2026) ran a leaky bank of 40 bytes with no training that caught every switch and
-covering; light-habit now reads its light through two such nodes.
+covering; light-habit now reads its light through two such views.
 
 **What the split costs.** n³ promises bit-exact runtimes and robustness for its own side, and for a core only what
 the boundary enforces: declared ranges, n³'s buffers, a measured budget. A careless core can still overrun a tick; the
@@ -232,9 +233,9 @@ the readers nothing that held to the next day, while the heart and breathing rat
 derived from what a project states (decision 53) are the remedy. That is the price of an open front, and the reason
 the standard set ships with n³.
 
-### 5.3 A node's own checks
+### 5.3 A view's own checks
 
-A node watches its own codes and its input, on the device, with no labels. Each is a prediction error, and the alarm
+A view watches its own codes and its input, on the device, with no labels. Each is a prediction error, and the alarm
 rule (`arithmetic.md`, 13) runs on any of them, unchanged.
 
 | Check | The error | What it measures (settled) |
@@ -246,18 +247,18 @@ rule (`arithmetic.md`, 13) runs on any of them, unchanged.
 | cross-modal distance | its code against another sense's, through a published projection | a sense that departs (8.2) |
 | liveness | a sender's next gap | silence |
 
-Predicting only its own future teaches only what changes slowly (`currency`); what a node alone cannot see, its
+Predicting only its own future teaches only what changes slowly (`currency`); what a view alone cannot see, its
 neighbours' scores do (7.1).
 
-**What the checks are for.** They watch a node's sensor and its input, not the world: an alarm says a view went
+**What the checks are for.** They watch a view's sensor and its input, not the world: an alarm says a view went
 wrong, came back, stuck or went quiet. A change in the world is the readers' to learn (section 6) and a front's to
 describe; a novelty that stays quiet while the world changes is doing its job. On people's wearables it fired once in
-24 sessions of 8 nodes, following a sensor put back on, not the person's state (`notice`).
+24 sessions of 8 views, following a sensor put back on, not the person's state (`notice`).
 
 ### 5.4 What perception cannot do yet
 
 **Something new to the senses is lost at the code.** A box that appeared on a robot's route was passed by no
-controller that read the codes, linear or not, even one fitted mostly on the box's moments: each node's code was
+controller that read the codes, linear or not, even one fitted mostly on the box's moments: each view's code was
 fitted on day 0, before any box, and drops what youth never showed. A controller reading the encoders' raw units
 passed it in one seed of two (`reroute`'s probe). The drawn world's new classes, by contrast, were new names over
 familiar features, and a reader learnt them (the notice probe, `overnight`). So the one place representation learning
@@ -268,17 +269,17 @@ is needed is **a code that can take up what its first day never showed**, withou
 
 ### 6.1 A reader per output, two kinds of output
 
-A reader per declared output reads the codes of the nodes it hears. Outputs come in two kinds, and the runs treat them
+A reader per declared output reads the codes of the views it hears. Outputs come in two kinds, and the runs treat them
 differently:
 
 | | An output that decides | An output that acts |
 | --- | --- | --- |
 | example | an LED on or off; a class | a robot's turn rate |
 | when | on change | every tick |
-| closes a loop? | no: deciding does not change what is sensed | yes: acting changes what its own nodes sense next |
+| closes a loop? | no: deciding does not change what is sensed | yes: acting changes what its own views sense next |
 | rebasing | yes, by the day's moments: a dim day costs a reader 19 points without it in rendered pictures (`transfer`) | only behind a gate, open while every camera's codes have moved together from youth's, mapped back to youth's scale: dim's cost -82 %, nothing lost elsewhere (`reroute`). Always on, it takes its own errors for the world's: +6 to +11 worse events a lap in calm (`route`; decision 40) |
 | its first readout | empty, taught by presses | a demonstration on the device: a person drives, every tick a row, then a refit; one day is enough, taught from nothing is not yet (`clone`; decision 65) |
-| a correction | on its mistakes, kept as statistics, the readout refitted from them at once and each night (natural, decisions 36 and 44) | a target, taken at once by a step; only the teaching's targets are rows (decisions 39, 65 and 98) |
+| a correction | on its mistakes, kept as statistics, the readout refitted from them at once and each night (examples, decisions 36 and 44) | a target, taken at once by a step; only the teaching's targets are rows (decisions 39, 65 and 98) |
 | the night | refits from the statistics | none: the gate keeps learning at once safe, the night bought nothing and carry cost on dim days (`nights`; decision 65); mutes are taken up at once |
 | a reset | the class's past kept as a day of presses, every moment weighing one after it: a changed habit +29.1, the rest +0.6 (`reteach`; decision 45) | none yet: it learns at once |
 | a copy on another unit | its bytes | its bytes, read on the teacher's scale after a short look at its own sensors (experimental; decision 76) |
@@ -301,31 +302,31 @@ flowchart LR
     fb --> kept["kept<br/>as statistics"]
     rs["a reset"] --> kept
     step --> read
-    night(["each night"]) --> refit["refit from the statistics<br/>natural: each class weighs as in youth"]
+    night(["each night"]) --> refit["refit from the examples' statistics<br/>each class weighs as in youth"]
     kept --> refit --> read
     hm["health mutes or<br/>reinstates a sensor"] --> take["take-up<br/>refit on what is heard"]
-    nc["a newcomer node"] --> take
+    nc["a newcomer view"] --> take
     take --> read
 ```
 
 ### 6.2 Settled
 
-- **Rebasing**, for outputs that decide: each sender's units standardised by the day's moments (32 numbers a node); a
+- **Rebasing**, for outputs that decide: each sender's units standardised by the day's moments (32 numbers a view); a
   readout fitted once read a fixed colony as well as one refitted every day on thousands of labels (`meaning`). Not by
   the day before's: a day's lag cost 1 to 2.3 points over a life in the drawn world, 4.4 in rendered pictures, 3 on a
   change's first day (`diagnosis`, `transfer`).
 - **Corrections on mistakes**: a correction is a mistake with a known answer, as the perceptron's; silence is no
-  update. Feedback goes to the reader, not the nodes: sent to the nodes it added little and moved them (decision 26). A
+  update. Feedback goes to the reader, not the views: sent to the views it added little and moved them (decision 26). A
   correction moves the readout by less as they add up (more slowly when rebased), and always enough to turn the answer (`arithmetic.md`, 16e).
-- **Natural** (decision 36; `arithmetic.md`, 16f), the default for decisions: statistics of the codes and the
-  corrections, refitted at each correction and each night (decision 44), each class weighing what it weighed in youth,
-  a new class an even share; no moments kept. Refitted at each press, a press shows the same day: the new classes'
-  first days read 4.1 ± 1.3 points better as lived, nothing lost elsewhere, natural within 0.1 after the night; a step
-  at once instead loses 9 points all day at a full step and barely moves at a tenth (`awake`). Its size, per output:
-  classes × (units + 1)² numbers (16,641 a class for 8 nodes of 16 units; 2,401 for one device's 3 nodes). A device
-  that cannot keep them across nights reads by corrections alone.
+- **From examples** (decision 36, which calls it natural, as the experiments do; `arithmetic.md`, 16f), the default for
+  decisions: statistics of the codes and the corrections, refitted at each correction and each night (decision 44), each
+  class weighing what it weighed in youth, a new class an even share; no moments kept. Refitted at each press, a press
+  shows the same day: the new classes' first days read 4.1 ± 1.3 points better as lived, nothing lost elsewhere, within
+  0.1 after the night; a step at once instead loses 9 points all day at a full step and barely moves at a tenth
+  (`awake`). Its size, per output: classes × (units + 1)² numbers (16,641 a class for 8 views of 16 units; 2,401 for one
+  device's 3 views). A device that cannot keep them across nights learns by steps alone.
 - **The reset** (decision 45): a third kind of feedback, from a source the project states (light-habit's long press).
-  Natural weighs each class as in youth, so a day's presses cannot outweigh youth's moments, and in a toy no reader
+  Examples weigh each class as in youth, so a day's presses cannot outweigh youth's moments, and in a toy no reader
   without one taught a changed habit again and kept it. On a reset the output keeps each class's statistics scaled to
   weigh a day of presses (the firmware's count of them), and every moment weighs one afterwards. Two familiar classes given a
   new answer read 29.1 points better after the night, the rest of their tasks +0.6; a reset given by mistake costs the
@@ -336,8 +337,8 @@ flowchart LR
   learnt is kept across restarts as bytes the firmware stores (`arithmetic.md` 16i).
 - **Take-ups** (decisions 35 and 38): a newcomer is regressed onto what the colony sent before it, its class meaning
   taken from the reader's own decisions that night, on its first night (being told the truth adds 1.3 at most,
-  `newcomers`); a muted sensor's nodes are refitted out the night they are muted, and back in when heard again. A muted
-  node read as silence cost a robot 7.7 worse events a lap on every calm day it stayed muted (`route`).
+  `newcomers`); a muted sensor's views are refitted out the night they are muted, and back in when heard again. A muted
+  view read as silence cost a robot 7.7 worse events a lap on every calm day it stayed muted (`route`).
 - **Outputs that act** learn at once and take sides as feedback (decision 39): 1.4 worse events a lap from 25
   corrections at once, against 6.5 from 137 refitted at night and 2.8 with the right turn at every moment refitted at
   night (`route`); on new seeds -85 % against no feedback, every seed, and the side alone -74 %, adding nothing beside
@@ -371,9 +372,9 @@ flowchart LR
   never combined with each other or with the quick hand.
 - **Where the reader sits**: one reader of every code leads in calm, each device reading its own and the devices
   voting leads during a sensor fault, a broken camera being one vote of three (`diagnosis`); a reader per device also
-  keeps natural's statistics smaller by the square of the share of units it reads: `long-life`.
+  keeps the examples' statistics smaller by the square of the share of units it reads: `long-life`.
 - **Rebasing's window** in a world that changes within a day; every world so far changes once a day.
-- **Natural on a small budget**: at 5 corrections a day a new class takes about 8 days to read at half a daily
+- **Examples on a small budget**: at 5 corrections a day a new class takes about 8 days to read at half a daily
   refit's level (`transfer`).
 - **A reset undone**: a reset given by mistake costs 4.1 points on what the output knew, for good (`reteach`). A
   second reset the same day could restore what the first dropped; it needs the dropped statistics kept until the
@@ -385,20 +386,20 @@ flowchart LR
 
 ### 7.1 Health is the device's
 
-Settled (decisions 34, 37, 38, 41). A sensor fault hits every node of a device at once, so its evidence and its remedy
-live at the device. Every night each node is scored on its codes alone, by the rule's two halves and its relevance:
-does it follow on from itself, does it say something its device-mates and two far nodes cannot (8.2), and does it
+Settled (decisions 34, 37, 38, 41). A sensor fault hits every view of a device at once, so its evidence and its remedy
+live at the device. Every night each view is scored on its codes alone, by the rule's two halves and its relevance:
+does it follow on from itself, does it say something its device-mates and two far views cannot (8.2), and does it
 predict anything they will send. The scores feed:
 
-- **the report**, an output for whoever maintains the devices whether or not the colony acts: a node is flagged when
+- **the report**, an output for whoever maintains the devices whether or not the colony acts: a view is flagged when
   its worth stays below the bar two nights or is zero, and classed *damage* (it no longer follows on from itself),
   *redundant* (it repeats its neighbours: the world changed, as when colour goes) or *unrelated* (it tells its
-  neighbours nothing: relational, not damage); a **sensor** is named when two of its device's nodes are damaged;
-  severity is how far a node's worth fell below its own first week, so **wear** is graded, with a warning (severity
+  neighbours nothing: relational, not damage); a **sensor** is named when two of its device's views are damaged;
+  severity is how far a view's worth fell below its own first week, so **wear** is graded, with a warning (severity
   at a level two nights running) a week before a sensor is useless (Spearman 0.94, `wear`). It names a dead camera the
   night it fails, raises no false sensor report in calm, clears the night it is repaired, and names a flickering one
   on every bout (`health`, `wear`);
-- **the remedy**, where the project asks for it (decision 70): the device mutes a dead sensor at once and listens to it again when its nodes score again, and every
+- **the remedy**, where the project asks for it (decision 70): the device mutes a dead sensor at once and listens to it again when its views score again, and every
   reader takes the mute up. +2.5 over a life under every reader a device can have, 10 of 10 seeds; waiting two nights
   loses most of it (`health`). Wear is reported, not muted (decision 37); nobody stands in for a muted sensor
   (stand-ins, successors and swaps cost more than they saved, `health`, `wear`, `succession`, `newcomers`), and
@@ -408,14 +409,14 @@ predict anything they will send. The scores feed:
   first day fell 83 to 85 %, halved in every seed; an oracle muting from the first moment took all of it: **a fault's
   whole cost is listening to the dead sensor** (`reroute`). On published codes one window also names a healthy camera
   on a still stretch, which looks frozen for half a lap; two in a row named none (06, `day_mute`). Shorter windows
-  score healthy nodes at zero too.
+  score healthy views at zero too.
 - **reported by default, muted on request** (decision 70): health's first use is the report, for whoever repairs the
   device, where a few false suspicions cost little; the mute paid on a robot's dead camera, and a project states
   `health.mute` as `night` or `day` where it wants one. Unstated, the device reports and mutes nothing. Under an output
   that acts the night mute has a cost: a simulated road robot whose camera was stuck for one day had it held off once it
   was well again, 12.9 worse events a lap from then on against 4.0 with no mute (fewer is better; decision 70).
 
-Muting by the device beat muting node by node, a little: +0.2 to +0.4, every seed but one (`health`). The alarm rule,
+Muting by the device beat muting view by view, a little: +0.2 to +0.4, every seed but one (`health`). The alarm rule,
 liveness, the stuck rule, quarantine and blame stay as specified, on codes and gaps (5.3).
 
 **Figure 4. The health loop.** On the codes alone: every night, and within the day on each window of 250 moments
@@ -424,31 +425,31 @@ device that mutes; the readers always hear about it.
 
 ```mermaid
 flowchart LR
-    night(["each night, and each<br/>window within the day"]) --> score["score each node<br/>follows on from itself,<br/>says what others cannot,<br/>relevant to them"]
+    night(["each night, and each<br/>window within the day"]) --> score["score each view<br/>follows on from itself,<br/>says what others cannot,<br/>relevant to them"]
     score --> flag{"flagged?"}
     flag -- no --> fine["nothing"]
-    flag -- "yes: damage" --> dev{"two nodes of<br/>one sensor?"}
+    flag -- "yes: damage" --> dev{"two views of<br/>one sensor?"}
     flag -- "yes: redundant<br/>or unrelated" --> rep
     dev -- "yes, and the<br/>project mutes" --> mute["the device<br/>mutes the sensor"]
     dev -- no --> rep
     mute --> rep["the report<br/>sensor, class, severity"]
     rep --> maint["to the maintainer"]
     mute --> take["readers take<br/>the mute up"]
-    score -- "a muted node<br/>scores again" --> back["reinstate"] --> take
+    score -- "a muted view<br/>scores again" --> back["reinstate"] --> take
 ```
 
 ### 7.2 Membership: growth for coverage only
 
-The colony's slow time scale, and what is left of membership: a node is added when a view or a sensor the colony lacks
-scores above the grow bar and the device has room, one step a night (`sweep`, `adapt`), through the guard (7.3), from
-candidates the project's intakes `propose` within the device's budget. No swaps of healthy members, no turnover, no
+The colony's slow time scale, and what is left of membership: a view is added when it sees what the colony does
+not, or reads a sensor the colony lacks, scores above the grow bar and the device has room, one step a night (`sweep`,
+`adapt`), through the guard (7.3), from candidates the project's intakes `propose` within the device's budget. No swaps of healthy members, no turnover, no
 stand-ins: replacing a healthy member with a slightly better candidate cost 4 to 16 points in calm under every reader a
 device can have, half of it newcomers the reader did not know, half the churn itself (`diagnosis`, `newcomers`,
 `succession`; decision 34).
 
 The rule is **structured novelty**, `R²(own past → now) × (1 − R²(neighbours → now))` on codes, gated by relevance (a
-node that predicts nothing of its neighbours' next codes is worth nothing, `succession`); its scope is a node's
-device-mates and two relations to other devices, which score as well as every node (`diagnosis`). The same scores are
+view that predicts nothing of its neighbours' next codes is worth nothing, `succession`); its scope is a view's
+device-mates and two relations to other devices, which score as well as every view (`diagnosis`). The same scores are
 health's evidence (7.1). With no labels the rule grew colonies 4.8 points over a fixed population of the same bytes
 and 7.4 over random structure, within 1 to 1.5 of a rule with labels, under 10 of 12 settings (`assembly`, `sweep`);
 but those colonies were read by a readout refitted daily on labels, so whether growth for coverage pays on a device is
@@ -456,37 +457,37 @@ but those colonies were read by a readout refitted daily on labels, so whether g
 
 ### 7.3 Safety: the guard
 
-Nothing changes a published front on the device, so a node carries no guard (decision 58): a new front comes in a
-new bundle. The guard comes with growth (7.2): every change to what a node sends on the device makes a new version,
+Nothing changes a published front on the device, so a view carries no guard (decision 58): a new front comes in a
+new bundle. The guard comes with growth (7.2): every change to what a view sends on the device makes a new version,
 keeps the old one as its shadow, stays within the drift of canaries that record codes and publishes a calibration
 update, or it is rolled back (decisions 5 and 27). A front installed in place of another keeps its unit scales, so
-rollback restores the node exactly; a front's parameters and state are opaque blobs, so the machinery is the same for
-every front. **Settled:** canaries bound how far a change moves what a node sends; telling a harmful change from a
+rollback restores the view exactly; a front's parameters and state are opaque blobs, so the machinery is the same for
+every front. **Settled:** canaries bound how far a change moves what a view sends; telling a harmful change from a
 useful one is a separate question (`diagnosis`).
 
 ### 7.4 Open
 
 - **The cost of a mute within the day** on a device's tick, and a cheaper check than the full score for a sensor
   that has gone dead (no variance, no follow-on): measured with health on the board.
-- **A report that knows what the colony did**: a node whose neighbour is muted scores lower, so warnings fall on
+- **A report that knows what the colony did**: a view whose neighbour is muted scores lower, so warnings fall on
   healthy sensors (3.6 warnings per 100 calm device-days on a colony that never acts, 11 to 15 where it mutes; sensor
   reports stay at zero, `wear`). A severity against a baseline of the same scope, and listening again as soon as a
   sensor's report clears (the wait costs the first good day after each breakdown): parked until a warning is about to
   reach a person, something acts on one, or faults recur often enough that the first good day's cost adds up.
-- **Robustness to sudden stress**: no tested design withstands a noise burst or a death better than fixed nodes
-  (`architectures`); spare nodes muted until a sensor is muted are the next candidate (`long-life`).
-- **Outages of weeks**, where a stand-in's shrinking cost might turn (under natural, -2.3 on an outage's third day,
+- **Robustness to sudden stress**: no tested design withstands a noise burst or a death better than fixed views
+  (`architectures`); spare views muted until a sensor is muted are the next candidate (`long-life`).
+- **Outages of weeks**, where a stand-in's shrinking cost might turn (learning from examples, -2.3 on an outage's third day,
   -0.8 on its tenth, `wear`): `long-life`.
 
 ## 8. The device is the unit
 
 A device is one processor with its sensors, its outputs and its feedback inputs: a microcontroller like the first
 board's ESP32-S3, or anything stronger the budget allows; n³ asks only for integer arithmetic and the budget it is
-given (decision 43). It hosts many nodes, a reader per output it serves, its health, its clock and its heartbeat
-(decision 9). Every mechanism the runs kept fits inside one device; a node does not need a chip of its own.
+given (decision 43). It hosts many views, a reader per output it serves, its health, its clock and its heartbeat
+(decision 9). Every mechanism the runs kept fits inside one device; a view does not need a chip of its own.
 
 **Figure 5. Inside one device.** Everything a project needs on one board. light-habit is this figure with one sensor
-(the light, read through two nodes), two outputs (the LEDs) and two feedback inputs (their buttons).
+(the light, read through two views), two outputs (the LEDs) and two feedback inputs (their buttons).
 
 ```mermaid
 flowchart TB
@@ -499,7 +500,7 @@ flowchart TB
         end
         subgraph PER["perceive"]
             direction LR
-            n1["node"] ~~~ n2["node"] ~~~ n3["node"] ~~~ nk["..."]
+            n1["view"] ~~~ n2["view"] ~~~ n3["view"] ~~~ nk["..."]
         end
         subgraph ADA["adapt"]
             direction LR
@@ -527,11 +528,11 @@ device sends what its neighbours need and nothing more.
 ```mermaid
 flowchart LR
     subgraph A["device A"]
-        na["its nodes"] --> ra["its readers"]
+        na["its views"] --> ra["its readers"]
         ha["its health"]
     end
     subgraph B["device B"]
-        nb["its nodes"] --> rb["its readers"]
+        nb["its views"] --> rb["its readers"]
         hb["its health"]
     end
     na -- "codes on change<br/>heartbeats" --> rb
@@ -547,9 +548,9 @@ every code or a reader per device and a vote serves best is open (`long-life`), 
 
 | Need | Why | Sized by |
 | --- | --- | --- |
-| a processor with integer arithmetic | fronts, codes, readers and health are integer rules, the same on every runtime | operations per tick: 13.8 ms median for `node_v1`'s conv node on the ESP32-S3, 1.65 million ticks over 23 hours with no missed tick; the worst tick is to be measured again |
-| RAM for the nodes, the readers and the stacks | nodes and readers are fixed-size | the conformance sets ran with at least 7,472 of 16,384 bytes of stack free |
-| storage kept across nights | natural's statistics, the health baselines | classes × (units + 1)² numbers per output; without it, corrections alone |
+| a processor with integer arithmetic | fronts, codes, readers and health are integer rules, the same on every runtime | operations per tick: 13.8 ms median for `view_v1`'s conv view on the ESP32-S3, 1.65 million ticks over 23 hours with no missed tick; the worst tick is to be measured again |
+| RAM for the views, the readers and the stacks | views and readers are fixed-size | the conformance sets ran with at least 7,472 of 16,384 bytes of stack free |
+| storage kept across nights | the examples' statistics, the health baselines | classes × (units + 1)² numbers per output; without it, steps alone |
 | feedback inputs, if the project has feedback | a button for a correction; a line sensor or a bumper for a side | the project |
 | somewhere for the report | a log, a light, a message | the project |
 | a radio | only for sensors that sit apart | open |
@@ -562,8 +563,8 @@ A project states its budget and n³ fits the system to it, never substituting a 
 | The budget | Smaller | Larger | Stands |
 | --- | --- | --- | --- |
 | memory and operations per tick | a few untrained fronts (a leaky bank, random features) per sensor | many views per sensor, frozen conv fronts where a project brings them | n³ derives the count; more different views pay (`scaling`) |
-| storage kept across nights | corrections alone: the reader keeps only its readout | natural: statistics refitted each night, classes × (units + 1)² numbers per output | settled (decision 36) |
-| nodes per sensor | one: the sensor still serves its readers, but health cannot name it, since a sensor is named when two of its nodes are damaged | two or more: the report names the sensor, and the device mutes it where the project asks | settled (decisions 34, 70) |
+| storage kept across nights | steps alone: the reader keeps only its readout | examples: statistics refitted each night, classes × (units + 1)² numbers per output | settled (decision 36) |
+| views per sensor | one: the sensor still serves its readers, but health cannot name it, since a sensor is named when two of its views are damaged | two or more: the report names the sensor, and the device mutes it where the project asks | settled (decisions 34, 70) |
 | readers' scope | a reader per device, its statistics smaller by the square of the share of units it reads | one reader of every code | which reads better where is open (`long-life`) |
 | feedback | none after youth; or the side of a mistake from the device's own sensors | a few corrections a day, taken at once or folded | settled for both speeds (`meaning`, `overnight`, `route`, `reroute`) |
 | operations for health | the mute waits for the night | a dead sensor muted within the day, on two windows in a row (decisions 41, 70) | settled (`reroute`); its cost on a device to measure |
@@ -575,12 +576,12 @@ memory, and could be cheap fixed filters in hardware. Not a plan; a consequence 
 ### 8.2 Relations and links
 
 Different senders are combined by concatenation, by projection into a shared space, or at the level of decisions;
-codes are averaged unit by unit only within a declared group of clones, never across nodes that mean different things
-(averaging features across different nodes cost in every growing colony that tried it, `adapt`). Each node relates to
+codes are averaged unit by unit only within a declared group of clones, never across views that mean different things
+(averaging features across different views cost in every growing colony that tried it, `adapt`). Each view relates to
 k neighbours drawn at random (k = 2 to start), kept, and redrawn when one leaves: learned wiring read at or below random
 in every test, while hearing some sources mattered (decision 28; `assembly`, `sweep`, `adapt`, `audit`). Relations are
 of fixed kinds: identity within a clone group (peer deviation), a published projection between senses (cross-modal
-distance), and a node's own code as last sent (send on change); they serve the node's checks (5.3) and health's score
+distance), and a view's own code as last sent (send on change); they serve the view's checks (5.3) and health's score
 (7.1). Learned relations are **parked** (section 10).
 
 ## 9. Clocks and the protocol
@@ -591,7 +592,7 @@ distance), and a node's own code as last sent (send on change); they serve the n
 flowchart LR
     T["every tick<br/>sense, code, send on change<br/>decide or act<br/>an action's correction at once"]
     DY["through the day<br/>rebase decisions<br/>a decision's corrections kept<br/>a dead sensor muted"]
-    NI["each night<br/>refit readers, natural<br/>take-ups, health and the report<br/>growth for coverage"]
+    NI["each night<br/>refit readers from examples<br/>take-ups, health and the report<br/>growth for coverage"]
     IS["at an install<br/>a new front,<br/>through the guard"]
     T --> DY --> NI --> IS
 ```
@@ -605,7 +606,7 @@ flowchart LR
 
 **The protocol** carries codes on change, surprise, calibration updates, decisions and heartbeats, and later bundles
 (signed, once the security design exists); never gradients, never a front's insides. The report needs a place on the
-wire: the node card's 16 bytes and 8 flags are full, so a node's class and severity and a sensor's state need fields of
+wire: the view card's 16 bytes and 8 flags are full, so a view's class and severity and a sensor's state need fields of
 their own or an entry for the device in its heartbeat. **The clock** is the device's: its Rhythm Machine gives one
 tick and one heartbeat to everything it hosts, and looks at a sensor slower than that only when it has something new;
 entrainment between devices comes when radios join.
@@ -617,11 +618,11 @@ joins it.
 
 | Piece | Why it left | Comes back when |
 | --- | --- | --- |
-| fronts that learn on the device (`learn`) | nothing under a device's reader in four closed worlds and in rendered pictures | `long-life`'s node-learning factor or a real stream shows a gain; or a code that grows (5.4) needs it |
+| fronts that learn on the device (`learn`) | nothing under a device's reader in four closed worlds and in rendered pictures | `long-life`'s view-learning factor or a real stream shows a gain; or a code that grows (5.4) needs it |
 | learned relations (the self predictor fitted on the device, relations learnt by integer LMS, the delay, the surprise byte) | edges added -0.5 to +1.1 under a device's reader (`adapt`); the fixed relations already serve health | a fault the fixed relations miss, or one caught within the day instead of nights later, and integer LMS stable in fixed point over months of a stream |
 | learned wiring | at or below random in every test (`assembly`, `sweep`, `adapt`, `audit`) | closed; links are random and kept (decision 28) |
 | swaps, turnover, stand-ins, successors | each cost more than it saved (`diagnosis`, `newcomers`, `succession`, `wear`) | an outage of weeks makes a stand-in pay (`long-life`) |
-| nodes that divide, children for something new | nothing new to the nodes yet in a world a reader could not name | a code that grows (5.4) shows what a new node would carry |
+| views that divide, children for something new | nothing new to the views yet in a world a reader could not name | a code that grows (5.4) shows what a new view would carry |
 | a colony over radio as the default | no run needed it | sensors that sit apart, and `long-life`'s layout |
 | learning from "worse" alone | taught no controller at either step (`route`) | closed for steering; a richer signal is a side or a correction |
 | training a conv front from scratch on the host | no experiment needs one that existing fronts do not give | one does |
@@ -631,8 +632,8 @@ joins it.
 | Question | Unblocks | Decided by |
 | --- | --- | --- |
 | Does it hold on real streams? | everything: all evidence before the board is synthetic or rendered | light-habit's recordings and presses as a recorded result; `long-life`'s real tail |
-| A code that takes up what its first day never showed, without breaking its readers | the one place representation learning is needed; new nodes for new things | a job on the box: a code that grows units for what it cannot explain, read by a controller |
-| Growth for coverage, spare nodes for sudden stress, where the reader sits | the multi-sensor device | `long-life` |
+| A code that takes up what its first day never showed, without breaking its readers | the one place representation learning is needed; new views for new things | a job on the box: a code that grows units for what it cannot explain, read by a controller |
+| Growth for coverage, spare views for sudden stress, where the reader sits | the multi-sensor device | `long-life` |
 | The cost of health on a device's tick, within the day and at night | health on the board | measured with health on the board |
 | A reader's step at once, in integers, stable over months of a stream | outputs that act on a device | a measurement on recorded streams |
 | Self-motion: an acting system telling its own motion from a world shift and a fault (rebasing failed in a closed loop for exactly this) | robots | a later closed-loop job: the output as an input to health's relations |
@@ -657,11 +658,11 @@ Checked on 21 Nov 2026, a search, not a survey; the lines marked "from memory" w
 | On-device training under 256 KB (Lin et al. 2022) | sparse backpropagation on a microcontroller, one device | no backpropagation; only readouts learn |
 | Inference runtimes for microcontrollers, and their operator registries (from memory) | a model trained elsewhere, deployed and fixed; kernels registered into one model's interpreter | adapts after deployment from feedback; whole fronts registered, checked at their boundary, versioned and rolled back; built from a declaration |
 | Batch-norm adaptation to a new domain (AdaBN; from memory) | re-estimate normalisation statistics on the new domain | per sender, from running statistics, for outputs that decide; behind a gate for outputs that act |
-| Fault detection and isolation by analytical redundancy (control engineering; from memory) | residuals against a model of the plant name a faulty sensor | no model: residuals against a node's own past and its neighbours; the device acts on them and reports them |
+| Fault detection and isolation by analytical redundancy (control engineering; from memory) | residuals against a model of the plant name a faulty sensor | no model: residuals against a view's own past and its neighbours; the device acts on them and reports them |
 | Degeneracy (Edelman and Gally 2001) | different elements, same function, as biology's robustness | the rule for perception |
 | Deep ensembles (Fort et al. 2019) | diversity from random seeds, outputs averaged centrally | diversity from sampling, combined by a reader, never averaged across meanings |
 | Co-training (Blum and Mitchell 1998) | two views label each other, one machine | many views on devices; feedback goes to the reader |
-| SET (Mocanu et al. 2018), RigL (Evci et al. 2020), Growing Neural Gas (Fritzke 1995) | prune and regrow weights or units within one network on a host | whole nodes, on the devices, no gradients, grown only for coverage |
+| SET (Mocanu et al. 2018), RigL (Evci et al. 2020), Growing Neural Gas (Fritzke 1995) | prune and regrow weights or units within one network on a host | whole views, on the devices, no gradients, grown only for coverage |
 | Structural plasticity on BrainScaleS-2 (2019) | local rewiring on one analog chip | no rewiring: links random and kept; health decides whom to hear |
 
 References: Juusola et al., eLife 6:e26117 (2017); Kemppainen et al., PNAS 119:e2109717119 (2022); Krogh and
@@ -689,14 +690,14 @@ part becomes spec as it is built.
 | --- | --- | --- |
 | a project's intakes | how it takes in what a sensor says (`Intake`): what it takes, its sampler, what it computes, what it is fitted on | Python, run at build time only |
 | an intake's core | a computation n³'s operations cannot say | C, one file |
-| a project's reader types | how an output's reader is set up (`ReaderV1`): what it hears, how it learns | Python, run at build time only |
+| a project's reader types | how an output's reader is set up (`Reader`): what it hears, how it learns | Python, run at build time only |
 | a project's critics | what judges a reward (`Critic`), where n³'s own is not enough | Python, run at build time only, and C, one file |
 | a project's trial | what its device meets when it is tried (`Trial`; `n3 try`) | Python, on a computer only |
-| a project's `n3.toml` | the boundary (section 3) and the wiring: which node instances read which input, on which device | TOML |
+| a project's `n3.toml` | the boundary (section 3) and the wiring: which view instances read which input, on which device | TOML |
 | a project's firmware | compiles the folder the build wrote (14.6); a reading per input, an action per output, a press per feedback source, what was done and felt; then n³'s device loop | the project's language |
 | n³ | the operations (`OpsV1`), everything after the units, the build, the runtime, the device loop | C, reached from other languages through bindings |
 
-An intake is the project's design (decision 23); the node's codes, calibration, alarms, send policy, sender id and
+An intake is the project's design (decision 23); the view's codes, calibration, alarms, send policy, sender id and
 heartbeat are n³'s, derived (decision 31). Nothing of an intake's Python runs on a device: it describes, `n3 build`
 compiles, `n3 inspect` shows what came out.
 
@@ -704,7 +705,7 @@ compiles, `n3 inspect` shows what came out.
 
 ```
 my-project/
-  n3.toml                 the deployment file (spec/deployment.md), with node instances
+  n3.toml                 the deployment file (spec/deployment.md), with view instances
   intakes/                how it takes in its sensors
     light.py                an intake of n³'s operations
     nerves.py               an intake with a core in C,
@@ -723,7 +724,7 @@ my-project/
 ```
 
 **The name of a file is what joins it to its others**: an intake, its core and its data share one, and stand together in
-the folder's order. `n3.toml` names an intake by its file (`type = "intakes/nerves"`), and its class names its core. Nothing
+the folder's order. `n3.toml` names an intake by its file (`intake = "intakes/nerves"`), and its class names its core. Nothing
 is declared elsewhere: no `__init__.py`, no list, no registration. n³ finds nothing by looking and loads only what
 `n3.toml` names, with the project's folder on the Python path; helpers are imported as usual, and a project's tests import
 its intakes as any other code (`from intakes.nerves import Nerves`). The folders' names, and how deep they go, are the
@@ -808,12 +809,12 @@ N3_CORE(holds_t) holds_core = {
 | Member | Required | What it gives |
 | --- | --- | --- |
 | `takes` | yes | the input it accepts: a kind and a range, or a kind and a shape; `n3 build` refuses an instance on any other input |
-| `sample(reading)` | yes, for a scalar input | the byte it computes on for one reading; n³ tabulates it over the whole range into a table sampler, so any Python function can be a node's encoding and the device runs one integer lookup |
+| `sample(reading)` | yes, for a scalar input | the byte it computes on for one reading; n³ tabulates it over the whole range into a table sampler, so any Python function can be a view's encoding and the device runs one integer lookup |
 | `runs(x, build)` | yes, or `core` | its computation, composed of n³'s operations |
 | `core`, with `gives`, `settings`, `keeps` and `fades` | yes, or `runs` | its computation in C, and by name what the C gives, is told and keeps, and how fast what it keeps fades over ticks the device skips |
-| `experience(build)` | no | what the node is fitted on; by default the recordings of its input, sampled |
+| `experience(build)` | no | what the view is fitted on; by default the recordings of its input, sampled |
 
-The sampler belongs to the node: the node's codes and calibration are fitted on sampled readings, so a node is built
+The sampler belongs to the view: the view's codes and calibration are fitted on sampled readings, so a view is built
 from one kind of data, and the bundle describes it from the reading on. What varies from one project or sensor to
 another (a range, a knee, a scale) is an argument of the intake. The firmware's part ends at a reading within the range
 `n3.toml` states.
@@ -821,32 +822,32 @@ another (a range, a knee, a scale) is an argument of the intake. The firmware's 
 `Intake` is the contract as it stands until it is frozen (decision 19); once frozen, a change of its meaning comes beside
 it, and intakes written before keep theirs.
 
-### 14.3b A reader type: `ReaderV1`
+### 14.3b A reader type: `Reader`
 
 A reader decides one output (section 6). n³ builds one per output; a project may give an output a reader type of its
-own, to try another way of reading, as it gives a node an intake. A reader type is a class inheriting `ReaderV1`;
-every member is optional, and a type that overrides none is n³'s standard reader (decision 36: natural where its
-device keeps bytes, corrections alone where it keeps none).
+own, to try another way of reading, as it gives a view an intake. A reader type is a class inheriting `Reader`;
+every member is optional, and a type that overrides none is n³'s standard reader (decision 36: from
+examples where its device keeps bytes, by steps alone where it keeps none).
 
 ```python
-from n3e.v1 import ReaderV1
+from n3e.v1 import Reader
 
-class SlowViews(ReaderV1):
+class SlowViews(Reader):
     """Decides from the slower views only."""
 
     def hears(self, build):
-        return [name for name in build.nodes if name.endswith("-slow")]
+        return [name for name in build.views if name.endswith("-slow")]
 ```
 
 | Member | What it gives | By default |
 | --- | --- | --- |
-| `hears(build)` | the names of the nodes it reads, each a group of its own, among its device's (experimental: and other devices') | every node on its device |
-| `learning(build)` | how it learns: `Natural(rebase_s)` or `Corrections(rebase_s, confirm_step)` | from `outputs.learns`, or else `kept_bytes`, and `outputs.rebase_s` |
+| `hears(build)` | the names of the views it reads, each a group of its own, among its device's (experimental: and other devices') | every view on its device |
+| `learning(build)` | how it learns: `Examples(rebase_s)` or `Steps(rebase_s, confirm_step)` | from `outputs.learns`, or else `kept_bytes`, and `outputs.rebase_s` |
 | `readout(build)` | its readout before any feedback: weights (features × classes) and biases, as strong as a lesson at most | empty |
 
-`build` offers `tick_s`, the output's name and classes, its device's nodes by name, the other devices'
-(`other_nodes`), each node's units, n³'s own choice of learning (`standard_learning()`), and what the reader will hear of a
-node for given readings (`features(node, readings)`), from which a starting readout is worked out. In `n3.toml` an output names
+`build` offers `tick_s`, the output's name and classes, its device's views by name, the other devices'
+(`other_views`), each view's units, n³'s own choice of learning (`standard_learning()`), and what the reader will hear of a
+view for given readings (`features(view, readings)`), from which a starting readout is worked out. In `n3.toml` an output names
 its type and arguments (`reader = "readers/slow_views"`, `reader_args = {...}`). A reader type configures a reader
 whose rule the runtime has (`spec/arithmetic.md`, 16e and 16f). A new way of reading is tried first where only Python
 runs it (the demo); once an experiment shows it pays, its rule enters the spec in integers and the
@@ -891,7 +892,7 @@ delay_s = 3                         # a choice is judged by what is felt in the 
 
 The firmware gives what was felt with the same call, and says when a choice was not what was done, for the output was busy
 (`n3_device_done`), or what another would have brought, where it came to know (`n3_device_would`). A person's press still counts, for as
-much as the project says its word is worth (`feedback.worth`), and what a device shows of itself keeps the two apart: what it
+much as the project says its word weighs (`feedback.weight`), and what a device shows of itself keeps the two apart: what it
 felt, and what it was told.
 
 ### 14.4 The operations
@@ -904,9 +905,9 @@ The ports are the returned names, in order.
 project's own are (`spec/deployment.md`, "The intakes n³ ships"), so a light read by a bank takes no Python at all:
 
 ```toml
-[[nodes]]
+[[views]]
 name = "window"
-type = "n3/intakes/leaky_bank"
+intake = "n3/intakes/leaky_bank"
 input = "light-window"
 ```
 
@@ -945,7 +946,7 @@ largest values, scratch, state, cost) and checks every accumulator's bound from 
 declarations and checking the outputs. The test of the set: conv and the leaky bank, written as graphs, reproduce
 `conv_v1` and `leaky_bank_v1` bit for bit.
 
-**Versions.** The operation set has a version of its own, apart from the contracts of node, front and reader types,
+**Versions.** The operation set has a version of its own, apart from the contracts of view, front and reader types,
 as ONNX's operator sets are apart from its model format: a set only grows (a new operation, or a changed rule as a new
 operation), a graph names the set version it needs, and a runtime states the highest it runs and refuses a graph that
 needs more. `OpsV1` is the first set; an intake keeps its meaning whichever set its graph uses.
@@ -957,25 +958,25 @@ C once; a new front never does.
 
 ### 14.5 `n3.toml`
 
-The deployment file (section 3, `spec/deployment.md`) keeps its keys and gains the node instances:
+The deployment file (section 3, `spec/deployment.md`) keeps its keys and gains the view instances:
 
 ```toml
-[[nodes]]
+[[views]]
 name = "window-quick"
-type = "intakes/light"
+intake = "intakes/light"
 input = "light-window"
-args = { over_s = 1.6, knee = 40 }
+intake_args = { over_s = 1.6, knee = 40 }
 ```
 
 An output may name a reader type the same way (`reader`, `reader_args`; 14.3b). An instance names its type
 by its file, the input it reads and the arguments its type takes; its device is its
-input's. n³ assigns sender ids, on each device the nodes first and then the readers, in the file's order. An input
-with no instance is left to n³, to fill from the intakes offered, once membership (7.2) builds nodes on its own.
+input's. n³ assigns sender ids, on each device the views first and then the readers, in the file's order. An input
+with no instance is left to n³, to fill from the intakes offered, once membership (7.2) builds views on its own.
 
 ### 14.6 The build and the device bundle
 
 `n3 build` reads `n3.toml`, loads each instance's type, samples and fits it (section 5), builds a reader per output
-(section 6) and the device's health (7.1), and writes **one bundle per device**: its parts (nodes and readers) and a
+(section 6) and the device's health (7.1), and writes **one bundle per device**: its parts (views and readers) and a
 DEVICE section with what the device loop needs (the tick, the hosted senders, each input's, output's and feedback
 source's name and the parts they reach, health's day and commissioning). One file to embed in a firmware, opened in
 place. `n3 inspect` shows it, and `n3 check` replays a project's own recordings through it on any runtime.
@@ -1010,16 +1011,16 @@ block (the firmware's, aligned to 8)        every size from the bundle; none fro
 +------------------------------+
 | the device                   |  counts, names, wiring, the Rhythm Machine, where each region below starts
 +------------------------------+  [guard: test builds only]
-| nodes, in ascending id       |  each: the node, its state, its sampler
+| views, in ascending id       |  each: the view, its state, its sampler
 +------------------------------+  [guard]
-| readers, in ascending id     |  each: the reader, its state; a natural reader's statistics at its d and classes,
+| readers, in ascending id     |  each: the reader, its state; the statistics of a reader of examples at its d and classes,
 |                              |  a reader that acts: its 16l state and rows at its d
 +------------------------------+  [guard]
-| health                       |  per node it scores: its record and its day's sums at its units and its others'
+| health                       |  per view it scores: its record and its day's sums at its units and its others'
 +------------------------------+  [guard]
 | what it sent                 |  this tick's frames and the tick before's
 +------------------------------+  [guard]
-| scratch                      |  the most a node's tick, a refit or a night needs
+| scratch                      |  the most a view's tick, a refit or a night needs
 +------------------------------+
 ```
 
@@ -1034,7 +1035,7 @@ the host, every learnt value kept and the new sensor's weights 0, so the unit go
 95). A sensor replaced on a unit takes a reference at its input alone (`n3_device_reference_input`), every other input
 read as before (16l, decision 96).
 Names are resolved once, when the firmware wires them; a tick takes the presses since the last one, runs the night
-when the day is over, reads each input once, samples it for each node, runs the parts in their order and calls each
+when the day is over, reads each input once, samples it for each view, runs the parts in their order and calls each
 output on a change. `n3_device_tick(&board, &report, sizeof report)` runs one tick for a firmware that keeps its own
 loop, and the report says what the tick did (decisions, cards, frames), for a log or a radio; the last night's health
 report, a closed window, what an output that acts did and what a reward's critic said are experimental and read after the
@@ -1058,7 +1059,7 @@ firmware repeats and that carries no choice, such as placing an embedded bundle 
 
 ### 14.9 What stays open
 
-A node built this way decides nothing: its readers do, and health watches its sensor (decisions 48 and 58).
+A view built this way decides nothing: its readers do, and health watches its sensor (decisions 48 and 58).
 
 Open: a sampler for frames (a crop, a channel, a frame difference), from the operations, and how an intake's `train`
 records its provenance (the data, the seed).

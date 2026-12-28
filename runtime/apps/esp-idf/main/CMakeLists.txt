@@ -19,8 +19,8 @@ idf_component_register(SRCS ${sources}
 # The golden sets the board's tests read (conformance.c), copied as they are into their own flash partition (mounted
 # at /v); the rest of spec/vectors does not fit the flash. test_conformance.py checks this list against the tests.
 set(N3_BOARD_SETS act_v1 conv_v1 device_act_v1 device_day_v1 device_frame_v1 device_label_v1 device_large_v1
-                  device_outcome_v1 device_pace_v1 device_time_v1 device_v1 graph_v2 health_day_v1 health_v1 leaky_bank_v1 liveness_v1 natural_v1
-                  node_state_v1 node_v1 reader_v1 resolver_v1 slice_v1)
+                  device_outcome_v1 device_pace_v1 device_time_v1 device_v1 graph_v2 health_day_v1 health_v1 leaky_bank_v1 liveness_v1 reader_examples_v1
+                  view_state_v1 view_v1 reader_v1 resolver_v1 slice_v1)
 set(board_vectors ${CMAKE_CURRENT_BINARY_DIR}/vectors)
 file(REMOVE_RECURSE ${board_vectors})
 foreach(set IN LISTS N3_BOARD_SETS)
@@ -32,5 +32,5 @@ foreach(set IN LISTS N3_BOARD_SETS)
 endforeach()
 spiffs_create_partition_image(vectors ${board_vectors} FLASH_IN_PROJECT)
 if(N3_APP STREQUAL "bench" OR N3_APP STREQUAL "soak")
-    esptool_py_flash_to_partition(flash "bundle" ${N3_VECTORS}/node_v1/node.n3b)
+    esptool_py_flash_to_partition(flash "bundle" ${N3_VECTORS}/view_v1/view.n3b)
 endif()

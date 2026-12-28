@@ -13,7 +13,7 @@ from n3e import seen
 from n3e.bundle import read_bundle
 from n3e.conformance import check_vectors
 from n3e.project import build_project
-from n3e.reader import CORRECTIONS
+from n3e.reader import STEPS
 from n3e.runtime import NO_DECISION, C, DeviceLoop
 
 HERE = Path(__file__).resolve().parent
@@ -61,14 +61,14 @@ def pads(tmp_path_factory):
     return build("project", tmp_path_factory.mktemp("pads"))
 
 
-def test_a_node_shows_what_it_gave_and_what_it_keeps_by_the_names_its_intake_gives_them(pads):
+def test_a_view_shows_what_it_gave_and_what_it_keeps_by_the_names_its_intake_gives_them(pads):
     watched = Pads(pads)
     for _ in range(3):
         watched.tick(PRESSED)
-    node = watched.record()["nodes"]["holds"]
-    assert node["gives"] == {"pressure": [0, 200, 0, 0], "held": [0, 3, 0, 0]}
-    assert node["keeps"] == {"ticks": [0, 3, 0, 0]}
-    assert watched.tick(LET_GO).record()["nodes"]["holds"]["keeps"] == {"ticks": [0, 0, 0, 0]}
+    view = watched.record()["views"]["holds"]
+    assert view["gives"] == {"pressure": [0, 200, 0, 0], "held": [0, 3, 0, 0]}
+    assert view["keeps"] == {"ticks": [0, 3, 0, 0]}
+    assert watched.tick(LET_GO).record()["views"]["holds"]["keeps"] == {"ticks": [0, 0, 0, 0]}
 
 
 def test_what_everything_weighed_is_the_decision(pads):
@@ -189,7 +189,7 @@ class Watched(DeviceLoop):
                 if learnt and any(reward.output == source.output for reward in self.bundle.rewards):
                     assert lead(after, named) > lead(before, named)            # weighed against what it felt, it may still lose (16n)
                 else:
-                    assert not learnt or self.learns(source) != CORRECTIONS or named == int(np.argmax(after))
+                    assert not learnt or self.learns(source) != STEPS or named == int(np.argmax(after))
         for k, output in enumerate(self.bundle.outputs):
             decided, weighed, always = self.seen_output(output)
             sums = weighed.sum(axis=0) + always
@@ -199,8 +199,8 @@ class Watched(DeviceLoop):
             else:
                 assert decided == tick.decisions[k]
                 assert decided == NO_DECISION and not sums.any() or decided == int(np.argmax(sums))
-        for k in range(len(tick.nodes)):
-            self.seen_node(k)
+        for k in range(len(tick.views)):
+            self.seen_view(k)
         return tick
 
     def learns(self, source):
@@ -210,16 +210,16 @@ class Watched(DeviceLoop):
 
 @pytest.mark.parametrize("which", sorted(p.name for p in VECTORS.glob("device_*v*")))
 def test_the_sums_are_the_decision_on_every_device_of_the_vectors(which):
-    """Readers that learn either way, act (16l's y), or read several nodes; and each, watched, still does what the vectors say."""
+    """Readers that learn either way, act (16l's y), or read several views; and each, watched, still does what the vectors say."""
     assert check_vectors(VECTORS / which, SimpleNamespace(device_loop=Watched)) == []
 
 
 def test_the_names_cover_all_that_is_inside(pads, tmp_path):
     names = seen.names(pads)
-    assert names["nodes"] == [{"name": "holds", "sender": 2, "input": "pads", "gives": [["pressure", 4], ["held", 4]],
+    assert names["views"] == [{"name": "holds", "sender": 2, "input": "pads", "gives": [["pressure", 4], ["held", 4]],
                                "keeps": [{"name": "ticks", "at": 0, "count": 4, "type": "u16", "fades_s": 1.0}]}]
     assert names["outputs"] == [{"name": "lamp", "columns": ["off", "on"], "acts": False,
-                                 "hears": [{"nodes": ["holds"], "gives": [["pressure", 4], ["held", 4]]}]}]
+                                 "hears": [{"views": ["holds"], "gives": [["pressure", 4], ["held", 4]]}]}]
     assert json.loads(json.dumps(names)) == names
     driver = seen.names(build("driver", tmp_path))
     assert [r["name"] for r in driver["rewards"]] == ["bumper"] and driver["acts"] == ["near"]
@@ -240,7 +240,7 @@ def test_its_paces_say_what_a_pause_takes_and_what_it_leaves(tmp_path):
 def test_what_is_asked_of_a_place_that_is_not_there_is_refused(pads):
     from n3e.runtime import N3Error
     loop = Pads(pads).loop
-    for asked in (lambda: loop.seen_node(1), lambda: loop.seen_word(9)):
+    for asked in (lambda: loop.seen_view(1), lambda: loop.seen_word(9)):
         with pytest.raises(N3Error) as refused:
             asked()
         assert refused.value.code == C.N3_ERR_ARGUMENT

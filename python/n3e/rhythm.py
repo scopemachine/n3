@@ -1,4 +1,4 @@
-"""What a device's Rhythm Machine carries (spec/arithmetic.md, section 16c): the node card and the reader card,
+"""What a device's Rhythm Machine carries (spec/arithmetic.md, section 16c): the view card and the reader card,
 the heartbeat that carries them (protocol.md, section 5) and the reader's decision message (section 6). The
 Rhythm Machine itself runs in the C runtime (n3e.runtime.Rhythm)."""
 import struct
@@ -20,7 +20,7 @@ def heartbeat_bytes(entries):
 
 
 @dataclass(frozen=True)
-class NodeCard:
+class ViewCard:
     front_version: int
     uptime: int
     messages_sent: int
@@ -36,7 +36,7 @@ class NodeCard:
     @classmethod
     def unpack(cls, data):
         if len(data) != CARD_BYTES:
-            raise ValueError(f"a node card is {CARD_BYTES} bytes")
+            raise ValueError(f"a view card is {CARD_BYTES} bytes")
         return cls(*_CARD.unpack(data))
 
 

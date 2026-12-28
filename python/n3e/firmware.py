@@ -45,10 +45,10 @@ def _n3s_c():
 
 
 def _own_c(device):
-    """The files of the cores its nodes run and of the critics that judge its rewards, a folder each, and the list the
+    """The files of the cores its views run and of the critics that judge its rewards, a folder each, and the list the
     firmware opens its bundle with (n3_cores)."""
     owned = {}
-    for core in (*(node.parts.front.runs for node in device.nodes if node.parts.front.runs is not GRAPH), *device.critics):
+    for core in (*(view.parts.front.runs for view in device.views if view.parts.front.runs is not GRAPH), *device.critics):
         if owned.setdefault(core.name, core) is not core:
             raise ValueError(f"device {device.name} runs different C under one name, {core.name}; one of them needs another")
     files = {f"n3/cores/{core.stem}/{file}": data for core in owned.values() for file, data in core.files.items()}

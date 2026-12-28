@@ -16,7 +16,7 @@ DEVIATION = 64 * 256                     # one standard deviation, in 1/256 of a
 
 
 def rebased(shift):
-    """16e's reader of corrections on two_inputs' tables: feature = SCALE x (code - 8)."""
+    """16e's reader of steps on two_inputs' tables: feature = SCALE x (code - 8)."""
     tables = tuple(SenderTable(s, g, np.full(PER, 16 * SCALE, np.uint16), np.full(PER, -128 * SCALE, np.int16))
                    for g, s in enumerate(SENDERS))
     receiver = Receiver(tables, np.zeros((FEATURES, 2), np.int8), np.zeros(2, np.int32))

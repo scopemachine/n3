@@ -1,4 +1,4 @@
-"""A node's front (spec/front.md): it turns input bytes into port units, and n³ checks the boundary. It runs n³'s operations (a
+"""A view's front (spec/front.md): it turns input bytes into port units, and n³ checks the boundary. It runs n³'s operations (a
 graph, n3e.graph) or a core, C of a project's own (n3e.core), in the C runtime alone (n3e.runtime): this module opens and runs
 fronts through it.
 

@@ -61,12 +61,12 @@
     <span>clique ou arraste para ir a um momento; espaço reproduz</span>
   </div>
   <div class="layers">
-    <div><h2 style="color:var(--window)">1 · perceber</h2><p>Cada nó transforma a leitura do seu sensor num código curto e
-      só o envia quando ele muda. Dois nós por sensor, um rápido e um lento, veem a mesma luz a ritmos diferentes.</p></div>
-    <div><h2 style="color:var(--ok)">2 · adaptar</h2><p>Cada LED tem um leitor que ouve os quatro nós e decide aceso ou
+    <div><h2 style="color:var(--window)">1 · perceber</h2><p>Cada vista transforma a leitura do seu sensor num código curto e
+      só o envia quando ele muda. Duas vistas por sensor, uma rápida e uma lenta, veem a mesma luz a ritmos diferentes.</p></div>
+    <div><h2 style="color:var(--ok)">2 · adaptar</h2><p>Cada LED tem um leitor que ouve as quatro vistas e decide aceso ou
       apagado. Não lhe ensinaram nada: aprende com o botão «errado» e reajusta-se cada noite com o que viveu.</p></div>
-    <div><h2 style="color:var(--health)">3 · manter-se</h2><p>À noite, a saúde da placa compara o dia de cada nó com os
-      seus dias bons. Quando os dois nós de um sensor se estragam, nomeia o sensor e os leitores deixam de o ouvir, até
+    <div><h2 style="color:var(--health)">3 · manter-se</h2><p>À noite, a saúde da placa compara o dia de cada vista com os
+      seus dias bons. Quando as duas vistas de um sensor se estragam, nomeia o sensor e os leitores deixam de o ouvir, até
       ele voltar a estar bem.</p></div>
   </div>
 </main>
@@ -114,22 +114,22 @@ const el = (tag, attrs, parent, text) => {
   parent.appendChild(e);
   return e;
 };
-const COL = {world: 70, sensor: 220, node: 420, reader: 650, led: 870};
-const sensorY = k => 120 + k * 170, nodeY = k => 85 + k * 85, readerY = k => 125 + k * 165;
+const COL = {world: 70, sensor: 220, view: 420, reader: 650, led: 870};
+const sensorY = k => 120 + k * 170, viewY = k => 85 + k * 85, readerY = k => 125 + k * 165;
 
 function build() {
   const svg = document.getElementById("stage"), t = T();
   svg.innerHTML = "";
-  const heads = [["world", "a sala"], ["sensor", "sensores"], ["node", "nós"], ["reader", "leitores"], ["led", "LEDs"]];
+  const heads = [["world", "a sala"], ["sensor", "sensores"], ["view", "vistas"], ["reader", "leitores"], ["led", "LEDs"]];
   heads.forEach(([c, s]) => el("text", {x: COL[c], y: 24, "text-anchor": "middle", class: "head"}, svg, s));
-  el("text", {x: COL.node, y: 44, "text-anchor": "middle", class: "layer", fill: "var(--window)"}, svg, "1 · perceber");
+  el("text", {x: COL.view, y: 44, "text-anchor": "middle", class: "layer", fill: "var(--window)"}, svg, "1 · perceber");
   el("text", {x: COL.reader, y: 44, "text-anchor": "middle", class: "layer", fill: "var(--ok)"}, svg, "2 · adaptar");
 
   const wires = el("g", {}, svg);
-  t.nodes.forEach((n, k) => {
+  t.views.forEach((n, k) => {
     const s = t.sensors.indexOf(n.input);
-    el("line", {x1: COL.sensor + 50, y1: sensorY(s), x2: COL.node - 70, y2: nodeY(k), stroke: COLOUR[n.input], "stroke-opacity": .5}, wires);
-    t.outputs.forEach((o, r) => el("line", {id: `w${k}${r}`, x1: COL.node + 70, y1: nodeY(k), x2: COL.reader - 60, y2: readerY(r),
+    el("line", {x1: COL.sensor + 50, y1: sensorY(s), x2: COL.view - 70, y2: viewY(k), stroke: COLOUR[n.input], "stroke-opacity": .5}, wires);
+    t.outputs.forEach((o, r) => el("line", {id: `w${k}${r}`, x1: COL.view + 70, y1: viewY(k), x2: COL.reader - 60, y2: readerY(r),
                                             stroke: "var(--dim)", "stroke-width": 1.5}, wires));
   });
   t.outputs.forEach((o, r) => el("line", {x1: COL.reader + 60, y1: readerY(r), x2: COL.led - 30, y2: readerY(r), stroke: "var(--dim)"}, wires));
@@ -149,15 +149,15 @@ function build() {
     el("text", {id: `st${k}`, x: COL.sensor, y: y + 24, "text-anchor": "middle", class: "dim"}, svg);
   });
 
-  t.nodes.forEach((n, k) => {
-    const y = nodeY(k), g = el("g", {id: `n${k}`}, svg);
-    el("rect", {id: `nb${k}`, x: COL.node - 70, y: y - 34, width: 140, height: 68, rx: 8, class: "box"}, g);
-    el("text", {x: COL.node - 60, y: y - 17}, g, `nó ${n.sender} · ${BANK[n.bank]}`);
-    el("circle", {id: `np${k}`, cx: COL.node + 56, cy: y - 21, r: 5, fill: "var(--window)"}, g);
+  t.views.forEach((n, k) => {
+    const y = viewY(k), g = el("g", {id: `n${k}`}, svg);
+    el("rect", {id: `nb${k}`, x: COL.view - 70, y: y - 34, width: 140, height: 68, rx: 8, class: "box"}, g);
+    el("text", {x: COL.view - 60, y: y - 17}, g, `vista ${n.sender} · ${BANK[n.bank]}`);
+    el("circle", {id: `np${k}`, cx: COL.view + 56, cy: y - 21, r: 5, fill: "var(--window)"}, g);
     const units = n.codes.length, w = 100 / units;
-    n.codes.forEach((_, u) => el("rect", {id: `nc${k}_${u}`, x: COL.node - 60 + u * w, width: w - 3, fill: COLOUR[n.input]}, g));
-    el("line", {x1: COL.node - 60, x2: COL.node + 40, y1: y + 12, y2: y + 12, stroke: "var(--line)"}, g);
-    el("text", {id: `nm${k}`, x: COL.node - 60, y: y + 28, class: "dim", style: "font-size:11px"}, g);
+    n.codes.forEach((_, u) => el("rect", {id: `nc${k}_${u}`, x: COL.view - 60 + u * w, width: w - 3, fill: COLOUR[n.input]}, g));
+    el("line", {x1: COL.view - 60, x2: COL.view + 40, y1: y + 12, y2: y + 12, stroke: "var(--line)"}, g);
+    el("text", {id: `nm${k}`, x: COL.view - 60, y: y + 28, class: "dim", style: "font-size:11px"}, g);
   });
 
   t.outputs.forEach((o, r) => {
@@ -177,7 +177,7 @@ function build() {
   el("rect", {id: "hb", x: COL.sensor - 50, y: hy - 30, width: COL.reader + 60 - COL.sensor + 50, height: 66, rx: 8, class: "box"}, svg);
   el("text", {x: COL.sensor - 38, y: hy - 10, class: "layer", fill: "var(--health)"}, svg, "3 · manter-se: a saúde, à noite");
   el("text", {id: "ht", x: COL.sensor - 38, y: hy + 14}, svg);
-  scale = t.nodes.map(n => n.codes.map(series => {
+  scale = t.views.map(n => n.codes.map(series => {
     const s = series.map(Math.abs).sort((a, b) => a - b);
     return Math.max(1, s[Math.floor(.95 * (s.length - 1))]);
   }));
@@ -203,8 +203,8 @@ function paint() {
   });
 
   const dayStart = day * t.day;
-  t.nodes.forEach((n, k) => {
-    const y = nodeY(k), silent = muted.has(n.sender);
+  t.views.forEach((n, k) => {
+    const y = viewY(k), silent = muted.has(n.sender);
     n.codes.forEach((series, u) => {
       const h = 26 * Math.min(1, Math.abs(series[i]) / scale[k][u]);
       $(`nc${k}_${u}`).setAttribute("y", y + 12 - h); $(`nc${k}_${u}`).setAttribute("height", h);
@@ -226,7 +226,7 @@ function paint() {
     $(`l${r}`).setAttribute("fill", on ? "#ffe9a8" : "#2a2f37");
     $(`lr${r}`).setAttribute("stroke", right ? "var(--ok)" : "var(--wrong)");
     $(`rd${r}`).textContent = on ? "acender" : "apagar";
-    $(`rh${r}`).textContent = `ouve ${t.nodes.length - muted.size} de ${t.nodes.length} nós`;
+    $(`rh${r}`).textContent = `ouve ${t.views.length - muted.size} de ${t.views.length} vistas`;
     $(`lw${r}`).textContent = right ? "como a pessoa quer" : `a pessoa queria-o ${want ? "aceso" : "apagado"}`;
     $(`lw${r}`).setAttribute("style", right ? "font-size:11px" : "font-size:11px;fill:var(--wrong)");
     const pressed = L.pressed.some(([p, k]) => k === r && p <= now && now - p < 30 * t.every);
@@ -242,10 +242,10 @@ function paint() {
 function healthLine(n, muted) {
   if (!n) return "Primeira noite ainda por vir: a saúde aprende como são os dias bons.";
   const named = n.named.map(s => SENSOR[s]).join(", ");
-  if (n.muted.length) return `Noite ${n.day + 1}: sensor ${named} nomeado; nós ${n.muted.join(" e ")} silenciados nos leitores.`;
-  if (n.unmuted.length) return `Noite ${n.day + 1}: os nós ${n.unmuted.join(" e ")} estão bem outra vez e voltam a ser ouvidos.`;
-  return muted.size ? `Noite ${n.day + 1}: os nós ${[...muted].join(" e ")} continuam silenciados.`
-                    : `Noite ${n.day + 1}: todos os nós como nos dias bons.`;
+  if (n.muted.length) return `Noite ${n.day + 1}: sensor ${named} nomeado; vistas ${n.muted.join(" e ")} silenciadas nos leitores.`;
+  if (n.unmuted.length) return `Noite ${n.day + 1}: as vistas ${n.unmuted.join(" e ")} estão bem outra vez e voltam a ser ouvidas.`;
+  return muted.size ? `Noite ${n.day + 1}: as vistas ${[...muted].join(" e ")} continuam silenciadas.`
+                    : `Noite ${n.day + 1}: todas as vistas como nos dias bons.`;
 }
 
 function narrate(night, muted) {
@@ -256,11 +256,11 @@ function narrate(night, muted) {
   else if (dayOf(now) < 2 && !broken(now))
     s = `<b>Primeiros dias.</b> Os leitores ainda não sabem o que a pessoa quer: quando um LED está errado, ela carrega no botão e o leitor muda de ideia.`;
   else if (!broken(now) && now < t.death)
-    s = `<b>Aprendido.</b> Os LEDs seguem a luz quase sem botões. Os nós falam pouco: só quando o código muda, ao amanhecer, ao anoitecer, quando o candeeiro acende.`;
+    s = `<b>Aprendido.</b> Os LEDs seguem a luz quase sem botões. As vistas falam pouco: só quando o código muda, ao amanhecer, ao anoitecer, quando o candeeiro acende.`;
   else if (broken(now))
-    s = `<b>O sensor do candeeiro avariou</b> (${state.fault === "dark" ? "fio aberto, lê 0" : "em curto, lê 4095"}). Os seus dois nós dizem agora uma coisa que não é a sala. `
+    s = `<b>O sensor do candeeiro avariou</b> (${state.fault === "dark" ? "fio aberto, lê 0" : "em curto, lê 4095"}). As suas duas vistas dizem agora uma coisa que não é a sala. `
       + (muted.size ? `A saúde já os silenciou: os leitores decidem só com a janela.` : L.health ? `A saúde vai vê-lo esta noite.` : `Sem saúde, só os botões e as noites corrigem os leitores.`);
-  else s = `<b>Reparado.</b> ` + (muted.size ? `A saúde espera duas noites boas antes de voltar a ouvir os nós do candeeiro.` : `Os quatro nós voltam a contar.`);
+  else s = `<b>Reparado.</b> ` + (muted.size ? `A saúde espera duas noites boas antes de voltar a ouvir as vistas do candeeiro.` : `As quatro vistas voltam a contar.`);
   $.innerHTML = s + (wrong ? ` <span style="color:var(--wrong)">Agora: ${wrong === 1 ? "um LED errado" : "os dois LEDs errados"}.</span>` : "");
 }
 

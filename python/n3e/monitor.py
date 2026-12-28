@@ -1,4 +1,4 @@
-"""What a node watches about itself (spec/arithmetic.md, section 12): the novelty of its own messages, its
+"""What a view watches about itself (spec/arithmetic.md, section 12): the novelty of its own messages, its
 deviation from its peers, and its distance to its cross-modal partner in a projection learnt from co-occurrence.
 Fitting is host side, on standardised messages from the integer pipeline (z / 64, as floats)."""
 from dataclasses import dataclass
@@ -21,7 +21,7 @@ class Novelty:
 
 
 def fit_novelty(z, k=NOVELTY_DIMS):
-    """The k main directions of a node's usual messages z (n, units), in standard deviations."""
+    """The k main directions of a view's usual messages z (n, units), in standard deviations."""
     mu = z.mean(0)
     _, _, vt = np.linalg.svd(z - mu, full_matrices=False)
     return Novelty(round_half_away(Z_ONE * mu).astype(np.int16), round_half_away(_BASIS_ONE * vt[:k]).astype(np.int8))
@@ -33,9 +33,9 @@ def novelty(fitted, z):
     ffi, lib = _native.ffi, _native.lib
     mean = ffi.from_buffer("int16_t[]", np.ascontiguousarray(fitted.mean, np.int16))
     basis = ffi.from_buffer("int8_t[]", np.ascontiguousarray(fitted.basis, np.int8))
-    view = ffi.new("n3_novelty_t *", {"dims": fitted.basis.shape[0], "units": fitted.basis.shape[1],
+    told = ffi.new("n3_novelty_t *", {"dims": fitted.basis.shape[0], "units": fitted.basis.shape[1],
                                       "mean": mean, "basis": basis})
-    return int(lib.n3_novelty(view, ffi.from_buffer("int16_t[]", np.ascontiguousarray(z, np.int16))))
+    return int(lib.n3_novelty(told, ffi.from_buffer("int16_t[]", np.ascontiguousarray(z, np.int16))))
 
 
 # --- cross-modal projection ----------------------------------------------------------------------------------------
@@ -86,11 +86,11 @@ def project(projection, z):
     ffi, lib = _native.ffi, _native.lib
     mean = ffi.from_buffer("int16_t[]", np.ascontiguousarray(projection.mean, np.int16))
     matrix = ffi.from_buffer("int8_t[]", np.ascontiguousarray(projection.matrix, np.int8))
-    view = ffi.new("n3_projection_t *", {"dims": projection.matrix.shape[1], "shift": projection.shift,
+    told = ffi.new("n3_projection_t *", {"dims": projection.matrix.shape[1], "shift": projection.shift,
                                          "units": projection.matrix.shape[0], "mult": projection.mult,
                                          "mean": mean, "matrix": matrix})
     out = ffi.new("int32_t[]", projection.matrix.shape[1])
-    lib.n3_project(view, ffi.from_buffer("int16_t[]", np.ascontiguousarray(z, np.int16)), out)
+    lib.n3_project(told, ffi.from_buffer("int16_t[]", np.ascontiguousarray(z, np.int16)), out)
     return np.frombuffer(ffi.buffer(out, 4 * projection.matrix.shape[1]), np.int32).copy()
 
 

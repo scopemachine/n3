@@ -3,7 +3,7 @@
  "kind": "device",
  "settings": {
   "empty": [
-   "nodes",
+   "views",
    "heartbeat",
    "acting"
   ]
@@ -14,7 +14,7 @@
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "device": "tools/demo/outcome.toml built on a day of 600 ticks: a leaky-bank graph node of one light sensor and a lamp of three classes on a reader of corrections with a reward; 8 felt 2 ticks after a liked class was done, -8 after another; from tick 1000 \"off\" is said where full is liked"
+  "device": "tools/demo/outcome.toml built on a day of 600 ticks: a leaky-bank graph view of one light sensor and a lamp of three classes on a reader of steps with a reward; 8 felt 2 ticks after a liked class was done, -8 after another; from tick 1000 \"off\" is said where full is liked"
  },
  "bundles": {
   "device.n3b": "730a1979b544ae5e921825edc099348885a55113f5037f0c12d7f0cb66257287"
@@ -115,7 +115,7 @@
    ],
    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
-  "nodes": {
+  "views": {
    "dtype": "u1",
    "shape": [
     0,

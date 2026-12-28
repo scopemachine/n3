@@ -1,5 +1,5 @@
 """A sense's own pace (arithmetic.md, 16j): an input slower than its device is looked at only when it has something new, and all
-that its nodes count in ticks they count in looks. So beside anything faster it is what it would be alone on a slower device."""
+that its views count in ticks they count in looks. So beside anything faster it is what it would be alone on a slower device."""
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -9,9 +9,9 @@ import pytest
 from n3e import derive, seen
 from n3e.bundle import DeviceBundle, DevicePart, read_device_bundle, write_device_bundle
 from n3e.deployment import parse
-from n3e.parts import node_to_bundle
+from n3e.parts import view_to_bundle
 from n3e.project import build_project
-from n3e.rhythm import FLAG_STUCK, NodeCard
+from n3e.rhythm import FLAG_STUCK, ViewCard
 from n3e.runtime import C, DeviceLoop, N3Error
 from tests.helpers import demo
 from tests.test_seen import LET_GO, PRESSED, Pads, build
@@ -43,15 +43,15 @@ def play(looks, seed=4):
     return frames[:looks]
 
 
-def test_its_nodes_do_at_each_look_what_they_would_do_at_each_tick_of_a_slower_device(alone, beside):
+def test_its_views_do_at_each_look_what_they_would_do_at_each_tick_of_a_slower_device(alone, beside):
     slow, fast = Pads(alone), Pads(beside)
     for look, frame in enumerate(play(200)):
         if look % 50 == 49:                                 # and after a gap as long for both
             slow.loop.missed(7)
             fast.loop.missed(7 * EVERY)
-        lived = slow.tick(frame).record()["nodes"]
+        lived = slow.tick(frame).record()["views"]
         for since in range(EVERY):
-            assert fast.tick(frame).record()["nodes"] == {"holds": {**lived["holds"], "looked": since == 0}}
+            assert fast.tick(frame).record()["views"] == {"holds": {**lived["holds"], "looked": since == 0}}
             assert fast.last.decisions == slow.last.decisions
 
 
@@ -62,10 +62,10 @@ def test_a_pace_stated_as_the_devices_own_changes_nothing(tmp_path):
 
 def test_what_is_stated_in_seconds_lasts_as_long_at_any_pace(beside, alone):
     """The stuck time of 10 minutes, and the second a hold is remembered."""
-    (at_looks,), (at_ticks,) = beside.nodes, alone.nodes
+    (at_looks,), (at_ticks,) = beside.views, alone.views
     assert at_looks.parts.policy.stuck_ticks == at_ticks.parts.policy.stuck_ticks
     assert at_looks.parts.front.blob == at_ticks.parts.front.blob
-    assert seen.names(beside)["nodes"][0]["keeps"][0]["fades_s"] == 1.0
+    assert seen.names(beside)["views"][0]["keeps"][0]["fades_s"] == 1.0
 
 
 # --- when it is looked at --------------------------------------------------------------------------------------------------
@@ -108,11 +108,11 @@ def test_a_look_that_fell_due_in_a_gap_comes_at_the_next_tick_and_none_sooner_th
 def test_between_looks_what_it_said_stands(beside):
     """Its codes for the readers, its card for a heartbeat; and it sends nothing."""
     device = Pads(beside)
-    (sender,) = (node.sender_id for node in beside.nodes)
+    (sender,) = (view.sender_id for view in beside.views)
     for frame in play(30, seed=9):
-        first = device.tick(frame).last.nodes[sender]
+        first = device.tick(frame).last.views[sender]
         for _ in range(EVERY - 1):
-            later = device.tick(PRESSED - frame).last.nodes[sender]     # nobody asks what is there now
+            later = device.tick(PRESSED - frame).last.views[sender]     # nobody asks what is there now
             assert later.card == first.card and later.out == b"" and later.sent == 0
 
 
@@ -121,8 +121,6 @@ def test_between_looks_what_it_said_stands(beside):
 ROOM = """
 project = "room"
 format = 0
-[board]
-tick_ms = 100
 [needs]
 reaction_s = 5
 [[inputs]]
@@ -149,14 +147,15 @@ commissioning_s = 172800
 name = "board"
 inputs = ["light", "warmth"]
 outputs = ["blind"]
+tick_ms = 100
 kept_bytes = 0
 """
-NODE = """
-[[nodes]]
+VIEW = """
+[[views]]
 name = "{name}"
-type = "senses:Far"
+intake = "senses:Far"
 input = "{input}"
-args = {{ middle = {middle} }}
+intake_args = {{ middle = {middle} }}
 """
 SENSES = '''
 from n3e.v1 import Intake, Reading, ops
@@ -175,9 +174,9 @@ class Far(Intake):
     def runs(self, x, build):
         return {"far": ops.scale(x, 4)}
 '''
-NODES = "".join(NODE.format(name=f"{sensor}-{middle}", input=sensor, middle=middle)
+VIEWS = "".join(VIEW.format(name=f"{sensor}-{middle}", input=sensor, middle=middle)
                 for sensor in ("light", "warmth") for middle in (0, 512))
-WARM = (4, 5)                                               # the senders of the thermometer's nodes, after the board and the light's
+WARM = (4, 5)                                               # the senders of the thermometer's views, after the board and the light's
 DAY = 8000
 
 
@@ -194,7 +193,7 @@ def room(tmp_path, toml=ROOM, day_ticks=DAY, **changed):
     for old, new in changed.items():
         assert old in toml
         toml = toml.replace(old, new)
-    (tmp_path / "n3.toml").write_text(toml + NODES)
+    (tmp_path / "n3.toml").write_text(toml + VIEWS)
     (tmp_path / "senses.py").write_text(SENSES)
     light, warmth = world(4000, 1)
     (device,) = build_project(tmp_path / "n3.toml", {"light": light, "warmth": warmth[::EVERY]}, day_ticks)
@@ -219,7 +218,7 @@ def test_a_slow_sensor_that_reads_at_random_is_named_and_a_fast_one_is_not_blame
     reports = [tick.night.health for tick, _ in lived(room(tmp_path), light, warmth) if tick.night]
     assert len(reports) == nights
     assert [report.named for report in reports] == [[]] * breaks + [["warmth"]] * (nights - breaks)
-    assert all(reports[-1].node(sender).damaged and reports[-1].node(sender).worth == 0 for sender in WARM)
+    assert all(reports[-1].view(sender).damaged and reports[-1].view(sender).worth == 0 for sender in WARM)
 
 
 def test_a_dead_slow_sensor_is_muted_within_the_day_by_two_of_its_own_windows(tmp_path):
@@ -240,10 +239,10 @@ from pathlib import Path
 
 import numpy as np
 
-from n3e.v1 import ReaderV1
+from n3e.v1 import Reader
 
 
-class Told(ReaderV1):
+class Told(Reader):
     def readout(self, build):
         rising = np.arange(39) * 20
         read = rising - rising % 80                         # what a sensor asked on one tick in four would have said
@@ -298,10 +297,10 @@ def test_health_is_refused_for_an_input_it_would_see_too_seldom_to_score(tmp_pat
         room(tmp_path, **seldom, **{"every_ms = 400": "every_ms = 173000"})
 
 
-def test_a_node_that_listens_to_peers_is_refused_a_pace_of_its_own(tmp_path):
+def test_a_view_that_listens_to_peers_is_refused_a_pace_of_its_own(tmp_path):
     """It would miss what they send between its looks (16j, "Not yet")."""
     parts, *_ = demo()
-    device = DeviceBundle(200, 100_000, 1000, 0, (DevicePart("node", parts.policy.sender_id, 0, node_to_bundle(parts)),), ("eye",),
+    device = DeviceBundle(200, 100_000, 1000, 0, (DevicePart("view", parts.policy.sender_id, 0, view_to_bundle(parts)),), ("eye",),
                           (), (), inputs_kinds=(1,), inputs_shapes=(parts.front.declared.input_shape,))
     DeviceLoop(write_device_bundle(device))
     with pytest.raises(N3Error) as refused:
@@ -312,6 +311,6 @@ def test_a_node_that_listens_to_peers_is_refused_a_pace_of_its_own(tmp_path):
 def test_it_is_called_stuck_when_its_stated_time_has_passed(tmp_path):
     """600 s at the same reading: 1,500 looks, 6,000 ticks."""
     light, _ = world(7000, 5)
-    flagged = [bool(NodeCard.unpack(tick.nodes[WARM[0]].card).flags & FLAG_STUCK)
+    flagged = [bool(ViewCard.unpack(tick.views[WARM[0]].card).flags & FLAG_STUCK)
                for tick, _ in lived(room(tmp_path, day_ticks=20_000), light, np.full(7000, 700))]
     assert flagged.index(True) == pytest.approx(6000, abs=EVERY) and all(flagged[flagged.index(True):])

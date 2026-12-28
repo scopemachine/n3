@@ -1,4 +1,4 @@
-/* A node and its tick (spec/arithmetic.md, sections 9, 11, 12, 12b and 16). */
+/* A view and its tick (spec/arithmetic.md, sections 9, 11, 12, 12b and 16). */
 #include <string.h>
 
 #include "n3_internal.h"
@@ -11,7 +11,7 @@
 
 /* --- opening -------------------------------------------------------------------------------------------- */
 
-static int open_policy(n3_node_t *node, const uint8_t *bundle, size_t len)
+static int open_policy(n3_view_t *view, const uint8_t *bundle, size_t len)
 {
     n3_cursor_t c;
     const uint8_t *f;
@@ -23,15 +23,15 @@ static int open_policy(n3_node_t *node, const uint8_t *bundle, size_t len)
     if (f == NULL || f[2] == 0) {
         return N3_ERR_BUNDLE;
     }
-    node->sender_id = f[0];
-    node->node_type = f[1];
-    node->heartbeat_ticks = f[2];
-    node->period_tenths = f[3];
-    node->change_threshold = n3_rd32(f + 4);
-    node->front_version = n3_rd16(f + 8); /* f + 10: reserved */
-    node->stuck_ticks = n3_rd16(f + 12);
-    node->rest_low = f[14];
-    node->rest_high = f[15];
+    view->sender_id = f[0];
+    view->sender_type = f[1];
+    view->heartbeat_ticks = f[2];
+    view->period_tenths = f[3];
+    view->change_threshold = n3_rd32(f + 4);
+    view->front_version = n3_rd16(f + 8); /* f + 10: reserved */
+    view->stuck_ticks = n3_rd16(f + 12);
+    view->rest_low = f[14];
+    view->rest_high = f[15];
     return N3_OK;
 }
 
@@ -91,7 +91,7 @@ static int open_projection(n3_projection_t *projection, n3_cursor_t *c)
                : N3_ERR_BUNDLE;
 }
 
-static int open_projections(n3_node_t *node, const uint8_t *bundle, size_t len)
+static int open_projections(n3_view_t *view, const uint8_t *bundle, size_t len)
 {
     n3_cursor_t c;
     const uint8_t *f;
@@ -103,11 +103,11 @@ static int open_projections(n3_node_t *node, const uint8_t *bundle, size_t len)
     if (f == NULL || f[0] != 2) {
         return N3_ERR_BUNDLE;
     }
-    status = open_projection(&node->own, &c);
-    return status != N3_OK ? status : open_projection(&node->partner, &c);
+    status = open_projection(&view->own, &c);
+    return status != N3_OK ? status : open_projection(&view->partner, &c);
 }
 
-static int open_alarms(n3_node_t *node, const uint8_t *bundle, size_t len)
+static int open_alarms(n3_view_t *view, const uint8_t *bundle, size_t len)
 {
     n3_cursor_t c;
     const uint8_t *f;
@@ -121,7 +121,7 @@ static int open_alarms(n3_node_t *node, const uint8_t *bundle, size_t len)
         return N3_ERR_BUNDLE;
     }
     for (i = 0; i < 3; i++) {
-        n3_alarm_params_t *p = &node->alarms[i];
+        n3_alarm_params_t *p = &view->alarms[i];
         f = n3_take(&c, 8, 4);
         if (f == NULL || f[0] > 31 || f[1] == 0 || f[1] > N3_MAX_WINDOW || f[2] == 0 || n3_rd16(f + 4) == 0) {
             return N3_ERR_BUNDLE;
@@ -163,22 +163,22 @@ static int ports_code_the_front(const n3_ports_t *ports, const n3_front_t *front
     return 1;
 }
 
-static int parts_fit_together(const n3_node_t *node)
+static int parts_fit_together(const n3_view_t *view)
 {
-    const n3_receiver_t *peers = &node->peers;
+    const n3_receiver_t *peers = &view->peers;
     uint16_t group0 = 0, group1 = 0;
-    if (node->ports.units != node->units || node->novelty.units != node->units || node->front.units != node->units ||
-        !ports_code_the_front(&node->ports, &node->front)) {
+    if (view->ports.units != view->units || view->novelty.units != view->units || view->front.units != view->units ||
+        !ports_code_the_front(&view->ports, &view->front)) {
         return 0;
     }
-    if (node->has_peers &&
+    if (view->has_peers &&
         (peers->n_groups > 2 || n3_receiver_group_units(peers, 0, &group0) != N3_OK ||
-         (group0 != 0 && group0 != node->units))) {
+         (group0 != 0 && group0 != view->units))) {
         return 0;
     }
-    if (node->has_projections &&
-        (!node->has_peers || peers->n_groups != 2 || n3_receiver_group_units(peers, 1, &group1) != N3_OK ||
-         node->partner.units != group1 || node->own.units != node->units || node->own.dims != node->partner.dims)) {
+    if (view->has_projections &&
+        (!view->has_peers || peers->n_groups != 2 || n3_receiver_group_units(peers, 1, &group1) != N3_OK ||
+         view->partner.units != group1 || view->own.units != view->units || view->own.dims != view->partner.dims)) {
         return 0;
     }
     return 1;
@@ -203,95 +203,95 @@ static uint64_t state_room(const n3_front_t *front)
 }
 
 /* The scratch the front needs (front.md, 6): a state buffer for the state after the step, then its own. */
-static int scratch_for(n3_node_t *node)
+static int scratch_for(n3_view_t *view)
 {
-    const uint64_t need = state_room(&node->front) + node->front.declared.scratch_bytes;
+    const uint64_t need = state_room(&view->front) + view->front.declared.scratch_bytes;
     if (need > UINT32_MAX) {
         return N3_ERR_UNSUPPORTED;
     }
-    node->scratch_bytes = (uint32_t)need;
+    view->scratch_bytes = (uint32_t)need;
     return N3_OK;
 }
 
-int n3_node_open(n3_node_t *node, const uint8_t *bundle, size_t len, const n3_cores_t *cores)
+int n3_view_open(n3_view_t *view, const uint8_t *bundle, size_t len, const n3_cores_t *cores)
 {
     int status;
 
-    if (node == NULL || bundle == NULL || cores == NULL) {
+    if (view == NULL || bundle == NULL || cores == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    memset(node, 0, sizeof *node);
-    if ((status = n3_front_open(&node->front, bundle, len, cores)) != N3_OK ||
-        (status = n3_ports_open(&node->ports, bundle, len)) != N3_OK ||
-        (status = open_policy(node, bundle, len)) != N3_OK ||
-        (status = n3_calibration_open(&node->calibration, bundle, len)) != N3_OK ||
-        (status = open_novelty(&node->novelty, bundle, len)) != N3_OK ||
-        (status = open_alarms(node, bundle, len)) != N3_OK ||
-        (status = optional(n3_listener_open(&node->peers, bundle, len, N3_TAG_PEERS), &node->has_peers)) != N3_OK ||
-        (status = optional(open_projections(node, bundle, len), &node->has_projections)) != N3_OK) {
+    memset(view, 0, sizeof *view);
+    if ((status = n3_front_open(&view->front, bundle, len, cores)) != N3_OK ||
+        (status = n3_ports_open(&view->ports, bundle, len)) != N3_OK ||
+        (status = open_policy(view, bundle, len)) != N3_OK ||
+        (status = n3_calibration_open(&view->calibration, bundle, len)) != N3_OK ||
+        (status = open_novelty(&view->novelty, bundle, len)) != N3_OK ||
+        (status = open_alarms(view, bundle, len)) != N3_OK ||
+        (status = optional(n3_listener_open(&view->peers, bundle, len, N3_TAG_PEERS), &view->has_peers)) != N3_OK ||
+        (status = optional(open_projections(view, bundle, len), &view->has_projections)) != N3_OK) {
         return status;
     }
-    node->units = node->calibration.units;
-    if (node->units > N3_MAX_UNITS) {
+    view->units = view->calibration.units;
+    if (view->units > N3_MAX_UNITS) {
         return N3_ERR_UNSUPPORTED;
     }
-    if (!parts_fit_together(node)) {
+    if (!parts_fit_together(view)) {
         return N3_ERR_BUNDLE;
     }
-    if (node->has_peers && node->peers.n_classes != 0) {
+    if (view->has_peers && view->peers.n_classes != 0) {
         return N3_ERR_BUNDLE; /* deciding for the network is a reader's job (bundle.md, section 10) */
     }
-    node->fits_frame = fits_a_frame(&node->ports);
-    if (node->has_peers && !node->fits_frame) {
+    view->fits_frame = fits_a_frame(&view->ports);
+    if (view->has_peers && !view->fits_frame) {
         return N3_ERR_BUNDLE; /* a peer of its units would have to fit one (arithmetic.md, 12) */
     }
-    return scratch_for(node);
+    return scratch_for(view);
 }
 
 /* The state's memory, in order, each region aligned to its type: muted bits, four z rows, the table, the front's units
  * and codes, kept messages with their lengths and ticks, peers' features, the front's own state, a round. */
 typedef struct {
-    const n3_node_t *node;
+    const n3_view_t *view;
     uint16_t n_kept, features;
     uint32_t front_state;
-} node_sizes_t;
+} view_sizes_t;
 
-static node_sizes_t node_sizes(const n3_node_t *node)
+static view_sizes_t view_sizes(const n3_view_t *view)
 {
-    node_sizes_t sizes = {node, 0, 0, node->front.declared.state_bytes};
-    if (node->has_peers) {
-        sizes.n_kept = node->peers.n_senders;
-        sizes.features = node->peers.n_features;
+    view_sizes_t sizes = {view, 0, 0, view->front.declared.state_bytes};
+    if (view->has_peers) {
+        sizes.n_kept = view->peers.n_senders;
+        sizes.features = view->peers.n_features;
     }
     return sizes;
 }
 
-size_t n3_node_state_bytes(const n3_node_t *node)
+size_t n3_view_state_bytes(const n3_view_t *view)
 {
-    node_sizes_t sizes;
+    view_sizes_t sizes;
     uint64_t bytes;
-    if (node == NULL) {
+    if (view == NULL) {
         return 0;
     }
-    sizes = node_sizes(node);
-    bytes = ((uint64_t)sizes.n_kept + 7u) / 8u + (4ull + 2ull) * 2ull * node->units + 4ull * node->front.units +
-            node->units + (uint64_t)sizes.n_kept * N3_RADIO_FRAME_BYTES + sizes.n_kept + 4ull * sizes.n_kept + 4ull * sizes.features +
-            sizes.front_state + n3_round_bytes(&node->peers) + 64u;
+    sizes = view_sizes(view);
+    bytes = ((uint64_t)sizes.n_kept + 7u) / 8u + (4ull + 2ull) * 2ull * view->units + 4ull * view->front.units +
+            view->units + (uint64_t)sizes.n_kept * N3_RADIO_FRAME_BYTES + sizes.n_kept + 4ull * sizes.n_kept + 4ull * sizes.features +
+            sizes.front_state + n3_round_bytes(&view->peers) + 64u;
     return bytes > SIZE_MAX ? SIZE_MAX : (size_t)bytes; /* SIZE_MAX: no memory holds it */
 }
 
-int n3_node_start(const n3_node_t *node, n3_node_state_t *state, void *memory, size_t bytes)
+int n3_view_start(const n3_view_t *view, n3_view_state_t *state, void *memory, size_t bytes)
 {
-    node_sizes_t sizes;
+    view_sizes_t sizes;
     uint8_t *at, i;
-    const size_t need = node != NULL ? n3_node_state_bytes(node) : 0;
-    if (node == NULL || state == NULL || memory == NULL || !n3_aligned8(memory)) {
+    const size_t need = view != NULL ? n3_view_state_bytes(view) : 0;
+    if (view == NULL || state == NULL || memory == NULL || !n3_aligned8(memory)) {
         return N3_ERR_ARGUMENT;
     }
     if (bytes < need) {
         return N3_ERR_BUFFER;
     }
-    sizes = node_sizes(node);
+    sizes = view_sizes(view);
     memset(memory, 0, need);
     memset(state, 0, sizeof *state);
     at = memory;
@@ -299,20 +299,20 @@ int n3_node_start(const n3_node_t *node, n3_node_state_t *state, void *memory, s
     at += (sizes.n_kept + 7u) / 8u;
     at = (uint8_t *)(((uintptr_t)at + 1u) & ~(uintptr_t)1u);
     state->z = (int16_t *)(void *)at;
-    at += (size_t)4u * node->units * sizeof(int16_t);
-    state->z_prev = state->z + node->units;
-    state->z_sent = state->z_prev + node->units;
-    state->partner_z = state->z_sent + node->units;
+    at += (size_t)4u * view->units * sizeof(int16_t);
+    state->z_prev = state->z + view->units;
+    state->z_sent = state->z_prev + view->units;
+    state->partner_z = state->z_sent + view->units;
     state->gain = (uint16_t *)(void *)at;
-    at += (size_t)node->units * sizeof(uint16_t);
+    at += (size_t)view->units * sizeof(uint16_t);
     state->offset = (int16_t *)(void *)at;
-    at += (size_t)node->units * sizeof(int16_t);
-    n3_calibration_table(node->calibration.mean, node->calibration.spread, node->units, state->gain, state->offset);
+    at += (size_t)view->units * sizeof(int16_t);
+    n3_calibration_table(view->calibration.mean, view->calibration.spread, view->units, state->gain, state->offset);
     at = (uint8_t *)(((uintptr_t)at + 3u) & ~(uintptr_t)3u);
     state->units = (int32_t *)(void *)at;
-    at += (size_t)node->front.units * sizeof(int32_t);
+    at += (size_t)view->front.units * sizeof(int32_t);
     state->codes = at;
-    at += node->units;
+    at += view->units;
     state->kept = at;
     at += (size_t)sizes.n_kept * N3_RADIO_FRAME_BYTES;
     state->kept_len = at;
@@ -327,26 +327,26 @@ int n3_node_start(const n3_node_t *node, n3_node_state_t *state, void *memory, s
     at = (uint8_t *)(((uintptr_t)at + 7u) & ~(uintptr_t)7u);
     state->round = at;
     state->mark = STATE_MARK;
-    (void)n3_front_start(&node->front, state->front_state, sizes.front_state);
+    (void)n3_front_start(&view->front, state->front_state, sizes.front_state);
     for (i = 0; i < 3; i++) {
-        n3_alarm_rebase(&state->alarms[i], &node->alarms[i], node->alarms[i].n_levels ? 0 : -1);
+        n3_alarm_rebase(&state->alarms[i], &view->alarms[i], view->alarms[i].n_levels ? 0 : -1);
     }
     return N3_OK;
 }
 
 /* --- maintenance -------------------------------------------------------------------------------------------- */
 
-/* The arguments every maintenance call and the tick need: a node, and a state that n3_node_start prepared. */
-static int usable(const n3_node_t *node, const n3_node_state_t *state)
+/* The arguments every maintenance call and the tick need: a view, and a state that n3_view_start prepared. */
+static int usable(const n3_view_t *view, const n3_view_state_t *state)
 {
-    if (node == NULL || state == NULL) {
+    if (view == NULL || state == NULL) {
         return N3_ERR_ARGUMENT;
     }
     return state->mark == STATE_MARK ? N3_OK : N3_ERR_STATE;
 }
 
-/* front.md, 4: a step of the front that broke its contract flags the node until it changes front. */
-static int noted(n3_node_state_t *state, int status)
+/* front.md, 4: a step of the front that broke its contract flags the view until it changes front. */
+static int noted(n3_view_state_t *state, int status)
 {
     if (status == N3_ERR_FRONT) {
         state->front_fault = 1;
@@ -356,22 +356,22 @@ static int noted(n3_node_state_t *state, int status)
 
 static uint8_t sender_index(const n3_receiver_t *peers, uint8_t sender_id);
 
-/* The listening index of sender_id, or before the first if the node does not listen to it. */
-static uint8_t listened_index(const n3_node_t *node, uint8_t sender_id)
+/* The listening index of sender_id, or before the first if the view does not listen to it. */
+static uint8_t listened_index(const n3_view_t *view, uint8_t sender_id)
 {
-    return node->has_peers ? sender_index(&node->peers, sender_id) : 255;
+    return view->has_peers ? sender_index(&view->peers, sender_id) : 255;
 }
 
 /* The peer-deviation alarm moves to the level for the peers now muted: level 0 with everyone in, level i with only the
  * i-th peer out, calibration again otherwise or when no such level is known (section 13). */
-static int muted_bit(const n3_node_state_t *state, uint8_t index)
+static int muted_bit(const n3_view_state_t *state, uint8_t index)
 {
     return (state->muted[index >> 3] >> (index & 7u)) & 1u;
 }
 
-static void rebase_peer_alarm(const n3_node_t *node, n3_node_state_t *state)
+static void rebase_peer_alarm(const n3_view_t *view, n3_view_state_t *state)
 {
-    const n3_receiver_t *peers = &node->peers;
+    const n3_receiver_t *peers = &view->peers;
     uint8_t s, rank = 0, out = 0, out_rank = 0;
     for (s = 0; s < peers->n_senders; s++) {
         n3_sender_t sender;
@@ -383,57 +383,57 @@ static void rebase_peer_alarm(const n3_node_t *node, n3_node_state_t *state)
             }
         }
     }
-    n3_alarm_rebase(&state->alarms[N3_ALARM_PEER], &node->alarms[N3_ALARM_PEER], out == 0 ? 0 : out == 1 ? out_rank : -1);
+    n3_alarm_rebase(&state->alarms[N3_ALARM_PEER], &view->alarms[N3_ALARM_PEER], out == 0 ? 0 : out == 1 ? out_rank : -1);
 }
 
-static int set_muted(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id, int muted)
+static int set_muted(const n3_view_t *view, n3_view_state_t *state, uint8_t sender_id, int muted)
 {
-    const int status = usable(node, state);
+    const int status = usable(view, state);
     uint8_t index;
     n3_sender_t sender;
     if (status != N3_OK) {
         return status;
     }
-    index = listened_index(node, sender_id);
-    if (index >= node->peers.n_senders) {
+    index = listened_index(view, sender_id);
+    if (index >= view->peers.n_senders) {
         return N3_ERR_MISSING;
     }
     if (muted_bit(state, index) == (muted != 0)) {
         return N3_OK;
     }
     state->muted[index >> 3] = (uint8_t)(state->muted[index >> 3] ^ (1u << (index & 7u)));
-    if (n3_receiver_sender(&node->peers, index, &sender) == N3_OK && sender.group == 0) {
-        rebase_peer_alarm(node, state);
+    if (n3_receiver_sender(&view->peers, index, &sender) == N3_OK && sender.group == 0) {
+        rebase_peer_alarm(view, state);
     }
     return N3_OK;
 }
 
-int n3_node_mute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id)
+int n3_view_mute(const n3_view_t *view, n3_view_state_t *state, uint8_t sender_id)
 {
-    return set_muted(node, state, sender_id, 1);
+    return set_muted(view, state, sender_id, 1);
 }
 
-int n3_node_unmute(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id)
+int n3_view_unmute(const n3_view_t *view, n3_view_state_t *state, uint8_t sender_id)
 {
-    return set_muted(node, state, sender_id, 0);
+    return set_muted(view, state, sender_id, 0);
 }
 
-void n3_node_recalibrate(const n3_node_t *node, n3_node_state_t *state)
+void n3_view_recalibrate(const n3_view_t *view, n3_view_state_t *state)
 {
     uint8_t i;
-    if (usable(node, state) != N3_OK) {
+    if (usable(view, state) != N3_OK) {
         return;
     }
     for (i = 0; i < 3; i++) {
-        n3_alarm_rebase(&state->alarms[i], &node->alarms[i], -1);
+        n3_alarm_rebase(&state->alarms[i], &view->alarms[i], -1);
     }
 }
 
-int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, uint8_t *out, size_t out_len,
+int n3_view_publish(const n3_view_t *view, n3_view_state_t *state, uint8_t k, uint8_t *out, size_t out_len,
                     size_t *written)
 {
     n3_header_t header;
-    int status = usable(node, state);
+    int status = usable(view, state);
 
     if (status != N3_OK) {
         return status;
@@ -441,12 +441,12 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
     if (out == NULL || written == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    header.sender_id = node->sender_id;
-    header.node_type = node->node_type;
+    header.sender_id = view->sender_id;
+    header.sender_type = view->sender_type;
     header.sequence = state->counters.sequence;
     header.kind = N3_KIND_CALIBRATION;
     header.trace_id = (uint16_t)(state->counters.ticks & 0xFFFF);
-    status = n3_calibration_build(&node->calibration, &header, node->front_version, k, out, out_len, written);
+    status = n3_calibration_build(&view->calibration, &header, view->front_version, k, out, out_len, written);
     if (status == N3_OK) {
         (void)n3_counters_transmitted(&state->counters, 0);
     }
@@ -456,33 +456,33 @@ int n3_node_publish(const n3_node_t *node, n3_node_state_t *state, uint8_t k, ui
 /* --- the tick ---------------------------------------------------------------------------------------------------- */
 
 /* Section 12b: the input has repeated, not resting, for the stuck ticks (heartbeat_ticks when they are 0). */
-static int stuck(const n3_node_t *node, const n3_node_state_t *state)
+static int stuck(const n3_view_t *view, const n3_view_state_t *state)
 {
-    return state->repeats >= (node->stuck_ticks != 0 ? node->stuck_ticks : node->heartbeat_ticks);
+    return state->repeats >= (view->stuck_ticks != 0 ? view->stuck_ticks : view->heartbeat_ticks);
 }
 
 /* An alarm that has a source is still calibrating (protocol.md, flag bit 5). */
-static int calibrating(const n3_node_t *node, const n3_node_state_t *state)
+static int calibrating(const n3_view_t *view, const n3_view_state_t *state)
 {
     uint16_t group0 = 0;
-    const int has_peer_group = node->has_peers && n3_receiver_group_units(&node->peers, 0, &group0) == N3_OK &&
+    const int has_peer_group = view->has_peers && n3_receiver_group_units(&view->peers, 0, &group0) == N3_OK &&
                                group0 != 0;
     return !state->alarms[N3_ALARM_NOVELTY].calibrated || (has_peer_group && !state->alarms[N3_ALARM_PEER].calibrated) ||
-           (node->has_projections && !state->alarms[N3_ALARM_CROSS].calibrated);
+           (view->has_projections && !state->alarms[N3_ALARM_CROSS].calibrated);
 }
 
-void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t card[N3_CARD_BYTES])
+void n3_view_card(const n3_view_t *view, const n3_view_state_t *state, uint8_t card[N3_CARD_BYTES])
 {
     const n3_alarm_t *alarms;
     uint8_t i;
 
-    if (usable(node, state) != N3_OK || card == NULL) {
+    if (usable(view, state) != N3_OK || card == NULL) {
         return;
     }
     alarms = state->alarms;
 
-    card[0] = (uint8_t)(node->front_version & 0xFF);
-    card[1] = (uint8_t)(node->front_version >> 8);
+    card[0] = (uint8_t)(view->front_version & 0xFF);
+    card[1] = (uint8_t)(view->front_version >> 8);
     card[2] = 0; /* reserved (protocol.md, 5) */
     card[3] = 0;
     for (i = 0; i < 4; i++) {
@@ -494,23 +494,23 @@ void n3_node_card(const n3_node_t *node, const n3_node_state_t *state, uint8_t c
     card[11] = (uint8_t)((n3_alarm_active(&alarms[N3_ALARM_NOVELTY]) ? N3_FLAG_NOVELTY : 0) |
                          (n3_alarm_active(&alarms[N3_ALARM_PEER]) ? N3_FLAG_PEER : 0) |
                          (n3_alarm_active(&alarms[N3_ALARM_CROSS]) ? N3_FLAG_CROSS : 0) |
-                         (calibrating(node, state) ? N3_FLAG_CALIBRATING : 0) |
-                         (stuck(node, state) ? N3_FLAG_STUCK : 0) | (state->front_fault ? N3_FLAG_FRONT : 0));
-    card[12] = node->period_tenths;
+                         (calibrating(view, state) ? N3_FLAG_CALIBRATING : 0) |
+                         (stuck(view, state) ? N3_FLAG_STUCK : 0) | (state->front_fault ? N3_FLAG_FRONT : 0));
+    card[12] = view->period_tenths;
     for (i = 0; i < 3; i++) {
         card[13 + i] = n3_alarm_health(&alarms[i]);
     }
 }
 
-static void update_alarm(const n3_node_t *node, n3_node_state_t *state, int which, uint32_t score, n3_report_t *report)
+static void update_alarm(const n3_view_t *view, n3_view_state_t *state, int which, uint32_t score, n3_report_t *report)
 {
-    if (n3_alarm_update(&state->alarms[which], &node->alarms[which], score)) {
+    if (n3_alarm_update(&state->alarms[which], &view->alarms[which], score)) {
         report->fired |= (uint8_t)(1u << which);
     }
 }
 
-/* The node's z of the tick before; on its first tick, this tick's (section 12). */
-static const int16_t *previous_z(const n3_node_state_t *state)
+/* The view's z of the tick before; on its first tick, this tick's (section 12). */
+static const int16_t *previous_z(const n3_view_state_t *state)
 {
     return state->has_prev ? state->z_prev : state->z;
 }
@@ -539,15 +539,15 @@ static uint32_t projected_distance(const int32_t *a, const int32_t *b, uint8_t d
 
 /* Section 12b: FNV-1a over the input; `repeats` counts the ticks it came back identical, unless it is resting (every
  * byte in the rest range). */
-static void check_input(const n3_node_t *node, n3_node_state_t *state, const uint8_t *input)
+static void check_input(const n3_view_t *view, n3_view_state_t *state, const uint8_t *input)
 {
-    const n3_front_declared_t *d = &node->front.declared;
+    const n3_front_declared_t *d = &view->front.declared;
     const uint32_t bytes = (uint32_t)d->in_h * d->in_w * d->in_c;
     uint32_t h = FNV_OFFSET, i;
-    int resting = node->rest_low <= node->rest_high;
+    int resting = view->rest_low <= view->rest_high;
     for (i = 0; i < bytes; i++) {
         h = (h ^ input[i]) * FNV_PRIME;
-        resting = resting && input[i] >= node->rest_low && input[i] <= node->rest_high;
+        resting = resting && input[i] >= view->rest_low && input[i] <= view->rest_high;
     }
     if (state->has_prev && h == state->input_hash && !resting) { /* not on the first tick */
         if (state->repeats < REPEATS_MAX) {
@@ -559,7 +559,7 @@ static void check_input(const n3_node_t *node, n3_node_state_t *state, const uin
     state->input_hash = h;
 }
 
-/* The listening sender index of a heard message's sender, or 255 if it is not one the node listens to. */
+/* The listening sender index of a heard message's sender, or 255 if it is not one the view listens to. */
 static uint8_t sender_index(const n3_receiver_t *peers, uint8_t sender_id)
 {
     uint8_t i;
@@ -572,9 +572,9 @@ static uint8_t sender_index(const n3_receiver_t *peers, uint8_t sender_id)
     return 255;
 }
 
-static void keep(const n3_node_t *node, n3_node_state_t *state, uint8_t index, const uint8_t *message, size_t len)
+static void keep(const n3_view_t *view, n3_view_state_t *state, uint8_t index, const uint8_t *message, size_t len)
 {
-    (void)node;
+    (void)view;
     state->heard_at[index] = state->counters.ticks;
     if (message != NULL && len <= N3_RADIO_FRAME_BYTES) {
         memcpy(state->kept + (size_t)index * N3_RADIO_FRAME_BYTES, message, len);
@@ -583,33 +583,33 @@ static void keep(const n3_node_t *node, n3_node_state_t *state, uint8_t index, c
 }
 
 /* Notes that a listened sender was heard, if it is one. */
-static void heard_alive(const n3_node_t *node, n3_node_state_t *state, uint8_t sender_id)
+static void heard_alive(const n3_view_t *view, n3_view_state_t *state, uint8_t sender_id)
 {
-    const uint8_t index = sender_index(&node->peers, sender_id);
-    if (index < node->peers.n_senders) {
-        keep(node, state, index, NULL, 0);
+    const uint8_t index = sender_index(&view->peers, sender_id);
+    if (index < view->peers.n_senders) {
+        keep(view, state, index, NULL, 0);
     }
 }
 
 /* A message other than a ports message: a heartbeat proves every sender it lists alive, a decision its reader. */
-static void hear_other(const n3_node_t *node, n3_node_state_t *state, const uint8_t *message, size_t len)
+static void hear_other(const n3_view_t *view, n3_view_state_t *state, const uint8_t *message, size_t len)
 {
     uint8_t count = 0, k;
     if (len == N3_DECISION_BYTES && message[4] <= N3_PROTOCOL_VERSION && message[5] == N3_KIND_DECISION) {
-        heard_alive(node, state, message[0]);
+        heard_alive(view, state, message[0]);
     } else if (n3_heartbeat_check(message, len, NULL, &count) == N3_OK) {
         for (k = 0; k < count; k++) {
-            heard_alive(node, state, message[N3_HEADER_BYTES + 1 + (size_t)k * N3_ENTRY_BYTES]);
+            heard_alive(view, state, message[N3_HEADER_BYTES + 1 + (size_t)k * N3_ENTRY_BYTES]);
         }
     }
 }
 
 /* This tick's messages: the partner's go into `round`; every sender's last ports message is kept, and any other message
  * notes when a sender was heard (section 12). */
-static void hear(const n3_node_t *node, n3_node_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
+static void hear(const n3_view_t *view, n3_view_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
                  size_t n_heard, n3_round_t *round)
 {
-    const n3_receiver_t *peers = &node->peers;
+    const n3_receiver_t *peers = &view->peers;
     size_t i;
 
     (void)n3_receiver_begin(peers, round, state->features, state->round, n3_round_bytes(peers));
@@ -625,91 +625,91 @@ static void hear(const n3_node_t *node, n3_node_state_t *state, const uint8_t *c
                 index = sender_index(peers, header.sender_id);
             }
             if (index < peers->n_senders) {
-                keep(node, state, index, heard[i], heard_len[i]);
+                keep(view, state, index, heard[i], heard_len[i]);
             }
         } else if (heard_len[i] > N3_HEADER_BYTES) {
-            hear_other(node, state, heard[i], heard_len[i]);
+            hear_other(view, state, heard[i], heard_len[i]);
         }
     }
     (void)n3_receiver_means(peers, round, state->features);
 }
 
 /* Heard (any message) within 2 x heartbeat_ticks ticks (section 12). */
-static int fresh(const n3_node_t *node, const n3_node_state_t *state, uint8_t slot)
+static int fresh(const n3_view_t *view, const n3_view_state_t *state, uint8_t slot)
 {
-    return state->counters.ticks - state->heard_at[slot] <= 2u * node->heartbeat_ticks;
+    return state->counters.ticks - state->heard_at[slot] <= 2u * view->heartbeat_ticks;
 }
 
 /* Starts a round over the kept messages of senders that are neither muted nor expired (sums only). */
-static void hear_kept(const n3_node_t *node, n3_node_state_t *state, n3_round_t *round)
+static void hear_kept(const n3_view_t *view, n3_view_state_t *state, n3_round_t *round)
 {
-    const n3_receiver_t *peers = &node->peers;
+    const n3_receiver_t *peers = &view->peers;
     uint8_t slot;
     (void)n3_receiver_begin(peers, round, state->features, state->round, n3_round_bytes(peers));
     round->muted = state->muted;
     for (slot = 0; slot < peers->n_senders; slot++) {
-        if (state->kept_len[slot] != 0 && fresh(node, state, slot)) {
+        if (state->kept_len[slot] != 0 && fresh(view, state, slot)) {
             (void)n3_receiver_hear(peers, round, state->features, state->kept + (size_t)slot * N3_RADIO_FRAME_BYTES,
                                    state->kept_len[slot]);
         }
     }
 }
 
-/* The receiver rule over the fresh kept messages; returns how many peers of the node's kind it holds. */
-static uint8_t pool_kept(const n3_node_t *node, n3_node_state_t *state)
+/* The receiver rule over the fresh kept messages; returns how many peers of the view's kind it holds. */
+static uint8_t pool_kept(const n3_view_t *view, n3_view_state_t *state)
 {
     n3_round_t round;
-    hear_kept(node, state, &round);
-    n3_receiver_means(&node->peers, &round, state->features);
+    hear_kept(view, state, &round);
+    n3_receiver_means(&view->peers, &round, state->features);
     return round.present[0];
 }
 
 /* Step 4: cross-modal distance when the partner is heard; peer deviation, over the kept messages, on ticks where the
- * node sends a ports message. Each against the closer of the node's messages this tick and the tick before. */
-static void listen(const n3_node_t *node, n3_node_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
+ * view sends a ports message. Each against the closer of the view's messages this tick and the tick before. */
+static void listen(const n3_view_t *view, n3_view_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
                    size_t n_heard, int sends_ports, n3_report_t *report)
 {
-    const n3_receiver_t *peers = &node->peers;
+    const n3_receiver_t *peers = &view->peers;
     n3_round_t round;
     uint16_t j;
 
-    hear(node, state, heard, heard_len, n_heard, &round);
-    if (node->has_projections && round.present[1] != 0) {
+    hear(view, state, heard, heard_len, n_heard, &round);
+    if (view->has_projections && round.present[1] != 0) {
         int32_t own[N3_MAX_DIMS], own_before[N3_MAX_DIMS], partner[N3_MAX_DIMS];
         uint32_t now, before, distance;
         uint16_t partner_start = 0;
         (void)n3_receiver_group_start(peers, 1, &partner_start);
-        for (j = 0; j < node->partner.units; j++) {
+        for (j = 0; j < view->partner.units; j++) {
             state->partner_z[j] = (int16_t)state->features[partner_start + j];
         }
-        n3_project(&node->own, state->z, own);
-        n3_project(&node->own, previous_z(state), own_before);
-        n3_project(&node->partner, state->partner_z, partner);
-        now = projected_distance(own, partner, node->own.dims);
-        before = projected_distance(own_before, partner, node->own.dims);
+        n3_project(&view->own, state->z, own);
+        n3_project(&view->own, previous_z(state), own_before);
+        n3_project(&view->partner, state->partner_z, partner);
+        now = projected_distance(own, partner, view->own.dims);
+        before = projected_distance(own_before, partner, view->own.dims);
         distance = before < now ? before : now;
         report->cross_distance = distance;
         report->valid |= N3_VALID_CROSS;
-        update_alarm(node, state, N3_ALARM_CROSS, distance, report);
+        update_alarm(view, state, N3_ALARM_CROSS, distance, report);
     }
     {
         uint16_t group0 = 0;
-        if (sends_ports && n3_receiver_group_units(peers, 0, &group0) == N3_OK && group0 != 0 && pool_kept(node, state) != 0) {
-            const uint32_t now = squared_distance(state->z, state->features, node->units);
-            const uint32_t before = squared_distance(previous_z(state), state->features, node->units);
+        if (sends_ports && n3_receiver_group_units(peers, 0, &group0) == N3_OK && group0 != 0 && pool_kept(view, state) != 0) {
+            const uint32_t now = squared_distance(state->z, state->features, view->units);
+            const uint32_t before = squared_distance(previous_z(state), state->features, view->units);
             const uint32_t deviation = before < now ? before : now;
             report->peer_deviation = deviation;
             report->valid |= N3_VALID_PEER;
-            update_alarm(node, state, N3_ALARM_PEER, deviation, report);
+            update_alarm(view, state, N3_ALARM_PEER, deviation, report);
         }
     }
 }
 
-static uint32_t squared_change(const n3_node_t *node, const n3_node_state_t *state)
+static uint32_t squared_change(const n3_view_t *view, const n3_view_state_t *state)
 {
     uint32_t change = 0;
     uint16_t j;
-    for (j = 0; j < node->units; j++) {
+    for (j = 0; j < view->units; j++) {
         const int32_t diff = state->z[j] - state->z_sent[j];
         change += (uint32_t)(diff * diff);
     }
@@ -717,14 +717,14 @@ static uint32_t squared_change(const n3_node_t *node, const n3_node_state_t *sta
 }
 
 /* Step 5's decision (section 11): it depends only on z and the policy's state, so it is taken first. */
-static int wants_ports(const n3_node_t *node, const n3_node_state_t *state)
+static int wants_ports(const n3_view_t *view, const n3_view_state_t *state)
 {
-    return !state->started || squared_change(node, state) > node->change_threshold;
+    return !state->started || squared_change(view, state) > view->change_threshold;
 }
 
-/* Step 5: a ports message on change, or nothing (heartbeats are the device's, section 16c); a node that fits no frame
+/* Step 5: a ports message on change, or nothing (heartbeats are the device's, section 16c); a view that fits no frame
  * goes through the policy alike and sends nothing (section 11). */
-static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trace, int sends_ports, uint8_t *out,
+static int transmit(const n3_view_t *view, n3_view_state_t *state, uint16_t trace, int sends_ports, uint8_t *out,
                     size_t out_len, size_t *written, n3_report_t *report)
 {
     n3_header_t header;
@@ -734,24 +734,24 @@ static int transmit(const n3_node_t *node, n3_node_state_t *state, uint16_t trac
     if (!sends_ports) {
         return N3_OK;
     }
-    memcpy(state->z_sent, state->z, (size_t)node->units * sizeof(int16_t));
+    memcpy(state->z_sent, state->z, (size_t)view->units * sizeof(int16_t));
     state->started = 1;
-    update_alarm(node, state, N3_ALARM_NOVELTY, report->novelty, report); /* novelty: on the policy's changes only */
-    if (!node->fits_frame) {
+    update_alarm(view, state, N3_ALARM_NOVELTY, report->novelty, report); /* novelty: on the policy's changes only */
+    if (!view->fits_frame) {
         return N3_OK;
     }
-    header.sender_id = node->sender_id;
-    header.node_type = node->node_type;
+    header.sender_id = view->sender_id;
+    header.sender_type = view->sender_type;
     header.trace_id = trace;
     header.kind = N3_KIND_PORTS;
     header.sequence = n3_counters_transmitted(&state->counters, 1);
     report->sent = N3_KIND_PORTS;
-    return n3_message_build(&node->ports, &header, state->codes, out, out_len, written);
+    return n3_message_build(&view->ports, &header, state->codes, out, out_len, written);
 }
 
-int n3_node_codes(const n3_node_t *node, const n3_node_state_t *state, n3_node_codes_t *codes)
+int n3_view_codes(const n3_view_t *view, const n3_view_state_t *state, n3_view_codes_t *codes)
 {
-    const int status = usable(node, state);
+    const int status = usable(view, state);
 
     if (status != N3_OK) {
         return status;
@@ -759,22 +759,22 @@ int n3_node_codes(const n3_node_t *node, const n3_node_state_t *state, n3_node_c
     if (codes == NULL) {
         return N3_ERR_ARGUMENT;
     }
-    codes->sender_id = node->sender_id;
-    codes->units = node->units;
+    codes->sender_id = view->sender_id;
+    codes->units = view->units;
     codes->codes = state->started ? state->codes : NULL; /* the policy passes the first good tick, whatever z is */
     return N3_OK;
 }
 
-int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *now, const uint8_t *input, uint8_t *scratch,
+int n3_view_sense(const n3_view_t *view, n3_view_state_t *state, const n3_now_t *now, const uint8_t *input, uint8_t *scratch,
                   size_t scratch_len, uint8_t *out, size_t out_len, size_t *written, n3_report_t *report)
 {
-    const n3_front_t *front = node != NULL ? &node->front : NULL;
+    const n3_front_t *front = view != NULL ? &view->front : NULL;
     uint16_t trace;
     uint16_t j;
     size_t room;
-    int status = usable(node, state);
+    int status = usable(view, state);
 
-    if (status != N3_OK && node != NULL && state != NULL) {
+    if (status != N3_OK && view != NULL && state != NULL) {
         return status;
     }
     if (status != N3_OK || now == NULL || input == NULL || scratch == NULL || out == NULL || written == NULL ||
@@ -784,7 +784,7 @@ int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t 
     if (state->in_tick) {
         return N3_ERR_STATE;
     }
-    if (scratch_len < node->scratch_bytes || (node->fits_frame && out_len < n3_message_size(&node->ports))) {
+    if (scratch_len < view->scratch_bytes || (view->fits_frame && out_len < n3_message_size(&view->ports))) {
         return N3_ERR_BUFFER;
     }
     /* The state after the step goes to the scratch's first buffer, kept on success (front.md, 6). */
@@ -792,30 +792,30 @@ int n3_node_sense(const n3_node_t *node, n3_node_state_t *state, const n3_now_t 
     status = noted(state, n3_front_run(front, input, now->skipped, scratch + room, scratch_len - room, state->front_state,
                                        scratch, state->units));
     if (status == N3_OK) {
-        status = n3_ports_encode(&node->ports, state->units, front->units, state->codes, node->units);
+        status = n3_ports_encode(&view->ports, state->units, front->units, state->codes, view->units);
     }
     if (status != N3_OK) {
         return status;
     }
     memcpy(state->front_state, scratch, front->declared.state_bytes);
     trace = n3_counters_at(&state->counters, now);
-    check_input(node, state, input);
-    for (j = 0; j < node->units; j++) {
+    check_input(view, state, input);
+    for (j = 0; j < view->units; j++) {
         state->z[j] = (int16_t)n3_standardise(state->codes[j], state->gain[j], state->offset[j]);
     }
     memset(report, 0, sizeof *report);
-    report->novelty = n3_novelty(&node->novelty, state->z);
-    status = transmit(node, state, trace, wants_ports(node, state), out, out_len, written, report);
+    report->novelty = n3_novelty(&view->novelty, state->z);
+    status = transmit(view, state, trace, wants_ports(view, state), out, out_len, written, report);
     state->in_tick = 1;
     return status;
 }
 
-int n3_node_listen(const n3_node_t *node, n3_node_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
+int n3_view_listen(const n3_view_t *view, n3_view_state_t *state, const uint8_t *const *heard, const size_t *heard_len,
                    size_t n_heard, n3_report_t *report)
 {
-    int status = usable(node, state);
+    int status = usable(view, state);
 
-    if (status != N3_OK && node != NULL && state != NULL) {
+    if (status != N3_OK && view != NULL && state != NULL) {
         return status;
     }
     if (status != N3_OK || report == NULL || (n_heard != 0 && (heard == NULL || heard_len == NULL))) {
@@ -824,17 +824,17 @@ int n3_node_listen(const n3_node_t *node, n3_node_state_t *state, const uint8_t 
     if (!state->in_tick) {
         return N3_ERR_STATE;
     }
-    if (node->has_peers) {
-        listen(node, state, heard, heard_len, n_heard, report->sent == N3_KIND_PORTS, report);
+    if (view->has_peers) {
+        listen(view, state, heard, heard_len, n_heard, report->sent == N3_KIND_PORTS, report);
     }
     return N3_OK;
 }
 
-int n3_node_finish(const n3_node_t *node, n3_node_state_t *state, n3_report_t *report)
+int n3_view_finish(const n3_view_t *view, n3_view_state_t *state, n3_report_t *report)
 {
-    int status = usable(node, state);
+    int status = usable(view, state);
 
-    if (status != N3_OK && node != NULL && state != NULL) {
+    if (status != N3_OK && view != NULL && state != NULL) {
         return status;
     }
     if (status != N3_OK || report == NULL) {
@@ -843,21 +843,21 @@ int n3_node_finish(const n3_node_t *node, n3_node_state_t *state, n3_report_t *r
     if (!state->in_tick) {
         return N3_ERR_STATE;
     }
-    n3_node_card(node, state, report->card);
-    memcpy(state->z_prev, state->z, (size_t)node->units * sizeof(int16_t)); /* step 6 */
+    n3_view_card(view, state, report->card);
+    memcpy(state->z_prev, state->z, (size_t)view->units * sizeof(int16_t)); /* step 6 */
     state->has_prev = 1;
     state->in_tick = 0;
     return N3_OK;
 }
 
-int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *now, const uint8_t *input,
+int n3_view_step(const n3_view_t *view, n3_view_state_t *state, const n3_now_t *now, const uint8_t *input,
                  const uint8_t *const *heard,
                  const size_t *heard_len, size_t n_heard, uint8_t *scratch, size_t scratch_len, uint8_t *out,
                  size_t out_len, size_t *written, n3_report_t *report)
 {
     int status;
 
-    if (node != NULL && state != NULL && usable(node, state) == N3_OK) {
+    if (view != NULL && state != NULL && usable(view, state) == N3_OK) {
         if (state->in_tick) {
             return N3_ERR_STATE;
         }
@@ -865,10 +865,10 @@ int n3_node_step(const n3_node_t *node, n3_node_state_t *state, const n3_now_t *
             return N3_ERR_ARGUMENT; /* refused before the tick opens */
         }
     }
-    status = n3_node_sense(node, state, now, input, scratch, scratch_len, out, out_len, written, report);
+    status = n3_view_sense(view, state, now, input, scratch, scratch_len, out, out_len, written, report);
     if (status != N3_OK && (state == NULL || !state->in_tick)) {
         return status; /* refused before the front ran: nothing changed */
     }
-    (void)n3_node_listen(node, state, heard, heard_len, n_heard, report);
-    return status == N3_OK ? n3_node_finish(node, state, report) : (n3_node_finish(node, state, report), status);
+    (void)n3_view_listen(view, state, heard, heard_len, n_heard, report);
+    return status == N3_OK ? n3_view_finish(view, state, report) : (n3_view_finish(view, state, report), status);
 }

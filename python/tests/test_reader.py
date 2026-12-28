@@ -1,4 +1,4 @@
-"""arithmetic.md section 16e: a reader that learns from corrections (bundle.md, 15)."""
+"""arithmetic.md section 16e: a reader that learns from corrections, by steps (bundle.md, 15)."""
 from dataclasses import replace
 
 import numpy as np
@@ -7,9 +7,9 @@ import pytest
 from n3e.bundle import read_bundle
 from n3e.calibration import table_of
 from n3e._native import lib
-from n3e.message import KIND_PORTS, SENDER_NODE, Header, build_message
+from n3e.message import KIND_PORTS, SENDER_VIEW, Header, build_message
 from n3e.policy import ResolverPolicy
-from n3e.reader import NATURAL, Learning
+from n3e.reader import EXAMPLES, Learning
 from n3e.receiver import Receiver, SenderTable
 from n3e.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
 from n3e.runtime import NO_DECISION
@@ -20,26 +20,26 @@ W_MAX = T = 1 << 22                 # a weight's bound and the target logit (ari
 X_BIAS = 64                         # the bias's input
 
 
-def light_node():
-    """bank_demo's leaky-bank node: its readers decide."""
+def light_view():
+    """bank_demo's leaky-bank view: its readers decide."""
     return bank_demo()[0]
 
 
-def reader_parts(node_parts, learning=Learning(), classes=2):
-    table = SenderTable(node_parts.policy.sender_id, 0, *table_of(node_parts.calibration))
+def reader_parts(view_parts, learning=Learning(), classes=2):
+    table = SenderTable(view_parts.policy.sender_id, 0, *table_of(view_parts.calibration))
     units = len(table.gain)
     return ReaderParts(Receiver((table,), np.zeros((units, classes), np.int8), np.zeros(classes, np.int32)),
                          ResolverPolicy(READER, 1, 20, 20), learning)
 
 
-def run(node_parts, parts, stream, wish=None, press=lambda t: True):
-    """The node and its reader on one device: the reader hears the node's message the same tick. With `wish`
+def run(view_parts, parts, stream, wish=None, press=lambda t: True):
+    """The view and its reader on one device: the reader hears the view's message the same tick. With `wish`
     (stream -> class per tick), a press says "wrong" whenever the reader is wrong and `press(t)` lets it."""
-    node, reader, decisions, presses = on_runtime(node_parts), on_runtime(parts), [], 0
+    view, reader, decisions, presses = on_runtime(view_parts), on_runtime(parts), [], 0
     for t, x in enumerate(stream):
-        out = node.sense(x)
-        node.listen()
-        node.finish()
+        out = view.sense(x)
+        view.listen()
+        view.finish()
         reader.step([out] if out else [])
         decisions.append(reader.decision)
         if wish is not None and reader.decision not in (NO_DECISION, wish[t]) and press(t):
@@ -50,33 +50,33 @@ def run(node_parts, parts, stream, wish=None, press=lambda t: True):
 # --- the bundle -----------------------------------------------------------------------------------------------------
 
 def test_a_reader_reads_back_with_its_learning():
-    parts = reader_parts(light_node(), Learning(rebase_shift=12, confirm=32))
+    parts = reader_parts(light_view(), Learning(rebase_shift=12, confirm=32))
     back = from_bundle(to_bundle(parts))
     assert back.learning == Learning(rebase_shift=12, confirm=32)
     assert from_bundle(to_bundle(replace(parts, learning=None))).learning is None
 
 
 @pytest.mark.parametrize("bad", [dict(step=1), dict(step=257), dict(rebase_shift=17), dict(confirm=-1),
-                                 dict(confirm=257), dict(kind=NATURAL, confirm=1)])
+                                 dict(confirm=257), dict(kind=EXAMPLES, confirm=1)])
 def test_a_learning_out_of_range_is_refused(bad):
     with pytest.raises(ValueError):
         Learning(**bad)
 
 
 def wide_reader(units_per_sender):
-    """A reader of corrections over one sender a group, every feature held at 511, the largest, and its messages."""
+    """A reader of steps over one sender a group, every feature held at 511, the largest, and its messages."""
     ids = range(30, 30 + len(units_per_sender))
     tables = tuple(SenderTable(i, group, np.zeros(units, np.uint16), np.full(units, 16 * 511, np.int16))
                    for group, (i, units) in enumerate(zip(ids, units_per_sender)))
     features = sum(units_per_sender)
     parts = ReaderParts(Receiver(tables, np.zeros((features, 2), np.int8), np.zeros(2, np.int32)),
                         ResolverPolicy(READER, 1, 20, 20), Learning())
-    heard = [build_message(Header(i, SENDER_NODE, 0, KIND_PORTS, 0), [(1, np.zeros(units, np.int64))])
+    heard = [build_message(Header(i, SENDER_VIEW, 0, KIND_PORTS, 0), [(1, np.zeros(units, np.int64))])
              for i, units in zip(ids, units_per_sender)]
     return on_runtime(parts), heard
 
 
-def test_a_reader_of_corrections_reads_at_most_4096_features():
+def test_a_reader_of_steps_reads_at_most_4096_features():
     """16e: at 4,096 features, with every weight and bias at its bound and every input at 511, a correction's terms
     reach 2^63 - 2^54 and are exact; one feature more is refused."""
     reader, heard = wide_reader([128] * 32)
@@ -104,9 +104,9 @@ def test_a_reader_of_corrections_reads_at_most_4096_features():
 
 
 def test_a_damaged_learning_section_is_refused():
-    parts = reader_parts(light_node())
+    parts = reader_parts(light_view())
     data = bytearray(to_bundle(parts))
-    data[-6] = 1                                                        # corrections, with a step stated
+    data[-6] = 1                                                        # steps, with its size stated
     with pytest.raises(ValueError):
         read_bundle(bytes(data))
     data = bytearray(to_bundle(parts))
@@ -153,7 +153,7 @@ def holding(x, **kwargs):
 
 
 def ports(codes, sequence=0):
-    return build_message(Header(SENDER, SENDER_NODE, sequence % 65536, KIND_PORTS, 0), [(1, np.asarray(codes))])
+    return build_message(Header(SENDER, SENDER_VIEW, sequence % 65536, KIND_PORTS, 0), [(1, np.asarray(codes))])
 
 
 def logits(reader, x):
@@ -340,20 +340,20 @@ def test_weights_saturate():
 
 
 def test_wrong_names_the_other_class_of_two_and_needs_a_decision():
-    node_parts = light_node()
-    reader = on_runtime(reader_parts(node_parts))
+    view_parts = light_view()
+    reader = on_runtime(reader_parts(view_parts))
     assert not reader.wrong()                                           # no decision yet
-    _, decisions, _ = run(node_parts, reader_parts(node_parts), light(5))
+    _, decisions, _ = run(view_parts, reader_parts(view_parts), light(5))
     assert decisions == [0] * 5                                         # the empty readout reads its first class
     with pytest.raises(ValueError, match="N3_ERR_ARGUMENT"):
-        on_runtime(reader_parts(node_parts, classes=3)).wrong()
+        on_runtime(reader_parts(view_parts, classes=3)).wrong()
 
 
 def test_a_reader_without_learning_decides_as_before():
-    node_parts = light_node()
-    parts = replace(reader_parts(node_parts, learning=None), receiver=replace(
-        reader_parts(node_parts).receiver, bias=np.array([0, 5], np.int32)))
-    _, decisions, _ = run(node_parts, parts, light(5))
+    view_parts = light_view()
+    parts = replace(reader_parts(view_parts, learning=None), receiver=replace(
+        reader_parts(view_parts).receiver, bias=np.array([0, 5], np.int32)))
+    _, decisions, _ = run(view_parts, parts, light(5))
     assert decisions == [1] * 5
     with pytest.raises(ValueError, match="N3_ERR_MISSING"):
         on_runtime(parts).wrong()
@@ -399,31 +399,31 @@ def test_a_reset_needs_a_whole_day_of_at_least_one_press():
 
 
 def test_a_reset_refuses_a_reader_without_learning():
-    node_parts = light_node()
+    view_parts = light_view()
     with pytest.raises(ValueError, match="N3_ERR_MISSING"):
-        on_runtime(replace(reader_parts(node_parts, learning=None))).reset(3)
+        on_runtime(replace(reader_parts(view_parts, learning=None))).reset(3)
 
 
 def test_a_reader_learns_on_when_dark_from_presses():
     """The light switches between dim and bright every 40 ticks; the wish: the LED on (1) when dim. Presses come
     when the reader is wrong, at most one in ten ticks (someone noticing): the reader must follow within a few."""
-    node_parts, stream = light_node(), light(1600, seed=21)
+    view_parts, stream = light_view(), light(1600, seed=21)
     wish = (stream[:, 0, 0] < 120).astype(int)
     rng = np.random.default_rng(0)
-    reader, decisions, presses = run(node_parts, reader_parts(node_parts), stream, wish, lambda t: rng.random() < 0.1)
+    reader, decisions, presses = run(view_parts, reader_parts(view_parts), stream, wish, lambda t: rng.random() < 0.1)
     late = np.array(decisions[800:]) == wish[800:]
     assert presses <= 20 and late.mean() > 0.95, (presses, late.mean())
 
 
-def test_a_reader_on_its_nodes_device_keeps_a_silent_node_fresh_through_the_devices_heartbeat():
-    """arithmetic.md 16c: a device's components hear its heartbeat the tick after, as any listener does; a node that
+def test_a_reader_on_its_views_device_keeps_a_silent_view_fresh_through_the_devices_heartbeat():
+    """arithmetic.md 16c: a device's components hear its heartbeat the tick after, as any listener does; a view that
     stays silent in steady light is still read."""
     from n3e.runtime import Device
-    node_parts = light_node()
-    node, reader = on_runtime(node_parts), on_runtime(reader_parts(node_parts))
-    device = Device(40, nodes=[node], readers=[reader])
+    view_parts = light_view()
+    view, reader = on_runtime(view_parts), on_runtime(reader_parts(view_parts))
+    device = Device(40, views=[view], readers=[reader])
     steady = np.full((300, 1, 1), 120, np.uint8)
-    decisions = [device.step({node_parts.policy.sender_id: x}).readers[READER].decision for x in steady]
+    decisions = [device.step({view_parts.policy.sender_id: x}).readers[READER].decision for x in steady]
     assert NO_DECISION not in decisions
 
 

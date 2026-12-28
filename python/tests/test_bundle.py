@@ -1,4 +1,4 @@
-"""bundle.md: a node and a receiver as bytes, and back."""
+"""bundle.md: a view and a receiver as bytes, and back."""
 import hashlib
 import struct
 from dataclasses import replace
@@ -11,7 +11,7 @@ from n3e.front import Unsupported
 from n3e.message import fit_port_code
 from n3e.receiver import Receiver, SenderTable
 from n3e.intakes.conv import PORT_COLUMNAR, PORT_WIDE
-from n3e.parts import node_from_bundle as from_bundle, node_to_bundle as to_bundle
+from n3e.parts import view_from_bundle as from_bundle, view_to_bundle as to_bundle
 from tests.helpers import bank_demo
 from tests.test_conv import tiny_front
 
@@ -49,7 +49,7 @@ def test_the_container_is_as_specified():
     tag, reserved, length = struct.unpack_from("<HHI", data, 8)
     assert (tag, reserved) == (1, 0) and struct.unpack_from("<H", data, 16 + length + (-length % 4))[0] == 2
     assert data[16:25] == bytes([2, 0, 5, 0]) + b"graph"        # FRONT: version 2 of the graph, a name of 5 bytes
-    assert write_bundle(front=front, ports=ports) == data          # the same node always gives the same bytes
+    assert write_bundle(front=front, ports=ports) == data          # the same view always gives the same bytes
 
 
 def test_a_bundle_may_hold_only_some_sections():
@@ -184,12 +184,12 @@ def test_a_stateful_front_reads_back():
     assert struct.unpack_from("<I", payload(data, 1), 76)[0] == back.front.declared.state_bytes
 
 
-def test_a_nodes_reserved_bytes_stay_zero():
-    """protocol.md, 1 and 5: the header's byte 4, the node card's bytes 2, 3 and 10 and its flags 3 and 4."""
-    from n3e.runtime import Node
+def test_a_views_reserved_bytes_stay_zero():
+    """protocol.md, 1 and 5: the header's byte 4, the view card's bytes 2, 3 and 10 and its flags 3 and 4."""
+    from n3e.runtime import View
     parts, experience = bank_demo()
-    node = Node(to_bundle(parts))
-    reports = [node.step(x) for x in experience[:200]]
+    view = View(to_bundle(parts))
+    reports = [view.step(x) for x in experience[:200]]
     sent = [r.out for r in reports if r.out]
     assert sent and all(m[4] == 0 for m in sent)                                     # the header's reserved byte
     assert all(r.card[2:4] == b"\0\0" and r.card[10] == 0 and not r.card[11] & 0b11000 for r in reports)

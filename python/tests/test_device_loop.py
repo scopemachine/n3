@@ -1,4 +1,4 @@
-"""The device bundle and the device loop (bundle.md, 16 and 17; arithmetic.md, 16h): a node's sampler in its bundle,
+"""The device bundle and the device loop (bundle.md, 16 and 17; arithmetic.md, 16h): a view's sampler in its bundle,
 everything a device runs in one bundle, and the loop a firmware only wires."""
 from dataclasses import replace
 from pathlib import Path
@@ -8,7 +8,7 @@ import pytest
 
 from n3e.bundle import (DeviceBundle, DeviceFeedback, DevicePart, Sampler, read_bundle, read_device_bundle, write_bundle,
                        write_device_bundle)
-from n3e.node import assemble_node, build_node
+from n3e.view import assemble_view, build_view
 from n3e.intakes.leaky_bank import leaky_bank_front
 from n3e.runtime import Device, DeviceLoop
 from n3e.project import build_project
@@ -30,15 +30,15 @@ def demo(day_ticks=DAY):
 
 # --- SAMPLER ----------------------------------------------------------------------------------------------------------
 
-def test_a_node_built_from_its_type_carries_its_sampler():
-    node = demo().nodes[0].parts
-    assert node.sampler.low == 0 and len(node.sampler.table) == 4096
-    assert read_bundle(write_bundle(sampler=node.sampler, front=node.front)).sampler == node.sampler
-    assert node.sampler.sample(-5) == node.sampler.table[0] and node.sampler.sample(9999) == node.sampler.table[-1]
+def test_a_view_built_from_its_intake_carries_its_sampler():
+    view = demo().views[0].parts
+    assert view.sampler.low == 0 and len(view.sampler.table) == 4096
+    assert read_bundle(write_bundle(sampler=view.sampler, front=view.front)).sampler == view.sampler
+    assert view.sampler.sample(-5) == view.sampler.table[0] and view.sampler.sample(9999) == view.sampler.table[-1]
 
 
 def test_a_sampler_is_refused_beside_a_front_that_does_not_read_one_byte():
-    conv = read_bundle((ROOT / "spec" / "vectors" / "node_v1" / "node.n3b").read_bytes()).front
+    conv = read_bundle((ROOT / "spec" / "vectors" / "view_v1" / "view.n3b").read_bytes()).front
     with pytest.raises(ValueError, match="1 x 1 x 1"):
         read_bundle(write_bundle(front=conv, sampler=Sampler(0, np.zeros(4, np.uint8))))
     with pytest.raises(ValueError, match="65,536"):
@@ -55,7 +55,7 @@ def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
     assert bundle.inputs == ("light-window", "light-lamp") and bundle.outputs == ("night-light", "reading-light")
     assert bundle.feedback == (DeviceFeedback("button-1", 0, None, "press"), DeviceFeedback("button-2", 1, None, "press"))
     assert [(p.kind, p.sender_id, p.index) for p in bundle.parts] == [
-        ("node", 2, 0), ("node", 3, 0), ("node", 4, 1), ("node", 5, 1), ("reader", 6, 0), ("reader", 7, 1)]
+        ("view", 2, 0), ("view", 3, 0), ("view", 4, 1), ("view", 5, 1), ("reader", 6, 0), ("reader", 7, 1)]
     assert [p.bundle for p in bundle.parts] == list(device.bundles().values())
 
 
@@ -93,20 +93,20 @@ def test_the_demo_without_a_mute_names_a_dead_sensor_and_mutes_nothing():
     assert read_device_bundle(write_device_bundle(replace(bundle, mute=0))).mute == 0
 
 
-def test_a_node_without_its_sampler_cannot_be_part_of_a_device():
+def test_a_view_without_its_sampler_cannot_be_part_of_a_device():
     bundle = read_device_bundle(demo().device_bundle())
-    node = read_bundle(bundle.parts[0].bundle)
-    bare = replace(bundle.parts[0], bundle=write_bundle(**{**node.__dict__, "sampler": None}))
+    view = read_bundle(bundle.parts[0].bundle)
+    bare = replace(bundle.parts[0], bundle=write_bundle(**{**view.__dict__, "sampler": None}))
     with pytest.raises(ValueError, match="SAMPLER"):
         read_device_bundle(write_device_bundle(replace(bundle, parts=(bare, *bundle.parts[1:]))))
 
 
-def test_health_is_refused_a_node_of_more_than_255_units():
-    """arithmetic.md 16g: its bounds rest on 255 units a node, one below what a node's message holds."""
+def test_health_is_refused_a_view_of_more_than_255_units():
+    """arithmetic.md 16g: its bounds rest on 255 units a view, one below what a view's message holds."""
     bundle = read_device_bundle(demo().device_bundle())
     front, segments = leaky_bank_front((1,) * 128, (1,))
     experience = light(800)
-    wide = assemble_node(build_node(front, segments, experience), experience, bundle.parts[0].sender_id, 1)
+    wide = assemble_view(build_view(front, segments, experience), experience, bundle.parts[0].sender_id, 1)
     sampler = read_bundle(bundle.parts[0].bundle).sampler
     part = replace(bundle.parts[0], bundle=write_bundle(**{**wide.__dict__, "sampler": sampler}))
     assert sum(p.count for p in wide.ports) == 256
@@ -162,7 +162,7 @@ def test_the_loop_is_the_device_the_demo_steps_by_hand():
     room = Room(readings)
     loop = wired(device.device_bundle(), room)
     press = loop.feedback("button-1")
-    by_hand = Device(device.device_id, [on_runtime(p.parts) for p in device.nodes],
+    by_hand = Device(device.device_id, [on_runtime(p.parts) for p in device.views],
                      [on_runtime(p.parts) for p in device.readers], device.health, DAY)
     nights = []
     for t in range(n):
@@ -171,7 +171,7 @@ def test_the_loop_is_the_device_the_demo_steps_by_hand():
             loop.press(press)
             by_hand.readers[6].wrong()
         frames = {p.sender_id: np.full((1, 1), p.parts.sampler.sample(readings[t, 0 if p.input == "light-window" else 1]),
-                                       np.uint8) for p in device.nodes}
+                                       np.uint8) for p in device.views}
         expected, got = by_hand.step(frames), loop.tick()
         assert got.frames == expected.frames and got.decisions == tuple(r.decision for r in expected.readers.values())
         assert (got.night is None) == (expected.night is None)
@@ -341,7 +341,7 @@ def _frame_device(tmp_path):
     return device
 
 
-def test_a_frame_input_comes_through_the_loop_and_its_nodes_answer_the_frames(tmp_path):
+def test_a_frame_input_comes_through_the_loop_and_its_views_answer_the_frames(tmp_path):
     from tests.test_project import camera_frames
     device = _frame_device(tmp_path)
     bundle = read_device_bundle(device.device_bundle())
@@ -359,9 +359,9 @@ def test_a_frame_input_comes_through_the_loop_and_its_nodes_answer_the_frames(tm
         if t % 61 == 60:
             loop.press(loop.feedback("button-1"))
         tick = loop.tick()
-        sent.append(tuple(sorted(repr(r.out) for r in tick.nodes.values())))
+        sent.append(tuple(sorted(repr(r.out) for r in tick.views.values())))
         assert tick.decisions[0] in (0, 1, NO_DECISION)
-    assert len({s for group in sent for s in group}) > 1       # the nodes' messages change with the frames
+    assert len({s for group in sent for s in group}) > 1       # the views' messages change with the frames
 
 
 def test_wiring_a_reading_to_a_frame_or_a_frame_to_a_reading_is_refused(tmp_path):
@@ -407,7 +407,7 @@ def test_a_frame_bundle_refuses_a_bad_input_table(tmp_path):
             read_device_bundle(write_device_bundle(changed))
 
 
-def test_a_frame_node_with_a_sampler_or_the_wrong_front_cannot_be_part_of_a_device(tmp_path):
+def test_a_frame_view_with_a_sampler_or_the_wrong_front_cannot_be_part_of_a_device(tmp_path):
     from n3e.bundle import Sampler, write_bundle
     device = _frame_device(tmp_path)
     bundle = read_device_bundle(device.device_bundle())

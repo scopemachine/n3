@@ -41,8 +41,8 @@ def test_a_still_unit_between_two_codes_reads_its_own_code_as_usual():
     assert rests_at[np.abs(z) == Z_LIMIT].tolist() == []
 
 
-def golden_nodes():
-    """Every node of every vector set, by its published calibration."""
+def golden_views():
+    """Every view of every vector set, by its published calibration."""
     found = []
     for path in sorted(VECTORS.glob("*/*.n3b")):
         data = path.read_bytes()
@@ -53,8 +53,8 @@ def golden_nodes():
     return found
 
 
-@pytest.mark.parametrize("published", golden_nodes())
-def test_no_golden_node_has_a_unit_that_reads_its_usual_code_as_unusual(published):
+@pytest.mark.parametrize("published", golden_views())
+def test_no_golden_view_has_a_unit_that_reads_its_usual_code_as_unusual(published):
     """A vector set records what the runtime gave, right or wrong; this looks at whether it makes sense."""
     assert reads_its_usual_as_usual(published).all()
 

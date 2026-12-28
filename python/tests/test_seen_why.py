@@ -14,10 +14,10 @@ def pads(tmp_path_factory):
     return build("project", tmp_path_factory.mktemp("pads"))
 
 
-@pytest.fixture(scope="module", params=["corrections", "natural"])
+@pytest.fixture(scope="module", params=["steps", "examples"])
 def learner(request, tmp_path_factory):
     """The lamp, learning either way."""
-    learns = {} if request.param == "corrections" else {"rebase_s = 0": 'rebase_s = 0\nlearns = "natural"',
+    learns = {} if request.param == "steps" else {"rebase_s = 0": 'rebase_s = 0\nlearns = "examples"',
                                                         "kept_bytes = 0": "kept_bytes = 16384", "bytes = 8192": "bytes = 65536"}
     return build("project", tmp_path_factory.mktemp(request.param), **learns)
 
@@ -113,11 +113,11 @@ def test_only_a_word_that_names_a_class_can_be_watched(tmp_path):
 
 # --- the two readings, on numbers anyone can add up ---------------------------------------------------------------------------
 
-def weighing(always, **nodes):
+def weighing(always, **views):
     """`always` and each unit's row, a value a class: a, b, c."""
     classes = "abc"[:len(always)]
-    sums = [a + sum(row[c] for gives in nodes.values() for units in gives.values() for row in units) for c, a in enumerate(always)]
-    return {"columns": list(classes), "decided": classes[sums.index(max(sums))], "weighed": nodes, "always": dict(zip(classes, always)),
+    sums = [a + sum(row[c] for gives in views.values() for units in gives.values() for row in units) for c, a in enumerate(always)]
+    return {"columns": list(classes), "decided": classes[sums.index(max(sums))], "weighed": views, "always": dict(zip(classes, always)),
             "sums": dict(zip(classes, sums))}
 
 
@@ -126,14 +126,14 @@ def test_why_sets_what_it_decided_against_the_class_it_nearly_was():
     eye = {"edge": [[1, 5, 0], [0, 1, 0]], "glow": [[0, -2, 3]]}
     assert seen.why(weighing([1, 0, 0], eye=eye)) == {
         "decided": "b", "over": "c", "by": 1, "always": 0,
-        "parts": [{"node": "eye", "name": "edge", "by": 6, "units": [5, 1], "without": "c"},
-                  {"node": "eye", "name": "glow", "by": -5, "units": [-5], "without": "b"}]}
+        "parts": [{"view": "eye", "name": "edge", "by": 6, "units": [5, 1], "without": "c"},
+                  {"view": "eye", "name": "glow", "by": -5, "units": [-5], "without": "b"}]}
 
 
 def test_what_two_say_alike_neither_turned():
     why = seen.why(weighing([1, 0], eye={"edge": [[0, 3]]}, ear={"hum": [[0, 3]]}))
     assert why["by"] == 5 and why["always"] == -1
-    assert [(part["node"], part["by"], part["without"]) for part in why["parts"]] == [("ear", 3, "b"), ("eye", 3, "b")]
+    assert [(part["view"], part["by"], part["without"]) for part in why["parts"]] == [("ear", 3, "b"), ("eye", 3, "b")]
 
 
 def test_a_tie_goes_to_the_first_class_as_the_decision_does():
@@ -146,7 +146,7 @@ def test_a_tie_goes_to_the_first_class_as_the_decision_does():
 def test_why_of_an_output_that_acts_is_what_makes_up_its_value():
     wheel = {"columns": ["value"], "decided": "value", "weighed": {"road": {"clear": [[700], [-100]]}}, "always": {"value": -90}, "sums": {"value": 510}}
     assert seen.why(wheel) == {"decided": "value", "over": None, "by": 510, "always": -90,
-                               "parts": [{"node": "road", "name": "clear", "by": 600, "units": [700, -100], "without": -90}]}
+                               "parts": [{"view": "road", "name": "clear", "by": 600, "units": [700, -100], "without": -90}]}
 
 
 def test_a_device_that_heard_nothing_has_no_why(pads):
@@ -160,8 +160,8 @@ def test_changed_sets_the_class_named_against_the_one_it_was():
     word = {"was": "b", "named": "a", "before": before, "after": after}
     assert seen.changed(word) == {
         "named": "a", "over": "b", "before": -4, "after": 3, "always": [-1, 1],
-        "parts": [{"node": "eye", "name": "edge", "before": -4, "after": 1, "units": [[-4], [1]]},
-                  {"node": "eye", "name": "glow", "before": 1, "after": 1, "units": [[1], [1]]}]}
+        "parts": [{"view": "eye", "name": "edge", "before": -4, "after": 1, "units": [[-4], [1]]},
+                  {"view": "eye", "name": "glow", "before": 1, "after": 1, "units": [[1], [1]]}]}
 
 
 # --- on a life ----------------------------------------------------------------------------------------------------------------

@@ -1791,3 +1791,27 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     the same (a word worth half a hit obeyed in 60 to 62 %, one worth more in all), and its other numbers had no
     words. The new one is its probe `word_shares`. Outside it, `not-a-threat`'s lesson table is to be measured again.
     `arithmetic.md` 16n; `deployment.md`, "Keys".
+113. **Names that say what a thing is, before the package is published** (28 Dec 2026, for 0.5). A package's names are
+    costly to change once others use them, so the ones that misled are changed now, with no old name kept. **A node is a
+    view.** "Node" came from the first design, a network of small learners; since decision 42 it neither learns nor wires
+    itself: it is one fixed way of seeing an input. "Intake" was weighed for it and stays with what makes a view, so the
+    file reads as its other tables do, the thing and then the key that names what makes it: `[[views]]` has `intake` and
+    `intake_args` (were `type` and `args`), as `[[outputs]]` has `reader` and `[[rewards]]` has `critic`. In C, Python, Rust and the page every `node`
+    becomes `view`; the header's node type, which also said "device" and "reader", is the **sender type**. **How a reader
+    learns** is `examples` or `steps` (were `natural` and `corrections`, though both learn from corrections): it keeps what
+    each press showed, or moves what is there. **Outcome** is the rule of 16n everywhere, and a word's weight is
+    `feedback.weight`; "worth" had meant both, and health's score, which keeps it. `n3e.v1` has `Reader` and `IntakeBuild`
+    (were `ReaderV1` and `Build`): the module already says which version it is. **The tick is a device's.** `tick_ms` and
+    `worst_tick_ms` move from `[board]` to `[[devices]]`, as 16d always had it, and the table `[board]` is gone. Devices of
+    one project may now tick at different lengths, and what is counted for an input or an output is counted in the ticks of
+    its device; a listener already judged a far sender by the period on its card. `build.features` of a view on a device of
+    another tick is refused, since no one row a tick is right. **Decision 74 changes in one point:** a key n³ no longer
+    reads is left alone in silence, with no warning, as any key of the project's. A file that still states `[[nodes]]` or
+    `[board]` is refused all the same, by what it then lacks (a reader that hears no view; `devices.<name>.tick_ms`). One is not: `args` left in a `[[views]]` whose `intake` is
+    right says nothing, and an intake that has defaults builds on them, so it is to be looked for when a project moves.
+    **What it costs:** no byte of a bundle, message or snapshot changes: every vector is the same bit for bit under its new
+    name, and the C compiles to the same machine code. A project changes its `n3.toml` and its imports when it moves its
+    pin. serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
+    own image; every recorded result unaffected, no rule changes; each series keeps its pin, and one that moves it changes
+    names only. Decisions up to 112 and the experiments' records keep the words they were written in.
+    `deployment.md`, "Keys"; `protocol.md`, 2; `arithmetic.md`, 16e, 16f and 16n.

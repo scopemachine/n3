@@ -2,9 +2,9 @@
 #include <string.h>
 
 #include "n3_internal.h"
-#include "n3_worth.h"
+#include "n3_outcome.h"
 
-#define STATE_MARK 0x6E33D3C1u /* as for a node: a blank or random state is unlikely to hold it */
+#define STATE_MARK 0x6E33D3C1u /* as for a view: a blank or random state is unlikely to hold it */
 #define W_MAX (1L << 22)       /* arithmetic.md, 16e: the weights' bound and the target logit */
 #define TARGET (1L << 22)
 #define X_BIAS 64
@@ -62,11 +62,11 @@ static int open_learning(n3_reader_t *reader, const uint8_t *bundle, size_t len)
     if (f == NULL || f[0] > SHIFT_MAX || f[1] > N3_LEARN_ACTS || (f[1] == N3_LEARN_ACTS && f[6] != 0) || f[7] != 0) {
         return N3_ERR_BUNDLE;
     }
-    if (f[1] == N3_LEARN_CORRECTIONS
+    if (f[1] == N3_LEARN_STEPS
             ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) > STEP_FULL ||
-                  reader->receiver.n_features > N3_CORRECTION_FEATURES
-        : f[1] == N3_LEARN_NATURAL
-            ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > N3_NATURAL_FEATURES
+                  reader->receiver.n_features > N3_STEPS_FEATURES
+        : f[1] == N3_LEARN_EXAMPLES
+            ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > N3_EXAMPLES_FEATURES
             : f[0] == 0 || n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) != 0) {
         return N3_ERR_BUNDLE;
     }
@@ -117,10 +117,10 @@ static void starting_readout(const n3_reader_t *reader, n3_reader_state_t *state
     size_t k;
     uint8_t c;
     state->lessons = 0;
-    if (state->worth != NULL) {
+    if (state->outcome != NULL) {
         memset(state->weights, 0, (size_t)r->n_features * r->n_classes * sizeof *state->weights);
         memset(state->bias, 0, r->n_classes * sizeof *state->bias);
-        n3_worth_forget(reader, state->worth);
+        n3_outcome_forget(reader, state->outcome);
         return;
     }
     for (k = 0; k < (size_t)r->n_features * r->n_classes; k++) {
@@ -133,7 +133,7 @@ static void starting_readout(const n3_reader_t *reader, n3_reader_state_t *state
     }
 }
 
-/* In kept_len, a sender whose node is read from memory: it has no frame in `kept`, which the others' fill in order. */
+/* In kept_len, a sender whose view is read from memory: it has no frame in `kept`, which the others' fill in order. */
 #define FROM_MEMORY 255u
 
 static int is_heard(const n3_receiver_t *receiver, uint8_t index, const uint8_t *heard)
@@ -152,7 +152,7 @@ static uint8_t count_heard(const n3_receiver_t *receiver, const uint8_t *heard)
     return n;
 }
 
-/* 16e's input runs on running statistics: a reader that learns by corrections or naturally, with a shift. */
+/* 16e's input runs on running statistics: a reader that learns by steps or from examples, with a shift. */
 static int rebases(const n3_reader_t *reader)
 {
     return reader->learns && reader->kind != N3_LEARN_ACTS && reader->rebase_shift != 0;
@@ -320,8 +320,8 @@ void n3_reader_said(const n3_reader_t *reader, const n3_reader_state_t *state, c
 static void reader_logits(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits)
 {
     n3_reader_said(reader, state, input, logits);
-    if (state->worth != NULL) {
-        n3_worth_add(reader, state->worth, input, logits);
+    if (state->outcome != NULL) {
+        n3_outcome_add(reader, state->outcome, input, logits);
     }
 }
 
@@ -450,8 +450,8 @@ static int corrects(const n3_reader_t *reader, const n3_reader_state_t *state)
     if (status != N3_OK) {
         return status;
     }
-    /* a natural reader is corrected with its statistics: n3_natural_correct */
-    return reader->learns && reader->kind == N3_LEARN_CORRECTIONS ? N3_OK : N3_ERR_MISSING;
+    /* a reader of examples is corrected with its statistics: n3_examples_correct */
+    return reader->learns && reader->kind == N3_LEARN_STEPS ? N3_OK : N3_ERR_MISSING;
 }
 
 int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right, uint8_t late)
@@ -489,8 +489,8 @@ int n3_reader_reset(const n3_reader_t *reader, n3_reader_state_t *state, uint32_
     if (status != N3_OK) {
         return status;
     }
-    if (!reader->learns || reader->kind != N3_LEARN_CORRECTIONS) {
-        return N3_ERR_MISSING; /* a natural reader is reset with its statistics: n3_natural_reset */
+    if (!reader->learns || reader->kind != N3_LEARN_STEPS) {
+        return N3_ERR_MISSING; /* a reader of examples is reset with its statistics: n3_examples_reset */
     }
     if (day == 0) {
         return N3_ERR_ARGUMENT;
@@ -688,9 +688,9 @@ static void hear(const n3_reader_t *reader, n3_reader_state_t *state, const uint
     }
 }
 
-/* The receiver rule over the codes of the device's own nodes, then over the kept messages of senders neither muted nor
- * expired: a node read from memory is not read again from a message. */
-static void decide(const n3_reader_t *reader, n3_reader_state_t *state, const n3_node_codes_t *own, size_t n_own)
+/* The receiver rule over the codes of the device's own views, then over the kept messages of senders neither muted nor
+ * expired: a view read from memory is not read again from a message. */
+static void decide(const n3_reader_t *reader, n3_reader_state_t *state, const n3_view_codes_t *own, size_t n_own)
 {
     const n3_receiver_t *receiver = &reader->receiver;
     const uint8_t *frame = state->kept;
@@ -755,7 +755,7 @@ int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const n3
 }
 
 int n3_reader_step_own(const n3_reader_t *reader, n3_reader_state_t *state, const n3_now_t *now,
-                       const n3_node_codes_t *own, size_t n_own, const uint8_t *const *heard, const size_t *heard_len,
+                       const n3_view_codes_t *own, size_t n_own, const uint8_t *const *heard, const size_t *heard_len,
                        size_t n_heard, uint8_t *out, size_t out_len, size_t *written, n3_reader_report_t *report)
 {
     uint16_t trace;

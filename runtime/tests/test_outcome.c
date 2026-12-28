@@ -1,12 +1,12 @@
 /* What a class is worth, learnt from a reward (arithmetic.md, 16n), in a world whose answers are known: a creature that sees
  * the ground, which is always there, and a ball, which passes, and stays or jumps.
  *
- *   test_worth
+ *   test_outcome
  */
 #include "check.h"
 #include "n3.h"
 #include "n3_internal.h"
-#include "n3_worth.h"
+#include "n3_outcome.h"
 
 #define STAY 0
 #define JUMP 1
@@ -15,14 +15,14 @@
 #define GROUND 200
 #define BALL 256
 #define WINDOW 10u
-#define MOST 256u /* the most features a worth reads */
+#define MOST 256u /* the most features its reader reads */
 
 static int8_t start_weights[MOST * 3];
 static int32_t start_bias[3];
 static n3_reader_t reader;
 static n3_reader_state_t state;
-static n3_worth_t worth;
-static uint64_t *reader_memory, *worth_memory;
+static n3_outcome_t outcome;
+static uint64_t *reader_memory, *outcome_memory;
 static n3_seen_reward_t seen;
 static int judged; /* since creature() */
 
@@ -34,10 +34,10 @@ static void creature(uint16_t features, uint8_t classes, uint32_t window)
     reader.receiver.weights = start_weights;
     reader.receiver.bias = start_bias;
     reader.learns = 1;
-    reader.kind = N3_LEARN_CORRECTIONS;
-    CHECK(n3_worth_fits(&reader));
-    CHECK(n3_reader_start(&reader, &state, reader_memory, 32768) == N3_OK && n3_worth_bytes(&reader) <= 32768);
-    n3_worth_start(&reader, &state, &worth, worth_memory, window);
+    reader.kind = N3_LEARN_STEPS;
+    CHECK(n3_outcome_fits(&reader));
+    CHECK(n3_reader_start(&reader, &state, reader_memory, 32768) == N3_OK && n3_outcome_bytes(&reader) <= 32768);
+    n3_outcome_start(&reader, &state, &outcome, outcome_memory, window);
     judged = 0;
 }
 
@@ -60,9 +60,9 @@ static void sees(int16_t ball, uint8_t chosen)
 static void lives_as(const uint8_t *done, int32_t felt, uint32_t skipped)
 {
     const n3_open_moment_t *moment;
-    n3_worth_lived(&reader, &state, done, felt, skipped);
-    while ((moment = n3_worth_due(&worth)) != NULL) {
-        n3_worth_judge(&reader, &state, moment, &seen);
+    n3_outcome_lived(&reader, &state, done, felt, skipped);
+    while ((moment = n3_outcome_due(&outcome)) != NULL) {
+        n3_outcome_judge(&reader, &state, moment, &seen);
         judged++;
     }
 }
@@ -76,8 +76,8 @@ static double worth_at(int16_t ball, uint8_t c)
 {
     const int16_t input[2] = {ball, GROUND};
     int64_t logits[3] = {0, 0, 0};
-    n3_worth_add(&reader, &worth, input, logits);
-    return (double)logits[c] / N3_WORTH_ONE;
+    n3_outcome_add(&reader, &outcome, input, logits);
+    return (double)logits[c] / N3_OUTCOME_ONE;
 }
 
 static uint8_t decides(int16_t ball)
@@ -228,7 +228,7 @@ static void test_a_tick_that_decided_nothing_opens_no_moment(void)
     born();
     sees(BALL, NOTHING);
     lives(JUMP, 0, 0);
-    CHECK(worth.held == 0 && !worth.started);
+    CHECK(outcome.held == 0 && !outcome.started);
 }
 
 /* Its senses gone for a tick, with nothing said of it, it was not busy: the choice it held is still one it may give up. */
@@ -238,7 +238,7 @@ static void test_a_tick_that_decided_nothing_carries_nothing_out(void)
     born();
     sees(100, STAY);
     lives_as(NULL, 0, 0); /* nothing said: what was decided was done */
-    CHECK(worth.held == 1);
+    CHECK(outcome.held == 1);
     sees(0, NOTHING);
     lives_as(NULL, 0, 0);
     sees(BALL, JUMP);
@@ -260,7 +260,7 @@ static void test_a_gap_as_long_as_a_window_ends_every_moment(void)
         lives(NOTHING, 0, 0);
     }
     lives(NOTHING, 10, WINDOW);
-    CHECK(judged == 3 && worth.held == 0 && seen.felt == 10);
+    CHECK(judged == 3 && outcome.held == 0 && seen.felt == 10);
     lives(NOTHING, -200, UINT32_MAX); /* the next game's end is none of theirs */
     CHECK(judged == 3);
 }
@@ -279,14 +279,14 @@ static void test_beyond_the_most_it_holds_the_oldest_is_dropped(void)
 {
     int k;
     born();
-    worth.window = 1000;
-    for (k = 0; k < N3_WORTH_OPEN + 1; k++) {
+    outcome.window = 1000;
+    for (k = 0; k < N3_OUTCOME_OPEN + 1; k++) {
         sees(BALL, k == 0 ? HIDE : JUMP);
         lives(state.decision, 0, 0);
         lives(NOTHING, 0, 0);
     }
     lives(NOTHING, 5, 1000);
-    CHECK(judged == N3_WORTH_OPEN && worth_at(BALL, HIDE) == 0 && worth_at(BALL, JUMP) > 0);
+    CHECK(judged == N3_OUTCOME_OPEN && worth_at(BALL, HIDE) == 0 && worth_at(BALL, JUMP) > 0);
 }
 
 static void test_more_than_a_moment_is_judged_by_counts_as_the_most(void)
@@ -301,7 +301,7 @@ static void test_more_than_a_moment_is_judged_by_counts_as_the_most(void)
         CHECK(seen.felt == 2550);
         rests(20);
     }
-    CHECK(near(worth_at(BALL, JUMP), N3_WORTH_MAX, 1));
+    CHECK(near(worth_at(BALL, JUMP), N3_OUTCOME_MAX, 1));
 }
 
 /* --- what another class would have brought --------------------------------------------------------------------------- */
@@ -320,10 +320,10 @@ static void test_what_would_have_come_undoes_half_of_a_fear_that_has_become_wron
     CHECK(fear < -8);
     sees(BALL, JUMP);
     lives(JUMP, 0, 0);
-    CHECK(n3_worth_would(&reader, &state, STAY, 0) == 0); /* not known yet to be carried out */
+    CHECK(n3_outcome_would(&reader, &state, STAY, 0) == 0); /* not known yet to be carried out */
     CHECK(worth_at(BALL, STAY) == fear);
     lives(NOTHING, 0, 0);
-    CHECK(n3_worth_would(&reader, &state, STAY, 0) == 1);
+    CHECK(n3_outcome_would(&reader, &state, STAY, 0) == 1);
     CHECK(near(worth_at(BALL, STAY), fear / 2, 0.01) && worth_at(BALL, JUMP) == 0);
 }
 
@@ -334,7 +334,7 @@ static void test_what_would_have_come_is_about_nothing_once_the_window_ended(voi
     meets(JUMP, -4);
     lives(NOTHING, 0, 0);
     before = worth_at(BALL, STAY);
-    CHECK(worth.held == 0 && n3_worth_would(&reader, &state, STAY, 9) == 0 && worth_at(BALL, STAY) == before);
+    CHECK(outcome.held == 0 && n3_outcome_would(&reader, &state, STAY, 9) == 0 && worth_at(BALL, STAY) == before);
 }
 
 /* --- what a person says ------------------------------------------------------------------------------------------------ */
@@ -349,13 +349,13 @@ static int told(int16_t ball, uint8_t right, uint16_t units)
 {
     const int16_t input[2] = {ball, GROUND};
     const n3_moment_t moment = {input, decides(ball), 0};
-    return n3_worth_told(&reader, &state, &moment, right, units);
+    return n3_outcome_told(&reader, &state, &moment, right, units);
 }
 
 static double logit_at(int16_t ball, uint8_t c)
 {
     return worth_at(ball, c) + (double)(state.bias[c] + (int64_t)state.weights[c] * ball +
-                                        (int64_t)state.weights[3 + c] * GROUND) / N3_WORTH_ONE;
+                                        (int64_t)state.weights[3 + c] * GROUND) / N3_OUTCOME_ONE;
 }
 
 /* Against the best of the rest, whichever that is, and exactly. */
@@ -370,8 +370,8 @@ static double leads(int16_t ball, uint8_t c)
     return logit_at(ball, c) - worth_at(ball, c) - most;
 }
 
-/* Staying costs ten: a word for it worth less is outweighed, one worth more is obeyed. */
-static void test_a_word_counts_as_much_as_its_source_is_worth(void)
+/* Staying costs ten: a word for it that weighs less is outweighed, one that weighs more is obeyed. */
+static void test_a_word_counts_as_much_as_its_source_weighs(void)
 {
     static const uint16_t units[] = {5, 20};
     int k, which;
@@ -418,8 +418,8 @@ static void test_what_it_does_right_needs_no_word(void)
 }
 
 /* Someone who hits says "stay" each time it does not, after another had it jump. Worth half a hit, it is let near at first and
- * then no more, however often it is said; worth two, it stays a friend. */
-static void test_what_is_felt_wins_over_a_word_worth_less(void)
+ * then no more, however often it is said; weighing two, it stays a friend. */
+static void test_what_is_felt_wins_over_a_word_that_weighs_less(void)
 {
     static const uint16_t units[] = {5, 20};
     int k, which;
@@ -454,7 +454,7 @@ static void test_the_last_word_holds(void)
     for (k = 1; k < 30000; k++) {
         const uint8_t right = (uint8_t)(next_random(&seed) % 3u);
         if (k > 300) { /* what each is worth there, as long rewards could have brought it */
-            worth.bias[k % 3] = ((int64_t)(next_random(&seed) % 9u) - 4) * N3_WORTH_ONE;
+            outcome.bias[k % 3] = ((int64_t)(next_random(&seed) % 9u) - 4) * N3_OUTCOME_ONE;
         }
         (void)told(BALL, right, 20);
         CHECK(decides(BALL) == right);
@@ -489,7 +489,7 @@ static void test_words_about_things_alike_settle_between_them(void)
             right += decides(a_ball(&seed, (uint8_t)(k % 2))) == k % 2;
         }
     }
-    printf("test_worth: two things alike, told apart in %d of 2000\n", right);
+    printf("test_outcome: two things alike, told apart in %d of 2000\n", right);
     CHECK(right >= 1700);
 }
 
@@ -546,7 +546,7 @@ static void test_it_starts_from_its_bundles_readout_and_what_it_feels_corrects_i
     CHECK(decides(BALL) == STAY && near(worth_at(BALL, JUMP), -3, 0.1));
     CHECK(told(BALL, HIDE, 9) == 1);
     CHECK(n3_reader_forget(&reader, &state) == 1);
-    CHECK(near(worth_at(BALL, JUMP), 3.0 * BALL / 4, 0.001) && logit_at(BALL, HIDE) == 0 && worth.held == 0 && worth.started);
+    CHECK(near(worth_at(BALL, JUMP), 3.0 * BALL / 4, 0.001) && logit_at(BALL, HIDE) == 0 && outcome.held == 0 && outcome.started);
 }
 
 static void test_a_reset_is_of_what_was_said_alone(void)
@@ -571,19 +571,19 @@ static void test_who_can_learn_so(void)
     n3_reader_t other;
     born();
     other = reader, other.receiver.n_features = MOST;
-    CHECK(n3_worth_fits(&other));
+    CHECK(n3_outcome_fits(&other));
     other.receiver.n_features = MOST + 1u;
-    CHECK(!n3_worth_fits(&other));
+    CHECK(!n3_outcome_fits(&other));
     other = reader, other.receiver.n_classes = 1;
-    CHECK(!n3_worth_fits(&other));
-    other = reader, other.kind = N3_LEARN_NATURAL;
-    CHECK(!n3_worth_fits(&other));
+    CHECK(!n3_outcome_fits(&other));
+    other = reader, other.kind = N3_LEARN_EXAMPLES;
+    CHECK(!n3_outcome_fits(&other));
     other = reader, other.rebase_shift = 6;
-    CHECK(!n3_worth_fits(&other));
+    CHECK(!n3_outcome_fits(&other));
     other = reader, other.confirm = 1;
-    CHECK(!n3_worth_fits(&other));
+    CHECK(!n3_outcome_fits(&other));
     other = reader, other.learns = 0;
-    CHECK(!n3_worth_fits(&other));
+    CHECK(!n3_outcome_fits(&other));
 }
 
 /* The largest inputs, all at once and against the usual, the largest rewards, wishes and words: what it keeps stays within
@@ -597,7 +597,7 @@ static void test_the_worst_it_can_live_stays_within_its_bounds(void)
         start_bias[j] = j == 1 ? INT32_MAX : INT32_MIN;
     }
     creature(MOST, 3, 3);
-    CHECK(n3_worth_snapshot_bytes(&reader) <= sizeof kept);
+    CHECK(n3_outcome_snapshot_bytes(&reader) <= sizeof kept);
     for (t = 0; t < 6000; t++) {
         const int all = (int)(next_random(&seed) % 3u);
         const int32_t felt = next_random(&seed) % 2u ? 255 : -255;
@@ -609,10 +609,10 @@ static void test_the_worst_it_can_live_stays_within_its_bounds(void)
         state.decision = (uint8_t)(next_random(&seed) % 3u);
         moment.decision = state.decision;
         lives(next_random(&seed) % 2u ? state.decision : NOTHING, felt, 0);
-        (void)n3_worth_would(&reader, &state, (uint8_t)(next_random(&seed) % 3u), felt > 0 ? N3_WORTH_MAX : -N3_WORTH_MAX);
-        (void)n3_worth_told(&reader, &state, &moment, (uint8_t)(next_random(&seed) % 3u), N3_WORTH_MAX);
-        (void)n3_worth_put(&reader, &worth, kept);
-        CHECK(n3_worth_valid(&reader, kept) == N3_OK);
+        (void)n3_outcome_would(&reader, &state, (uint8_t)(next_random(&seed) % 3u), felt > 0 ? N3_OUTCOME_MAX : -N3_OUTCOME_MAX);
+        (void)n3_outcome_told(&reader, &state, &moment, (uint8_t)(next_random(&seed) % 3u), N3_OUTCOME_MAX);
+        (void)n3_outcome_put(&reader, &outcome, kept);
+        CHECK(n3_outcome_valid(&reader, kept) == N3_OK);
     }
     CHECK(judged > 1000);
 }
@@ -620,7 +620,7 @@ static void test_the_worst_it_can_live_stays_within_its_bounds(void)
 int main(void)
 {
     TEST_TAKE(reader_memory, 4096);
-    TEST_TAKE(worth_memory, 4096);
+    TEST_TAKE(outcome_memory, 4096);
     test_a_class_comes_to_be_worth_all_that_follows_it();
     test_what_is_always_there_is_not_blamed();
     test_a_window_ends_when_it_says();
@@ -636,10 +636,10 @@ int main(void)
     test_more_than_a_moment_is_judged_by_counts_as_the_most();
     test_what_would_have_come_undoes_half_of_a_fear_that_has_become_wrong();
     test_what_would_have_come_is_about_nothing_once_the_window_ended();
-    test_a_word_counts_as_much_as_its_source_is_worth();
+    test_a_word_counts_as_much_as_its_source_weighs();
     test_a_word_against_another_counts_for_no_more();
     test_what_it_does_right_needs_no_word();
-    test_what_is_felt_wins_over_a_word_worth_less();
+    test_what_is_felt_wins_over_a_word_that_weighs_less();
     test_the_last_word_holds();
     test_words_about_things_alike_settle_between_them();
     test_only_words_that_go_against_others_are_counted();
@@ -648,5 +648,5 @@ int main(void)
     test_a_reset_is_of_what_was_said_alone();
     test_who_can_learn_so();
     test_the_worst_it_can_live_stays_within_its_bounds();
-    return report("test_worth");
+    return report("test_outcome");
 }

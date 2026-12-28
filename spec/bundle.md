@@ -1,11 +1,11 @@
 # n³ bundle format (v0, front, ports and receiver sections)
 
-Status: draft 3 (27 Nov 2026). A bundle describes a node, a receiver or a reader as data. C compiles it into `const`
+Status: draft 3 (27 Nov 2026). A bundle describes a view, a receiver or a reader as data. C compiles it into `const`
 arrays; Rust embeds the same bytes. Everything is little-endian; every section starts on a 4-byte boundary.
 
 **Maturity** (19 Nov 2026, pre-alpha). **Stable**: needed by the first project (one board) and
 checked on hardware; a change is recorded and regenerates the vectors in place. **Experimental**: network features
-(several nodes or devices) and anything no project uses yet; it may change or go without notice. Experimental
+(several views or devices) and anything no project uses yet; it may change or go without notice. Experimental
 here: PROJECTIONS (section 9), PEERS (10) and RESOLVER (14); everything else is stable.
 
 ## 1. Container
@@ -55,7 +55,7 @@ payload; the layouts below include the padding that ensures it.
 
 ## 2. FRONT (tag 1)
 
-The node's front (`front.md`): what it runs and what it declares, then its parameters (the blob).
+The view's front (`front.md`): what it runs and what it declares, then its parameters (the blob).
 
 | Size | Field |
 | --- | --- |
@@ -111,8 +111,8 @@ Then per segment (`arithmetic.md`, section 6):
 | 1 | shift |
 | 3 | reserved = 0 |
 
-A port has 1 to 4 segments and at least 1 unit, and a node at most 1,024 over all its ports (`arithmetic.md`, 12; `N3_ERR_UNSUPPORTED`
-beyond). A node with a port of more than 255 units, or whose ports message is longer than a radio frame's 250 bytes, is
+A port has 1 to 4 segments and at least 1 unit, and a view at most 1,024 over all its ports (`arithmetic.md`, 12; `N3_ERR_UNSUPPORTED`
+beyond). A view with a port of more than 255 units, or whose ports message is longer than a radio frame's 250 bytes, is
 read by its own device's readers only (`arithmetic.md`, 11 and 16h; decision 93); with a PEERS section it is refused
 (`N3_ERR_BUNDLE`).
 The format is version 1's: no field changes, and a runtime from before this rule refuses such a bundle whole.
@@ -148,7 +148,7 @@ Senders of one group have the same d. The number of features F is the sum of d o
 | Size | Field |
 | --- | --- |
 | 1 | sender id |
-| 1 | node type |
+| 1 | sender type |
 | 1 | heartbeat ticks |
 | 1 | heartbeat period, tenths of a second |
 | 4 | change threshold T (uint32) |
@@ -160,7 +160,7 @@ Senders of one group have the same d. The number of features F is the sum of d o
 
 ## 7. CALIBRATION (tag 6)
 
-What the node publishes (`arithmetic.md`, section 7b); it derives its own table from it.
+What the view publishes (`arithmetic.md`, section 7b); it derives its own table from it.
 
 | Size | Field |
 | --- | --- |
@@ -181,7 +181,7 @@ What the node publishes (`arithmetic.md`, section 7b); it derives its own table 
 
 ## 9. PROJECTIONS (tag 8) *(experimental)*
 
-`1` count (2: the node's own side, then its partner's side), `3` reserved. Then per projection:
+`1` count (2: the view's own side, then its partner's side), `3` reserved. Then per projection:
 
 | Size | Field |
 | --- | --- |
@@ -194,7 +194,7 @@ What the node publishes (`arithmetic.md`, section 7b); it derives its own table 
 
 ## 10. PEERS (tag 9) *(experimental)*
 
-Whom the node listens to: the RECEIVER layout with **0 classes** (a runtime rejects PEERS with classes: deciding
+Whom the view listens to: the RECEIVER layout with **0 classes** (a runtime rejects PEERS with classes: deciding
 for the network is a reader's job, section 14). Group 0: peers of its own kind; group 1 (optional): its
 cross-modal partner.
 
@@ -235,22 +235,22 @@ the RECEIVER section's.
 | Size | Field |
 | --- | --- |
 | 1 | rebase shift r, 0-16: each feature standardised by its running statistics over about 2^r ticks; 0 = not rebased; for acts 1-16, the gate's window |
-| 1 | kind: 0 = corrections, a step on each mistake, of a size it works out (`arithmetic.md`, 16e); 1 = natural, a refit from kept statistics (16f); 2 = acts, an output that acts (16l) |
+| 1 | kind: 0 = steps, one on each mistake, of a size it works out (`arithmetic.md`, 16e); 1 = examples, a refit from the statistics kept of them (16f); 2 = acts, an output that acts (16l) |
 | 2 | step (uint16): for acts 1-256, the share of its error a target removes, in 1/256; otherwise 0 |
-| 2 | confirm step (uint16): for corrections 0-256, the share of its error a confirmation removes, in 1/256; otherwise 0 |
+| 2 | confirm step (uint16): for steps 0-256, the share of its error a confirmation removes, in 1/256; otherwise 0 |
 | 1 | moments H *(experimental)*: how many of its last ticks it keeps for corrections that come late (`arithmetic.md`, 16e), 0-255; 0 for acts |
 | 1 | reserved = 0 |
 
 A bundle with a shift above 16, a kind above 2, a step or confirm step outside its kind's range, moments for a reader that
 acts, a reserved byte not 0,
-a reader of corrections of more than 4,096 features, or a natural reader of more than 128 is refused; so is a reader
+a reader of steps of more than 4,096 features, or a reader of examples of more than 128 is refused; so is a reader
 that acts with a shift of 0, without an ACT section, with other than one class or with more than 256 features, and an
 ACT section in any other bundle.
 
 ## 16. SAMPLER (tag 15)
 
-In a node bundle, the node's sampler for a scalar input (`arithmetic.md`, 16h): the front's input byte for each
-reading of the input's range, so the node is described from the reading on. A node with a SAMPLER section has a front
+In a view bundle, the view's sampler for a scalar input (`arithmetic.md`, 16h): the front's input byte for each
+reading of the input's range, so the view is described from the reading on. A view with a SAMPLER section has a front
 whose input shape is 1 × 1 × 1.
 
 | Size | Field |
@@ -259,13 +259,13 @@ whose input shape is 1 × 1 × 1.
 | 4 | n: the readings it covers, 1 to 65,536 (uint32) |
 | n | the input byte of readings low to low + n − 1 |
 
-Refused: n out of range, a payload of another length (n, padded to 4), or a SAMPLER in a node whose front's input
+Refused: n out of range, a payload of another length (n, padded to 4), or a SAMPLER in a view whose front's input
 shape is not 1 × 1 × 1.
 
 ## 17. A device bundle: DEVICE (tag 16) and PART (tags 32 to 44)
 
 A **device bundle** holds everything one device runs (`arithmetic.md`, 16h): a DEVICE section, and a PART section
-per part, its payload a whole node or reader bundle, opened in place. PART k has tag 32 + k, for the k-th entry of
+per part, its payload a whole view or reader bundle, opened in place. PART k has tag 32 + k, for the k-th entry of
 the parts table. Names are 1 to 31 bytes of text, then zero bytes to 32: the firmware finds inputs, outputs and
 feedback by them.
 
@@ -281,7 +281,7 @@ feedback by them.
 | 1 | reserved = 0 |
 | 4 | tick length, microseconds (uint32, at least 1) |
 | 4 | day: ticks from one night to the next (uint32, at least 2) |
-| 4 × P | per part, in ascending sender id: kind (1 node, 2 reader), sender id, its input's index (a node) or its output's (a reader), reserved = 0 |
+| 4 × P | per part, in ascending sender id: kind (1 view, 2 reader), sender id, its input's index (a view) or its output's (a reader), reserved = 0 |
 | 32 × I | the inputs' names |
 | 8 × I | per input: its kind (1: 0 a reading, 1 a frame), the ticks it lets pass between two looks *(experimental)* (1: 0, it is looked at on every tick, to 255; `arithmetic.md` 16j), its height, width and channels (uint16 each: 1, 1, 1 for a reading) |
 | 32 × O | the outputs' names, each output decided by exactly one reader |
@@ -293,13 +293,13 @@ zeros; two inputs, outputs or feedback sources with one name; an output decided 
 names a class its output's reader does not have, or says "wrong" to an output of more than two classes; a source's kind
 above 2; a press on an output whose reader acts, a target or a side on one whose reader decides, a side on one whose ACT
 section has no side step, a target or a side that names a class; a PART section missing, or one that is not a valid
-bundle of its kind; a node without a SAMPLER section of a reading's input; an input's kind above 1, a reading of another
-shape than 1 × 1 × 1, a frame with a side or its channels 0; a node of a frame with a SAMPLER section, or whose front's
-input shape is not its frame's (decision 71). A node with a PEERS section on an input that is not looked at on every
-tick is refused as `N3_ERR_UNSUPPORTED` (`arithmetic.md` 16j). Health on a node of more than 255 units, or on one whose
+bundle of its kind; a view without a SAMPLER section of a reading's input; an input's kind above 1, a reading of another
+shape than 1 × 1 × 1, a frame with a side or its channels 0; a view of a frame with a SAMPLER section, or whose front's
+input shape is not its frame's (decision 71). A view with a PEERS section on an input that is not looked at on every
+tick is refused as `N3_ERR_UNSUPPORTED` (`arithmetic.md` 16j). Health on a view of more than 255 units, or on one whose
 mates and relations send more than 3,060 units together, is refused too (`N3_ERR_UNSUPPORTED`; `arithmetic.md` 16g).
 
-A reader's table, or a node's peer table, may name a sender that no part of the device has: a node of another device,
+A reader's table, or a view's peer table, may name a sender that no part of the device has: a view of another device,
 heard by message *(experimental; `arithmetic.md` 16h)*. Nothing else in the bundle says which.
 
 ## 18. ACT (tag 17) *(experimental)*
@@ -348,12 +348,12 @@ reserved = 0 (2), and, when it is declared, a uint32 per act whose bit i says th
 project's critic are what a core's are (`front.md`, 8), without what it takes and gives: what it keeps, then its settings.
 
 **The settings of `outcome`**, version 1, which reads nothing and has no acts: the window L in ticks (uint32, 1 to 2^16), then, for each feedback source of its output,
-in the DEVICE section's order, what its word is worth (uint32, 1 to 1,023).
+in the DEVICE section's order, how much its word weighs (uint32, 1 to 1,023).
 
 Refused: no reward; a name empty, too long or not padded with zeros; two rewards, or two acts of the device, with one name;
 two rewards of one output; an output the device does not have, or whose ACT section has no side
-step; `outcome` for an output that acts, or any other for one that decides; `outcome` with a reader that is natural, rebased, has a confirm step, has one class or
-reads more than 256 features, or with a window or a worth out of range; an input the device does not have, a frame's, or one read twice; no act, but for `outcome`; a reserved byte that is not 0; settings the
+step; `outcome` for an output that acts, or any other for one that decides; `outcome` with a reader that learns from examples, is rebased, has a confirm step, has one class or
+reads more than 256 features, or with a window or a weight out of range; an input the device does not have, a frame's, or one read twice; no act, but for `outcome`; a reserved byte that is not 0; settings the
 critic refuses. A critic the device does not have, by its name and version, is refused as unsupported
 (`N3_ERR_UNSUPPORTED`).
 

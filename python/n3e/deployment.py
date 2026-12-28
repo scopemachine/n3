@@ -28,13 +28,6 @@ class Stated:
 
 
 @dataclass(frozen=True)
-class Board(Stated):
-    tick_ms: float = None
-    worst_tick_ms: float = None
-    _prefix = "board."
-
-
-@dataclass(frozen=True)
 class Needs(Stated):
     reaction_s: float = None
     _prefix = "needs."
@@ -70,7 +63,7 @@ class Output(Stated):
     confirm_step: float = 0         # decision 64; 0: a press on a right decision changes nothing
     reader: str = None              # a reader type: its file, or module:Class; None: n³'s standard reader
     reader_args: dict = None
-    acts: bool = False              # decision 65: its action changes what its own nodes sense next
+    acts: bool = False              # decision 65: its action changes what its own views sense next
     range: tuple = None             # an output that acts: [low, high], whole numbers within ±VALUE_MAX
     safe: int = None
     slew_per_s: float = None        # None: no limit
@@ -88,7 +81,7 @@ class Feedback(Stated):
     kind: str = "press"             # press, target or side (bundle.md, 17)
     side_step: float = None         # a side: how far it moves the output, in the output's unit
     delay_s: float = 0              # a press: the longest it comes after what it is about
-    worth: int = None               # a press of an output with a reward: what it counts beside what is felt, in its units
+    weight: int = None              # a press of an output with a reward: how much it counts beside what is felt, in its units
 
     @property
     def _prefix(self):
@@ -114,12 +107,12 @@ class Reward(Stated):
 
 
 @dataclass(frozen=True)
-class Node:
-    """A node instance: an intake (its file, or module:Class), the input it reads, its arguments."""
+class View:
+    """A view of an input: the intake that makes it (its file, or module:Class), the input, the intake's arguments."""
     name: str
-    type: str
+    intake: str
     input: str
-    args: dict
+    intake_args: dict
 
 
 @dataclass(frozen=True)
@@ -136,6 +129,8 @@ class Device(Stated):
     outputs: tuple = ()
     bytes: int = None
     kept_bytes: int = None
+    tick_ms: float = None
+    worst_tick_ms: float = None
 
     @property
     def _prefix(self):
@@ -145,14 +140,13 @@ class Device(Stated):
 @dataclass(frozen=True)
 class Deployment:
     project: str
-    board: Board
     needs: Needs
     inputs: tuple
     outputs: tuple = ()
     feedback: tuple = ()
     health: Health = Health()
     devices: tuple = None
-    nodes: tuple = ()
+    views: tuple = ()
     rewards: tuple = ()
 
     def input(self, name):
@@ -169,7 +163,10 @@ class Deployment:
         """The device that senses or decides `name`; None when the project states no devices."""
         if self.devices is None:
             return None
-        return next(d for d in self.devices if name in d.inputs or name in d.outputs)
+        for device in self.devices:
+            if name in device.inputs or name in device.outputs:
+                return device
+        raise KeyError(f"no device senses or decides {name!r} in the deployment of {self.project}")
 
     def _find(self, items, name, what):
         for found in items:
@@ -189,24 +186,18 @@ def parse(text):
 
 def _deployment(doc):
     _check_format(doc.get("format"))
-    board = doc.get("board", {})
     outputs = tuple(_output(table) for table in doc.get("outputs", []))
     deciding = {output.name for output in outputs if not output.acts}
     deployment = Deployment(
         project=_text(doc, "project", ""),
-        board=Board(tick_ms=_positive(board, "tick_ms", "board."),
-                    worst_tick_ms=_positive(board, "worst_tick_ms", "board.")),
         needs=Needs(reaction_s=_positive(doc.get("needs", {}), "reaction_s", "needs.")),
         inputs=tuple(_input(table) for table in doc.get("inputs", [])),
         outputs=outputs,
         feedback=tuple(_feedback(table) for table in doc.get("feedback", [])),
         health=_health(doc.get("health", {})),
         devices=None if "devices" not in doc else tuple(_device(table) for table in doc["devices"]),
-        nodes=tuple(_node(table) for table in doc.get("nodes", [])),
+        views=tuple(_view(table) for table in doc.get("views", [])),
         rewards=tuple((_outcome if table.get("output") in deciding else _reward)(table) for table in doc.get("rewards", [])))
-    tick, worst = deployment.board.tick_ms, deployment.board.worst_tick_ms
-    if tick is not None and worst is not None and worst > tick:
-        raise ValueError(f"board.worst_tick_ms ({worst}) does not fit board.tick_ms ({tick})")
     _check_boundary(deployment)
     return deployment
 
@@ -223,11 +214,11 @@ def _check_boundary(d):
     """The refusals of spec/deployment.md, "Keys", that span tables: names resolve, each thing in one place."""
     for what, items in (("input", d.inputs), ("output", d.outputs), ("device", d.devices or ())):
         _unique([i.name for i in items], what)
-    _unique([n.name for n in (*d.nodes, *d.outputs, *(d.devices or ()))], "node, output or device")
+    _unique([n.name for n in (*d.views, *d.outputs, *(d.devices or ()))], "view, output or device")
     inputs = {i.name for i in d.inputs}
-    for node in d.nodes:
-        if node.input not in inputs:
-            raise ValueError(f"node {node.name!r} reads input {node.input!r}, which is not stated")
+    for view in d.views:
+        if view.input not in inputs:
+            raise ValueError(f"view {view.name!r} reads input {view.input!r}, which is not stated")
     if d.outputs and not d.inputs:
         raise ValueError(f"output {d.outputs[0].name!r} has no input that could serve it")
     outputs = {o.name: o for o in d.outputs}
@@ -242,8 +233,8 @@ def _check_boundary(d):
         if fb.kind != "press":
             continue
         rewarded = d.reward_of(fb.output) is not None
-        if rewarded != (fb.worth is not None):
-            raise ValueError(f"feedback.{fb.source}.worth " + (
+        if rewarded != (fb.weight is not None):
+            raise ValueError(f"feedback.{fb.source}.weight " + (
                 f"must be stated: how much a word from {fb.source!r} counts beside what is felt about {fb.output}, in units of "
                 "its reward" if rewarded else f"is for a press on an output with a reward, which {fb.output} has not"))
         classes = outputs[fb.output].classes
@@ -287,7 +278,7 @@ def _check_rewards(d, outputs):
         if sum(r.output == reward.output for r in d.rewards) > 1:
             raise ValueError(f"{reward.output} has more than one reward")
         if not output.acts:
-            _check_learns_worth(output, who)
+            _check_outcome(output, who)
             continue
         for fb in d.feedback:
             if fb.output == reward.output and fb.kind == "side" and fb.side_step != reward.side_step:
@@ -302,10 +293,10 @@ def _check_rewards(d, outputs):
         _check_acts(d, reward, who)
 
 
-def _check_learns_worth(output, who):
+def _check_outcome(output, who):
     """An output that decides and has a reward learns what each class is worth (arithmetic.md, 16n), and in no other way."""
     for key, stated, unless in (("rebase_s", output.rebase_s, "leave it out, or 0"), ("confirm_step", output.confirm_step, "leave it out"),
-                                ("learns", output.learns == "natural", 'leave it out, or "corrections": it does not learn as "natural"')):
+                                ("learns", output.learns == "examples", 'leave it out, or "steps": it does not learn as "examples"')):
         if stated:
             raise ValueError(f"outputs.{output.name}.{key} is not for an output with a reward ({who}): {unless}")
 
@@ -358,7 +349,7 @@ def _input(table):
                  every_ms=_positive(table, "every_ms", where))
 
 
-LEARNS = ("natural", "corrections")  # how an output that decides learns (arithmetic.md, 16f and 16e)
+LEARNS = ("examples", "steps")  # how an output that decides learns (arithmetic.md, 16f and 16e)
 VALUE_MAX = 32767                   # an acting output's values (bundle.md, 18)
 
 
@@ -399,11 +390,11 @@ def _output(table):
     return Output(acts=True, range=low_high, safe=safe, slew_per_s=_positive(table, "slew_per_s", where), **common)
 
 
-def _node(table):
-    name = _text(table, "name", "nodes.")
-    where = f"nodes.{name}."
-    return Node(name=name, type=_type_reference(table, "type", where), input=_text(table, "input", where),
-                args=_arguments(table, "args", where))
+def _view(table):
+    name = _text(table, "name", "views.")
+    where = f"views.{name}."
+    return View(name=name, intake=_type_reference(table, "intake", where), input=_text(table, "input", where),
+                intake_args=_arguments(table, "intake_args", where))
 
 
 def _type_reference(table, key, where):
@@ -426,7 +417,7 @@ def _arguments(table, key, where):
 
 
 FEEDBACK_KINDS = ("press", "target", "side")
-WORTH_MAX = 1023                    # what a word counts, in units of reward (arithmetic.md, 16n)
+UNITS_MAX = 1023                    # what a word counts, in units of reward (arithmetic.md, 16n)
 
 
 def _feedback(table):
@@ -445,13 +436,13 @@ def _feedback(table):
         raise ValueError(f"{where}class is for a press; a {kind} names no class")
     if kind != "press" and "delay_s" in table:
         raise ValueError(f"{where}delay_s is for a press; a {kind} is about the last tick")
-    if kind != "press" and "worth" in table:
-        raise ValueError(f"{where}worth is for a press on an output with a reward")
-    worth = table.get("worth")
-    if worth is not None and (isinstance(worth, bool) or not isinstance(worth, int) or not 1 <= worth <= WORTH_MAX):
-        raise ValueError(f"{where}worth must be a whole number from 1 to {WORTH_MAX}, in units of the output's reward, not {worth!r}")
+    if kind != "press" and "weight" in table:
+        raise ValueError(f"{where}weight is for a press on an output with a reward")
+    weight = table.get("weight")
+    if weight is not None and (isinstance(weight, bool) or not isinstance(weight, int) or not 1 <= weight <= UNITS_MAX):
+        raise ValueError(f"{where}weight must be a whole number from 1 to {UNITS_MAX}, in units of the output's reward, not {weight!r}")
     return Feedback(output=_text(table, "output", where), source=source, class_=named, kind=kind,
-                    side_step=side_step, delay_s=_number(table, "delay_s", where, zero=True) or 0, worth=worth)
+                    side_step=side_step, delay_s=_number(table, "delay_s", where, zero=True) or 0, weight=weight)
 
 
 def _outcome(table):
@@ -511,9 +502,12 @@ def _health(table):
 def _device(table):
     name = _text(table, "name", "devices.")
     where = f"devices.{name}."
+    tick_ms, worst_tick_ms = _positive(table, "tick_ms", where), _positive(table, "worst_tick_ms", where)
+    if tick_ms is not None and worst_tick_ms is not None and worst_tick_ms > tick_ms:
+        raise ValueError(f"{where}worst_tick_ms ({worst_tick_ms}) does not fit {where}tick_ms ({tick_ms})")
     return Device(name=name, inputs=_texts(table, "inputs", where) or (), outputs=_texts(table, "outputs", where) or (),
-                  bytes=_whole(table, "bytes", where, least=1),
-                  kept_bytes=_whole(table, "kept_bytes", where, least=0))
+                  bytes=_whole(table, "bytes", where, least=1), kept_bytes=_whole(table, "kept_bytes", where, least=0),
+                  tick_ms=tick_ms, worst_tick_ms=worst_tick_ms)
 
 
 def _texts(table, key, where, at_least=1, at_most=None, required=False):

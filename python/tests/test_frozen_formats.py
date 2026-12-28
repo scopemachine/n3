@@ -127,7 +127,7 @@ def test_a_release_without_a_corpus_or_with_a_version_none_holds_is_stopped(tmp_
     assert stopped.returncode == 1 and "no frozen corpus" in stopped.stderr
     shutil.copytree(corpus, bare / "spec" / "frozen" / "1.0")
     assert run(bare, "--check").returncode == 0
-    newer = bare / "spec" / "vectors" / "node_v1" / "node.n3b"
+    newer = bare / "spec" / "vectors" / "view_v1" / "view.n3b"
     newer.write_bytes(newer.read_bytes()[:4] + (2).to_bytes(2, "little") + newer.read_bytes()[6:])
     stopped = run(bare, "--check")
     assert stopped.returncode == 1 and "bundle version 2 is in no frozen corpus" in stopped.stderr

@@ -116,8 +116,8 @@ def wheel(loop):
 
 
 def features_of(loop, name):
-    """The wheel reader's features read from the nodes of input `name`, and the first of its groups that hear it."""
-    inputs = {p.sender_id: loop.bundle.inputs[p.index] for p in loop.bundle.parts if p.kind == "node"}
+    """The wheel reader's features read from the views of input `name`, and the first of its groups that hear it."""
+    inputs = {p.sender_id: loop.bundle.inputs[p.index] for p in loop.bundle.parts if p.kind == "view"}
     at, out, first = 0, [], None
     for table in sorted(read_bundle(wheel(loop).bundle).receiver.senders, key=lambda s: s.group):
         if inputs.get(table.sender_id) == name:
@@ -202,11 +202,11 @@ def test_a_snapshot_whose_look_names_no_inputs_first_group_is_refused(change):
 
 
 def window_only():
-    """acting_device with the wheel's reader hearing light-window's nodes alone."""
+    """acting_device with the wheel's reader hearing light-window's views alone."""
     device = read_device_bundle(acting_device())
     part = next(p for p in device.parts if p.kind == "reader" and device.outputs[p.index] == "wheel")
     old = read_bundle(part.bundle)
-    window = {p.sender_id for p in device.parts if p.kind == "node" and device.inputs[p.index] == "light-window"}
+    window = {p.sender_id for p in device.parts if p.kind == "view" and device.inputs[p.index] == "light-window"}
     senders = tuple(s for s in old.receiver.senders if s.sender_id in window)
     units = sum(len(s.gain) for s in senders)
     reader = ReaderParts(Receiver(senders, np.zeros((units, 1), np.int8), np.zeros(1, np.int32)), old.resolver,

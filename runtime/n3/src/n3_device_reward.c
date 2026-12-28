@@ -191,23 +191,23 @@ int n3_dev_outcome_check(const n3_reward_entry_t *e, uint8_t sources)
         return N3_ERR_BUNDLE;
     }
     for (k = 0; k < sources; k++) {
-        if (n3_rd32(e->settings + 4u + 4u * (size_t)k) - 1u >= N3_WORTH_MAX) {
+        if (n3_rd32(e->settings + 4u + 4u * (size_t)k) - 1u >= N3_OUTCOME_MAX) {
             return N3_ERR_BUNDLE;
         }
     }
     return N3_OK;
 }
 
-uint16_t n3_dev_outcome_worth(const n3_reward_entry_t *e, uint8_t source)
+uint16_t n3_dev_outcome_weight(const n3_reward_entry_t *e, uint8_t source)
 {
     return (uint16_t)n3_rd32(e->settings + 4u + 4u * (size_t)source);
 }
 
-#define WORTH_STRUCT_BYTES ((sizeof(n3_worth_t) + 7u) & ~(size_t)7u)
+#define OUTCOME_STRUCT_BYTES ((sizeof(n3_outcome_t) + 7u) & ~(size_t)7u)
 
-size_t n3_dev_worth_bytes(const n3_reader_t *reader)
+size_t n3_dev_outcome_bytes(const n3_reader_t *reader)
 {
-    return WORTH_STRUCT_BYTES + n3_worth_bytes(reader);
+    return OUTCOME_STRUCT_BYTES + n3_outcome_bytes(reader);
 }
 
 /* As the critic's own fields, which lie in the bundle. */
@@ -222,26 +222,26 @@ static void place_entry(n3_device_reward_t *r, const n3_reward_entry_t *e)
     r->n_acts = e->n_acts;
 }
 
-void n3_dev_worth_start(n3_device_t *d, n3_device_reward_t *r, const n3_reward_entry_t *e)
+void n3_dev_outcome_start(n3_device_t *d, n3_device_reward_t *r, const n3_reward_entry_t *e)
 {
     const uint8_t k = d->outputs[e->output].reader;
     uint8_t f, source = 0;
     place_entry(r, e);
-    r->worth = (n3_worth_t *)(void *)r->memory;
+    r->outcome = (n3_outcome_t *)(void *)r->memory;
     r->seen.chosen = N3_NO_DECISION;
-    n3_worth_start(&d->readers[k], &d->reader_states[k], r->worth, r->memory + WORTH_STRUCT_BYTES, n3_rd32(e->settings));
+    n3_outcome_start(&d->readers[k], &d->reader_states[k], r->outcome, r->memory + OUTCOME_STRUCT_BYTES, n3_rd32(e->settings));
     for (f = 0; f < d->n_feedback; f++) {
         if (d->feedback[f].output == e->output) {
-            d->feedback[f].worth = n3_dev_outcome_worth(e, source++);
+            d->feedback[f].weight = n3_dev_outcome_weight(e, source++);
         }
     }
 }
 
-n3_device_reward_t *n3_dev_worth_reward(const n3_device_t *d, int output)
+n3_device_reward_t *n3_dev_outcome_reward(const n3_device_t *d, int output)
 {
     uint8_t k;
     for (k = 0; k < d->n_rewards; k++) {
-        if (d->rewards[k].worth != NULL && d->rewards[k].output == output) {
+        if (d->rewards[k].outcome != NULL && d->rewards[k].output == output) {
             return &d->rewards[k];
         }
     }
@@ -297,7 +297,7 @@ static n3_told_t tell(n3_device_t *d, n3_device_reward_t *r, uint32_t skipped)
 
 /* 16n's steps at a tick: what was done and felt, what another class would have brought, and the moments whose window ended,
  * each weighed before and after where a watcher lent room. */
-static void learn_worth(n3_device_t *d, n3_device_reward_t *r, uint32_t skipped)
+static void learn_outcome(n3_device_t *d, n3_device_reward_t *r, uint32_t skipped)
 {
     const uint8_t k = d->outputs[r->output].reader;
     const n3_reader_t *reader = &d->readers[k];
@@ -308,15 +308,15 @@ static void learn_worth(n3_device_t *d, n3_device_reward_t *r, uint32_t skipped)
     int32_t said = 0, would;
     const int told = n3_handoff_take_value(&r->done, &said);
     const uint8_t done = (uint8_t)said;
-    n3_worth_lived(reader, state, told ? &done : NULL, felt, skipped);
+    n3_outcome_lived(reader, state, told ? &done : NULL, felt, skipped);
     if (n3_handoff_take_value(&r->would, &would)) {
-        (void)n3_worth_would(reader, state, (uint8_t)(would / WOULD_CLASS), would % WOULD_CLASS - N3_WORTH_MAX);
+        (void)n3_outcome_would(reader, state, (uint8_t)(would / WOULD_CLASS), would % WOULD_CLASS - N3_OUTCOME_MAX);
     }
     r->seen = none;
-    while ((moment = n3_worth_due(r->worth)) != NULL) {
+    while ((moment = n3_outcome_due(r->outcome)) != NULL) {
         const n3_moment_t judged = {moment->input, moment->chosen, 0};
         int64_t *after = r->watched == NULL ? NULL : n3_dev_weigh(d, k, &judged, r->watched);
-        n3_worth_judge(reader, state, moment, &r->seen);
+        n3_outcome_judge(reader, state, moment, &r->seen);
         if (after != NULL) {
             (void)n3_dev_weigh(d, k, &judged, after);
         }
@@ -331,8 +331,8 @@ void n3_dev_judge(n3_device_t *d, uint32_t skipped)
         n3_reward_report_t *report = &d->buffers.judged[w];
         const uint8_t k = d->outputs[r->output].reader, a = d->reader_hosts[k].acting;
         n3_told_t told;
-        if (r->worth != NULL) {
-            learn_worth(d, r, skipped);
+        if (r->outcome != NULL) {
+            learn_outcome(d, r, skipped);
             report->judged = r->seen.judged != 0;
             d->buffers.acting_outputs[r->output] |= report->judged ? N3_OUTPUT_JUDGED : 0;
             continue;
@@ -406,13 +406,13 @@ static int do_reward(n3_device_t *device, int reward, int32_t felt)
 }
 
 /* The reward of an output that decides, when `chosen` is one of its classes. */
-static int worth_call(const n3_device_t *device, int output, uint8_t chosen, n3_device_reward_t **reward)
+static int outcome_call(const n3_device_t *device, int output, uint8_t chosen, n3_device_reward_t **reward)
 {
     const int status = n3_dev_usable(device);
     if (status != N3_OK) {
         return status;
     }
-    *reward = n3_dev_worth_reward(device, output);
+    *reward = n3_dev_outcome_reward(device, output);
     return *reward != NULL && chosen < device->readers[device->outputs[output].reader].receiver.n_classes ? N3_OK
                                                                                                          : N3_ERR_ARGUMENT;
 }
@@ -420,7 +420,7 @@ static int worth_call(const n3_device_t *device, int output, uint8_t chosen, n3_
 static int do_done(n3_device_t *device, int output, uint8_t done)
 {
     n3_device_reward_t *reward;
-    const int status = worth_call(device, output, done == N3_NO_DECISION ? 0 : done, &reward);
+    const int status = outcome_call(device, output, done == N3_NO_DECISION ? 0 : done, &reward);
     if (status == N3_OK) {
         n3_handoff_give_value(&reward->done, done);
     }
@@ -430,11 +430,11 @@ static int do_done(n3_device_t *device, int output, uint8_t done)
 static int do_would(n3_device_t *device, int output, uint8_t instead, int32_t amount)
 {
     n3_device_reward_t *reward;
-    const int status = worth_call(device, output, instead, &reward);
-    if (status != N3_OK || amount < -N3_WORTH_MAX || amount > N3_WORTH_MAX) {
+    const int status = outcome_call(device, output, instead, &reward);
+    if (status != N3_OK || amount < -N3_OUTCOME_MAX || amount > N3_OUTCOME_MAX) {
         return status != N3_OK ? status : N3_ERR_ARGUMENT;
     }
-    n3_handoff_give_value(&reward->would, instead * WOULD_CLASS + amount + N3_WORTH_MAX);
+    n3_handoff_give_value(&reward->would, instead * WOULD_CLASS + amount + N3_OUTCOME_MAX);
     return N3_OK;
 }
 

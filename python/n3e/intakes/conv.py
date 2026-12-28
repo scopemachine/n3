@@ -1,14 +1,14 @@
 """Conv (spec/fronts/conv.md, decision 51): layers trained elsewhere, with fused ReLU, each optionally followed by 2 × 2 max
 pooling; ports columnar and wide-field. Named from n3.toml with its trunk's file.
 
-  Conv             the intake: frames of one channel, through a float trunk made integer on what the node grows up on
+  Conv             the intake: frames of one channel, through a float trunk made integer on what the view grows up on
   conv             its rule as n³'s operations (spec/ops.md), from its integer parameters
   conv_front       the front of that rule, and its ports' segments
   quantise         float trunk + calibration inputs -> (its ConvParams, the activation scale per layer)
   float_ports      the float front the experiments ran (the reference for accuracy)
   port_segments    per port, its segments: units, the real value of one unit, the largest unit value
   real_ports       port units as real values
-  export_node      float trunk + unlabelled experience -> an exported node (n3e.node)
+  export_view      float trunk + unlabelled experience -> an exported view (n3e.view)
 
 A float trunk is a list of {"w": (kh, kw, ci, co), "b": (co,)} per conv layer, as the experiments saved it.
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from n3e.node import build_node
+from n3e.view import build_view
 from n3e.quant import quantize_multiplier, round_half_away
 from n3e.v1 import Frame, Intake, ops
 
@@ -77,7 +77,7 @@ def _map_sizes(params):
 
 class Conv(Intake):
     """The trunk saved in the file `trunk` (save_trunk), named from the project's folder. Each layer's activations are scaled
-    by their `act_percentile`-th percentile over the node's experience."""
+    by their `act_percentile`-th percentile over the view's experience."""
     takes = Frame
 
     def __init__(self, trunk, pools=(True, True), act_percentile=100.0):
@@ -191,9 +191,9 @@ def real_ports(params, scales, columnar, wide):
     return columnar * scales[-1], wide * per_unit
 
 
-# --- a node on a conv front (host side) ---------------------------------------------------------------------------
+# --- a view on a conv front (host side) ---------------------------------------------------------------------------
 
-def export_node(trunk, experience_u8, pools=(True, True), act_percentile=100.0, clip_percentile=99.9):
+def export_view(trunk, experience_u8, pools=(True, True), act_percentile=100.0, clip_percentile=99.9):
     """Quantise a float trunk and calibrate its ports on `experience_u8`, (n, h, w) unsigned bytes."""
     params, scales = quantise(trunk, experience_u8, pools, act_percentile)
-    return build_node(*conv_front(params, scales), experience_u8, clip_percentile)
+    return build_view(*conv_front(params, scales), experience_u8, clip_percentile)

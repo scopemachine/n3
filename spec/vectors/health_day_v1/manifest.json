@@ -2,7 +2,7 @@
  "format": 2,
  "kind": "health",
  "settings": {
-  "nodes": [
+  "views": [
    [
     4,
     0,
@@ -30,12 +30,12 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-08",
+  "date": "2026-12-28",
   "data": "procedural (tools/make_vectors.py, moving codes)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
   "health": "arithmetic.md 16g on a day of 1000 ticks, 1 night of commissioning",
-  "node": "four nodes (senders 4-7), two to a sensor (inputs 0 and 1); on day 1 input 0 is constant from tick 10, input 1 constant over ticks 376-500 (window 1's score half); mute day"
+  "view": "four views (senders 4-7), two to a sensor (inputs 0 and 1); on day 1 input 0 is constant from tick 10, input 1 constant over ticks 376-500 (window 1's score half); mute day"
  },
  "bundles": {},
  "files": {

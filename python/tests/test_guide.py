@@ -57,3 +57,11 @@ def test_its_firmware_runs_from_the_folder_its_build_wrote(played, tmp_path):
     after = ran(1000, -1)
     assert after[:2] == ["0 fan on", "0 warning off"] and after[2].endswith("warning on") and len(after) == 3
     assert int(after[2].split()[0]) in range(899, 902)
+
+
+def test_the_guide_is_played_with_this_checkouts_package(tmp_path, monkeypatch):
+    """Its commands run in the project's folder, where a relative PYTHONPATH (CI's) leads nowhere."""
+    monkeypatch.setenv("PYTHONPATH", "python")
+    text = "```python where.py\nimport n3e\nprint(n3e.__file__)\n```\n```console\n$ python where.py\n```\n"
+    printed = guide.play(text, tmp_path).split("$ python where.py\n")[1].splitlines()[0]
+    assert Path(printed) == ROOT / "python" / "n3e" / "__init__.py"

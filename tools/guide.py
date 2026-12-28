@@ -7,13 +7,15 @@ A fenced block names its file after its language (```toml n3.toml); a diff names
 commands, each after a `$`, and what they print. A block with neither is only read.
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-GUIDE = Path(__file__).resolve().parents[1] / "docs" / "guide.md"
+ROOT = Path(__file__).resolve().parents[1]
+GUIDE = ROOT / "docs" / "guide.md"
 _BLOCK = re.compile(r"^```(\w+)(?: (\S+))?\n(.*?)^```$", re.M | re.S)
 
 
@@ -40,7 +42,10 @@ def _run(body, folder):
 def _printed(command, folder):
     program, *args = command.split()
     known = {"n3": [sys.executable, "-m", "n3e"], "python": [sys.executable]}
-    done = subprocess.run([*known[program], *args], cwd=folder, capture_output=True, text=True)
+    # This checkout's package by its absolute path: a relative PYTHONPATH leads nowhere from the project's folder.
+    paths = [str(ROOT / "python"), os.environ.get("PYTHONPATH", "")]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, paths))}
+    done = subprocess.run([*known[program], *args], cwd=folder, env=env, capture_output=True, text=True)
     if done.returncode:
         raise RuntimeError(f"the guide's `{command}` failed: {done.stderr.strip()}")
     return done.stdout

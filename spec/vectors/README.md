@@ -521,8 +521,8 @@ tick 1000 on `button-off` is pressed instead, on one tick in ten, where full is 
 
 1,201 ticks: saves before ticks 500, 800 and 1090, a restart before 840 on the local snapshot saved before 800, 2 ticks skipped before
 700 and 40 before 900, and before 1100 a copy on another unit. A moment that still waits is not in a snapshot, so a runtime that
-kept one across the restart would decide otherwise. The lamp chooses the liked class on 68 % of the ticks from 500 to 999, where one
-class always would on 43 % (more is better); in the dark of the last hundred ticks it is off on 71 %, as it was told.
+kept one across the restart would decide otherwise. The lamp chooses the liked class on 69 % of the ticks from 500 to 999, where one
+class always would on 43 % (more is better); in the dark of the last hundred ticks it is off on 88 %, as it was told.
 
 Given: `device.n3b`, `readings.bin`, `presses.bin`, `saves.bin`, `restarts.bin`, `skipped.bin`, and what became of its decisions,
 `done.bin`, `would.bin` and `felt.bin`, told before the tick after the presses, in that order. Kind: `device`. Left out

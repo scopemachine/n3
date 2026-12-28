@@ -1764,3 +1764,30 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     unaffected, none states a reward; series 10's probe `reward_decides` is what this rests on, and its record holds
     the rule as it is here. Nothing is to be read again. `arithmetic.md` 16h, 16i, 16m and 16n; `bundle.md` 19;
     `deployment.md`, "Keys".
+112. **A person's words share, where a reward judges the output** (28 Dec 2026, for 0.5, experimental; changes 111's
+    rule for words). By that rule each word brought what was said to its source's whole worth by itself. So of two
+    things that look much alike, named in turns, each word undid the one before, and neither was learnt. Now a word
+    corrects a mistake, and what the output does right needs none; one about something new counts in full; one that
+    goes against what was said there shares with those before it, and always turns the answer unless its source is
+    worth less than what stands against it; none counts for more than its source is worth. **What it gives** on n³
+    itself, a fly's own cells taught by words that slow things are harmless and fast ones are not, where it also feels
+    its meal and the hits, 36 lives, right in % (more is better): slow and fast 80 and 86 after about 11 words,
+    against 46 and 57 after 30; said once what followed was judged, 95 and 81 after 5, against 49 and 57. A friend who
+    hits is let near in all, as before. **The bar set beforehand**, within 5 points of the 97 and 84 found outside n³,
+    is met by the second and missed by slow in the first: a word said before the judgement corrects the same mistake
+    as the judgement will, and both count. **Found while it was built:** with three classes or more, and what is felt
+    changing under the words, all the classes sank together without end; no decision shows it, but the weights reach
+    their bounds. The mean is now taken off at each word, which changes no difference. **Considered and not taken:**
+    16e's rule beside a reward, better by words alone (88 % against 72, outside n³), but a friend who hits is let near
+    in 25 %; sharing with every word heard, since a fly taught much makes no new friend; and no limit at the source's
+    worth, since a word worth half a hit is then obeyed for good. **It costs** no memory: the count was there and was
+    not used. No format, call or key changes, but a device that kept words by 111's rule goes on from them by this
+    one. With no reward stated every bit is as it was; of the vectors `device_outcome_v1` alone changes. Tested:
+    `test_worth.c`, each part of the rule taken out and seen to fail; the C against a second model in Python over
+    120,000 random steps, every number alike. On a board, not yet. serial-experiments, job by job: `long-life` (09, on
+    the server, pinned to `38bf7c7`) unaffected, it runs from its own image and its outputs act; series 09's and 10's
+    other results unaffected, their outputs act; series 03, 07 and 12 unaffected, none states a reward; series 10's
+    probe `reward_decides` holds 111's rule and stays as its record: its friend's words, read again by this rule, give
+    the same (a word worth half a hit obeyed in 60 to 62 %, one worth more in all), and its other numbers had no
+    words. The new one is its probe `word_shares`. Outside it, `not-a-threat`'s lesson table is to be measured again.
+    `arithmetic.md` 16n; `deployment.md`, "Keys".

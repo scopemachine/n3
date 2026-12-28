@@ -47,7 +47,7 @@ void n3_worth_lived(const n3_reader_t *reader, const n3_reader_state_t *state, c
 int n3_worth_would(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t instead, int32_t amount);
 const n3_open_moment_t *n3_worth_due(n3_worth_t *worth);
 void n3_worth_judge(const n3_reader_t *reader, n3_reader_state_t *state, const n3_open_moment_t *moment, n3_seen_reward_t *seen);
-/* A person's word about a moment, worth `units` of reward: 1 when it changed what was said. */
+/* A person's word about a moment, worth `units` of reward: 1 when it changed what was said, 0 when the output does so already. */
 int n3_worth_told(const n3_reader_t *reader, n3_reader_state_t *state, const n3_moment_t *moment, uint8_t right,
                   uint16_t units);
 

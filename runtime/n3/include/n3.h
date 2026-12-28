@@ -597,7 +597,7 @@ typedef struct {
     int32_t *logits32; /* a decision over the bundle's readout, in int32 (arithmetic.md, section 7) */
     uint8_t *round; /* the rounds' heard bits and counts (n3_round_bytes of them) */
     uint8_t rebase_started;
-    uint32_t lessons; /* 16e's n: the lessons a reader of corrections holds, its starting readout as one */
+    uint32_t lessons; /* 16e's n: the lessons a reader of corrections holds, its starting readout as one; with a worth, 16n's */
     n3_worth_t *worth; /* NULL but where a reward judges what it decides: the readout then holds what was said (16n) */
 } n3_reader_state_t;
 

@@ -256,29 +256,81 @@ static void move_said(const n3_reader_t *reader, n3_reader_state_t *state, const
     state->bias[c] = (int32_t)clamped(bias, INT32_MAX);
 }
 
+static int64_t larger(int64_t a, int64_t b)
+{
+    return a > b ? a : b;
+}
+
+static int64_t smaller(int64_t a, int64_t b)
+{
+    return a < b ? a : b;
+}
+
+/* How far a class is behind the best of the others at a moment: in what was said, in what each is worth, in both. */
+typedef struct {
+    int64_t said, worth, logit;
+    int decided; /* it is the one the readout decides */
+} n3_behind_t;
+
+static n3_behind_t behind_others(const n3_reader_t *reader, const n3_worth_t *worth, const int16_t *input, const int64_t *said,
+                                 uint8_t right)
+{
+    const int64_t own = worth_of(reader, worth, input, right);
+    n3_behind_t behind = {INT64_MIN, INT64_MIN, INT64_MIN, 1};
+    uint8_t c;
+    for (c = 0; c < reader->receiver.n_classes; c++) {
+        if (c != right) {
+            const int64_t in_said = said[c] - said[right], in_worth = worth_of(reader, worth, input, c) - own;
+            behind.said = larger(behind.said, in_said);
+            behind.worth = larger(behind.worth, in_worth);
+            behind.logit = larger(behind.logit, in_said + in_worth);
+            behind.decided = behind.decided && in_said + in_worth < (right < c); /* a tie is the lowest class's */
+        }
+    }
+    return behind;
+}
+
+/* How far what was said comes to lead: all its source is worth when nothing was said against it there; else a share of the way
+ * with those before it, never less than turns the answer, nor more than it is worth. */
+static int64_t lead_of(n3_reader_state_t *state, const n3_behind_t *behind, int64_t worth)
+{
+    const int64_t whole_way = worth + behind->logit;
+    int64_t turns, step;
+    if (behind->said <= 0) {
+        return worth;
+    }
+    state->lessons += state->lessons < UINT32_MAX;
+    turns = WHOLE * behind->logit / whole_way + 2;
+    step = smaller(larger(n3_rdiv(WHOLE, (int64_t)state->lessons + 1), turns), WHOLE);
+    return smaller(n3_rdiv(step * whole_way, WHOLE) - behind->logit + behind->worth, worth);
+}
+
 int n3_worth_told(const n3_reader_t *reader, n3_reader_state_t *state, const n3_moment_t *moment, uint8_t right, uint16_t units)
 {
     const uint8_t classes = reader->receiver.n_classes;
-    const int64_t lead = (int64_t)units * N3_WORTH_ONE;
-    int64_t *said = state->logits, most = INT64_MIN, miss;
+    int64_t *said = state->logits, lead, miss, top, mean = 0;
+    n3_behind_t behind;
     uint8_t c;
     if (moment->decision == N3_NO_DECISION) {
         return 0;
     }
     n3_reader_said(reader, state, moment->input, said);
-    for (c = 0; c < classes; c++) {
-        most = c != right && said[c] > most ? said[c] : most;
+    behind = behind_others(reader, state->worth, moment->input, said, right);
+    if (behind.decided) {
+        return 0;
     }
-    miss = lead - (said[right] - most);
+    lead = lead_of(state, &behind, (int64_t)units * N3_WORTH_ONE);
+    miss = lead + behind.said;
     if (miss <= 0) {
         return 0;
     }
-    said[right] += miss / 2;
-    move_said(reader, state, moment->input, right, miss / 2);
+    top = said[right] + miss / 2;
     for (c = 0; c < classes; c++) {
-        if (c != right && said[c] > said[right] - lead) {
-            move_said(reader, state, moment->input, c, said[right] - lead - said[c]);
-        }
+        mean += c == right ? top : smaller(said[c], top - lead);
+    }
+    mean = n3_rdiv(mean, classes); /* taken off all, it changes no difference, and keeps them from sinking together */
+    for (c = 0; c < classes; c++) {
+        move_said(reader, state, moment->input, c, (c == right ? top : smaller(said[c], top - lead)) - mean - said[c]);
     }
     return 1;
 }

@@ -200,14 +200,16 @@ def test_the_board_flashes_every_set_its_tests_read():
 
 
 def test_the_boards_sets_fit_its_partition():
-    """The conformance firmware flashes its sets into the `vectors` partition (SPIFFS). Its pages carry headers and
-    index pages, and the file system keeps blocks free, so the sets may fill at most three quarters of it."""
+    """The conformance firmware flashes its sets into the `vectors` partition (SPIFFS) and only reads them there. One page in
+    16 is a table, each carries a header, and a file has pages of index: ESP-IDF's builder, which refuses what does not
+    fit, takes these sets up to nine tenths of the partition. 85% leaves it room."""
     row = next(line.split(",") for line in (BOARD / "partitions.csv").read_text().splitlines()
                if line.startswith("vectors"))
     size = int(row[4], 16)
     held = sum(-(-p.stat().st_size // 256) * 256 for name in board_sets() for p in (COMMITTED / name).rglob("*")
                if p.is_file())
-    assert held <= size * 3 // 4, f"the sets hold {held:,} B; the partition {size:,} B takes {size * 3 // 4:,}"
+    takes = size * 85 // 100
+    assert held <= takes, f"the sets hold {held:,} B; the partition {size:,} B takes {takes:,}"
 
 
 def test_a_set_may_leave_outputs_out_and_a_missing_optional_array_means_none(tmp_path):

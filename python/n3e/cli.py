@@ -85,16 +85,21 @@ def _why(deployment, output):
     return f" (its device keeps {keeps}; {output.name} may state learns = \"natural\" or \"corrections\")"
 
 
+def _looked_at(deployment, name):
+    from n3e import derive
+    every, stuck = derive.look_ticks(deployment, name), derive.stuck_looks(deployment, name)
+    return f"stuck after {stuck} ticks" if every == 1 else f"looked at every {every} ticks, stuck after {stuck} looks"
+
+
 def derive_command(args):
     from n3e import derive
     deployment, derived, folder = load(args.deployment), _Derivation(), Path(args.deployment).resolve().parent
     tick = derived("tick", lambda: derive.tick_s(deployment))
     print(f"project {deployment.project}" + (f", tick {round(tick * 1000)} ms" if tick else ""))
     for found in deployment.inputs:
-        ticks = derived(f"input {found.name}", lambda: derive.stuck_ticks(
-            found.require("stuck_after_s", "its stuck rule"), derive.tick_s(deployment)))
-        if ticks:
-            print(f"input {found.name}: stuck after {ticks} ticks")
+        looked = derived(f"input {found.name}", lambda: _looked_at(deployment, found.name))
+        if looked:
+            print(f"input {found.name}: {looked}")
     for output in deployment.outputs:
         learns = derived(f"output {output.name}", lambda: _learns(deployment, folder, output))
         if learns:
@@ -135,7 +140,9 @@ def _describe_device(device):
                                               if device.commissioning_nights else "no health")]
     for part in device.parts:
         if part.kind == "node":
-            lines.append(f"  node {part.sender_id} reads {device.inputs[part.index]}: {_describe(read_bundle(part.bundle))}")
+            every = device.inputs_every[part.index]
+            lines.append(f"  node {part.sender_id} reads {device.inputs[part.index]}{f' every {every} ticks' if every > 1 else ''}: "
+                         f"{_describe(read_bundle(part.bundle))}")
         else:
             lines.append(f"  reader {part.sender_id} decides {device.outputs[part.index]}: "
                          f"{_describe(read_bundle(part.bundle))}")

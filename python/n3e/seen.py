@@ -6,7 +6,7 @@ and keep, what each thing weighed in its outputs, and what its words were about,
 
 A record is whole numbers, texts, true, false and None, as JSON holds them:
 
-  nodes.<node>            gives.<name>: its units; keeps.<name>: what its core keeps
+  nodes.<node>            looked: whether its input was read on that tick; gives.<name>: its units; keeps.<name>: what its core keeps
   outputs.<output>        decided: its class, "value" for an output that acts, None when it heard nothing usable
                           weighed.<node>.<name>[unit][column], always.<column>, sums.<column>: arithmetic.md, 16m
   words.<press source>    took, learnt; ago: how many ticks before; was, named: classes, None when there is none
@@ -24,10 +24,10 @@ FORMAT = 1
 def names(device):
     return {
         "format": FORMAT, "device": device.name, "tick_us": device.tick_us,
-        "inputs": [{"name": name, "shape": list(shape) if kind else None}
-                   for name, kind, shape in zip(device.inputs, device.inputs_kinds, device.inputs_shapes)],
+        "inputs": [{"name": name, "shape": list(shape) if kind else None, "every": every}
+                   for name, kind, shape, every in zip(device.inputs, device.inputs_kinds, device.inputs_shapes, _every(device))],
         "nodes": [{"name": part.name, "sender": part.sender_id, "input": part.input, "gives": _gives(part),
-                   "keeps": _keeps(part, _seconds(device, 1))}
+                   "keeps": _keeps(device, part)}
                   for part in sorted(device.nodes, key=lambda part: part.sender_id)],
         "outputs": [{"name": part.name, "acts": part.parts.act is not None, "columns": list(part.columns), "hears": _hears(part)}
                     for part in device.readers],
@@ -46,14 +46,19 @@ def _seconds(device, ticks):
     return ticks * device.tick_us / 1_000_000
 
 
+def _every(device):
+    return device.inputs_every or (1,) * len(device.inputs)
+
+
 def _paces(device):
     """What in it lasts a time of its own, shortest first: what a pause takes from it, and what it leaves (16j)."""
     tick_s = _seconds(device, 1)
     trace_s = derive.seconds_kept(derive.SHARE_ONE // 256 * TRACE_KEPT, tick_s)
     heartbeat = min(part.parts.policy.heartbeat_ticks for part in (*device.nodes, *device.readers))
     paces = [("a tick", "time", tick_s), ("a heartbeat", "time", _seconds(device, heartbeat))]
+    paces += [(f"a look at {name}", "time", _seconds(device, every)) for name, every in zip(device.inputs, _every(device)) if every > 1]
     paces += [(f"{node.name} keeps {kept['name']}", "echo", kept["fades_s"]) for node in device.nodes
-              for kept in _keeps(node, tick_s) if kept["fades_s"] is not None]
+              for kept in _keeps(device, node) if kept["fades_s"] is not None]
     paces += [(f"{source.name} reaches back", "echo", _seconds(device, source.late)) for source in device.feedback if source.late]
     paces += [(f"the trace of {part.name}", "echo", trace_s) for part in device.readers if part.parts.act is not None]
     paces += [(f"what is usual to {part.name}", "usual", _seconds(device, 1 << part.parts.learning.rebase_shift))
@@ -62,12 +67,13 @@ def _paces(device):
     return [dict(zip(("what", "kind", "seconds"), pace)) for pace in sorted(paces, key=lambda pace: pace[2])]
 
 
-def _keeps(node, tick_s):
+def _keeps(device, node):
     """What n³'s own operations keep has no names (16m, "Not yet")."""
     front, kept, at = node.parts.front, [], 0
+    look_s = _seconds(device, _every(device)[device.inputs.index(node.input)])
     for member, count, share in [] if front.runs is GRAPH else front.runs.kept(front.blob):
         kept.append({"name": member.name, "at": at, "count": count, "type": member.short,
-                     "fades_s": None if share is None else derive.seconds_kept(share, tick_s)})
+                     "fades_s": None if share is None else derive.seconds_kept(share, look_s)})
         at += _rounded8(count * member.kind().itemsize)
     return kept
 
@@ -94,8 +100,8 @@ def record(loop, names):
 
 
 def _node(loop, place, node):
-    units, keeps = loop.seen_node(place)
-    return {"gives": _split(iter(units.tolist()), node["gives"]),
+    units, keeps, looked = loop.seen_node(place)
+    return {"looked": looked, "gives": _split(iter(units.tolist()), node["gives"]),
             "keeps": {kept["name"]: np.frombuffer(keeps, np.dtype(f"{kept['type'][0]}{int(kept['type'][1:]) // 8}"), kept["count"],
                                                   kept["at"]).tolist() for kept in node["keeps"]}}
 

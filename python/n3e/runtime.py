@@ -709,7 +709,9 @@ class Health:
             raise ValueError(f"health observes the codes of {self._senders}, each of its units")
         rows = [ffi.from_buffer("int16_t[]", np.ascontiguousarray(z[s], np.int16)) for s in self._senders]
         now = now or Now(self._observed, self._day)
-        _check(lib.n3_health_observe(self._health, ffi.new("const int16_t *[]", rows), now.c()), "n3_health_observe")
+        at = now.c()
+        _check(lib.n3_health_observe(self._health, ffi.new("const int16_t *[]", rows),
+                                     ffi.new("const n3_now_t *[]", [at] * len(rows))), "n3_health_observe")
         self._observed, self._day = now.tick + 1, now.day + 1
 
     def night(self):
@@ -827,7 +829,8 @@ class DeviceLoop:
         self._inputs.add(name)
 
     def frame(self, name, fill):
-        """Wires a frame input (@experimental) to `fill()`: each tick's frame as bytes or a uint8 array of the input's shape."""
+        """Wires a frame input (@experimental) to `fill()`: the frame of each tick that reads it, as bytes or a uint8 array of
+        the input's shape."""
         if name not in self.bundle.inputs:
             raise KeyError(f"the device has no frame {name!r}")
         cache = [None]
@@ -841,6 +844,12 @@ class DeviceLoop:
         self._wired(lib.n3_device_frame(self._device, name.encode(), callback, ffi.NULL), "frame", name)
         self._frames[name] = fill
         self._inputs.add(name)
+
+    def will_read(self, name):
+        """(@experimental) Whether the next tick reads this input, or its sensor has nothing new by then (arithmetic.md, 16j)."""
+        if name not in self.bundle.inputs:
+            raise KeyError(f"the device has no input {name!r}")
+        return _check(lib.n3_device_will_read(self._device, self.bundle.inputs.index(name)), "n3_device_will_read") == 1
 
     def output(self, name, act):
         callback = ffi.callback("void(void *, int32_t)", lambda context, value: act(value))
@@ -963,10 +972,10 @@ class DeviceLoop:
 
     def seen_node(self, node):
         """(@experimental) What a node gave at the last tick, by its place in ascending sender id: (its units, int32; the bytes
-        its front keeps) (arithmetic.md, 16m; by name: n3e.seen)."""
+        its front keeps; whether its input was looked at) (arithmetic.md, 16m; by name: n3e.seen)."""
         seen = ffi.new("n3_seen_node_t *")
         _check(lib.n3_device_seen_node(self._device, node, seen), "n3_device_seen_node")
-        return np.array(ffi.unpack(seen.units, seen.n_units), np.int32), _bytes(seen.keeps, seen.keeps_bytes)
+        return np.array(ffi.unpack(seen.units, seen.n_units), np.int32), _bytes(seen.keeps, seen.keeps_bytes), seen.looked == 1
 
     def seen_output(self, output):
         """(@experimental) What an output's last decision was made of (16m): (the class, 0 for an output that acts, NO_DECISION
@@ -989,6 +998,8 @@ class DeviceLoop:
 
     def tick(self):
         for name, fill in self._frames.items():
+            if not self.will_read(name):
+                continue
             shape = self.bundle.inputs_shapes[self.bundle.inputs.index(name)]
             size = shape[0] * shape[1] * shape[2]
             value = fill()

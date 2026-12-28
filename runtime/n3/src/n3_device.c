@@ -99,6 +99,15 @@ static int do_input_shape(const n3_device_t *device, uint8_t index, uint16_t sha
     return device->inputs[index].kind;
 }
 
+static int do_will_read(const n3_device_t *device, uint8_t index)
+{
+    const int status = n3_dev_usable(device);
+    if (status != N3_OK || index >= device->n_inputs) {
+        return status != N3_OK ? status : N3_ERR_ARGUMENT;
+    }
+    return n3_look_due(&device->inputs[index].look, device->rhythm.skipped);
+}
+
 static int do_output(n3_device_t *device, const char *name, n3_act_t act, void *context)
 {
     int status = n3_dev_usable(device), k;
@@ -389,6 +398,11 @@ int n3_device_input_shape(const n3_device_t *device, uint8_t index, uint16_t sha
 int n3_device_output(n3_device_t *device, const char *name, n3_act_t act, void *context)
 {
     return n3_dev_guarded(device, do_output(device, name, act, context));
+}
+
+int n3_device_will_read(const n3_device_t *device, uint8_t index)
+{
+    return n3_dev_guarded(device, do_will_read(device, index));
 }
 
 int n3_device_input_index(const n3_device_t *device, const char *name)

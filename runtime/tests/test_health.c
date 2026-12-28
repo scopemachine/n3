@@ -65,9 +65,20 @@ static int start_health(n3_health_t *h, uint8_t n_nodes, const uint8_t *senders,
     return status;
 }
 
+/* A tick on which every node looks, at one now. */
+static int observe_at(n3_health_t *h, const int16_t *const *rows, const n3_now_t *now)
+{
+    const n3_now_t *nows[N3_MAX_HOSTED];
+    size_t k;
+    for (k = 0; k < N3_MAX_HOSTED; k++) {
+        nows[k] = now;
+    }
+    return n3_health_observe(h, rows, nows);
+}
+
 static int observe_tick(n3_health_t *h, const int16_t *const *rows)
 {
-    const int status = n3_health_observe(h, rows, &day_at);
+    const int status = observe_at(h, rows, &day_at);
     day_at.tick += status == N3_OK;
     day_at.day += status == N3_OK;
     return status;
@@ -142,9 +153,9 @@ static void test_health_refuses_misuse(void)
     CHECK(observe_tick(NULL, row) == N3_ERR_ARGUMENT && observe_tick(&health, NULL) == N3_ERR_ARGUMENT);
     CHECK(observe_tick(&health, missing) == N3_ERR_ARGUMENT);
     beyond[3] = 512;
-    CHECK(observe_tick(&health, bad) == N3_ERR_ARGUMENT && health.has_prev == 0);
+    CHECK(observe_tick(&health, bad) == N3_ERR_ARGUMENT && health.nodes[0].has_prev == 0);
     beyond[3] = -512;
-    CHECK(observe_tick(&health, bad) == N3_ERR_ARGUMENT && health.has_prev == 0);
+    CHECK(observe_tick(&health, bad) == N3_ERR_ARGUMENT && health.nodes[0].has_prev == 0);
     CHECK(run_night(&health, NULL, &report) == N3_ERR_ARGUMENT);
     CHECK(run_night(&health, &work, NULL) == N3_ERR_ARGUMENT);
 
@@ -222,21 +233,58 @@ static void test_health_reads_the_place_in_the_day_and_skips_the_gap(void)
     n3_now_t now = {0, 0, 0, 0};
 
     CHECK(start_health(&health, 3, senders, inputs, units, 600, 1) == N3_OK);
-    CHECK(n3_health_observe(&health, row, &now) == N3_OK && health.nodes[0].half[0].n == 0); /* nothing before it */
+    CHECK(observe_at(&health, row, &now) == N3_OK && health.nodes[0].half[0].n == 0); /* nothing before it */
     now.tick = now.day = 1;
-    CHECK(n3_health_observe(&health, row, &now) == N3_OK && health.nodes[0].half[0].n == 1);
+    CHECK(observe_at(&health, row, &now) == N3_OK && health.nodes[0].half[0].n == 1);
     now.tick = 2;
     now.day = 300; /* the device's day says where the tick is, whatever health saw */
-    CHECK(n3_health_observe(&health, row, &now) == N3_OK && health.nodes[0].half[1].n == 1);
+    CHECK(observe_at(&health, row, &now) == N3_OK && health.nodes[0].half[1].n == 1);
     now.tick = 9;
     now.day = 307;
     now.skipped = 1;
-    CHECK(n3_health_observe(&health, row, &now) == N3_OK && health.nodes[0].half[1].n == 1);
+    CHECK(observe_at(&health, row, &now) == N3_OK && health.nodes[0].half[1].n == 1);
     now.tick = 10;
     now.day = 308;
     now.skipped = 0;
-    CHECK(n3_health_observe(&health, row, &now) == N3_OK && health.nodes[0].half[1].n == 2);
+    CHECK(observe_at(&health, row, &now) == N3_OK && health.nodes[0].half[1].n == 2);
     CHECK(n3_health_observe(&health, row, NULL) == N3_ERR_ARGUMENT);
+}
+
+/* 16g and 16j: a node looked at one tick in four is paired with its look before, beside others as they stand then; its window
+ * closes after 250 of its own looks, and is reported alone. */
+static void test_health_follows_each_senses_own_looks(void)
+{
+    const uint8_t senders[] = {4, 5, 6, 7}, inputs[] = {0, 0, 1, 1}, units[] = {1, 1, 1, 1};
+    int16_t quick = 0, slow = 0;
+    const int16_t *row[] = {&quick, &quick, &slow, &slow};
+    n3_now_t now = {0, 0, 0, 0};
+    const n3_now_t *nows[] = {&now, &now, &now, &now};
+    n3_health_window_t window;
+    uint32_t t, quick_closed = 0, slow_closed = 0;
+    int k;
+
+    CHECK(n3_health_start(&health, health_memory, sizeof health_memory, 4, senders, inputs, units, 100000, 1,
+                          N3_HEALTH_MUTE_DAY) == N3_OK);
+    CHECK(n3_health_work_start(&work, &health, work_memory, sizeof work_memory) == N3_OK);
+    for (t = 0; t <= 1000; t++) {
+        const int looks = t % 4 == 0;
+        now.tick = now.day = t;
+        quick = (int16_t)(t % 7);
+        slow = looks ? (int16_t)(t / 4 % 2 ? 9 : -9) : slow; /* it turns over at every look */
+        nows[2] = nows[3] = looks ? &now : NULL;
+        CHECK(n3_health_observe(&health, row, nows) == N3_OK);
+        if (n3_health_window(&health, &work, &window) == 1) {
+            for (k = 0; k < window.n_inputs; k++) {
+                quick_closed += window.inputs[k].input == 0;
+                slow_closed += window.inputs[k].input == 1;
+            }
+            CHECK(t % 250 == 0 && window.n_inputs == (t == 1000 ? 2 : 1)); /* each input's own 250 looks */
+        }
+    }
+    CHECK(quick_closed == 4 && slow_closed == 1);
+    CHECK(health.nodes[0].half[0].n == 1000 && health.nodes[2].half[0].n == 250);
+    CHECK(health.nodes[2].half[0].spy[0] == -81 * 250); /* never paired with itself, which would add */
+    CHECK(health.nodes[2].half[0].soy[2] == 81 * 250);  /* after its two relations its mate, on the same looks */
 }
 
 /* Codes at the clamp, flipping at random, and mates that copy each other: the sums and the solve at their bounds (the
@@ -571,6 +619,7 @@ int main(int argc, char **argv)
     test_health_bounds_what_a_node_reads_not_the_nodes();
     test_health_lives_in_the_memory_it_is_given();
     test_health_reads_the_place_in_the_day_and_skips_the_gap();
+    test_health_follows_each_senses_own_looks();
     test_health_holds_its_bounds_on_extreme_codes();
     test_health_sums_stay_exact_and_stop_at_their_limit();
     test_health_counts_every_unit_of_its_others();

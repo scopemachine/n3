@@ -74,6 +74,32 @@ int n3_rhythm_tick(n3_rhythm_t *rhythm, n3_now_t *now)
     return N3_OK;
 }
 
+static uint64_t ticks_since(const n3_look_t *look, uint32_t skipped)
+{
+    return (uint64_t)look->since + skipped + 1u;
+}
+
+int n3_look_due(const n3_look_t *look, uint32_t skipped)
+{
+    return !look->begun || ticks_since(look, skipped) >= look->every;
+}
+
+int n3_look(n3_look_t *look, const n3_now_t *device, n3_now_t *own)
+{
+    const uint64_t since = ticks_since(look, device->skipped);
+    int64_t looks;
+    if (!n3_look_due(look, device->skipped)) {
+        look->since = (uint16_t)since; /* below `every` */
+        return 0;
+    }
+    looks = n3_rdiv((int64_t)since, look->every);
+    *own = *device;
+    own->skipped = looks > 0 ? (uint32_t)(looks - 1) : 0u;
+    look->since = 0;
+    look->begun = 1;
+    return 1;
+}
+
 void n3_rhythm_resume(n3_rhythm_t *rhythm, uint32_t day, uint32_t nights)
 {
     rhythm->day = day;

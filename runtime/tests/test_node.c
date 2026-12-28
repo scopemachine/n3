@@ -5,6 +5,7 @@
  */
 #include "check.h"
 #include "n3.h"
+#include "n3_internal.h"
 #include "probe_core.h"
 
 #define SET "node_v1" /* the tests after the replays use its bundle and inputs */
@@ -488,6 +489,43 @@ static void test_the_rhythm_hands_every_tick_its_now(void)
     CHECK(n3_rhythm_missed(&rhythm, 100) >= 0 && n3_rhythm_tick(&rhythm, &now) == N3_OK && !now.night && now.tick == 100);
 }
 
+/* arithmetic.md, 16j: a tick, `skipped` of them before it: whether a look falls on it, and the skipped its nodes are told. */
+static int looks(n3_look_t *look, uint32_t *t, uint32_t skipped, uint32_t *told)
+{
+    n3_now_t now = {0, 0, 0, 0}, own;
+    int will, does;
+    *t += skipped + 1u;
+    now.tick = *t, now.day = 3, now.night = 1, now.skipped = skipped;
+    will = n3_look_due(look, skipped);
+    does = n3_look(look, &now, &own);
+    CHECK(will == does && (!does || (own.tick == *t && own.day == 3 && own.night == 1)));
+    *told = does ? own.skipped : 0;
+    return does;
+}
+
+static void test_a_sense_is_looked_at_when_it_has_something_new(void)
+{
+    static const uint32_t gaps[] = {0, 1, 2, 5, 6, 9, 10, 4000000000u, UINT32_MAX};
+    /* of 4 ticks each, to the nearest, a half counted: what the gap was, beyond the look's own four */
+    static const uint32_t its_own[] = {0, 0, 1, 1, 2, 2, 3, 1000000000u, 1073741824u};
+    n3_look_t every_tick = {1, 0, 0}, look = {4, 0, 0};
+    uint32_t t = UINT32_MAX, told, k, j;
+    for (k = 0; k < 9; k++) { /* at the device's own pace, the device's own now */
+        CHECK(looks(&every_tick, &t, gaps[k], &told) && told == gaps[k]);
+    }
+    CHECK(looks(&look, &t, 0, &told) && told == 0);
+    for (k = 0; k < 9; k++) { /* three ticks without, then the fourth, across the counter's wrap */
+        for (j = 1; j < 4; j++) {
+            CHECK(!looks(&look, &t, 0, &told));
+        }
+        CHECK(looks(&look, &t, gaps[k], &told));
+        CHECK(told == its_own[k]);
+    }
+    CHECK(!looks(&look, &t, 2, &told) && looks(&look, &t, 0, &told) && told == 0); /* a gap within: none was missed */
+    CHECK(!looks(&look, &t, 0, &told) && looks(&look, &t, 3, &told) && told == 0); /* late by one, and then four on again */
+    CHECK(!looks(&look, &t, 2, &told) && looks(&look, &t, 0, &told));
+}
+
 /* --- a graph front that keeps a state (front.md, 6) -------------------------------------------------------------- */
 
 static n3_node_t twin;
@@ -615,6 +653,7 @@ int main(int argc, char **argv)
     test_a_bundle_without_a_nodes_parts_is_not_a_node(argv[1]);
     test_missed_ticks_count_as_silence_and_advance_the_devices_time();
     test_the_rhythm_hands_every_tick_its_now();
+    test_a_sense_is_looked_at_when_it_has_something_new();
     test_the_stuck_rule_takes_its_ticks_and_leaves_an_input_at_rest_alone();
     test_a_stateful_node_keeps_its_fronts_state_only_from_steps_that_pass();
     test_a_front_starts_fresh_when_the_node_starts();

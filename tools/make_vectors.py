@@ -32,6 +32,8 @@ digits follow the number of threads.
   device_label_v1  tools/demo/labels.toml for two days and a tick: a button per class of a three-class output on a
                natural reader, pressed for the class the light is in, and a "wrong" button and an "on" button on a
                reader of corrections (decision 63)
+  device_pace_v1  tools/demo/pace.toml for 2,401 ticks: the lamp's sensor looked at on one tick in two, ticks skipped
+               around its looks, and dead from tick 400: muted within the day by two windows of its own looks
   device_act_v1  tools/demo/act.toml for 2,820 ticks: an output that acts taught, corrected and gated through the
                device loop beside a natural reader, a restart, a dead sensor muted and taken up, and a copy on
                another unit with its reference (decisions 65, 67 and 76)
@@ -969,6 +971,39 @@ def device_day_set():
     assert all(out["readers"][t][:, 2] < out["readers"][t - 1][:, 2])      # both readers take the mute up at once
 
 
+PACE_DEMO = DEMO.with_name("pace.toml")
+PACE_DAY, PACE_TICKS, PACE_DEAD, PACE_SKIPPED = 2400, 2401, 400, {300: 7, 811: 2}        # its lamp's sensor reads 0 from tick 400
+
+
+def device_pace_set():
+    """The demo with a slower sensor by the lamp (tools/demo/pace.toml; arithmetic.md, 16j), looked at on one tick in two, ticks skipped
+    around its looks: its windows of 250 looks last twice as long as the window's sensor's, and two of them after it dies mute it
+    within the day."""
+    from n3e.project import build_project
+    rng = np.random.default_rng(27)
+    recording = readings(2 * DEVICE_DAY, rng)
+    (built,) = build_project(PACE_DEMO, recordings={"light-window": recording[:, 0], "light-lamp": recording[::2, 1]},
+                             day_ticks=PACE_DAY)
+    lived = readings(PACE_TICKS, rng)
+    lived[PACE_DEAD:, 1] = 0
+    presses = np.stack([(np.arange(PACE_TICKS) % every) == every - 1 for every in DEVICE_PRESSES], 1).astype(np.uint8)
+    skipped = np.zeros(PACE_TICKS, np.uint32)
+    skipped[list(PACE_SKIPPED)] = list(PACE_SKIPPED.values())
+    bundles = {"device.n3b": built.device_bundle()}
+    given = {"readings": lived.astype(np.int32), "presses": presses, "skipped": skipped}
+    write_vectors(OUT / "device_pace_v1", "device", given, LEFT_OUT_TIME, bundles, provenance(
+        data="procedural (tools/make_vectors.py, readings)",
+        device=f"tools/demo/pace.toml built on a day of {PACE_DAY} ticks: device_day_v1's project with the lamp's sensor looked at every "
+               f"2 ticks; it reads 0 from tick {PACE_DEAD}; skipped ticks {PACE_SKIPPED}; button-1 pressed every {DEVICE_PRESSES[0]} "
+               f"ticks, button-2 every {DEVICE_PRESSES[1]}"))
+    out = run_device(bundles, given, LEFT_OUT_TIME, RUNTIME)
+    at, flags = out["windows"][:, :4].copy().view("<u4")[:, 0], out["windows"][:, 4:]
+    muted = [int(t) for t, line in zip(at, flags) if line[1] & 2]
+    print(f"device_pace_v1: {PACE_TICKS} ticks, bundle {len(bundles['device.n3b']):,} B; windows at {at.tolist()} "
+          f"flags {flags.tolist()}; nights {[[int(n[5]) for n in night] for night in out['nights']]}", flush=True)
+    assert len(muted) == 1 and PACE_DEAD < muted[0] < PACE_DAY and not (flags[:, 0] & 2).any()
+
+
 ACT_DEVICE = DEMO.with_name("act.toml")
 ACT_DEVICE_TICKS, ACT_DEVICE_TEACH, ACT_DEVICE_DIM = 2820, 200, (700, 800)       # a person drives until 200
 ACT_DEVICE_DIMMED = 0.4                                                           # the lights' share while dim
@@ -1290,6 +1325,7 @@ if __name__ == "__main__":
     device_time_set(*device_set())
     device_label_set()
     device_day_set()
+    device_pace_set()
     device_act_set()
     device_frame_set()
     device_large_set()

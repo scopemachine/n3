@@ -607,8 +607,8 @@ flowchart LR
 (signed, once the security design exists); never gradients, never a front's insides. The report needs a place on the
 wire: the node card's 16 bytes and 8 flags are full, so a node's class and severity and a sensor's state need fields of
 their own or an entry for the device in its heartbeat. **The clock** is the device's: its Rhythm Machine gives one
-tick and one heartbeat to everything it hosts; sub-rhythms for nodes with other time windows come later, and
-entrainment between devices when radios join.
+tick and one heartbeat to everything it hosts, and looks at a sensor slower than that only when it has something new;
+entrainment between devices comes when radios join.
 
 ## 10. Parked and closed, and what would bring each back
 

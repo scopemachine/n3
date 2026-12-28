@@ -390,6 +390,7 @@ class DeviceBundle:
     inputs_kinds: tuple = ()        # per input: 0 a reading, 1 a frame (empty: every input a reading)
     inputs_shapes: tuple = ()       # per input: (height, width, channels), 1, 1, 1 for a reading
     rewards: tuple = ()             # DeviceReward
+    inputs_every: tuple = ()        # per input: the ticks from one look at it to the next, 1 to 256 (empty: every tick)
 
 
 @dataclass(frozen=True)
@@ -418,9 +419,10 @@ def write_device_bundle(device):
                         device.day_ticks)
     kinds = tuple(device.inputs_kinds) or (0,) * len(device.inputs)
     shapes = tuple(device.inputs_shapes) or ((1, 1, 1),) * len(device.inputs)
+    every = tuple(device.inputs_every) or (1,) * len(device.inputs)
     payload = (head + b"".join(_PART.pack(_KINDS[p.kind], p.sender_id, p.index) for p in device.parts)
                + b"".join(_name(n) for n in device.inputs)
-               + b"".join(_INPUT.pack(kind, 0, *shape) for kind, shape in zip(kinds, shapes))
+               + b"".join(_INPUT.pack(kind, k - 1, *shape) for kind, k, shape in zip(kinds, every, shapes))
                + b"".join(_name(n) for n in device.outputs)
                + b"".join(_name(f.name) + _FEEDBACK.pack(f.output, 0 if f.names is None else f.names + 1,
                                                          FEEDBACK_KINDS.index(f.kind), f.late)
@@ -509,7 +511,7 @@ def read_device_bundle(data):
     rows = [r.take(_PART) for _ in range(n_parts)]
     inputs = tuple(_read_name(r) for _ in range(n_inputs))
     names = tuple(r.take(_INPUT) for _ in range(n_inputs))
-    inputs_kinds, inputs_shapes = _input_table(names)
+    inputs_kinds, inputs_shapes, inputs_every = _input_table(names)
     outputs = tuple(_read_name(r) for _ in range(n_outputs))
     feedback = tuple(_feedback(_read_name(r), *r.take(_FEEDBACK)) for _ in range(n_feedback))
     if r.at != len(r.data):
@@ -560,18 +562,16 @@ def read_device_bundle(data):
     rewards = _read_rewards(payloads[REWARDS_TAG]) if REWARDS_TAG in payloads else ()
     _check_rewards(rewards, inputs_kinds, {o: act.side_step for o, act in acting.items()})
     return DeviceBundle(device_id, tick_us, day, nights, tuple(parts), inputs, outputs, feedback, mute,
-                        inputs_kinds, inputs_shapes, rewards)
+                        inputs_kinds, inputs_shapes, rewards, inputs_every)
 
 
 def _input_table(names):
-    """The inputs' kinds and shapes from their table (bundle.md, 17): an input's kind above 1, a reading of another
-    shape than 1 x 1 x 1, a frame with a side or its channels 0, all refused."""
-    inputs_kinds, inputs_shapes = [], []
-    for kind, reserved, height, width, channels in names:
+    """The inputs' kinds and shapes, and the ticks from one look to the next, from their table (bundle.md, 17): an input's kind
+    above 1, a reading of another shape than 1 x 1 x 1, a frame with a side or its channels 0, all refused."""
+    inputs_kinds, inputs_shapes, inputs_every = [], [], []
+    for kind, between, height, width, channels in names:
         if kind > 1:
             raise ValueError(f"device bundle: an input's kind is 0 a reading or 1 a frame, not {kind}")
-        if reserved != 0:
-            raise ValueError("device bundle: an input's reserved byte is 0 (bundle.md, 17)")
         shape = (height, width, channels)
         if kind == READING and shape != (1, 1, 1):
             raise ValueError(f"device bundle: a reading's shape is 1 x 1 x 1, not {shape}")
@@ -579,7 +579,8 @@ def _input_table(names):
             raise ValueError(f"device bundle: a frame's sides and channels are 1 or more, not {shape}")
         inputs_kinds.append(kind)
         inputs_shapes.append(shape)
-    return tuple(inputs_kinds), tuple(inputs_shapes)
+        inputs_every.append(between + 1)
+    return tuple(inputs_kinds), tuple(inputs_shapes), tuple(inputs_every)
 
 
 def _feedback(name, output, named, kind, late):

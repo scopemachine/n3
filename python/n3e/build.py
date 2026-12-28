@@ -39,14 +39,14 @@ def node_parts(deployment, input_name, node, experience_u8, to_input, sender_id,
     device hears the node (its θ, derive.send_theta). With `alarm` None, the alarm's window and hold come from
     needs.reaction_s and the rate its send policy passes at on its experience, sent or not (NotStated when not stated)."""
     deployment.input(input_name)
-    tick = derive.tick_s(deployment)
+    look = derive.look_s(deployment, input_name)
     stuck = derive.stuck_for_input(deployment, input_name, to_input)
     parts = assemble_node(node, experience_u8, sender_id, node_type, heartbeat_ticks=DEFAULT_HEARTBEAT_TICKS,
-                          period_tenths=_period_tenths(tick), alarm=alarm or AlarmParams(),
+                          period_tenths=_period_tenths(derive.tick_s(deployment)), alarm=alarm or AlarmParams(),
                           stuck=stuck, theta=derive.send_theta(deployment, heard_elsewhere))
     if alarm is not None:
         return parts
-    rate = _changes(parts, experience_u8) / (len(experience_u8) * tick)
+    rate = _changes(parts, experience_u8) / (len(experience_u8) * look)
     derived, _ = derive.alarm_for_deployment(AlarmParams(), rate, deployment)
     return replace(parts, alarms=tuple(replace(derived, shift=a.shift, levels=a.levels) for a in parts.alarms))
 
@@ -147,8 +147,11 @@ _MUTE = {"night": 1, "day": 2}
 def health_settings(deployment, nodes, *, day_ticks=None):
     """`nodes`: (sender id, stated input) for each node a device hosts. The day is a day of the device's ticks unless
     `day_ticks` sets a shorter one (a simulation's); commissioning covers the nights within health.commissioning_s."""
-    for _, name in nodes:
-        deployment.input(name)
+    for name in dict.fromkeys(name for _, name in nodes):
+        looks = derive.DAY_S / derive.look_s(deployment, name)
+        if looks < derive.HEALTH_LOOKS_MIN:
+            raise ValueError(f"health cannot score input {name}: it is looked at {looks:.0f} times a day, and a night's score takes "
+                             f"{derive.HEALTH_LOOKS_MIN} (arithmetic.md, 16g)")
     if len({id(deployment.device_of(name)) for _, name in nodes}) > 1:
         raise ValueError(f"a device's health scores the nodes of one device: {sorted({n for _, n in nodes})}")
     day = derive.day_ticks(deployment) if day_ticks is None else day_ticks

@@ -74,10 +74,18 @@ export class Device {
     }
   }
 
-  // One tick on what every input reads, a whole number or a frame's bytes: what each output does, a class by its name, null while it
-  // heard nothing usable, or an acting output's value.
+  // Whether the next tick reads this input, or its sensor has nothing new by then (spec/arithmetic.md, 16j).
+  willRead(input) {
+    const place = this.#names.inputs.findIndex(({ name }) => name === input);
+    if (place < 0) throw new Error(`the device has no input ${input}`);
+    return this.#reads(place);
+  }
+
+  // One tick on what the inputs it reads give, a whole number or a frame's bytes: what each output does, a class by its name, null
+  // while it heard nothing usable, or an acting output's value.
   tick(inputs) {
-    for (const { name, frame, bytes, at } of this.#inputs) {
+    for (const [place, { name, frame, bytes, at }] of this.#inputs.entries()) {
+      if (!this.#reads(place)) continue;
       const read = inputs[name];
       if (read === undefined) throw new Error(`the tick has no ${name}`);
       if (!frame) this.#view().setInt32(at, read, true);
@@ -89,6 +97,8 @@ export class Device {
     return byName(this.#names.outputs, (output, k) => output.acts ? view.getInt32(acting + ACTING_REPORT * k, true)
       : className(output.columns, view.getUint8(decisions + k)));
   }
+
+  #reads(place) { return this.#accepted("an input", this.#c.n3_device_will_read(this.#device, place)) === 1; }
 
   // --- what a person says, taken at the next tick, by the feedback source's name ---
 
@@ -151,7 +161,7 @@ export class Device {
   // --- seen from inside (spec/arithmetic.md, 16m) ---
 
   // Of the last tick, by name, in whole numbers (a BigInt beyond 2^53):
-  //   nodes.<node>      gives.<name>: its units; keeps.<name>: what its core keeps
+  //   nodes.<node>      looked: whether its input was read; gives.<name>: its units; keeps.<name>: what its core keeps
   //   outputs.<output>  decided; weighed.<node>.<name>[unit][column], always.<column>, sums.<column>
   //   words.<source>    a press: took, learnt; ago, in ticks; was and named, classes or null
   // It only reads: a device watched does what one never watched does.
@@ -177,7 +187,8 @@ export class Device {
   #seenNode({ gives, keeps }, place) {
     this.#accepted("a look", this.#c.n3_device_seen_node(this.#device, place, this.#scratch));
     const unitsAt = this.#word(this.#scratch), keepsAt = this.#word(this.#scratch + 4), memory = this.#c.memory.buffer;
-    return { gives: split(gives, inTurn(new Int32Array(memory, unitsAt, units([{ gives }])))),
+    const looked = this.#view().getUint8(this.#scratch + 14) === 1;
+    return { looked, gives: split(gives, inTurn(new Int32Array(memory, unitsAt, units([{ gives }])))),
       keeps: byName(keeps, ({ at, count, type }) => {
         const bytes = memory.slice(keepsAt + at, keepsAt + at + count * KEPT[type].BYTES_PER_ELEMENT);
         return Array.from(new KEPT[type](bytes), whole);                       // a copy: the state's place is not aligned

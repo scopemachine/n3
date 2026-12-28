@@ -1669,3 +1669,28 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     09's `camera_view` uses, is unchanged without a gap. `long-life` (09, on the server, pinned to `38bf7c7`)
     unaffected, it runs from its own image. `arithmetic.md` 16j; `ops.md` 7.11; `front.md` 6; `deployment.md`,
     "Intakes".
+108. **A sense may have a pace of its own** (28 Dec 2026, for 0.5, experimental; the second step of 107's). A sensor
+    may have something new less often than its device ticks: a camera on a device of 10 ms, a thermometer that takes
+    two seconds to measure. A project says how often (`inputs.every_ms`, a whole number of ticks up to 256); the
+    device looks at it only then, its nodes run only then, and what they count in ticks they count in looks. Between
+    two looks its last reading and its nodes' last codes stand. What is the device's, the heartbeat, the night and a
+    reader's own means, stays in its ticks. **What it gives.** The escape reflex at a tick of 10 ms, its eyes new
+    every 40: the same jumps at the same moments in 31 meetings of 31, for 1.2 ms of computing a second lived; 4.4
+    with the eyes read every tick, 1.1 at a tick of 40 (less is better). And the truth: a picture read again says that
+    nothing moves, and a sensor broken so that it reads at random looks as if it followed on from itself. Read 2, 4
+    and 5 times for each new reading, such a sensor was worth 0.25, 0.56 and 0.64 to health (named under 0.05) and was
+    never named; at its own pace it was worth 0.00 and named on the first night, every time. **Considered and not
+    taken:** a pace for the node instead of the input, which would let two nodes of one sensor see different pictures;
+    looks at a beat of the clock whatever was skipped, which could ask a sensor again sooner than it can answer.
+    **Refused:** a node that listens to peers on such an input, which would miss what they send between its looks;
+    health on an input looked at fewer than 502 times a day, which could never be scored. Not yet: a step longer than
+    a tick (`arithmetic.md` 17). Seen on the way, at any pace: a node whose intake remembers ten looks makes a sensor
+    that reads at random look well, so health names one only by nodes that keep little of their own. **It costs** 40
+    bytes of block in the guide's two devices. `n3_health_observe` takes a now per node; the bundle's reserved byte of
+    an input holds its pace, so an older n³ refuses a bundle that states one and reads any other. Tested:
+    `test_pace.py`; a new set, `device_pace_v1`, in C, Python and WebAssembly; the ESP32-S3's and the micro:bit's
+    firmware build, on a board not yet run. The board's partition of vectors takes 85 % instead of three quarters:
+    ESP-IDF's builder fits these sets with 1 MB to spare, and the board only reads them. With no pace stated every bit
+    is as it was, and no other vector changes. serial-experiments: no project there states a pace, so every recorded
+    result stands. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
+    `arithmetic.md` 16g, 16h and 16j; `bundle.md` 17; `deployment.md`, "Keys".

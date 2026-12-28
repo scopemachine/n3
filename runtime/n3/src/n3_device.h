@@ -44,6 +44,9 @@ typedef struct {
     uint32_t bytes;  /* a frame's bytes, 0 for a reading */
     uint16_t shape[3];
     uint8_t kind; /* 0 a reading, 1 a frame (bundle.md, 17) */
+    n3_look_t look;
+    n3_now_t now;   /* of its last look, for its nodes */
+    uint8_t looked; /* on the last tick */
 } n3_device_input_t;
 
 typedef struct {
@@ -86,6 +89,7 @@ typedef struct {
     const uint8_t **heard, **sent, **frames;
     size_t *heard_len, *frame_len;
     const int16_t **codes;
+    const n3_now_t **nows; /* each node's now, NULL when its input was not looked at */
     n3_node_codes_t *own; /* what the readers read of each node (16h) */
     uint8_t *cards; /* a card per part, in the order of the parts */
     n3_report_t *nodes;

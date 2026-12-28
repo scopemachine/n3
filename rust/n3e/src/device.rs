@@ -456,6 +456,13 @@ impl<'a, 'r> Device<'a, 'r> {
         }
     }
 
+    /// Whether the next tick reads this input, or its sensor has nothing new by then (arithmetic.md, 16j): for a sensor that
+    /// must be started before the tick that takes it.
+    pub fn will_read(&self, input: Input) -> Result<bool> {
+        // SAFETY: an opened device; the runtime refuses an index outside its inputs.
+        Error::check(unsafe { n3_device_will_read(self.device_ref(), input.0 as u8) }).map(|will| will == 1)
+    }
+
     /// `n` ticks were skipped (16d): true when a heartbeat is due at the next tick.
     pub fn missed(&mut self, n: u32) -> Result<bool> {
         // SAFETY: an opened device.

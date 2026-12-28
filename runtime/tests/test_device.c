@@ -125,6 +125,10 @@ static const set_t device_act_v1 = {"device_act_v1", 2820, INPUTS, OUTPUTS, 3, 4
 static const set_t device_day_v1 = {"device_day_v1", 1801, INPUTS, OUTPUTS, FEEDBACK, 3, 0, 0, 0, 0, NODES, READERS, 6, 0,
                                     {"light-window", "light-lamp"}, {"night-light", "reading-light"},
                                     {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0};
+/* The lamp's sensor looked at on one tick in two (arithmetic.md, 16j). */
+static const set_t device_pace_v1 = {"device_pace_v1", 2401, INPUTS, OUTPUTS, FEEDBACK, 1, 0, 0, 0, 0, NODES, READERS, 13, 0,
+                                     {"light-window", "light-lamp"}, {"night-light", "reading-light"},
+                                     {"button-1", "button-2"}, {N3_FEEDBACK_PRESS, N3_FEEDBACK_PRESS}, 0};
 static const set_t device_frame_v1 = {"device_frame_v1", 601, INPUTS, 1, 1, 0, 0, 0, 0, 0, 3, 1, 0, 1,
                                       {"camera", "light"}, {"scene"}, {"button-1"}, {N3_FEEDBACK_PRESS}, 192};
 /* A node of 512 units, which no radio frame carries, beside a small one (decision 93). */
@@ -414,16 +418,22 @@ static void check_tick(const set_t *s, size_t t)
     }
 }
 
+/* A row holds every input's flags; the report, the inputs whose window closed: the others' are 0. */
 static void check_window(size_t t, size_t *window)
 {
-    uint8_t k;
+    uint8_t k, reported[INPUTS] = {0};
     const uint8_t *row = want_windows + *window * (4u + INPUTS);
     const uint32_t event = (uint32_t)row[0] | ((uint32_t)row[1] << 8) | ((uint32_t)row[2] << 16) |
                            ((uint32_t)row[3] << 24);
     CHECK(event == t);
-    CHECK(tick_window.n_inputs == INPUTS || tick_window.n_inputs == 2);
+    CHECK(tick_window.n_inputs >= 1 && tick_window.n_inputs <= INPUTS);
     for (k = 0; k < tick_window.n_inputs && k < INPUTS; k++) {
-        CHECK(tick_window.inputs[k].flags == row[4u + k]);
+        const uint8_t input = tick_window.inputs[k].input;
+        CHECK(input < INPUTS && tick_window.inputs[k].flags == row[4u + input % INPUTS]);
+        reported[input % INPUTS] = 1;
+    }
+    for (k = 0; k < INPUTS; k++) {
+        CHECK(reported[k] || row[4u + k] == 0);
     }
     (*window)++;
 }
@@ -1114,7 +1124,7 @@ static void test_the_days_come_back_after_a_restart(void)
     CHECK(restored->rhythm.day == device->rhythm.day && restored->rhythm.nights == NIGHTS);
     CHECK(restored->rhythm.ticks == 0); /* a new life */
     wire_inputs(restored);
-    CHECK(restored->health.nights == NIGHTS && restored->health.has_prev == 0);
+    CHECK(restored->health.nights == NIGHTS && restored->health.nodes[0].has_prev == 0);
     for (k = 0; k < NODES; k++) {
         CHECK(same_health_record(&restored->health.nodes[k], &device->health.nodes[k]));
         CHECK(restored->health.nodes[k].half[0].n == 0 && restored->health.nodes[k].half[1].n == 0);
@@ -1629,12 +1639,44 @@ static void test_a_short_report_is_refused_and_the_experimental_parts_are_read_a
     CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK && PRESSES == 0);
 }
 
+static uint32_t asked[INPUTS];
+
+static int32_t count_asked(void *context)
+{
+    return (int32_t)++asked[(uintptr_t)context];
+}
+
+/* 16j, on device_pace_v1's device: the window's sensor asked every tick, the lamp's on one in two, each said beforehand; between two
+ * looks the reading stands, its nodes run nothing, and a watcher is told so. */
+static void test_a_device_says_which_inputs_its_next_tick_reads(void)
+{
+    n3_seen_node_t seen;
+    uint32_t t, k;
+    CHECK(open_fresh() == N3_OK);
+    CHECK(n3_device_will_read(device, INPUTS) == N3_ERR_ARGUMENT && n3_device_will_read(NULL, 0) == N3_ERR_ARGUMENT);
+    for (k = 0; k < INPUTS; k++) {
+        CHECK(n3_device_input(device, device_pace_v1.inputs[k], count_asked, (void *)(uintptr_t)k) == N3_OK);
+        asked[k] = 0;
+    }
+    for (t = 0; t < 9; t++) {
+        const uint32_t looks = t / 2 + 1;
+        CHECK(n3_device_will_read(device, 0) == 1 && n3_device_will_read(device, 1) == (t % 2 == 0));
+        CHECK(n3_device_tick(device, &tick, sizeof tick) == N3_OK);
+        CHECK(asked[0] == t + 1 && asked[1] == looks && tick.readings[1] == (int32_t)looks);
+        CHECK(n3_device_seen_node(device, 0, &seen) == N3_OK && seen.looked == 1);
+        CHECK(n3_device_seen_node(device, 2, &seen) == N3_OK && seen.looked == (t % 2 == 0));
+        CHECK(t % 2 == 0 || (tick.node_status[2] == N3_OK && tick.sent_len[2] == 0));
+    }
+    CHECK(n3_device_will_read(device, 1) == 0);
+    CHECK(n3_device_missed(device, 1) >= 0 && n3_device_will_read(device, 1) == 1); /* a look fell due while it slept */
+}
+
 /* Every set again, its tick counter wrapping a quarter, half and three quarters of the way to its first restart: the
  * nights, the looks, the gate, the liveness of what is heard and the health all live as they did from 0. */
 static void test_every_set_lives_across_the_tick_counters_wrap_as_from_0(const char *root)
 {
     const set_t *const sets[] = {&device_v1, &device_time_v1, &device_label_v1,
-                                 &device_day_v1, &device_act_v1, &device_frame_v1, &device_large_v1};
+                                 &device_day_v1, &device_pace_v1, &device_act_v1, &device_frame_v1, &device_large_v1};
     size_t k;
     unsigned quarters;
     for (k = 0; k < sizeof sets / sizeof sets[0]; k++) {
@@ -1680,6 +1722,8 @@ int main(int argc, char **argv)
     test_a_source_is_no_later_than_its_reader_keeps();
     CHECK(needs_now() < need_v1); /* two nodes and no health: a smaller device */
     replay(root, &device_day_v1, 0);
+    replay(root, &device_pace_v1, 0);
+    test_a_device_says_which_inputs_its_next_tick_reads();
     replay(root, &device_act_v1, 0);
     CHECK(needs_now() != need_v1);
     replay(root, &device_frame_v1, 0);

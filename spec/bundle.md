@@ -283,20 +283,21 @@ feedback by them.
 | 4 | day: ticks from one night to the next (uint32, at least 2) |
 | 4 × P | per part, in ascending sender id: kind (1 node, 2 reader), sender id, its input's index (a node) or its output's (a reader), reserved = 0 |
 | 32 × I | the inputs' names |
-| 8 × I | per input: its kind (1: 0 a reading, 1 a frame), reserved = 0 (1), its height, width and channels (uint16 each: 1, 1, 1 for a reading) |
+| 8 × I | per input: its kind (1: 0 a reading, 1 a frame), the ticks it lets pass between two looks *(experimental)* (1: 0, it is looked at on every tick, to 255; `arithmetic.md` 16j), its height, width and channels (uint16 each: 1, 1, 1 for a reading) |
 | 32 × O | the outputs' names, each output decided by exactly one reader |
 | 36 × F | per feedback source: its name (32), the index of the output it corrects (1), what a press names (1: 0 for "wrong", c + 1 for the output's class c; 0 for a target or a side), its kind (1: 0 a press, 1 a target, 2 a side), how late it comes, in ticks (1: a press 0 to its output's reader's moments, section 15; otherwise 0) |
 
-Refused: counts out of range; a mute above 2, or a mute without health; a part whose kind, input or output index is out of range; sender ids not ascending, or
-equal to the device id; a name empty, longer than 31 bytes or not padded with zeros; two inputs, outputs or feedback
-sources with one name; an output decided by no reader or by two; a source that names a class its output's reader does
-not have, or says "wrong" to an output of more than two classes; a source's kind above 2; a press on an output whose
-reader acts, a target or a side on one whose reader decides, a side on one whose ACT section has no side step, a target
-or a side that names a class; a PART section missing, or one that is not a valid bundle of its kind; a node without a
-SAMPLER section of a reading's input; an input's kind above 1, a reading of another shape than 1 × 1 × 1, a frame
-with a side or its channels 0; a node of a frame with a SAMPLER section, or whose front's input shape is not its
-frame's (decision 71). Health on a node of more than 255 units, or on one whose mates and relations send more than
-3,060 units together, is refused too (`N3_ERR_UNSUPPORTED`; `arithmetic.md` 16g).
+Refused: counts out of range; a mute above 2, or a mute without health; a part whose kind, input or output index is out
+of range; sender ids not ascending, or equal to the device id; a name empty, longer than 31 bytes or not padded with
+zeros; two inputs, outputs or feedback sources with one name; an output decided by no reader or by two; a source that
+names a class its output's reader does not have, or says "wrong" to an output of more than two classes; a source's kind
+above 2; a press on an output whose reader acts, a target or a side on one whose reader decides, a side on one whose ACT
+section has no side step, a target or a side that names a class; a PART section missing, or one that is not a valid
+bundle of its kind; a node without a SAMPLER section of a reading's input; an input's kind above 1, a reading of another
+shape than 1 × 1 × 1, a frame with a side or its channels 0; a node of a frame with a SAMPLER section, or whose front's
+input shape is not its frame's (decision 71). A node with a PEERS section on an input that is not looked at on every
+tick is refused as `N3_ERR_UNSUPPORTED` (`arithmetic.md` 16j). Health on a node of more than 255 units, or on one whose
+mates and relations send more than 3,060 units together, is refused too (`N3_ERR_UNSUPPORTED`; `arithmetic.md` 16g).
 
 A reader's table, or a node's peer table, may name a sender that no part of the device has: a node of another device,
 heard by message *(experimental; `arithmetic.md` 16h)*. Nothing else in the bundle says which.

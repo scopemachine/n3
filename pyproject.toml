@@ -40,7 +40,7 @@ n3 = "n3e.cli:main"
 
 [tool.setuptools]
 package-dir = { "" = "python" }
-packages = ["n3e", "n3e.critics", "n3e.intakes"]
+packages = ["n3e", "n3e.critics", "n3e.intakes", "n3e.starter"]
 
 [tool.setuptools.package-data]
 n3e = ["starter/*", "_lib/*.so", "_lib/*.h", "_lib/include/*.h", "_lib/runtime/**/*"]

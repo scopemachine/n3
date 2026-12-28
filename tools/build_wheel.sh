@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The wheel of a release, for this machine's processor: any Linux with glibc 2.17 (2014) or newer, on any Python 3 the
-# package takes. The tag is a promise, so the library inside is held to it: libc alone, and no symbol newer than that.
+# package takes. The tag is a promise, so the library inside is held to it: glibc alone (its libc and loader), and no
+# symbol newer than that.
 #
 #   tools/build_wheel.sh DIR
 #
@@ -28,7 +29,8 @@ wheel="$(ls "${TMP}"/dist/*.whl)"
 python3 -m zipfile -e "${wheel}" "${TMP}/wheel"
 library="${TMP}/wheel/n3e/_lib/libn3.so"
 needs="$(objdump -p "${library}" | awk '$1 == "NEEDED" {print $2}')"
-[[ "${needs}" == "libc.so.6" ]] || refuse "libn3.so needs more than libc:" ${needs}
+foreign="$(grep -vxE 'libc\.so\.6|ld-linux-[^ ]*\.so\.[0-9]+' <<<"${needs}" || true)"
+[[ -z "${foreign}" ]] || refuse "libn3.so needs more than glibc:" ${foreign}
 newest="$(objdump -T "${library}" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n1)"
 [[ "$(printf '%s\n' "GLIBC_${GLIBC}" "${newest}" | sort -V | tail -n1)" == "GLIBC_${GLIBC}" ]] ||
     refuse "libn3.so needs ${newest}, newer than the glibc ${GLIBC} its tag promises"

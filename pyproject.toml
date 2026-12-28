@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "n3e"
-version = "0.4.0"
+dynamic = ["version"]
 description = "n³, an engine for local adaptive systems: devices that learn from a little feedback, where the sensors are"
 readme = "python/README.md"
 license = "Apache-2.0"
@@ -38,9 +38,12 @@ fit = ["scipy>=1.17.1"]
 [project.scripts]
 n3 = "n3e.cli:main"
 
+[tool.setuptools.dynamic]
+version = { attr = "n3e.__version__" }
+
 [tool.setuptools]
 package-dir = { "" = "python" }
 packages = ["n3e", "n3e.critics", "n3e.intakes", "n3e.starter"]
 
 [tool.setuptools.package-data]
-n3e = ["starter/*", "_lib/*.so", "_lib/*.h", "_lib/include/*.h", "_lib/runtime/**/*"]
+n3e = ["starter/*", "_lib/*.so", "_lib/*.h", "_lib/runtime/**/*"]

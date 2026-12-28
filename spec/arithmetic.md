@@ -342,18 +342,19 @@ other; the alarm would learn too small a spread and fire on ordinary scene chang
 change, so the values become close to independent, as the events the alarm rule was measured on (E3). Peer
 deviation follows the same rule (section 12); cross-modal distance takes a value when the partner is heard.
 
-**Maturity** (device calls, sections 16b to 16m). **Stable**: a device call a project depends on, marked `@stable` in
+**Maturity** (device calls, sections 16b to 16n). **Stable**: a device call a project depends on, marked `@stable` in
 `n3.h`: it never changes its meaning, and a new need gets a new call. **Experimental**: a device call no project on
 hardware depends on yet, marked `@experimental` in `n3.h`: it may change in any release and becomes stable once a
 project depends on it. Experimental here: health (16g), with its project keys, its part of the local snapshot (16i) and
 of the days it keeps (16k), and the calls that read its last night and window after a tick (16h); a reader that acts
 (16l), with its target, side, taught and reference calls, the call that reads its last tick (16h) and the calls that set
 its step's gains and read its last readout and deviation (16l); frame inputs, with the call that gives an input's kind
-and shape (16h); the calls that give a node's codes and hand them to a reader (16h); what a device shows of its last tick (16m); how an
+and shape (16h); the calls that give a node's codes and hand them to a reader (16h); what a device shows of its last tick (16m); rewards, of an
+output that acts (`critics/reward.md`) or decides (16n), with the calls that tell a device what it did and felt; how an
 echo fades over skipped ticks, and a sense's own pace (16j); and natural readers (16f). No
 experimental field sits inside a struct a stable call fills: the tick report (16h) holds stable fields only, and the
 experimental parts of a tick are read through experimental calls of their own after it. Everything else in sections 16b
-to 16l is stable.
+to 16n is stable.
 
 ## 16b. The reader
 
@@ -434,7 +435,7 @@ worth nothing, and a queue would make every later tick late too. The device tell
 it skipped (`missed`): the device's time advances by that many (16j), and every silent count too (so heartbeats stay
 on time and listeners do not suspect the device). No sender ticks in a skipped tick. When a heartbeat becomes due this way, the device sends
 it at its next tick. The count of missed ticks is to go on the wire with the format of the security step; until
-then it is local (logs, the recorder). A watchdog that resets a hung device belongs to the device, not to this spec.
+then it is local (logs). A watchdog that resets a hung device belongs to the device, not to this spec.
 
 **Ownership.** The runtime has no global state and allocates nothing; what it reads and what it changes are
 separate:
@@ -570,7 +571,7 @@ goes to the one that stood out more. The moments are empty at the start and in n
 step × X_BIAS² × e below 2^63, so every sum and product is int64. A bundle with more is refused.
 
 **A reset** (decisions 45 and 52) forgets with a weight, not wholly: with `m`, a whole number of presses per day
-(at least 1), passed by the project's firmware, about how many corrections a day it expects (`deployment.md`, "Moved out"):
+(at least 1), passed by the project's firmware, about how many corrections a day it expects:
 
 ```
 W[j][c] = rdiv(W[j][c], m)
@@ -766,7 +767,7 @@ no score tonight is neither flagged nor reinstated, and its last scored night st
 
 **The report**, each night, per node: sender id, worth, r2(p → y), r2(o → y) (Q16), flagged, damaged, muted, and
 **severity** = clamp(rdiv((baseline − worth) × 256, baseline), 0, 255) once a baseline is known (0 when the baseline
-is 0); per input, whether it was named. Where it goes is the firmware's (`deployment.md`, "Moved out"): its place on the wire is not yet specified.
+is 0); per input, whether it was named. Where it goes is the firmware's: its place on the wire is not yet specified.
 
 **Within the day** (decisions 41 and 70), only on a device that mutes `day`. Each node also keeps a **window**: the
 day's counted looks (those with a previous code) taken in runs of W = 250, the first 125 its fit half and the next 125

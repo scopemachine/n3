@@ -4,13 +4,11 @@ Rhythm Machine itself runs in the C runtime (n3e.runtime.Rhythm)."""
 import struct
 from dataclasses import astuple, dataclass
 
-from n3e.message import HEADER_BYTES, KIND_DECISION, KIND_HEARTBEAT, SENDER_DEVICE, Header
+from n3e.message import HEADER_BYTES, KIND_DECISION, KIND_HEARTBEAT, Header
 
 FLAG_NOVELTY, FLAG_PEER, FLAG_CROSS, FLAG_CALIBRATING, FLAG_STUCK = 1, 2, 4, 32, 64     # bits 3 and 4 reserved
-FLAG_FRONT = 128                 # the front in use failed a step (front.md, section 4)
 _CARD, _READER_CARD, _ENTRY = struct.Struct("<H2xIHxBBBBB"), struct.Struct("<BBBBIH2xB3x"), struct.Struct("<BB")
 CARD_BYTES = _CARD.size
-CARD_PERIOD = 12                                    # byte of the heartbeat period, in both cards
 ENTRY_BYTES = _ENTRY.size + CARD_BYTES
 MAX_ENTRIES = 13                                    # what one 250-byte radio frame carries
 DECISION_BYTES = HEADER_BYTES + CARD_BYTES
@@ -102,16 +100,3 @@ def parse_decision(data):
     if header.kind != KIND_DECISION:
         raise ValueError("not a decision message")
     return header, ReaderCard.unpack(data[HEADER_BYTES:])
-
-
-def senders_alive(data):
-    """The senders a message other than a ports message proves alive: every sender a heartbeat lists, the reader of
-    a decision message; nothing for anything else, malformed messages included."""
-    if len(data) == DECISION_BYTES and data[5] == KIND_DECISION:
-        return (data[0],)
-    if len(data) > 5 and data[5] == KIND_HEARTBEAT:
-        try:
-            return tuple(e.sender_id for e in parse_heartbeat(data)[1])
-        except ValueError:
-            return ()
-    return ()

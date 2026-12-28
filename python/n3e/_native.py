@@ -17,13 +17,10 @@ import ast
 import operator
 import os
 import re
-import struct
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
-import numpy as np
 from cffi import FFI
 
 PACKAGE = Path(__file__).resolve().parent
@@ -193,12 +190,12 @@ def layout_value(type_name, field):
 
 def include_flags():
     """What a C compiler needs to read n3's headers as the library was built: their folders, and no strict aliasing (n3 lays
-    its state over memory it is given). From a checkout, the checkout's; installed, the copies the install built into the
-    package (`n3e/_lib/include`), so a core compiles with no checkout. With neither, the folder the library was loaded from."""
+    its state over memory it is given). From a checkout, the checkout's; installed, the package's own (`n3e/_lib/runtime`), so
+    a core compiles with no checkout. With neither, the folder the library was loaded from."""
     if PACKAGE.parent.name == "python" and (ROOT / "runtime" / "Makefile").is_file():
         folders = [ROOT / "runtime" / "n3" / "include"]
-    elif (PACKAGE / "_lib" / "include").is_dir():
-        folders = [PACKAGE / "_lib" / "include"]
+    elif (PACKAGE / "_lib" / "runtime").is_dir():
+        folders = [PACKAGE / "_lib" / "runtime" / "n3" / "include"]
     else:
         folders = [LIB_DIR]
     return [f"-I{folder}" for folder in folders] + ["-fno-strict-aliasing"]
@@ -234,10 +231,6 @@ def _span(words):
 
 def _bytes(array, n):
     return bytes(ffi.buffer(array, n))
-
-
-def _ids(senders, bits):
-    return {s for k, s in enumerate(senders) if bits >> k & 1}
 
 
 def _bit_ids(data, senders):

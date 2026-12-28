@@ -159,20 +159,17 @@ def _quantise_layer(layer, scale_in, scale_out, pool):
                      pool=bool(pool))
 
 
-def quantise(trunk, x_u8, pools=(True, True), act_percentile=100.0, act_scales=None):
+def quantise(trunk, x_u8, pools=(True, True), act_percentile=100.0):
     """The integer parameters for a float trunk. x_u8: calibration inputs (n, h, w) of unsigned bytes; each layer's
-    activation scale is its `act_percentile`-th percentile output over them, divided by 255. An adapted front takes
-    the `act_scales` of the front it replaces instead (arithmetic.md, section 14).
+    activation scale is its `act_percentile`-th percentile output over them, divided by 255.
     Returns (ConvParams, activation scale per layer); the scales stay on the host (ports and provenance)."""
     x_u8 = np.asarray(x_u8)
     if x_u8.dtype != np.uint8 or x_u8.ndim != 3:
         raise ValueError(f"calibration inputs are unsigned bytes (n, h, w), not {x_u8.dtype} {x_u8.shape}")
-    if act_scales is None:
-        peaks = _activation_peaks(trunk, x_u8, pools, act_percentile)
-        if not (peaks > 0).all():
-            raise ValueError("a layer is silent on the calibration inputs: nothing to scale it by")
-        act_scales = tuple(float(p) / ACT_LEVELS for p in peaks)
-    scales = tuple(act_scales)
+    peaks = _activation_peaks(trunk, x_u8, pools, act_percentile)
+    if not (peaks > 0).all():
+        raise ValueError("a layer is silent on the calibration inputs: nothing to scale it by")
+    scales = tuple(float(p) / ACT_LEVELS for p in peaks)
     layers = tuple(_quantise_layer(layer, s_in, s_out, pool)
                    for layer, s_in, s_out, pool in zip(trunk, (INPUT_SCALE,) + scales, scales, pools))
     return ConvParams(x_u8.shape[1:] + (1,), layers), scales

@@ -13,7 +13,6 @@ PORT_IDS = range(1, EXTENSION)                                # a port's id is i
 CODE_MAX = 15
 SECTION_BYTES = 2
 _HEADER = struct.Struct("<BBHxBH")       # byte 4 reserved, 0 (protocol.md, 1)
-RADIO_FRAME_BYTES = 250          # one radio frame (ESP-NOW): the longest message a node keeps
 HEADER_BYTES = _HEADER.size
 _SPREAD_FLOOR = 0.01
 

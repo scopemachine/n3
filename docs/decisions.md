@@ -378,7 +378,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     `graph` is the only front n³ ships and every front a node type makes is a graph of its operations, so the
     `plugins` list only checked that a name sat in the registry; the file drops the key, project-owned keys aside
     (`deployment.md` leaves unknown keys alone). What need be offered in advance is refused at bundle open instead
-    (`front.md`, 4). Decision 45's reset — statistics scaled to weigh one day of presses — is extended to the
+    (`front.md`, 4). Decision 45's reset (statistics scaled to weigh one day of presses) is extended to the
     corrections reader: its readout scales by the same 1/per_day, so a day of fresh presses outweighs the past the
     same way in both kinds, and `feedback.per_day` becomes the reset's weight. `arithmetic.md` 16e and 16f now state
     it; the reset is a runtime call, not a bundle section, so no vector changes. Naming a reset source in the file

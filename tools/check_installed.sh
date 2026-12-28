@@ -51,6 +51,8 @@ unset N3_LIB_DIR
 installed() { (cd "${WORK}" && PYTHONPATH="${SITE}" python3 -m n3e "$@"); }
 checkout() { (cd "${WORK}" && PYTHONPATH="${REPO}/python" python3 -m n3e "$@"); }
 
+version="$(cd "${WORK}" && PYTHONPATH="${SITE}" python3 -c 'from importlib.metadata import version; print(version("n3e"))')"
+test "$(installed --version)" = "n3 ${version}"
 echo "installed derive:"; installed derive demo/n3.toml
 echo "installed build (the checkout's, for the byte comparison):"
 installed build demo/n3.toml --out installed-out
@@ -88,7 +90,7 @@ if [[ -z "${wheel}" ]]; then
     wheel="$(ls "${TMP}"/dist/*.whl)"
 fi
 python3 -m zipfile -e "${wheel}" "${TMP}/site"
-test -f "${TMP}/site/n3e/_lib/libn3.so" && test -f "${TMP}/site/n3e/_lib/include/n3.h"
+test -f "${TMP}/site/n3e/_lib/libn3.so" && test -f "${TMP}/site/n3e/_lib/runtime/n3/include/n3.h"
 
 if command -v podman >/dev/null && podman image exists localhost/n3-env:latest; then
     chmod -R a+rwX "${TMP}"

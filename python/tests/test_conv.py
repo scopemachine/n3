@@ -94,14 +94,6 @@ def test_weights_are_quantised_per_output_channel_into_127():
         assert (peak == 127).all() and layer.weights.dtype == np.int8 and layer.bias.dtype == np.int32
 
 
-def test_an_adapted_front_keeps_the_scales_it_is_given():
-    params, scales = quantise(random_trunk(), smooth_images(50))
-    front = conv_front(params, scales)[0]
-    adapted_params, kept = quantise(random_trunk(seed=1), smooth_images(1), act_scales=scales)
-    assert kept == scales
-    assert conv_front(adapted_params, kept)[0].declared == front.declared
-
-
 def test_port_segments_describe_units_and_their_largest_values():
     params, scales = quantise(random_trunk(), smooth_images(50))
     segments = port_segments(params, scales)

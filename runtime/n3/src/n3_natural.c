@@ -164,27 +164,6 @@ static int shape_ours(const n3_reader_t *reader, uint8_t counted, uint8_t n_clas
            d <= N3_NATURAL_FEATURES + 1u;
 }
 
-int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural)
-{
-    uint8_t c;
-    if (reader == NULL || natural == NULL) {
-        return N3_ERR_ARGUMENT;
-    }
-    if (!natural_reader(reader)) {
-        return N3_ERR_MISSING;
-    }
-    if (natural->mark != NATURAL_MARK || !shape_ours(reader, natural->counted, natural->n_classes, natural->d)) {
-        return N3_ERR_STATE;
-    }
-    for (c = 0; c < natural->n_classes; c++) {
-        if (!class_within(natural->count[c], (const uint8_t *)sum_of(natural, c), (const uint8_t *)gram_of(natural, c),
-                          natural->d)) {
-            return N3_ERR_STATE;
-        }
-    }
-    return N3_OK;
-}
-
 /* --- a snapshot's statistics (16i): counted, classes, d, then per class n, s and G's upper triangle ------------- */
 
 static size_t class_bytes(uint16_t d)

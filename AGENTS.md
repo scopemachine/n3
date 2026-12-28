@@ -185,7 +185,7 @@ the Rust ones and the page's on the host. `tools/check.sh` runs them all and pri
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a front's set that differs through the binding |
 | The Rust crate | `rust_package` in `tools/check.sh` | A crate that does not build from its published files alone: `n3e` carries the runtime's C (`include` in its manifest) |
 | The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
-| A page's device | `tools/web.sh`; `web_build` and `web` in `tools/check.sh` | n³ in WebAssembly that does, sends, learns or holds inside anything other than n³ here, on three projects' lives and the device loop's golden vectors |
+| A page's device | `tools/web.sh`; `web_build` and `web` in `tools/check.sh` | n³ in WebAssembly that does, sends, learns or holds inside anything other than n³ here, on four projects' lives and the device loop's golden vectors |
 | The guide | `python/tests/test_guide.py`; `tools/guide.py --write` puts in what its commands print now, to be read before it is kept | A step of `docs/guide.md` that no longer builds, prints something else or no longer shows what it claims |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
@@ -270,8 +270,7 @@ python/n3e/   the builder: v1 (Intake, ReaderV1, Critic), project (a project bui
              deployment, derive, build, node, bundle, quant, layout, front, message, calibration; core (C of a
              project's own, a core or a critic: read, compiled, run), firmware (the folder a build writes for a device);
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
-             the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3e); the harness: conformance;
-             host tools: recorder
+             the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3e); the harness: conformance
 python/tests/
 rust/        the Rust binding over the C runtime: n3e (the public face, as n3e.runtime is in Python: safe, no
              allocation; n3e::sys underneath, as n3e._native: the runtime built for the target, with the device's block from N3_PROJECT and

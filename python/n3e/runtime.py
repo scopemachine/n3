@@ -24,7 +24,6 @@ from n3e.critics.reward import Report as RewardReport
 globals().update(DEFINES)
 _NODE_REPORT, _READER_REPORT = struct.Struct("<BBBxIII16s"), struct.Struct("<BBBB16s")
 SENT_NOTHING, SENT_PORTS = 0, N3_KIND_PORTS
-SENT_DECISION = N3_KIND_DECISION
 NO_DECISION, ROLE_ACTIVE = 255, 1
 
 

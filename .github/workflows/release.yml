@@ -41,12 +41,12 @@ jobs:
         if: ${{ !contains(github.ref_name, '-') && !startsWith(github.ref_name, 'v0.') }}
         run: python3 tools/freeze_formats.py --check
 
-      # gcc 14 for the host C checks, clang/libclang for bindgen (rust/n3e/build.rs), as in ci.yml. The quick
-      # check skips the long fuzz and the micro:bit build, so no ARM toolchain or flip-link here.
+      # gcc 14 for the host C checks, clang/libclang for bindgen (rust/n3e/build.rs), lld for its wasm-ld (tools/web.sh), as in
+      # ci.yml. The quick check skips the long fuzz and the micro:bit build, so no ARM toolchain or flip-link here.
       - name: Install the C toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-14 libc6-dev make clang libclang-dev
+          sudo apt-get install -y --no-install-recommends gcc-14 libc6-dev make clang lld libclang-dev
 
       - uses: actions/setup-python@v7
         with:

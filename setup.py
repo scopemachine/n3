@@ -1,6 +1,6 @@
 """Installing n3e builds the C library: `make -C runtime lib` compiles libn3.so with its two declaration
-files (n3_api.h, n3_defines.h), and the wheel carries them inside the package (`n3e/_lib`, with the headers a
-project's own C needs: n3_core.h, n3.h, n3_port.h), and n³'s C sources, which `n3 build` writes into a firmware's folder.
+files (n3_api.h, n3_defines.h), and the wheel carries them inside the package (`n3e/_lib`), with n³'s C, which a project's own
+C is compiled against and `n3 build` writes into a firmware's folder.
 A release has wheels for Linux (tools/build_wheel.sh); anywhere else the sdist is built, and that machine needs gcc and make.
 Building the sdist compiles nothing; the sdist carries runtime/ (MANIFEST.in) so the install can build."""
 import os
@@ -14,9 +14,6 @@ from setuptools.command.build_py import build_py
 
 ROOT = Path(__file__).resolve().parent
 BUILT = ROOT / "out" / "c-build" / "lib"
-HEADERS = [ROOT / "runtime" / "n3" / "include" / "n3.h",
-           ROOT / "runtime" / "n3" / "include" / "n3_core.h",
-           ROOT / "runtime" / "ports" / "n3_port" / "n3_port.h"]
 
 
 def _build_lib(destination):
@@ -35,10 +32,6 @@ def _build_lib(destination):
     destination.mkdir(parents=True, exist_ok=True)
     for name in ("libn3.so", "n3_api.h", "n3_defines.h"):
         shutil.copy2(BUILT / name, destination / name)
-    include = destination / "include"
-    include.mkdir(exist_ok=True)
-    for header in HEADERS:
-        shutil.copy2(header, include / header.name)
     sources = destination / "runtime"                       # what `n3 build` writes into a firmware's folder (n3e.firmware)
     shutil.rmtree(sources, ignore_errors=True)
     shutil.copytree(ROOT / "runtime", sources, ignore=shutil.ignore_patterns("tests", "apps", "Makefile", "*.o"))

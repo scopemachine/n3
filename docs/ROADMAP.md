@@ -54,10 +54,9 @@ one unit learnt; bodies and messages between devices; and health shaped by what 
   warning (decision 37); the classes redundant and unrelated; the report's place on the wire; growth for coverage, one
   step a night, through the guard.
 - **Several devices:** links drawn at random and kept, and where the reader sits.
-- **How n³ comes into a project:** installed, as the `n3` command, with the version a project was built for stated in its
-  `n3.toml` and checked, in place of a submodule, relative paths and copied scripts; and n³'s own fronts
-  written as a project's intakes are (`docs/architecture.md`, 14.2), with their rule and their vectors beside them.
-- **Engine:** the fitting helpers that stay on the builder's side (decision 49); the package `n3e`; per-part size
+- **How n³ comes into a project:** the version a project was built for, stated in its `n3.toml` and checked, and the same
+  between the Python package and the crate (`n3 --version` says which n³ is installed; nothing compares them).
+- **Engine:** the fitting helpers that stay on the builder's side (decision 49); per-part size
   limits; a port for the micro:bit; safe Rust wrappers as firmware needs them.
 
 ## Parked

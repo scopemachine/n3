@@ -20,8 +20,6 @@ the results, in its bundles.
 - **`format` is the file's version** (decision 74): 0 while pre-alpha, changed in place (decision 19); 1 at the
   release; a later version that adds a key raises it. A builder refuses a file whose format is newer than its own,
   naming both, so that no key it does not know is ignored in silence.
-- **Keys n³ no longer reads** (decision 74) are the project's like any other: n³ leaves them alone and warns, naming
-  where each belongs now (below, "Moved out").
 
 ## Keys
 
@@ -110,18 +108,6 @@ A type is named by its file: the path from the deployment file's folder, with `/
 one whose name starts with `_` does not count. `module:Class` (`intakes.light:Quick`) is read as well. Which folders a
 project has, and what they are called, is the project's choice. A place that starts with `n3/` is n³'s own
 (`n3/intakes/leaky_bank`), whatever the project's folder holds.
-
-## Moved out
-
-Keys n³ read once and reads no longer (decision 74). A file that states one is not refused: n³ warns and leaves it
-alone, and a project may keep it in a table of its own.
-
-| Key | Where it belongs |
-| --- | --- |
-| `board.target` | the firmware's build, which chooses the chip: ESP-IDF's `set-target`, a CMake toolchain, a Cargo target |
-| `health.report` | the firmware, which chooses where the report goes (a log, an LED, a radio); the report itself is in the tick's (`arithmetic.md`, 16g) |
-| `feedback.per_day` | the firmware: the `day` it passes to `n3_device_reset`, a reset's weight (`arithmetic.md`, 16e and 16f) |
-| `devices.tick_share` | none yet: a tick budget comes back with the candidates fitted to it (decision 53) |
 
 ## Derived settings
 

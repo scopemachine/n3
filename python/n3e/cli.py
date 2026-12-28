@@ -10,6 +10,7 @@
                                                          <folder>/<device> (default: out, beside the file)
     n3 build   [<n3.toml>] --web                          that folder, and in it page/, the device for a web page
     n3 build   [<n3.toml>] --out <folder>                 its device bundles alone, <folder>/<device>.n3b
+    n3 --version                                          which n³ this is
 
 A project's intakes are classes inheriting n3e.v1.Intake, whose files its deployment file names; n³ derives the rest
 (spec/deployment.md, "Intakes"). Nothing is written unless every part builds.
@@ -21,6 +22,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from n3e import __version__
 from n3e.deployment import NotStated, load
 
 STARTER = Path(__file__).resolve().parent / "starter"
@@ -95,7 +97,12 @@ def _looked_at(deployment, name):
 
 def derive_command(args):
     from n3e import derive
-    deployment, derived, folder = load(args.deployment), _Derivation(), Path(args.deployment).resolve().parent
+    try:
+        deployment = load(args.deployment)
+    except ValueError as refused:
+        print(f"nothing derived: {refused}", file=sys.stderr)
+        return 1
+    derived, folder = _Derivation(), Path(args.deployment).resolve().parent
     tick = derived("tick", lambda: derive.tick_s(deployment))
     print(f"project {deployment.project}" + (f", tick {round(tick * 1000)} ms" if tick else ""))
     for found in deployment.inputs:
@@ -200,7 +207,7 @@ def check_command(args):
         try:
             wrong = check_vectors(folder)
             result = ", ".join(wrong) if wrong else "ok"
-        except (AssertionError, ValueError, RuntimeError) as refused:
+        except (AssertionError, ValueError, RuntimeError, OSError) as refused:
             result = f"failed ({refused})"
         failed |= result != "ok"
         print(f"{folder.name}: {result}")
@@ -286,6 +293,7 @@ def carry_command(args):
 
 def parser():
     top = argparse.ArgumentParser(prog="n3", description="n³, an engine for local adaptive systems")
+    top.add_argument("--version", action="version", version=f"n3 {__version__}")
     commands = top.add_subparsers(dest="command", required=True)
     p = commands.add_parser("new", help="a small project to start from, in a new folder")
     p.add_argument("folder")
@@ -332,7 +340,11 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
-    return args.run(args)
+    try:
+        return args.run(args)
+    except OSError as refused:                  # a file or folder of the person's, whichever command was given it
+        print(f"n3 {args.command}: {refused}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

@@ -2,22 +2,9 @@
 settings. n³ reads only its own keys and leaves the project's alone; a value the project has not stated is None, and
 `require` refuses to go on without it rather than fall back on a default."""
 import tomllib
-import warnings
 from dataclasses import dataclass
 
 FORMAT = 0                          # the file's version (decision 74): 0 while pre-alpha, changed in place
-
-MOVED = {                           # keys n³ no longer reads, and where each belongs (decision 74)
-    ("board", "target"): "the firmware's build chooses the chip (ESP-IDF set-target, a CMake toolchain, "
-                         "a Cargo target)",
-    ("health", "report"): "the firmware chooses where the report goes",
-    ("feedback", "per_day"): "the firmware passes it to n3_device_reset as the day",
-    ("devices", "tick_share"): "nothing uses it; a tick budget comes back with the candidates fitted to it",
-}
-
-
-class MovedKey(UserWarning):
-    """The file states a key n³ no longer reads; n³ leaves it to the project."""
 
 
 class NotStated(LookupError):
@@ -202,7 +189,6 @@ def parse(text):
 
 def _deployment(doc):
     _check_format(doc.get("format"))
-    _warn_moved(doc)
     board = doc.get("board", {})
     outputs = tuple(_output(table) for table in doc.get("outputs", []))
     deciding = {output.name for output in outputs if not output.acts}
@@ -231,14 +217,6 @@ def _check_format(value):
                          f"not {value!r}")
     if value > FORMAT:
         raise ValueError(f"format {value} is newer than this n³ reads ({FORMAT}): build it with a newer n³")
-
-
-def _warn_moved(doc):
-    for (table, key), home in MOVED.items():
-        stated = doc.get(table, {})
-        if any(key in t for t in (stated if isinstance(stated, list) else [stated]) if isinstance(t, dict)):
-            warnings.warn(f"{table}.{key} is no longer n³'s (decision 74): {home}. n³ leaves it alone", MovedKey,
-                          stacklevel=4)
 
 
 def _check_boundary(d):

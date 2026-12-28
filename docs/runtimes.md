@@ -28,7 +28,7 @@ on the same misreadings (decision 49).
 ## The C runtime
 
 Its rules come from the spec (`arithmetic.md`, `protocol.md`, `bundle.md`, `front.md`), and its code cites the
-sections it implements. About 5,000 lines of C99.
+sections it implements. About 12,000 lines of C99.
 
 **How it holds memory.** The runtime has no heap and calls no OS. Every state is a struct the caller places (a
 static, PSRAM, the stack) and hands in. A device is laid out at run time in one block the firmware gives it
@@ -64,6 +64,7 @@ since it trusts nothing it did not produce (AGENTS.md, "Robustness").
 | A device's rewards: their section, what a critic is told, and the critic, n³'s own or a project's | `n3_device_reward.c`, `n3_reward.c`, `n3_core.c` | `critics/reward.md`, `arithmetic.md` 16h, `bundle.md` 19 |
 | What each class of an output that decides is worth, learnt from a reward | `n3_worth.c` | `arithmetic.md` 16n |
 | What a device keeps and copies: the snapshot and the days | `n3_device_snapshot.c` | `arithmetic.md` 16i, 16k |
+| What a device shows of its last tick: seen from inside | `n3_device_seen.c` | `arithmetic.md` 16m |
 | The device's other calls: wiring, feedback, the reads after a tick | `n3_device.c` | `arithmetic.md` 16h |
 
 **The device loop** is what a firmware calls (`n3.h`, `n3_device_*`):
@@ -218,7 +219,8 @@ against the vectors only, and would double the cost of every rule.
 - **Per-part limits:** a node's units, a reader's features, sized to the bundle. They decide whether a natural
   reader fits the micro:bit.
 - **The micro:bit's port:** `n3_pace_*` from Rust, and missed ticks passed to the device.
-- **Rust:** save and restore for the device, when a firmware needs them.
+- **Rust:** a safe wrapper for the calls that have none yet (a reset, health's reports, what is seen from inside), when a
+  firmware needs them.
 - **Candidates**, each waiting on a project that needs it:
   - Zephyr (decision 22 says it joins the same CMake file).
   - A C++ face (`n3.h` already carries C++'s `extern "C"` guards).

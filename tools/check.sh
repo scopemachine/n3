@@ -51,7 +51,6 @@ on_host() { # name folder command...
 }
 
 in_image c_tests make -C runtime test
-grep -q '^test-limits:' "${ROOT}/runtime/Makefile" && in_image c_limits make -C runtime test-limits
 in_image c_analyze make -C runtime analyze
 in_image python python -m pytest -q -p no:cacheprovider python/tests
 in_image python_san tools/test_sanitised.sh

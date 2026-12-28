@@ -1,7 +1,7 @@
 """spec/deployment.md: what a project states, read by n³'s tools; the project's own keys are left alone."""
 import pytest
 
-from n3e.deployment import FORMAT, MovedKey, NotStated, parse
+from n3e.deployment import FORMAT, NotStated, parse
 
 LIGHT = """
 project = "light-habit"
@@ -239,31 +239,3 @@ def test_the_format_is_required_and_is_0_while_pre_alpha():
     with pytest.raises(ValueError, match="format"):
         parse(LIGHT.replace("format = 0\n", ""))
     assert FORMAT == 0                                                   # changed in place (decision 19)
-
-
-MOVED = [                                                                # decision 74: key, where, what it moved to
-    ("board.target", ('name = "smart-lights"', 'name = "smart-lights"\ntarget = "esp32s3"'), "firmware's build"),
-    ("health.report", ("commissioning_s = 604800", 'commissioning_s = 604800\nreport = "usb-log"'), "firmware"),
-    ("feedback.per_day", ('from = "button-1"', 'from = "button-1"\nper_day = 3'), "n3_device_reset"),
-    ("devices.tick_share", ("bytes = 65536", "bytes = 65536\ntick_share = 0.2"), "tick budget"),
-]
-
-
-@pytest.mark.parametrize("key, change, home", MOVED)
-def test_a_key_n3_no_longer_reads_is_left_alone_with_a_warning_naming_its_home(key, change, home):
-    with pytest.warns(MovedKey, match=rf"{key}.*{home}"):
-        d = parse(BOUNDARY.replace(*change))
-    assert d == parse(BOUNDARY)
-
-
-def test_a_moved_key_warns_once_however_often_it_is_stated_and_even_stated_wrongly():
-    twice = BOUNDARY.replace('from = "button-1"', 'from = "button-1"\nper_day = 0') + (
-        '\n[[feedback]]\noutput = "led-2"\nfrom = "button-2"\nper_day = "a few"\n')
-    with pytest.warns(MovedKey) as warned:
-        parse(twice)
-    assert len(warned) == 1
-
-
-def test_a_file_that_states_no_moved_key_warns_nothing(recwarn):
-    parse(BOUNDARY)
-    assert not [w for w in recwarn if issubclass(w.category, MovedKey)]

@@ -17,7 +17,7 @@ OWN_CRATES = {"n3e", "n3e-check", "n3e-microbit"}
 
 def files_of(root):
     manifests = [str(path.relative_to(root)) for path in sorted((root / "rust").glob("**/Cargo.toml"))]
-    return ["pyproject.toml", "runtime/n3/CMakeLists.txt", *LOCKS, *manifests]
+    return ["python/n3e/__init__.py", "runtime/n3/CMakeLists.txt", *LOCKS, *manifests]
 
 
 def snapshot(root):
@@ -53,7 +53,7 @@ def test_a_release_number_is_written_in_each_notation_in_every_place(copy, versi
     assert ran.returncode == 0, ran.stderr
     assert_places_agree(copy)
     assert tomllib.loads((copy / "rust" / "Cargo.toml").read_text())["workspace"]["package"]["version"] == version
-    assert tomllib.loads((copy / "pyproject.toml").read_text())["project"]["version"] == python
+    assert f'__version__ = "{python}"\n' in (copy / "python" / "n3e" / "__init__.py").read_text()
     for name in LOCKS:
         now = locked(copy, name)
         assert {have for crate, have in now if crate in OWN_CRATES} == {version}

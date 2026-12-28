@@ -10,12 +10,56 @@ from pathlib import Path
 
 import pytest
 
+import n3e
 from n3e.cli import main
 from tests.test_project import BOUNDARY, LEVEL, NODE
 
 ROOT = Path(__file__).resolve().parents[2]
 VECTORS = ROOT / "spec" / "vectors"
 DEMO = ROOT / "tools" / "demo" / "n3.toml"
+
+
+def test_it_says_which_n3_it_is(capsys):
+    with pytest.raises(SystemExit) as done:
+        main(["--version"])
+    assert done.value.code == 0
+    assert capsys.readouterr().out == f"n3 {n3e.__version__}\n"
+
+
+@pytest.mark.parametrize("command", [["derive", "{}"], ["try", "{}"], ["build", "{}"], ["inspect", "{}"], ["check", "{}"],
+                                     ["snapshot", "{}", "{}"], ["carry", "{}", "{}", "{}", "--out", "{}"]], ids=lambda c: c[0])
+def test_a_file_that_is_not_there_is_named_in_a_line_and_fails(command, tmp_path, capsys):
+    """A person mistypes a name: they are told which, not shown where in n³'s code it was missed."""
+    gone = tmp_path / "gone"
+    assert main([word.format(gone) for word in command]) == 1
+    said = capsys.readouterr()
+    (line,) = (said.out + said.err).splitlines()
+    assert str(gone) in line
+
+
+def test_check_goes_on_after_a_folder_that_holds_no_set(tmp_path, capsys):
+    assert main(["check", str(tmp_path), str(VECTORS / "reader_v1")]) == 1
+    first, second = capsys.readouterr().out.splitlines()
+    assert first.startswith(f"{tmp_path.name}: failed") and second == "reader_v1: ok"
+
+
+def test_a_copy_that_cannot_be_written_is_said_in_a_line(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("n3e.snapshot.carry", lambda *read: b"a copy")
+    file = tmp_path / "file"
+    file.touch()
+    assert main(["carry", str(file), str(file), str(file), "--out", str(tmp_path / "no-folder" / "copy")]) == 1
+    (line,) = capsys.readouterr().err.splitlines()
+    assert "no-folder" in line
+
+
+@pytest.mark.parametrize("command", ["derive", "build", "try"])
+def test_a_key_stated_wrongly_is_said_in_a_line(command, tmp_path, capsys):
+    toml = tmp_path / "n3.toml"
+    toml.write_text(BOUNDARY.replace("tick_ms = 100", 'tick_ms = "often"'))
+    assert main([command, str(toml)]) == 1
+    said = capsys.readouterr()
+    (line,) = (said.out + said.err).splitlines()
+    assert "board.tick_ms" in line and "often" in line
 
 
 def test_derive_shows_what_n3_derives_from_the_file(capsys):

@@ -8,7 +8,7 @@
     Build        what an intake may depend on while it is built
     ops          n³'s operations, which an intake composes (n3e.ops)
     ReaderV1     a reader type: the nodes it hears, how it learns, its readout before any feedback
-    Natural      a reader that learns from every tick's statistics (decision 36)
+    Natural      a reader that keeps what each correction showed, and works its readout out again from all of them (decision 36)
     Corrections  a reader that learns from its mistakes alone, by a step that n³ sizes
     ReaderBuild  what a reader type may depend on while it is built
     Critic       how a project judges a reward, in C of its own

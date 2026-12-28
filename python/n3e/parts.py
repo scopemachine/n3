@@ -8,7 +8,6 @@ The constituent dataclasses stay in their spec modules (n3e.front, n3e.policy, n
 n3e.receiver, n3e.reader, n3e.bundle's Sampler); this module only assembles the two top-level parts.
 Nothing here runs on a device: the tick itself is n3e.runtime, opened from the bytes these write.
 """
-import struct
 from dataclasses import dataclass, fields
 
 from n3e.bundle import Sampler, read_bundle, write_bundle
@@ -21,9 +20,6 @@ from n3e.receiver import Receiver
 VALID_PEER, VALID_CROSS = 1, 2
 PEER_GROUP, PARTNER_GROUP = 0, 1
 ALARM_NOVELTY, ALARM_PEER, ALARM_CROSS = 0, 1, 2
-NODE_REPORT_BYTES = struct.Struct("<BBBxIII16s").size
-MAX_KNOWN_READERS = 4               # known readers of the task: the first four learnt of (section 16b)
-READER_REPORT_BYTES = struct.Struct("<BBBB16s").size
 
 
 @dataclass(frozen=True)

@@ -44,7 +44,6 @@ extern "C" {
 #define N3_MAX_DIMS 16     /* novelty directions, projection dimensions */
 #define N3_MAX_WINDOW 32   /* alarm window */
 #define N3_RADIO_FRAME_BYTES 250 /* one radio frame: the longest message a node keeps */
-#define N3_NOT_KEPT 255
 
 /* Registries (spec/protocol.md, section 2). */
 #define N3_SENDER_NODE 1 /* sender types: a node, whatever its front */
@@ -688,9 +687,6 @@ int n3_natural_work_start(n3_natural_work_t *work, uint16_t d, uint8_t classes, 
  * N3_ERR_ARGUMENT for NULL or a misaligned address, N3_ERR_MISSING for a reader that is not natural, N3_ERR_BUFFER for
  * short memory, and then nothing is written. Starting again over the same memory empties them. */
 int n3_natural_start(const n3_reader_t *reader, n3_natural_t *natural, void *memory, size_t bytes);
-/* Whether statistics can be this reader's (arithmetic.md, 16i): N3_OK when they are of its shape and within what
- * folds and resets give; N3_ERR_STATE otherwise, N3_ERR_MISSING for a reader that is not natural. */
-int n3_natural_check(const n3_reader_t *reader, const n3_natural_t *natural);
 /* A correction to a natural reader, `late` as n3_reader_correct's: folds the decision's input into class `right` and refits
  * at once. Returns 1
  * when it changed the statistics (only a mistake does), 0 when not; N3_ERR_MISSING for a reader that is not natural,

@@ -24,24 +24,47 @@ INCLUDES := -In3/include -In3/src -Iports/n3_port
 TESTS := $(patsubst tests/%.c,%,$(wildcard tests/test_*.c))
 
 .PHONY: test lib lib-sanitised analyze fuzz size clean
-test: $(foreach t,$(TESTS),$(BUILD)/$(t) $(BUILD)/$(t)_san) $(foreach t,$(THREADED),$(BUILD)/$(t)_tsan)
+.SECONDARY:
+
+# Every test, optimised and then sanitised, the threaded ones once more: each a target of its own, so that `make -j` runs
+# them side by side (with -O, each one's lines together).
+RUNS := $(TESTS:%=run-%)
+TSAN_RUNS := $(THREADED:%=run-tsan-%)
+.PHONY: $(RUNS) $(TSAN_RUNS)
+test: $(RUNS) $(TSAN_RUNS)
 	@test -n "$(TESTS)" || { echo "test: there are no tests/test_*.c to run" >&2; exit 1; }
-	@for t in $(TESTS); do $(BUILD)/$$t $(VECTORS) && $(BUILD)/$${t}_san $(VECTORS) || exit 1; done
-	@for t in $(THREADED); do $(BUILD)/$${t}_tsan $(VECTORS) || exit 1; done
+
+$(RUNS): run-%: $(BUILD)/% $(BUILD)/%_san
+	@$(BUILD)/$* $(VECTORS) && $(BUILD)/$*_san $(VECTORS)
+
+$(TSAN_RUNS): run-tsan-%: $(BUILD)/%_tsan
+	@$(BUILD)/$*_tsan $(VECTORS)
+
+# The runtime is compiled once for each way it is tested, and each test links it.
+objects = $(SOURCES:%.c=$(BUILD)/objects/$(1)/%.o)
+
+$(BUILD)/objects/plain/%.o: %.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(WARNINGS) $(CODEGEN) $(CFLAGS) $(INCLUDES) -c -o $@ $<
+
+$(BUILD)/objects/san/%.o: %.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(WARNINGS) $(CODEGEN) $(SANITIZE) $(INCLUDES) -c -o $@ $<
+
+$(BUILD)/objects/tsan/%.o: %.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(WARNINGS) $(CODEGEN) $(TSAN) $(INCLUDES) -c -o $@ $<
 
 $(foreach t,$(THREADED),$(BUILD)/$(t) $(BUILD)/$(t)_san): THREADS := -pthread
 
-$(BUILD)/%: tests/%.c $(SOURCES) $(HEADERS)
-	@mkdir -p $(BUILD)
-	$(CC) $(WARNINGS) $(CODEGEN) $(CFLAGS) $(THREADS) $(INCLUDES) -o $@ $< $(SOURCES)
+$(BUILD)/%: tests/%.c $(HEADERS) $(call objects,plain)
+	$(CC) $(WARNINGS) $(CODEGEN) $(CFLAGS) $(THREADS) $(INCLUDES) -o $@ $< $(call objects,plain)
 
-$(BUILD)/%_san: tests/%.c $(SOURCES) $(HEADERS)
-	@mkdir -p $(BUILD)
-	$(CC) $(WARNINGS) $(CODEGEN) $(SANITIZE) $(THREADS) $(INCLUDES) -o $@ $< $(SOURCES)
+$(BUILD)/%_san: tests/%.c $(HEADERS) $(call objects,san)
+	$(CC) $(WARNINGS) $(CODEGEN) $(SANITIZE) $(THREADS) $(INCLUDES) -o $@ $< $(call objects,san)
 
-$(BUILD)/%_tsan: tests/%.c $(SOURCES) $(HEADERS)
-	@mkdir -p $(BUILD)
-	$(CC) $(WARNINGS) $(CODEGEN) $(TSAN) $(INCLUDES) -o $@ $< $(SOURCES)
+$(BUILD)/%_tsan: tests/%.c $(HEADERS) $(call objects,tsan)
+	$(CC) $(WARNINGS) $(CODEGEN) $(TSAN) $(INCLUDES) -o $@ $< $(call objects,tsan)
 
 # The runtime as a shared library (no port: the caller keeps time), with what n3e._native
 # reads to declare it: the public headers preprocessed without the C library's, and their constants.
@@ -72,11 +95,16 @@ analyze:
 
 # A longer fuzzing campaign under the sanitisers, over several seeds (the test suite runs a short one).
 FUZZ_SEEDS ?= 1 7 42 1234 99991
-fuzz:
-	@mkdir -p $(BUILD)
+FUZZ_RUNS := $(FUZZ_SEEDS:%=fuzz-%)
+.PHONY: $(FUZZ_RUNS)
+fuzz: $(FUZZ_RUNS)
+
+$(FUZZ_RUNS): fuzz-%: $(BUILD)/fuzz_long
+	@$(BUILD)/fuzz_long $(VECTORS) $*
+
+$(BUILD)/fuzz_long: tests/test_robust.c $(HEADERS) $(call objects,san)
 	$(CC) $(WARNINGS) $(CODEGEN) $(SANITIZE) -DBUNDLE_MUTATIONS=20000 -DMESSAGE_MUTATIONS=60000 $(INCLUDES) \
-		-o $(BUILD)/fuzz_long tests/test_robust.c $(SOURCES)
-	@for seed in $(FUZZ_SEEDS); do $(BUILD)/fuzz_long $(VECTORS) $$seed || exit 1; done
+		-o $@ $< $(call objects,san)
 
 # Code and constant bytes of the runtime on this machine (a first idea; the boards' compilers will differ).
 size:

@@ -63,6 +63,13 @@ def test_a_release_installs_what_its_checks_need_as_ci_does():
     assert installed("release.yml") == {package for package in installed("ci.yml") if "arm-none-eabi" not in package}
 
 
+def test_ci_runs_every_part_of_the_checks():
+    """CI names the parts one by one: one it forgot would be checked by nobody."""
+    (parts,) = re.findall(r"^readonly PARTS=\((.+)\)$", (ROOT / "tools" / "check.sh").read_text(), re.MULTILINE)
+    (run,) = re.findall(r"^ +part: \[(.+)\]$", (ROOT / ".github" / "workflows" / "ci.yml").read_text(), re.MULTILINE)
+    assert run.split(", ") == parts.split()
+
+
 def assert_places_agree(root):
     """One release in each tool's notation: the tag's is Cargo's, Python's is PEP 440's, CMake takes numbers only."""
     manifests = {path: tomllib.loads(path.read_text()) for path in sorted((root / "rust").glob("**/Cargo.toml"))}

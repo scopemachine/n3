@@ -177,7 +177,8 @@ bundles it did not build.
 
 Every change runs these checks, the C and Python ones in the project's podman image without network (`tools/run.sh`),
 the Rust ones and the page's on the host. `tools/check.sh` runs them all and prints a line for each, its log in `out/logs`
-(`tools/check.sh quick` leaves out the long fuzz and the micro:bit build). The fixtures are committed; only
+(`tools/check.sh quick` leaves out the long fuzz and the micro:bit build). It has three parts, `c`, `python` and `rust`:
+CI runs each on a machine of its own, and `tools/check.sh c` runs one here. The fixtures are committed; only
 `tools/make_fixtures.py` regenerates them, from a folder of trained cores named by `N3_EVIDENCE`.
 
 | Check | Command | What it catches |
@@ -211,10 +212,11 @@ builds the shared library it loads (`make -C runtime lib`, into
 ```
 podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only step that downloads
 tools/check.sh                                                 # every check below and the Rust ones, a line each
-tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
+tools/run.sh tests tools/test_python.sh                        # the Python tests, N3_JOBS files at a time (4)
+tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests/test_reader.py   # one file of them
 tools/run.sh sanitised tools/test_sanitised.sh                 # the same tests, the C library under the sanitisers
 tools/run.sh web_build tools/web.sh build && tools/web.sh check # n³ in WebAssembly; the check needs clang, wasm-ld and node
-tools/run.sh c_tests make -C runtime test                      # also: make -C runtime analyze, make -C runtime fuzz
+tools/run.sh c_tests make -C runtime -j4 -O test               # also: make -C runtime analyze, make -C runtime fuzz
 tools/run.sh check python -m n3e check                          # the vectors on the C runtime, through the binding
 tools/run.sh derive python -m n3e derive python/n3e/starter/n3.toml   # what n³ derives from a project's file
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
@@ -276,7 +278,7 @@ rust/        the Rust binding over the C runtime: n3e (the public face, as n3e.r
              N3_DEVICE, its bindings generated from n3.h), n3e-check (vector cases through n3e, no allocation, host and boards; not published),
              apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
-tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, web.sh (with web_vectors.py and .mjs), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
+tools/       run.sh (podman, no network), check.sh, test_python.sh, test_sanitised.sh, web.sh (with web_vectors.py and .mjs), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, vector_projects/ (the projects the device's vectors are built from, which the tests build too),
              serial_log.py, soak_report.py; set_version.py (a release number in every place that states it,
              each in its tool's notation); freeze_formats.py (a release's formats kept for every later runtime,

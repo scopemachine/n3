@@ -284,7 +284,7 @@ itself is n³'s standard reader.
 | Member | What it gives | By default |
 | --- | --- | --- |
 | `hears(build)` | the names of the views it reads, each once, at least one: its device's, and *(experimental)* those of the project's other devices | `build.views`: every view on its device, in ascending sender id |
-| `learning(build)` | `Examples(rebase_s)` or `Steps(rebase_s, confirm_step)`: refused when the output has no feedback, when `outputs.learns` states the other, and for a reader of examples whose statistics do not fit its device's `kept_bytes` | `build.standard_learning()`: as `outputs.learns` states, or examples with kept bytes and steps without (decision 36), rebased by `outputs.rebase_s` |
+| `learning(build)` | `Examples(rebase_s)` or `Steps(rebase_s, confirm_step)`: refused when the output has no feedback, when `outputs.learns`, `outputs.rebase_s` or `outputs.confirm_step` states another, and for a reader of examples whose statistics do not fit its device's `kept_bytes` | `build.standard_learning()`: as `outputs.learns` states, or examples with kept bytes and steps without (decision 36), rebased by `outputs.rebase_s` |
 | `readout(build)` | `(weights, bias)`: int8 features × classes and, per class, a whole number of -256 to 256, its readout before any feedback; a bias beyond that is refused, since the reader would start with it cut (`arithmetic.md`, 16e). Refused with a reader of examples: its first refit, at the first press, is from its statistics alone and would drop it | empty |
 
 `build` (`n3e.v1.ReaderBuild`) offers `tick_s`, the output's `name` and `classes`, its device's `views` by name, the

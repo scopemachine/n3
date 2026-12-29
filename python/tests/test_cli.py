@@ -106,18 +106,19 @@ def test_inspect_does_not_call_a_reader_that_acts_one_of_steps(capsys):
 
 
 def _with_reader(folder, body):
-    """A project of one output whose reader type's `learning` is `body`, on a device that keeps bytes."""
+    """A project of one output whose reader type's `learning` is `body`, of which the file says nothing, on a device that keeps
+    bytes."""
     (folder / "taught.py").write_text("from n3e.v1 import Examples, Reader, Steps\n\n\nclass Taught(Reader):\n"
                                       f"    def learning(self, build):\n        return {body}\n")
     sys.modules.pop("taught", None)
     toml = folder / "n3.toml"
-    toml.write_text((BOUNDARY + VIEW).replace("rebase_s = 0", 'rebase_s = 0\nreader = "taught"')
+    toml.write_text((BOUNDARY + VIEW).replace("rebase_s = 0", 'reader = "taught"')
                     .replace("kept_bytes = 0", "kept_bytes = 65536"))
     return str(toml)
 
 
 def test_derive_takes_the_rebasing_from_the_reader_type_too(tmp_path, capsys):
-    """51.2 s of 100 ms ticks are 2^9, whatever outputs.rebase_s says for the standard reader."""
+    """51.2 s of 100 ms ticks are 2^9."""
     assert main(["derive", _with_reader(tmp_path, "Examples(rebase_s=51.2)")]) == 0
     assert "output led: learns from examples, rebase shift 9" in capsys.readouterr().out
 

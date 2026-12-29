@@ -60,7 +60,7 @@ class Output(Stated):
     rebase_s: float = None
     learns: str = None              # an output that decides: one of LEARNS; None: by its device's kept bytes
     step: float = None              # an output that acts: the share of its error a target removes
-    confirm_step: float = 0         # decision 64; 0: a press on a right decision changes nothing
+    confirm_step: float = None      # decision 64; 0, or None, not stated: a press on a right decision changes nothing
     reader: str = None              # a reader type: its file, or module:Class; None: n³'s standard reader
     reader_args: dict = None
     acts: bool = False              # decision 65: its action changes what its own views sense next
@@ -363,7 +363,7 @@ def _output(table):
     if not isinstance(acts, bool):
         raise ValueError(f"{where}acts must be true or false, not {acts!r}")
     common = dict(name=name, rebase_s=_number(table, "rebase_s", where, zero=True), step=step,
-                  confirm_step=0 if confirm_step is None else confirm_step, reader=reader,
+                  confirm_step=confirm_step, reader=reader,
                   reader_args=_arguments(table, "reader_args", where))
     if not acts:
         for key in ("range", "safe", "slew_per_s"):

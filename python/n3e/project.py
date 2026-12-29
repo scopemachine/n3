@@ -336,16 +336,18 @@ def _standard_learning(deployment, output):
             raise ValueError(f"outputs.{output.name}.confirm_step: a reader of examples takes no confirm step "
                              "(decision 64); state it with learns = \"steps\"")
         return Examples(output.require("rebase_s", f"the rebasing of {output.name}'s reader"))
-    return Steps(output.require("rebase_s", f"the rebasing of {output.name}'s reader"), output.confirm_step)
+    return Steps(output.require("rebase_s", f"the rebasing of {output.name}'s reader"), output.confirm_step or 0)
 
 
 def _learning(chosen, output, tick_s, where):
     if not isinstance(chosen, (Examples, Steps)):
         raise ValueError(f"{where}.learning gave a {type(chosen).__name__}, not Examples or Steps")
     kind = "examples" if isinstance(chosen, Examples) else "steps"
-    if output.learns not in (None, kind):
-        raise ValueError(f"outputs.{output.name}.learns states {output.learns!r} and its reader type chose {kind!r}: "
-                         "leave one of them out")
+    for key, stated, choice in (("learns", output.learns, kind), ("rebase_s", output.rebase_s, chosen.rebase_s),
+                                ("confirm_step", output.confirm_step, getattr(chosen, "confirm_step", 0))):
+        if stated not in (None, choice):
+            raise ValueError(f"outputs.{output.name}.{key} states {stated!r} and its reader type chose {choice!r}: "
+                             "leave one of them out")
     shift = derive.rebase_shift_for(chosen.rebase_s, tick_s, f"{where}'s rebase_s")
     if isinstance(chosen, Examples):
         return Learning.examples(shift)

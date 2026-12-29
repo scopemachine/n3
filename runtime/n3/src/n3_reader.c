@@ -405,12 +405,46 @@ static int64_t gap_to(const int64_t *logits, uint8_t classes, uint8_t right)
     return gap;
 }
 
-/* 16e's step: the lesson's share among those so far, one over their number, or over its root when rebased, and never less than
- * what turns the answer. */
-static int64_t lesson_step(const n3_reader_t *reader, uint32_t lessons, int64_t gap)
+/* Whether the starting readout uses input j. */
+static int idea_uses(const n3_receiver_t *r, uint16_t j)
 {
-    const int64_t share = rebases(reader) ? (int64_t)n3_isqrt((uint32_t)(STEP_FULL * STEP_FULL) / lessons)
-                                          : rounded_div(STEP_FULL, lessons);
+    uint8_t c;
+    for (c = 0; c < r->n_classes; c++) {
+        if (r->weights[(size_t)j * r->n_classes + c] != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* F (16e), the part of S on the inputs a starting readout leaves out: 0 when it is empty. Its bias is never left out: a border at
+ * the usual has a bias of 0. */
+static int64_t left_out(const n3_reader_t *reader, const int16_t *input)
+{
+    const n3_receiver_t *r = &reader->receiver;
+    int64_t out = 0;
+    int idea = 0;
+    uint16_t j;
+    uint8_t c;
+    for (c = 0; c < r->n_classes; c++) {
+        idea |= r->bias[c] != 0;
+    }
+    for (j = 0; j < r->n_features; j++) {
+        if (idea_uses(r, j)) {
+            idea = 1;
+        } else {
+            out += (int32_t)input[j] * input[j];
+        }
+    }
+    return idea ? out : 0;
+}
+
+/* 16e's step: the lesson's share among those so far, one over their number, or over its root when rebased, and never less than
+ * what turns the answer. `whole`: 256, and more where inputs the starting readout leaves out have one lesson fewer. */
+static int64_t lesson_step(const n3_reader_t *reader, uint32_t lessons, int64_t whole, int64_t gap)
+{
+    const int64_t share = rebases(reader) ? (int64_t)n3_isqrt((uint32_t)(STEP_FULL * whole / lessons))
+                                          : rounded_div(whole, lessons);
     const int64_t turns = STEP_FULL * gap / (TARGET + gap) + 2;
     const int64_t step = share > turns ? share : turns;
     return step < STEP_FULL ? step : STEP_FULL;
@@ -421,7 +455,8 @@ static int take_step(const n3_reader_t *reader, n3_reader_state_t *state, n3_mom
 {
     const uint8_t classes = reader->receiver.n_classes;
     const int mistake = moment.decision != right;
-    int64_t *logits = state->logits, den, step = reader->confirm;
+    const int64_t size = size_of(reader, moment.input);
+    int64_t *logits = state->logits, den = STEP_FULL * size, step = reader->confirm, used, out = 0;
     uint8_t c;
     uint16_t j;
     if (moment.decision == N3_NO_DECISION || (!mistake && step == 0)) {
@@ -430,16 +465,23 @@ static int take_step(const n3_reader_t *reader, n3_reader_state_t *state, n3_mom
     reader_logits(reader, state, moment.input, logits);
     if (mistake) {
         state->lessons += state->lessons < UINT32_MAX;
-        step = lesson_step(reader, state->lessons, gap_to(logits, classes, right));
+        out = state->lessons > 1 ? left_out(reader, moment.input) : 0;
+        step = lesson_step(reader, state->lessons, STEP_FULL + (out > 0 ? rounded_div(STEP_FULL * out, (state->lessons - 1) * size) : 0),
+                           gap_to(logits, classes, right));
     }
-    den = (int64_t)STEP_FULL * size_of(reader, moment.input);
+    used = step;
+    if (out > 0) {
+        used = rounded_div(step * (state->lessons - 1), state->lessons);
+        den = rounded_div(STEP_FULL * (step * out + used * (size - out)), step);
+    }
     for (c = 0; c < classes; c++) {
         const int64_t error = (c == right ? TARGET : 0) - logits[c];
         for (j = 0; j < reader->receiver.n_features; j++) {
             int32_t *w = &state->weights[(size_t)j * classes + c];
-            *w = saturated(*w + rounded_div(step * moment.input[j] * error, den));
+            const int64_t its = used == step || idea_uses(&reader->receiver, j) ? used : step;
+            *w = saturated(*w + rounded_div(its * moment.input[j] * error, den));
         }
-        state->bias[c] = saturated(state->bias[c] + rounded_div(step * X_BIAS * X_BIAS * error, den));
+        state->bias[c] = saturated(state->bias[c] + rounded_div(used * X_BIAS * X_BIAS * error, den));
     }
     return 1;
 }

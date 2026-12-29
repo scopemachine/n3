@@ -132,7 +132,7 @@ project has, and what they are called, is the project's choice. A place that sta
 | A view's send threshold θ | the devices; from the project: the views each reader type hears | 0 on a project of one device (decision 55) and for a view that a reader of another device hears (decision 88); n³'s default elsewhere (`defaults.md`); set once every reader type has said what it hears, before the alarm's rate is measured (`derive.send_theta`, `project.build_project`) |
 | Front time constants and jitter count | `needs.reaction_s`, tick, device `bytes` | for a leaky bank, the slowest capped at the reaction window and no jitter (decisions 54 and 55; `n3e.intakes.leaky_bank.derived_shifts`), when its instance states none; other fronts open (`defaults.md`, Deriving settings) |
 | Encoding sampler | `inputs.range`, the recorded experience | open (decision 53): candidate encodings scored on the experience within the budget; today stated in the intake's `sample()` |
-| The size of a step | the lessons so far, a starting readout as one, how far the right class is from being decided | the device's own, at each correction (`arithmetic.md`, 16e) |
+| The size of a step | the lessons so far, a starting readout as one for the inputs it uses, how far the right class is from being decided | the device's own, at each correction (`arithmetic.md`, 16e) |
 | Rebase time | whether the output decides or acts, the world rate on the experience | open (decision 53): 0 or the shift from `rebase_s`, behind the gate where the output acts; today stated in `outputs.rebase_s` |
 | Heard set | device `bytes`, view units, relevance on the experience | open (decision 53): all views by default today (`project.build_project`); pruning by scored relevance awaits the 03 stage 2 job |
 
@@ -307,13 +307,16 @@ Both learn from the same presses, on mistakes alone, and either can be right for
 | What a press does | is kept with every one before it, and the readout is worked out again from all of them | moves the readout that is there, always enough to turn the answer, and by less as presses add up (more slowly so with a `rebase_s` above 0) |
 | Reads better | when few presses cover several situations, or a class appears that was never taught | when the wish changes, or a press is sometimes a slip |
 | A changed wish | is outvoted by the presses before it, until a reset (16f) | is taken up by the presses alone |
-| A starting readout | dropped at the first press, so refused | counts as one lesson, and is moved from there |
+| A starting readout | dropped at the first press, so refused | counts as one lesson for the inputs it uses, and is moved from there |
 | Needs | `kept_bytes` for its statistics (they grow with the square of the features), at most 128 features | a count, and at most 4,096 features |
 
 A reader of steps that starts empty learns only from the moments it was pressed at. Where a person presses only as a slow
 reading crosses their limit, those are all alike, with opposite answers, and the last can turn the answer everywhere: on a made-up
 room and its fan, 16 of 48 devices ended below 80 % right, and none of those that learn from examples (`docs/guide.md`). Give it a starting
 readout ("Reader types"), or let it learn from examples.
+
+**What the starting readout speaks of, its weights say.** An input whose weights it leaves at 0 is one it says nothing about, and there the person's first lesson
+counts whole. So give a weight only to what the idea is about.
 
 **How sure the starting readout is, its size says**, and no key does. Where it puts a class 256 ahead of the others it holds as
 a lesson does, and the first press shares with it; written smaller it gives way sooner. Write large what whoever makes the

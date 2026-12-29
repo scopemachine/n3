@@ -515,12 +515,17 @@ other class. On a mistake, a decision neither k nor 255, it changes the readout 
 ```
 n    = min(n + 1, 2^32 − 1)
 g    = max(0, the largest logit[c] of c ≠ k, less logit[k])           (int64: how far k is from being decided)
-part = rdiv(256, n) when not rebased (r = 0);  isqrt(65536 / n) when rebased       (in 1/256; `isqrt` is 13's)
-step = min(256, max(part, (256 × g) / (T + g) + 2))                    (in 1/256; `/` drops the fraction)
 S    = Σ over j of x[j]² + X_BIAS²                                   (int64)
+F    = Σ over the j left out of x[j]²; 0 when n = 1                   (left out: below)
+q    = 256 + rdiv(256 × F, (n − 1) × S);  256 when F = 0
+part = rdiv(q, n) when not rebased (r = 0);  isqrt((256 × q) / n) when rebased      (in 1/256; `isqrt` is 13's)
+step = min(256, max(part, (256 × g) / (T + g) + 2))                    (in 1/256; `/` drops the fraction)
+used = rdiv(step × (n − 1), n);  step when F = 0
+D    = rdiv(256 × (step × F + used × (S − F)), step)                  (256 × S when F = 0)
+s[j] = step for a j left out, used for any other
 e[c] = T × [c = k] − logit[c]                                         (int64, for the last decision's x)
-W[j][c] = sat(W[j][c] + rdiv(step × x[j] × e[c], 256 × S))            (sat: to ±W_MAX)
-B[c]    = sat(B[c]    + rdiv(step × X_BIAS² × e[c], 256 × S))     (the bias: a weight on an input of X_BIAS)
+W[j][c] = sat(W[j][c] + rdiv(s[j] × x[j] × e[c], D))                  (sat: to ±W_MAX)
+B[c]    = sat(B[c]    + rdiv(used × X_BIAS² × e[c], D))               (the bias: a weight on an input of X_BIAS)
 ```
 
 `rdiv(n, d)` rounds half away from zero: `sign(n) × ((|n| + d / 2) / d)`. This is a normalised least-mean-squares step
@@ -537,8 +542,11 @@ less than what it takes for the corrected moment to read its right class: a step
 the answer at once, but where a weight is held at its bound, and what a person teaches after many lessons is still taken
 up.
 
-**A starting readout** counts as one lesson, so the first correction shares with it (half the error; 0.71 of it when
-rebased) and does not drop it. How sure it is, whoever writes it says by its size, place by place: a class ahead by T is
+**A starting readout** counts as one lesson about the inputs it uses, so where a correction is about those the first shares with it (half the
+error; 0.71 of it when rebased) and does not drop it. The inputs **left out**, those whose weights in the bundle's readout are all 0 while another weight or a bias
+is not, have one lesson fewer: the idea says nothing of them. So a lesson moves each input by one over its own number of lessons, n or n − 1, and what a person
+tells of something the idea does not speak of lands on what tells it apart, not on the idea (decision 114). The bias is never left out: 0 there puts the border at the usual, which is
+something said. How sure it is, whoever writes it says by its size, place by place: a class ahead by T is
 as sure as a lesson makes it, and a readout written smaller gives way sooner. So a guess, or a habit made to be taught
 over, is written small, and what should hold until a person insists is written large.
 

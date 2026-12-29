@@ -317,7 +317,8 @@ flowchart LR
   change's first day (`diagnosis`, `transfer`).
 - **Corrections on mistakes**: a correction is a mistake with a known answer, as the perceptron's; silence is no
   update. Feedback goes to the reader, not the views: sent to the views it added little and moved them (decision 26). A
-  correction moves the readout by less as they add up (more slowly when rebased), and always enough to turn the answer (`arithmetic.md`, 16e).
+  correction moves the readout by less as they add up (more slowly when rebased), and always enough to turn the answer; what a starting
+  readout says nothing of has one lesson fewer than what it speaks of (`arithmetic.md`, 16e, decision 114).
 - **From examples** (decision 36, which calls it natural, as the experiments do; `arithmetic.md`, 16f), the default for
   decisions: statistics of the codes and the corrections, refitted at each correction and each night (decision 44), each
   class weighing what it weighed in youth, a new class an even share; no moments kept. Refitted at each press, a press

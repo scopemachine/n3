@@ -63,14 +63,17 @@ def test_a_learning_out_of_range_is_refused(bad):
         Learning(**bad)
 
 
-def wide_reader(units_per_sender):
-    """A reader of steps over one sender a group, every feature held at 511, the largest, and its messages."""
+def wide_reader(units_per_sender, uses=0):
+    """A reader of steps over one sender a group, every feature held at 511, the largest, and its messages. `uses`: its starting
+    readout reads one input in so many (0: it is empty)."""
     ids = range(30, 30 + len(units_per_sender))
     tables = tuple(SenderTable(i, group, np.zeros(units, np.uint16), np.full(units, 16 * 511, np.int16))
                    for group, (i, units) in enumerate(zip(ids, units_per_sender)))
     features = sum(units_per_sender)
-    parts = ReaderParts(Receiver(tables, np.zeros((features, 2), np.int8), np.zeros(2, np.int32)),
-                        ResolverPolicy(READER, 1, 20, 20), Learning())
+    weights = np.zeros((features, 2), np.int8)
+    if uses:
+        weights[::uses] = [-1, 1]
+    parts = ReaderParts(Receiver(tables, weights, np.zeros(2, np.int32)), ResolverPolicy(READER, 1, 20, 20), Learning())
     heard = [build_message(Header(i, SENDER_VIEW, 0, KIND_PORTS, 0), [(1, np.zeros(units, np.int64))])
              for i, units in zip(ids, units_per_sender)]
     return on_runtime(parts), heard
@@ -101,6 +104,21 @@ def test_a_reader_of_steps_reads_at_most_4096_features():
         assert reader.readout.bias[c] == saturated(side * W_MAX + rdiv(256 * X_BIAS ** 2 * error, 256 * squares))
     with pytest.raises(ValueError, match="N3_ERR_BUNDLE"):
         wide_reader([128] * 32 + [1])
+
+
+def test_at_its_widest_a_lesson_beside_an_idea_stays_exact():
+    """16e's largest terms with an idea that uses half the inputs, where a lesson moves the two halves by different steps."""
+    reader, heard = wide_reader([128] * 32, uses=2)
+    reader.step(heard)
+    for j in range(4096):
+        reader._state.weights[2 * j], reader._state.weights[2 * j + 1] = -W_MAX, W_MAX
+    reader._state.bias[0], reader._state.bias[1] = -W_MAX, W_MAX
+    assert reader.step(heard).decision == 1 and reader.correct(0) == 1
+    weights, bias = reader.readout.weights, reader.readout.bias
+    assert (weights[:, 0] > -W_MAX).all() and (weights[:, 1] < W_MAX).all()     # every one the way the lesson points
+    far = W_MAX * (4096 * 511 + 1)                                              # what each class read before, on either side
+    after = (511 * weights.astype(object)).sum(0) + bias.astype(object)
+    assert (abs(after) < far // 100).all()                                      # the whole step it takes to turn, all but the rounding
 
 
 def test_a_damaged_learning_section_is_refused():
@@ -253,14 +271,75 @@ def test_every_correction_turns_the_answer_however_many_came_before():
 
 @pytest.mark.parametrize("rebase_shift, share", [(0, 1 / 2), (6, 2 ** -0.5)])
 def test_a_starting_readout_counts_as_one_lesson(rebase_shift, share):
-    """16e: the first lesson of a person weighs as the idea the reader started with, so it shares with it and does not drop it."""
+    """16e: where a person corrects what the idea speaks of, their first lesson weighs as it does: it shares with it and does not
+    drop it."""
     reader = on_runtime(fed_parts([16] * 2, [0] * 2, Learning(rebase_shift=rebase_shift), weights=[[1, -1], [0, 0]]))
     assert reader.lessons == 1
     reader.step([ports([15, 0])])
     x = reader.input
     before, right = logits(reader, x), 1 - reader.decision
     assert reader.correct(right) == 1 and reader.lessons == 2
-    assert (logits(reader, x)[right] - before[right]) / (T - before[right]) == pytest.approx(share, abs=0.01)
+    assert (logits(reader, x)[right] - before[right]) / (T - before[right]) == pytest.approx(share, abs=0.02)
+
+
+def born_with(weights, bias=(0, 0)):
+    """A reader born with an idea, that hears 16 for each step of a sender's codes from the middle: -128 to 112."""
+    return on_runtime(fed_parts([256] * len(weights), [-2048] * len(weights), weights=weights, bias=bias))
+
+
+def test_a_lesson_about_what_the_starting_readout_does_not_use_is_a_first_lesson():
+    """16e: the idea reads input 0 and says nothing of the others. A lesson at a moment only they tell of has nothing to share
+    with there but the bias, and weighs nearly as a first one does."""
+    reader = born_with([[2, -2], [0, 0], [0, 0]])
+    x = [0, 112, 112]
+    reader.step([ports([8, 15, 15])])
+    before, right = logits(reader, x), 1 - reader.decision
+    assert reader.correct(right) == 1
+    assert (logits(reader, x)[right] - before[right]) / (T - before[right]) > 0.9
+
+
+def test_what_is_told_once_against_a_starting_readout_holds_at_the_next_like_it_and_the_rest_of_the_idea_stays():
+    """A creature born to back away whenever input 0 rises is told once to stay when input 1 rises with it. The next such touch,
+    never quite the same, is answered as it was told; a touch on input 0 alone still as it was born to."""
+    for touch in ([14, 15, 8], [15, 14, 9], [15, 13, 7], [15, 15, 8]):
+        reader = born_with([[2, -2], [0, 0], [0, 0]], bias=(-64, 64))               # as sure at 14 as a lesson makes it
+        reader.step([ports([14, 14, 8])])
+        assert reader.decision == 0 and reader.correct(1) == 1
+        assert reader.step([ports(touch, 1)]).decision == 1
+        assert reader.step([ports([15, 8, 8], 2)]).decision == 0
+        assert reader.step([ports([8, 8, 8], 3)]).decision == 1
+
+
+def test_an_input_the_idea_leaves_out_is_no_reason_to_drop_it_where_the_sensor_is_silent():
+    """16e: an idea whose border lies at the usual has a bias of 0, which is a value and not a blank: a lesson there shares with it."""
+    reader = born_with([[1, -1], [1, -1]])
+    reader.step([ports([9, 9])])
+    before, right = logits(reader, [16, 16]), 1 - reader.decision
+    assert reader.correct(right) == 1
+    assert (logits(reader, [16, 16])[right] - before[right]) / (T - before[right]) == pytest.approx(1 / 2, abs=0.02)
+
+
+def test_every_lesson_turns_the_answer_where_the_idea_uses_some_of_the_inputs():
+    rng = np.random.default_rng(12)
+    for classes in (2, 3, 7):
+        weights = rng.integers(-5, 6, (12, classes)) * (np.arange(12) % 3 == 0)[:, None]
+        reader = on_runtime(fed_parts([256] * 12, [-2048] * 12, classes=classes, weights=weights))
+        for t in range(400):
+            x = rng.integers(0, 16, 12)
+            reader.step([ports(x, 2 * t)])
+            right = int(rng.integers(classes))
+            assert reader.correct(right) == (right != reader.decision)
+            assert reader.step([ports(x, 2 * t + 1)]).decision == right
+
+
+def test_after_a_reset_that_leaves_no_lesson_the_next_is_the_first_whatever_the_idea_used():
+    reader = born_with([[2, -2], [0, 0]])
+    reader.reset(200)
+    assert reader.lessons == 0
+    reader.step([ports([15, 15])])
+    right = 1 - reader.decision
+    assert reader.correct(right) == 1
+    assert logits(reader, [112, 112])[right] == pytest.approx(T, rel=0.01)
 
 
 @pytest.mark.parametrize("weights, bias, lessons", [

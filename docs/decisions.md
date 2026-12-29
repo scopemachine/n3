@@ -1815,3 +1815,31 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     own image; every recorded result unaffected, no rule changes; each series keeps its pin, and one that moves it changes
     names only. Decisions up to 112 and the experiments' records keep the words they were written in.
     `deployment.md`, "Keys"; `protocol.md`, 2; `arithmetic.md`, 16e, 16f and 16n.
+114. **A starting readout counts as a lesson only for the inputs it uses** (28 Dec 2026, for 0.5, experimental; changes
+    104). By 104 it counted for all of them, so where a person told something new the first word shared with an idea
+    that said nothing of it, and only just turned the answer: the next touch, never quite the same, was answered as
+    before. An input whose weights in the starting readout are all 0 now has one lesson fewer, and a lesson moves each
+    input by one over its own number. The bias is always counted: 0 there puts the border at the usual. **What it
+    gives**, right in % (more is better), on lives used for nothing else. `raised-by-you`'s creature, whose reflexes
+    use two inputs, 12 to 24 lives: right at the next touch after one word, 15 and 100; after its lessons, what it was
+    born with included, 87.1 and 98.6, in 2.2 words and 1.7 (fewer is better); just after a person's one wrong word 56
+    and 69, mended by 1.7 words and 1.2. The guide's fan, whose idea uses every input, 48 lives: 97.4 both. An empty
+    start: the same rule, bit for bit, over a long life, a drifting world, light-habit's light and held's motion.
+    **Considered and not taken**, each measured. A lead for every lesson (the answer turned, and then some): of a
+    quarter of the target, it undoes 103 in a long life (89.4 against 98.4 after 3,000 moments, with 345 corrections
+    against 112); of 1/n of it, the creature is as well served, but the guide's fan loses 1.6 points with an idea and
+    9.6 from nothing, since there every lesson is about one border and a lead carries it past. A step that follows how
+    the corrections agree or contradict each other: it loses 1.7 points on the fan. A count of lessons kept for every
+    input: it loses 1.9 there. A whole matrix of which inputs were taught together: level on the fan, 3.2 points
+    behind in a drifting world with a person who slips, and it grows with the square of the inputs. **What none
+    mends:** the fan taught from nothing, 16 of 48 lives below 80 %, which takes examples or an idea. **It costs** no
+    memory, key or number to choose. No format or call changes; a snapshot goes on by the new rule. An idea that gives
+    a weight of 0 to an input to say "this does not matter" is now read as saying nothing of it, which is what it can
+    say. 16n's words beside a reward start from no idea of the person's and do not change. Tested: `test_reader.py`;
+    of the vectors `device_label_v1` alone changes: its idea leaves out how much each light jitters, so the set holds the
+    rule. On a board, not yet. serial-experiments, job by job: `long-life` (09, on the server, pinned to
+    `38bf7c7`) unaffected, it runs from its own image and its reader acts, as do those of 09, 10, 12 and 13; 03 and 07
+    start empty: unaffected; 05's readers, and 06's `corrections10` and `corrections100`, start from the youth fit in
+    a float copy of 16e: they stand for the rule they ran, and are read again before they are used for this one.
+    Nothing else is to be read again there. Outside it, `raised-by-you`'s measured table is to be measured again.
+    `arithmetic.md` 16e; `deployment.md`, "Examples or steps".

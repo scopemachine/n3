@@ -236,7 +236,8 @@ input temperature, held at one value: said to be stuck after 901 s (stated: 900 
 ```
 
 Now it is useful before the first press, and a few presses take it from 27 °C to where this person wants it. The start
-counts as one press: the first real one shares with it, and does not wipe it.
+counts as one press about the numbers it gives a weight to: there the first real one shares with it, and does not wipe it. A number it leaves
+at 0 is one it says nothing about.
 
 How sure you are, you say by the size: 256 ahead holds as a press does, and a start written at a quarter of that gives way
 sooner. Write it large when it is about right for most people, small when it is a guess.

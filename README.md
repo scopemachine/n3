@@ -2,8 +2,8 @@
 
 <p align="center">
   <a href="https://github.com/scopemachine/n3/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/scopemachine/n3/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
-  <!-- <a href="https://pypi.org/project/n3e/"><img src="https://img.shields.io/pypi/v/n3e?label=PyPI" alt="n3e on PyPI"></a>
-  <a href="https://crates.io/crates/n3e"><img src="https://img.shields.io/crates/v/n3e?label=crates.io" alt="n3e on crates.io"></a> -->
+  <a href="https://pypi.org/project/n3e/"><img src="https://img.shields.io/pypi/v/n3e?label=PyPI" alt="n3e on PyPI"></a>
+  <a href="https://crates.io/crates/n3e"><img src="https://img.shields.io/crates/v/n3e?label=crates.io" alt="n3e on crates.io"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache 2.0"></a>
 </p>
 

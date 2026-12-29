@@ -1850,3 +1850,21 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     and the tests build them too. They stay, as `tools/vector_projects/`, named for that. What decisions before this
     one measured on the demo stands, and is run again from their commits. No rule, bundle, call or key changes: every
     vector is the same but for the words of its manifest. serial-experiments: unaffected, no job reads either.
+116. **Of more choices than a reward's window can hold, the older are judged** (29 Dec 2026, for 0.5, experimental;
+    changes 111). A reader holds 8 open moments, and a ninth dropped the oldest. So with more than 8 choices inside
+    one window none ever reached its end: nothing was judged, nothing learnt, and nothing said so, while 16n promised
+    it would only be slower. Now a ninth takes the place of the one before the newest. **What it gives**, in a made-up
+    world of two situations told only by a reward, right in % over the last 100 of 600 choices (more is better, 50 is
+    chance), 12 lives. Twelve choices in a window: 100 where the reward comes at the window's end, 99.8 where it comes
+    at any time in it; thirty: 85 and 78. The rule before, on 6 of them: 48 to 55, none judged. **Considered and not
+    taken**, each measured. Judging the oldest early, when the ninth comes: better where a project states a window
+    much longer than its reward takes (100 against 78, twelve choices), worse where the reward comes late (78 against
+    100), since a choice is then judged by what others brought. Room for 64 moments: level with twelve choices, better
+    with thirty in one of the two (94 against 85, and 79 against 78), for eight times the memory. **It costs**
+    nothing: no memory, key, call or format. Up to 8 choices in a window every bit is as it was, and no vector
+    changes. Tested: `test_outcome.c`, `test_outcome.py`, both seen to fail before. On a board, not yet.
+    serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
+    own image and its reward is of an output that acts; the other results of 09 and 10 unaffected, theirs act too; 03,
+    07 and 12 unaffected, none states a reward; 10's probes `reward_decides` and `word_shares` hold their own copy of
+    the rule and stay as its record. Outside it, `not-a-threat` unaffected: a jump keeps its fly away 2 of the
+    window's 3 seconds. `arithmetic.md` 16n; `deployment.md`, "Keys".

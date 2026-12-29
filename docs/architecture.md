@@ -888,7 +888,7 @@ after it, so the project states less (`spec/arithmetic.md`, 16n):
 [[rewards]]
 name = "comfort"
 output = "lamp"
-delay_s = 3                         # a choice is judged by what is felt in the three seconds after it
+delay_s = 3                         # a choice is judged by what is felt in the three seconds after it: no longer than it takes
 ```
 
 The firmware gives what was felt with the same call, and says when a choice was not what was done, for the output was busy

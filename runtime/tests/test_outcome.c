@@ -274,19 +274,72 @@ static void test_a_gap_beyond_its_counter_is_a_long_time_not_none(void)
     CHECK(judged == 1 && seen.felt == 3 && seen.ago == UINT32_MAX);
 }
 
-/* It holds eight choices open: of nine, the oldest is not judged. */
-static void test_beyond_the_most_it_holds_the_oldest_is_dropped(void)
+/* Nine choices inside one window, each carried out; the k-th hides, the others jump, and the end is good for all of them. */
+static void nine_choices_of_which_hides(int hides)
 {
     int k;
     born();
     outcome.window = 1000;
-    for (k = 0; k < N3_OUTCOME_OPEN + 1; k++) {
-        sees(BALL, k == 0 ? HIDE : JUMP);
+    for (k = 1; k <= N3_OUTCOME_OPEN + 1; k++) {
+        sees(BALL, k == hides ? HIDE : JUMP);
         lives(state.decision, 0, 0);
         lives(NOTHING, 0, 0);
     }
     lives(NOTHING, 5, 1000);
+}
+
+/* It holds eight choices open: a ninth takes the place of the one before the newest, so the oldest are judged at their end. */
+static void test_of_more_choices_than_it_holds_the_oldest_are_still_judged(void)
+{
+    nine_choices_of_which_hides(1);
+    CHECK(judged == N3_OUTCOME_OPEN && worth_at(BALL, HIDE) > 0 && worth_at(BALL, JUMP) > 0);
+    nine_choices_of_which_hides(N3_OUTCOME_OPEN - 1);
     CHECK(judged == N3_OUTCOME_OPEN && worth_at(BALL, HIDE) == 0 && worth_at(BALL, JUMP) > 0);
+}
+
+/* What another choice would have brought is about the last one carried out, however many wait beside it. */
+static void test_what_would_have_come_finds_its_choice_among_more_than_it_holds(void)
+{
+    int k;
+    born();
+    outcome.window = 1000;
+    for (k = 1; k <= N3_OUTCOME_OPEN; k++) {
+        sees(k == N3_OUTCOME_OPEN ? BALL : -BALL, JUMP);
+        lives(JUMP, 0, 0);
+        lives(NOTHING, 0, 0);
+    }
+    sees(0, STAY);
+    lives(STAY, 0, 0);
+    CHECK(outcome.held == N3_OUTCOME_OPEN && n3_outcome_would(&reader, &state, HIDE, 10));
+    CHECK(near(worth_at(BALL, HIDE), 5, 0.01) && worth_at(-BALL, HIDE) < 5);
+}
+
+/* Choices far closer together than a window: some are judged, each by the whole of its window, and it learns which is right. */
+static void test_choices_much_closer_than_a_window_still_teach(void)
+{
+    const uint32_t window = 40; /* a choice every 2 ticks: 20 of them in it */
+    int32_t due[64] = {0};      /* what each comes to bring, just before its window ends */
+    uint32_t t, whole = 1;
+    int k = 0, before;
+    born();
+    outcome.window = window;
+    for (t = 0; t < 4000; t++) {
+        const int32_t felt = due[t % 64];
+        due[t % 64] = 0;
+        before = judged;
+        if (t % 2 == 0) {
+            const int comes = (int)(((uint32_t)k++ * 2654435761u) >> 28 & 1u); /* a ball or none, in no order a window repeats */
+            const uint8_t chosen = decides(comes ? BALL : 0) == JUMP ? JUMP : STAY;
+            sees(comes ? BALL : 0, chosen);
+            due[(t + window - 2) % 64] = (chosen == JUMP) == comes ? 20 : -20;
+            lives(chosen, felt, 0);
+        } else {
+            lives(NOTHING, felt, 0);
+        }
+        whole &= judged == before || seen.ago == window;
+    }
+    CHECK(judged > 200 && whole);
+    CHECK(worth_at(BALL, JUMP) > worth_at(BALL, STAY) && worth_at(0, STAY) > worth_at(0, JUMP));
 }
 
 static void test_more_than_a_moment_is_judged_by_counts_as_the_most(void)
@@ -632,7 +685,9 @@ int main(void)
     test_a_tick_that_decided_nothing_carries_nothing_out();
     test_a_gap_as_long_as_a_window_ends_every_moment();
     test_a_gap_beyond_its_counter_is_a_long_time_not_none();
-    test_beyond_the_most_it_holds_the_oldest_is_dropped();
+    test_of_more_choices_than_it_holds_the_oldest_are_still_judged();
+    test_what_would_have_come_finds_its_choice_among_more_than_it_holds();
+    test_choices_much_closer_than_a_window_still_teach();
     test_more_than_a_moment_is_judged_by_counts_as_the_most();
     test_what_would_have_come_undoes_half_of_a_fear_that_has_become_wrong();
     test_what_would_have_come_is_about_nothing_once_the_window_ended();

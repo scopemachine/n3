@@ -156,6 +156,16 @@ static void drop_oldest(n3_outcome_t *outcome)
     outcome->held--;
 }
 
+/* The one before the newest goes, so that what waits longer reaches the end of its window. */
+static void make_room(n3_outcome_t *outcome)
+{
+    n3_open_moment_t *newest = open_at(outcome, 0), *let_go = open_at(outcome, 1);
+    const n3_open_moment_t freed = *let_go; /* each place owns its input's memory: they change places, whole */
+    *let_go = *newest;
+    *newest = freed;
+    outcome->held--;
+}
+
 static void begin(const n3_reader_t *reader, n3_open_moment_t *moment, const int16_t *input, uint32_t size)
 {
     memcpy(moment->input, input, reader->receiver.n_features * sizeof *input);
@@ -181,7 +191,7 @@ static void chose(const n3_reader_t *reader, n3_outcome_t *outcome, const int16_
         outcome->held--; /* it changed its mind: what follows is the new choice's */
     }
     if (outcome->held == N3_OUTCOME_OPEN) {
-        drop_oldest(outcome);
+        make_room(outcome);
     }
     outcome->held++;
     newest = open_at(outcome, 0);

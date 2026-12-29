@@ -67,6 +67,26 @@ def test_a_lamp_nobody_teaches_comes_to_do_what_is_liked(tmp_path):
     assert lives(alone, 60, liked="off").record()["outputs"]["lamp"]["decided"] == "off"
 
 
+def test_a_lamp_whose_choices_are_much_closer_than_its_window_still_learns(tmp_path):
+    """Touched every half second and judged over six: twelve choices in a window, more than are held open at once."""
+    device = build("project", tmp_path, **NOBODY | {"delay_s = 0.55": "delay_s = 6"})
+    loop, now, due, right = DeviceLoop(device.device_bundle()), [LET_GO], {}, []
+    loop.frame("pads", lambda: now[0])
+    touches, want = (PRESSED, np.array([200, 0, 0, 0], np.uint8)), (1, 0)
+    order = np.random.default_rng(0).integers(2, size=600)
+    for tick in range(5 * len(order)):
+        choosing, which = tick % 5 == 0, order[tick // 5]
+        now[0] = touches[which] if choosing else LET_GO
+        if tick % 5 != 1:                                       # busy with the last choice until the next
+            loop.done("lamp", None)
+        loop.reward(0, due.pop(tick, 0))
+        decided = loop.tick().decisions[0]
+        if choosing:
+            right.append(decided == want[which])
+            due[tick + 56] = 20 if right[-1] else -20           # felt late in the window, not at once
+    assert np.mean(right[-100:]) >= 0.95                        # 0.5 by chance, which is where one never judged stays
+
+
 def test_why_tells_what_it_felt_from_what_it_was_told(felt):
     """It learnt by itself that on is liked; then a person, whose word weighs 40, says otherwise."""
     pads = still(lives(Pads(felt), 40))

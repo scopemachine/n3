@@ -1549,7 +1549,8 @@ done. A choice followed by a tick that is 255 was **carried out** (a jump, a mov
                      S < m.S / 4:              m is passing
                      (and no moment opens)
           m.c ≠ c:   it changed its mind: m is dropped, not judged
-      otherwise, or once m is dropped: a moment opens with x, c, S, nothing felt, 0 ticks; beyond O the oldest is dropped
+      otherwise, or once m is dropped: a moment opens with x, c, S, nothing felt, 0 ticks; with O open already, the one before
+                     the newest of them is dropped first, not judged
     when the firmware said 255: the newest open moment was carried out
 (2) what was felt since the last tick is added to every open moment, and the ticks since to its ticks
 (3) every moment whose ticks reach the window L is judged, the oldest first, and closes
@@ -1558,6 +1559,11 @@ done. A choice followed by a tick that is 255 was **carried out** (a jump, a mov
 So a moment is about where the choice stood out most, as a late word is (16e); a jump is judged by all that follows it,
 even once the device is free to choose again; and staying that ended in a jump is not judged, since what followed was
 the jump's.
+
+**More choices in a window than it holds.** Every moment that is judged is judged by the whole of its window. So where more than O
+choices fall inside one, the older ones wait for its end and it is the newer that go unjudged: with 20 in a window about 7 are
+judged. It learns more slowly, and slower still as more of what is felt after a choice was brought by the others.
+The last choice carried out is always among those held, since what another would have brought is said of it.
 
 **A judged moment** moves the worth of its class, at its input, towards what was felt:
 

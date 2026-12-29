@@ -106,6 +106,29 @@ def test_a_reader_type_chooses_how_its_reader_learns(tmp_path):
         Steps(confirm_step=1.5)
 
 
+@pytest.mark.parametrize("stated, chosen, key", [
+    ("confirm_step = 0.25", '{ kind = "steps" }', "confirm_step"),
+    ("confirm_step = 0", '{ kind = "steps", confirm = 0.25 }', "confirm_step"),       # a 0 that is stated is stated
+    ("confirm_step = 0.25", '{ kind = "examples" }', "confirm_step"),
+    ("rebase_s = 30", '{ kind = "steps" }', "rebase_s"),
+    ("rebase_s = 30", '{ kind = "examples" }', "rebase_s"),
+])
+def test_a_file_and_a_reader_type_that_say_two_things_of_how_it_learns_are_refused(tmp_path, stated, chosen, key):
+    """The type's would be taken, and whoever changes the file would wait for what never comes."""
+    path = project(tmp_path, LEARNS, f'reader = "readers:Learns"\nreader_args = {chosen}', kept=65536)
+    text = path.read_text()
+    path.write_text(text.replace("rebase_s = 0", stated if key == "rebase_s" else f"rebase_s = 0\n{stated}"))
+    with pytest.raises(ValueError, match=rf"outputs.led.{key} states .* leave one of them out"):
+        reader_of(path)
+
+
+@pytest.mark.parametrize("stated", ["", "rebase_s = 0", "rebase_s = 0\nconfirm_step = 0.25"])
+def test_a_file_that_says_nothing_of_it_or_the_same_leaves_it_to_the_reader_type(tmp_path, stated):
+    path = project(tmp_path, LEARNS, 'reader = "readers:Learns"\nreader_args = { kind = "steps", confirm = 0.25 }', kept=65536)
+    path.write_text(path.read_text().replace("rebase_s = 0", stated))
+    assert reader_of(path)[1].learning.confirm == 64
+
+
 def test_a_reader_type_may_start_its_readout(tmp_path):
     readers = """
         import numpy as np

@@ -31,6 +31,7 @@ n3 try lamp/n3.toml    # right before teaching, after, and after a restart, and 
 - When an output made more choices than a reward's window could hold, none of them was ever judged. The older ones now are.
 - In Python and in a web page, a reading or a reward that is not a whole number was changed without a word: 0.5 became 0, and a sensor that failed was read as 0, which the device then learnt from. It is now refused, and the tick is not lived.
 - A recording given to `build_project` in Python had the same fault: a camera's 300 was read as 44, and pictures from 0 to 1 became black.
+- A `rebase_s` or a `confirm_step` in `n3.toml` was ignored, without a word, when the project's own reader type chose another. The two are now refused together, with which to leave out, as `learns` was.
 - `n3 derive` and `n3 inspect` could say the wrong thing about how a reader learns.
 - In Rust, `Device::frame` accepted a closure that did not live as long as the device.
 

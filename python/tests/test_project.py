@@ -103,7 +103,7 @@ def test_an_output_that_decides_states_how_it_learns_and_no_step():
 
 
 def test_an_output_may_state_its_confirm_step():
-    assert parse(BOUNDARY).output("led").confirm_step == 0
+    assert parse(BOUNDARY).output("led").confirm_step is None      # not stated, which is not a 0 that is
     d = parse(BOUNDARY.replace("rebase_s = 0", "rebase_s = 0\nconfirm_step = 0.25"))
     assert d.output("led").confirm_step == 0.25
     for bad in ("-0.1", "1.5"):

@@ -1893,3 +1893,18 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     way: `Device::frame` took a closure and trusted its caller to keep it alive; the device now borrows it, so the
     compiler does. No rule, format, C or vector changes. Tested: the new parts against `device_v1`, whose set records
     them. serial-experiments: unaffected, no job uses the crate. held and raised-by-you build on it unchanged.
+
+**Draft, numbered when merged. A project's part can go to another team as a pack** (29 Dec 2026, experimental; the
+maintainer's idea, a static build beside the bundle: one team makes and tries a project, another builds it into firmware
+with nothing of the project's). `n3 build --pack` writes one file per device with what the project adds to its build
+folder (the bundle, its names, the block's size, the cores and critics), and `n3 unpack` writes that folder from it with
+its own n³'s C. The bundle stays the recommended way wherever the firmware has no C of the project's to compile.
+**No bundle, runtime or rule changes.** **Considered and not taken:** the project's C inside the bundle, as machine code
+(one bundle per chip, and a bundle that can take over the device, where today it is data checked whole) or as WebAssembly
+run by an interpreter in n³ (both real cores then known, `not-a-threat`'s and `raised-by-you`'s, compile unchanged to 2.3
+and 2.6 kB with no imports; their time interpreted on a chip is unmeasured; only it would change a core without a
+reflash); n³'s C inside the pack, which the unpacking n³ already has. **It is held to** the folder being, byte for byte,
+the one a build writes (`test_pack.py`), so it has no build of its own to test. **What it costs:** a core changed is a
+firmware built again; its C is compiled with all that C may do; before 1.0 only the n³ that packed a pack, by its C,
+unpacks it, and what 1.0 promises of one is not decided. serial-experiments: unaffected, no rule changes; `long-life`
+(09, on the server) runs from its own image. `deployment.md`, "A device's pack".

@@ -193,6 +193,33 @@ else of n³'s:
   `add_subdirectory(<folder>/n3)`; the Rust binding when the environment variable
   `N3_BUILT` holds the folder's absolute path.
 - **`--out DIR` writes the bundles alone**, `DIR/<device>.n3b`, for a firmware that has n³'s C by other means.
+- **`--pack DIR` writes each device's pack**, below, for a firmware built by someone who has none of the project.
+
+### A device's pack *(experimental)*
+
+One file with what a project adds to its device's folder, for whoever builds the firmware without the project:
+`n3 build --pack DIR` writes `DIR/<device>.n3p`, and `n3 unpack <file> [--firmware DIR]` writes from it the folder above,
+`DIR/<device>/` (default: `out`, beside the pack), byte for byte as a build writes it. Unpacking needs no Python, recording
+or file of the project's, and compiles and runs nothing. A device with no C of its project's needs no pack where the
+firmware has n³'s C: its bundle is enough (`--out`).
+
+A pack is a zip archive of stored entries:
+
+| In the pack | What it is |
+| --- | --- |
+| `pack.json` | `format`, 1; `device`, its name; `n3`, the version of the n³ that wrote it; `n3_c`, a SHA-256 over n³'s own files as that n³ would write them into the folder |
+| `<device>.n3b`, `<device>.json` | the bundle, as `--out` writes it, and its names |
+| `device.toml` | as in the folder |
+| `n3/cores/` | the cores, the critics and their list; nothing when the project has no C of its own |
+
+- **It is unpacked by the same n³.** The n³ that unpacks writes its own C beside the pack's files, so it refuses a pack
+  whose `n3_c` is not that of its own C: the firmware would compile other C than was tried.
+- **A pack is read as a stranger's.** It writes the files above into `DIR/<device>/` and nothing else. A device's or a
+  file's name that is not one file's own (no `/`, `\` or `:`, no leading dot), any other entry, a compressed one, or
+  entries longer together than the archive, and the whole pack is refused with nothing written. A build refuses to pack
+  such a name, so what it packs unpacks.
+- **Its C is compiled into the firmware as it is**, and may do all that C may: a pack is taken only from whom source would be.
+- The same build packs to the same bytes. `--web` does not go with `--pack`: a page is built where the project is.
 
 ### The names of what is inside *(experimental)*
 

@@ -4,6 +4,9 @@ among it, and the bundle, laid out as n³'s runtime/, so what builds that builds
   write(folders, web)     [(folder, DeviceBuild)]: each device's folder, only the files that changed written; ValueError, with
                           nothing written, when one of them cannot be whole. `web`: what a page needs too
   named_bundle(device)    {file name: its bytes}: its bundle, and the names of what is inside it (n3e.seen)
+  project_files(device)   {path: its bytes}: what its project adds to n³'s C in its folder, which a pack holds (n3e.pack)
+  write_project_files(folder, files)   the folder written from those alone, with this n³'s C
+  c_digest()              of n³'s own files in a folder, as this n³ writes them
   compile_page(folder)    its page/<device>.wasm, where this machine can compile it
   LIST                    the file that names what n³ wrote there; every other file is the project's and stays
 """
@@ -14,7 +17,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from n3e import _native, parity, seen
-from n3e.core import Core, Critic
+from n3e.core import Core, Critic, digest
 from n3e.graph import GRAPH
 
 LIST = "written-by-n3.txt"
@@ -26,8 +29,24 @@ _COMPILE = "web/compile.sh"
 
 def write(folders, web=False):
     shared = _n3s_c()
-    planned = [(folder, {**shared, **_own_c(device), **_block(device), **named_bundle(device), **(_page(device) if web else {})},
-                {f"page/{device.name}.wasm"} if web else set()) for folder, device in folders]
+    _write_whole([(folder, {**shared, **project_files(device), **(_page(device) if web else {})},
+                   {f"page/{device.name}.wasm"} if web else set()) for folder, device in folders])
+
+
+def project_files(device):
+    return {**_own_c(device), **_block(device), **named_bundle(device)}
+
+
+def write_project_files(folder, files):
+    _write_whole([(folder, {**_n3s_c(), **files}, set())])
+
+
+def c_digest():
+    return digest(dict(sorted(_n3s_c().items()))).hex()
+
+
+def _write_whole(planned):
+    """[(folder, {path: bytes}, paths compiled there)], all written or, where a file is in the way, none."""
     for folder, files, compiled in planned:
         _refuse_what_is_not_n3s(folder, files.keys() | compiled)
     for folder, files, compiled in planned:

@@ -269,7 +269,7 @@ python/n3e/   the builder: v1 (Intake, Reader, Critic), project (a project built
              intakes/ (the intakes n³ ships: conv, leaky_bank, which a project names as n3/intakes/<name>; their rules in
              spec/fronts/), critics/ (reward, n³'s own critic by itself and its settings, its rule in spec/critics/),
              deployment, derive, build, view, bundle, quant, layout, front, message, calibration; core (C of a
-             project's own, a core or a critic: read, compiled, run), firmware (the folder a build writes for a device);
+             project's own, a core or a critic: read, compiled, run), firmware (the folder a build writes for a device), pack (a device's pack);
              the public runtime and its private binding: runtime, _native; the bundle parts: parts;
              the builder's constituents: receiver, policy, rhythm, alarm, monitor, reader, health; the command: cli (python -m n3e); the harness: conformance
 python/tests/

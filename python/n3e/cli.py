@@ -10,6 +10,10 @@
                                                          <folder>/<device> (default: out, beside the file)
     n3 build   [<n3.toml>] --web                          that folder, and in it page/, the device for a web page
     n3 build   [<n3.toml>] --out <folder>                 its device bundles alone, <folder>/<device>.n3b
+    n3 build   [<n3.toml>] --pack <folder>                each device's pack, <folder>/<device>.n3p: its bundle and the
+                                                         project's C, for a firmware built without the project
+    n3 unpack  <device.n3p> [--firmware <folder>]         the folder its firmware compiles, from its pack
+                                                         (default: out, beside the pack)
     n3 --version                                          which n³ this is
 
 A project's intakes are classes inheriting n3e.v1.Intake, whose files its deployment file names; n³ derives the rest
@@ -213,10 +217,12 @@ def check_command(args):
     return 1 if failed else 0
 
 
-def _write_bundles(folders):
-    for folder, device in folders:
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{device.name}.n3b").write_bytes(device.device_bundle())
+def _write_alone(folder, files):
+    """What --out and --pack write: [(name, bytes)] in `folder`, which is made. The paths written."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, data in files:
+        (folder / name).write_bytes(data)
+    return [folder / name for name, _ in files]
 
 
 def _finish_the_page(folder, device):
@@ -237,33 +243,56 @@ def _finish_the_page(folder, device):
     return True
 
 
+def _write_build(args, devices):
+    """What `build` was asked for, written whole: each device's bundle or pack, by its path."""
+    from n3e import firmware, pack
+    if args.out is not None:
+        return _write_alone(Path(args.out), [(f"{d.name}.n3b", d.device_bundle()) for d in devices])
+    if args.pack is not None:
+        return _write_alone(Path(args.pack), [(f"{d.name}{pack.SUFFIX}", pack.packed(d)) for d in devices])
+    out = Path(args.firmware or Path(args.deployment).parent / "out")
+    firmware.write([(out / device.name, device) for device in devices], web=args.web)
+    return [out / device.name / f"{device.name}.n3b" for device in devices]
+
+
 def build_command(args):
-    from n3e import firmware, limits
+    from n3e import limits
     from n3e.project import build_project
-    bundles_alone = args.out is not None
-    if bundles_alone and args.web:
-        print("nothing written: --out writes the bundles alone; --web goes with --firmware")
+    alone = args.out is not None or args.pack is not None
+    if alone and args.web:
+        print("nothing written: --out and --pack write their files alone; --web goes with --firmware")
         return 2
-    out = Path(args.out) if bundles_alone else Path(args.firmware or Path(args.deployment).parent / "out")
     try:
         devices = build_project(args.deployment)
         needs = [limits.check(device.device_bundle(), device.name, device.bytes) for device in devices]
-        folders = [(out if bundles_alone else out / device.name, device) for device in devices]
-        _write_bundles(folders) if bundles_alone else firmware.write(folders, web=args.web)
+        written = _write_build(args, devices)
     except (NotStated, ValueError, OSError) as refused:
         print(f"nothing written: {refused}")
         return 1
     whole = True
-    for (folder, device), need in zip(folders, needs):
-        path = folder / f"{device.name}.n3b"
+    for path, device, need in zip(written, devices, needs):
         parts = ", ".join(f"{p.name} {p.sender_id}" for p in (*device.views, *device.readers))
         print(f"{path}: {path.stat().st_size} bytes; device {device.device_id}; {parts}")
         print(f"{path}: n3 needs a block of {need:,} bytes for it (the host's layout)")
-        if not bundles_alone:
-            print(f"{folder}: all that its firmware compiles, n³'s C included")
+        if args.pack is not None:
+            print(f"{path}: where the firmware is built, `n3 unpack {path.name}` writes what it compiles")
+        elif not alone:
+            print(f"{path.parent}: all that its firmware compiles, n³'s C included")
         if args.web:
-            whole = _finish_the_page(folder, device) and whole
+            whole = _finish_the_page(path.parent, device) and whole
     return 0 if whole else 1
+
+
+def unpack_command(args):
+    from n3e.pack import unpack
+    given = Path(args.pack)
+    try:
+        folder = unpack(given.read_bytes(), Path(args.firmware or given.parent / "out"))
+    except (ValueError, OSError) as refused:
+        print(f"{given}: not unpacked, nothing written: {refused}")
+        return 1
+    print(f"{folder}: all that its firmware compiles, n³'s C included")
+    return 0
 
 
 def snapshot_command(args):
@@ -321,9 +350,15 @@ def parser():
                                                          "compiles (default: out, beside the deployment file)")
     where.add_argument("--out", metavar="DIR", help="write the bundles alone, in DIR, for a firmware that has n³'s C "
                                                     "by other means")
+    where.add_argument("--pack", metavar="DIR", help="write each device's pack in DIR, its bundle and the project's C, for "
+                                                     "`n3 unpack` where the firmware is built (experimental)")
     p.add_argument("--web", action="store_true", help="also page/, the device compiled for a web page, and what checks it "
                                                       "(compiling it needs clang and wasm-ld)")
     p.set_defaults(run=build_command)
+    p = commands.add_parser("unpack", help="the folder a firmware compiles, from a device's pack")
+    p.add_argument("pack")
+    p.add_argument("--firmware", metavar="DIR", help="where the device's folder goes (default: out, beside the pack)")
+    p.set_defaults(run=unpack_command)
     p = commands.add_parser("snapshot", help="whether a device of a bundle takes a snapshot of what one learnt")
     p.add_argument("bundle")
     p.add_argument("snapshot")

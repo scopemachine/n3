@@ -349,12 +349,12 @@ def critic_at(path):
 def _at(path, kind):
     _check_name(path, kind)
     files = _files(path, kind)
-    digest = _digest(files)
-    if (kind, digest) not in _ready:
-        core = kind(path, int.from_bytes(digest[:2], "little"), files)
+    files_digest = digest(files)
+    if (kind, files_digest) not in _ready:
+        core = kind(path, int.from_bytes(files_digest[:2], "little"), files)
         _compile(path, core)
-        _ready[kind, digest] = core
-    return _ready[kind, digest]
+        _ready[kind, files_digest] = core
+    return _ready[kind, files_digest]
 
 
 def compiled(name, version):
@@ -390,9 +390,9 @@ def _files(path, kind):
     return dict(sorted(files.items()))
 
 
-def _digest(files):
-    """Its first two bytes are the core's version, so C that changed is another version, and a firmware refuses a bundle
-    built for other C than its own (front.md, 1)."""
+def digest(files):
+    """SHA-256 of {name: bytes}, in that order. Of a core's files, its first two bytes are the core's version, so C that
+    changed is another version, and a firmware refuses a bundle built for other C than its own (front.md, 1)."""
     whole = hashlib.sha256()
     for name, data in files.items():
         whole.update(f"{name}\0{len(data)}\0".encode() + data)

@@ -253,7 +253,9 @@ neighbours' scores do (7.1).
 **What the checks are for.** They watch a view's sensor and its input, not the world: an alarm says a view went
 wrong, came back, stuck or went quiet. A change in the world is the readers' to learn (section 6) and a front's to
 describe; a novelty that stays quiet while the world changes is doing its job. On people's wearables it fired once in
-24 sessions of 8 views, following a sensor put back on, not the person's state (`notice`).
+24 sessions of 8 views, following a sensor put back on, not the person's state (`notice`). On a view of few units
+novelty is a hint at most, and on any view a strange scene that stays is hardly heard (`arithmetic.md`, 12): nothing
+should act on it alone.
 
 ### 5.4 What perception cannot do yet
 

@@ -189,6 +189,15 @@ r[j] = (Σ over k of p[k] × basis[k][j] + 64) >> 7
 novelty = Σ over j of clamp(c[j] − r[j], −2047, 2047)²
 ```
 
+It measures how far a message lies outside the k usual directions, so what it can tell depends on the view, and it is no answer to
+"has this device been here before":
+
+- **On a view of k units or fewer** (k = 10 as exported) every direction is usual. What is left is what rounding the basis to
+  int8 leaves, which grows with the distance from the mean: a hint, not a measure. Such a view may miss what it never met.
+- **A place between two the experience holds** may lie within the directions, and then reads as usual on any view.
+- **It counts changes, not time** (section 16): a quiet view is long in calibrating, and a strange scene that stays, sending
+  little, may never make the alarm's hold. Once active, the alarm waits for the view's next change to be let go.
+
 **Peer deviation.** The view keeps the last ports message of each sender it listens to (its peers, group 0 of its
 listening rule, section 7, and its partner): the first one per sender in a tick that the rule accepts and that fits
 one radio frame (250 bytes), with the tick it was heard. Any other accepted message renews the tick: a device

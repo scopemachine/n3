@@ -1868,3 +1868,15 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     07 and 12 unaffected, none states a reward; 10's probes `reward_decides` and `word_shares` hold their own copy of
     the rule and stay as its record. Outside it, `not-a-threat` unaffected: a jump keeps its fly away 2 of the
     window's 3 seconds. `arithmetic.md` 16n; `deployment.md`, "Keys".
+117. **What the novelty alarm cannot tell is written, and its rule stays** (29 Dec 2026, for 0.5). Checked on real
+    recordings, a scene taken out of a view's experience and then met. Motion, views of 8 units: 4 of 5 new faces
+    noticed on their own axis, on what rounding leaves, since ten directions hold all of 8 units. Light, views of 8
+    and 1 units: none of 3 scenes, after 33,000 to 66,000 ticks to calibrate; one that stayed 1,221 ticks gave the
+    alarm 2 values. **Tried and not taken:** as many directions as hold 90 % or 70 % of the spread, with levels fitted
+    on the recording, and a value every 20 silent ticks too. On the light at most 2 of the 3 are noticed; on the
+    motion no more than now, and with 90 % false alarms go from 9 to 14 (fewer is better). A level between two known
+    ones is told by none of the scores tried, reading by reading. Few scenes, one light sensor and one accelerometer,
+    no camera. Nothing in n³ acts on this alarm, and it is meant for a sensor gone wrong, not for a world that changed
+    (architecture, 5.3); knowing that a situation is new is a question of its own. No rule, format or vector changes.
+    serial-experiments: unaffected, no rule changes; 07's `notice`, one alarm in 24 sessions, agrees. `arithmetic.md`
+    12; `defaults.md`; architecture, 5.3.

@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-INT32_MIN, INT32_MAX = -2 ** 31, 2 ** 31 - 1
+INT32_MIN, INT32_MAX, UINT32_MAX = -2 ** 31, 2 ** 31 - 1, 2 ** 32 - 1
 
 
 def round_half_away(x):
@@ -25,6 +25,14 @@ def whole_numbers(values, kind, low, high, where):
         at = tuple(np.argwhere(~fits)[0])
         raise ValueError(f"{where}: whole numbers of {low} to {high}, and number {at[0] + 1} holds {values[at]}")
     return values.astype(kind)
+
+
+def whole_number(value, where, low=INT32_MIN, high=INT32_MAX):
+    """`value` as an int, unchanged and within `low` to `high`, or refused: a half is not cut, nor a nothing read as 0."""
+    whole = int(value) if isinstance(value, (int, np.integer, np.bool_)) or getattr(value, "is_integer", lambda: False)() else None
+    if whole is None or not low <= whole <= high:
+        raise ValueError(f"{where} is {value!r:.40}; a device takes a whole number, {low} to {high}")
+    return whole
 
 
 def quantize_multiplier(real):

@@ -85,14 +85,15 @@ export class Device {
   }
 
   // One tick on what the inputs it reads give, a whole number or a frame's bytes: what each output does, a class by its name, null
-  // while it heard nothing usable, or an acting output's value.
+  // while it heard nothing usable, or an acting output's value. What is no whole number, a sensor that gave nothing, is refused
+  // before the device lives it.
   tick(inputs) {
     for (const [place, { name, frame, bytes, at }] of this.#inputs.entries()) {
       if (!this.#reads(place)) continue;
       const read = inputs[name];
       if (read === undefined) throw new Error(`the tick has no ${name}`);
-      if (!frame) this.#data().setInt32(at, read, true);
-      else if (read.length === bytes) this.#bytes().set(read, at);
+      if (!frame) this.#data().setInt32(at, wholeNumber(read, name), true);
+      else if (read.length === bytes) this.#bytes().set(frameBytes(read, name), at);
       else throw new Error(`${name} is ${bytes} bytes, not ${read.length}`);
     }
     this.#accepted("the tick", this.#c.tick(this.#device));
@@ -106,16 +107,16 @@ export class Device {
   // --- what a person says, taken at the next tick, by the feedback source's name ---
 
   press(source) { this.#say("a press", this.#c.n3_device_press, source); }
-  target(source, value) { this.#say("a target", this.#c.n3_device_target, source, value); }
-  side(source, side) { this.#say("a side", this.#c.n3_device_side, source, side); }
-  reset(source, day) { this.#say("a reset", this.#c.n3_device_reset, source, day); }
+  target(source, value) { this.#say("a target", this.#c.n3_device_target, source, wholeNumber(value, source)); }
+  side(source, side) { this.#say("a side", this.#c.n3_device_side, source, wholeNumber(side, source)); }
+  reset(source, day) { this.#say("a reset", this.#c.n3_device_reset, source, wholeNumber(day, source, 0, 2 ** 32 - 1)); }
   forget(source) { this.#say("a forget", this.#c.n3_device_forget, source); }
 
   // --- what it did and felt, for the critic of a reward ---
 
-  did(act, toward = 0) { this.#accepted(`the act ${act}`, this.#c.n3_device_did(this.#device, this.#handle(this.#c.n3_device_act_index, act), toward)); }
+  did(act, toward = 0) { this.#accepted(`the act ${act}`, this.#c.n3_device_did(this.#device, this.#handle(this.#c.n3_device_act_index, act), wholeNumber(toward, act))); }
   reward(reward, felt) {
-    this.#accepted(`the reward ${reward}`, this.#c.n3_device_reward(this.#device, this.#handle(this.#c.n3_device_reward_index, reward), felt));
+    this.#accepted(`the reward ${reward}`, this.#c.n3_device_reward(this.#device, this.#handle(this.#c.n3_device_reward_index, reward), wholeNumber(felt, reward)));
   }
 
   // Of an output that decides and has a reward (16n), by its classes' names: what became of its last decision, the class that was
@@ -126,7 +127,7 @@ export class Device {
   }
   would(output, instead, amount) {
     const { place, columns } = this.#output(output);
-    this.#accepted(`what ${instead} would have brought`, this.#c.n3_device_would(this.#device, place, classPlace(columns, instead), amount));
+    this.#accepted(`what ${instead} would have brought`, this.#c.n3_device_would(this.#device, place, classPlace(columns, instead), wholeNumber(amount, instead)));
   }
 
   // --- an output that acts ---
@@ -140,7 +141,7 @@ export class Device {
 
   // --- time, other devices, and what it learnt ---
 
-  missed(ticks) { this.#accepted("ticks missed", this.#c.n3_device_missed(this.#device, ticks)); }
+  missed(ticks) { this.#accepted("ticks missed", this.#c.n3_device_missed(this.#device, wholeNumber(ticks, "ticks missed", 0, 2 ** 32 - 1))); }
 
   // What it sent at its last tick, each message's bytes, and what another device of the project sent; false when nobody here hears it.
   sent() {
@@ -400,6 +401,17 @@ const namedRows = ({ columns, weighed }) => Object.entries(weighed).flatMap(([vi
 
 const units = (hears) => hears.reduce((all, { gives }) => gives.reduce((sum, [, count]) => sum + count, all), 0);
 const className = (columns, k) => (k === NONE ? null : columns[k]);
+// A whole number within `low` to `high`, or a refusal: handed over as it is, n³ would get 3 for 3.7, and 0 for a NaN or nothing.
+const wholeNumber = (value, what, low = -(2 ** 31), high = 2 ** 31 - 1) => {
+  if (!Number.isInteger(value) || value < low || value > high) throw new Error(`${what} is ${value}; n³ takes a whole number, ${low} to ${high}`);
+  return value;
+};
+const frameBytes = (frame, name) => {
+  if (frame instanceof Uint8Array || frame instanceof Uint8ClampedArray) return frame;
+  const at = Array.from(frame).findIndex((value) => !Number.isInteger(value) || value < 0 || value > 255);
+  if (at >= 0) throw new Error(`${name} holds ${frame[at]}; a frame is of whole numbers, 0 to 255`);
+  return frame;
+};
 const classPlace = (columns, name) => {
   if (!columns.includes(name)) throw new Error(`${name} is none of ${columns.join(", ")}`);
   return columns.indexOf(name);

@@ -155,15 +155,29 @@ def test_the_loop_runs_only_once_every_input_is_wired():
         loop.input("sound", lambda: 0)
 
 
-@pytest.mark.xfail(strict=True, reason="open: what a live read() gives is cut to a whole number, and one that fails is read as 0")
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
-@pytest.mark.parametrize("gives", [500.9, float("nan"), None])
+@pytest.mark.parametrize("gives", [500.9, float("nan"), None, 2 ** 31])
 def test_a_reading_that_is_no_whole_number_is_not_lived_as_another(gives):
     """As a recording's: a sensor that gave nothing would be a sensor in the dark, and the device would learn from it."""
-    loop = DeviceLoop(two_lights().device_bundle())
-    loop.input("light-window", lambda: gives)
+    loop, light = DeviceLoop(two_lights().device_bundle()), {"now": gives}
+    loop.input("light-window", lambda: light["now"])
     loop.input("light-lamp", lambda: 0)
     with pytest.raises(ValueError, match="light-window.*whole number"):
+        loop.tick()
+    twin = DeviceLoop(two_lights().device_bundle())
+    twin.input("light-window", lambda: 500)
+    twin.input("light-lamp", lambda: 0)
+    light["now"] = 500.0                                               # whole, whatever its type
+    assert loop.tick() == twin.tick()                                  # the refused tick was not lived
+
+
+def test_a_sensor_whose_read_fails_stops_the_tick_with_its_own_error():
+    loop = DeviceLoop(two_lights().device_bundle())
+    loop.input("light-window", lambda: 0)
+
+    def unplugged():
+        raise OSError("no answer on the bus")
+    loop.input("light-lamp", unplugged)
+    with pytest.raises(OSError, match="no answer on the bus"):
         loop.tick()
 
 

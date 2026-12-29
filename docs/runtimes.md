@@ -110,7 +110,9 @@ The runtime never waits and never reads a clock. A port does both, around the ru
 ## Bindings
 
 A binding replaces `n3e._native`, never `n3e.runtime`'s API (decision 49). Its public face reads like its language
-and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
+and mirrors `n3e.runtime`'s names. Underneath, it calls the same C. Where its language would hand a fraction, a NaN or
+nothing over as another whole number, it refuses it instead: a reading so refused stops the tick before the device lives
+it, since a sensor that gave nothing, read as 0, is a sensor in the dark that the device learns from.
 
 **Python** (`n3e.runtime` over `n3e._native`):
 - `make -C runtime lib` builds `libn3.so`. `n3e._native` declares `n3.h` to cffi in ABI mode, as

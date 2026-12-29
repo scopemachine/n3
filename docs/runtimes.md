@@ -131,7 +131,7 @@ it, since a sensor that gave nothing, read as 0, is a sensor in the dark that th
 - `n3e` is the safe face, `no_std` and without allocation, so a board's firmware and a host tool write the same code:
   - `Error`, `Bundle` (aligned bytes; `include_bundle!` puts one in the firmware's image).
   - `Front` with `Room` and `Run`, to run a front on inputs.
-  - `Device` with `DeviceRoom` and `Kept`: the device loop. Inputs are set before each tick, outputs and feedback
+  - `Device` with `DeviceRoom`: the device loop. Inputs are set before each tick, outputs and feedback
     sources are handles, and a tick returns a `Tick`: what each output, view and reader did, and the messages to send.
     `hear` takes another device's message (experimental).
   - `Refusal`, where a bundle or a snapshot was refused: what was checked, and the byte where it starts.

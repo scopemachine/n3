@@ -65,8 +65,8 @@ pub struct Act(usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reward(usize);
 
-/// A device's loop opened from its device bundle (bundle.md, 17), as Python's DeviceLoop: its inputs read what the
-/// caller sets, its outputs act on its readers' decisions, its feedback sources take presses.
+/// A device's loop opened from its device bundle (bundle.md, 17): its inputs read what the caller sets, its outputs act
+/// on its readers' decisions, its feedback sources take presses.
 pub struct Device<'a, 'r> {
     device: NonNull<n3_device_t>,
     room: NonNull<DeviceRoom>,
@@ -316,7 +316,7 @@ impl<'a, 'r> Device<'a, 'r> {
         self.written(scope, None)
     }
 
-    /// A snapshot of the given scope (16i, decision 69), written into `out`: what the device learnt, and for the
+    /// A snapshot of the given scope (16i), written into `out`: what the device learnt, and for the
     /// local scope its days. `Error::Argument` when `out` is shorter than `snapshot_len`.
     pub fn snapshot(&self, scope: Scope, out: &mut [u8]) -> Result<usize> {
         self.written(scope, Some(out))

@@ -1,5 +1,6 @@
-//! n³'s runtime from Rust: the C runtime's public face, as `n3e.runtime` is in Python, safe and without allocation, so a
-//! board's firmware and a host tool write the same code. [`sys`] underneath is the binding, as `n3e._native` is.
+#![doc = include_str!("../README.md")]
+//!
+//! ## Lifetimes
 //!
 //! What a part was opened from must outlive it, as n3.h asks, and the compiler holds it to that:
 //!
@@ -35,8 +36,3 @@ pub const DEVICE_BYTES: usize = crate::sys::N3_DEVICE_BYTES;
 pub const fn block_words(bytes: usize) -> usize {
     bytes.div_ceil(8)
 }
-
-/// The README's example, compiled with the documentation's tests.
-#[cfg(doctest)]
-#[doc = include_str!("../README.md")]
-struct Readme;

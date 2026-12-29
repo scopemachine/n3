@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "n3e"
 dynamic = ["version"]
-description = "n³, an engine for local adaptive systems: devices that learn from a little feedback, where the sensors are"
+description = "n³, a flexible and efficient engine for local adaptive systems: devices that learn from a little feedback, where the sensors are"
 readme = "python/README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -27,6 +27,7 @@ dependencies = [
 ]
 
 [project.urls]
+Homepage = "https://labs.scopemachine.com/projects/n3"
 Guide = "https://github.com/scopemachine/n3/blob/main/docs/guide.md"
 Source = "https://github.com/scopemachine/n3"
 Issues = "https://github.com/scopemachine/n3/issues"

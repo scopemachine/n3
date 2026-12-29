@@ -1,8 +1,18 @@
 <p align="center"><img src="artwork/n3-logo.svg" alt="n³" width="96"></p>
 
+<p align="center">
+  <a href="https://github.com/scopemachine/n3/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/scopemachine/n3/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
+  <!-- <a href="https://pypi.org/project/n3e/"><img src="https://img.shields.io/pypi/v/n3e?label=PyPI" alt="n3e on PyPI"></a>
+  <a href="https://crates.io/crates/n3e"><img src="https://img.shields.io/crates/v/n3e?label=crates.io" alt="n3e on crates.io"></a> -->
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache 2.0"></a>
+</p>
+
 # n³
 
-An engine for local adaptive systems, sized to their budget.
+A flexible and efficient engine for local adaptive systems.
+
+**[The project's page](https://labs.scopemachine.com/projects/n3)** on ScopeMachine Labs says what it is for, how it works and
+what has been measured.
 
 A project states what it senses, what it must decide or do, what feedback it can give and what each device may spend.
 n³ builds the rest:
@@ -134,6 +144,7 @@ messages between devices and the calls for outputs that act are experimental, as
 
 | To | Read |
 | --- | --- |
+| see what n³ is for, with pictures and results | [its page on ScopeMachine Labs](https://labs.scopemachine.com/projects/n3) |
 | build a first project | [docs/guide.md](docs/guide.md) |
 | understand the design | [docs/architecture.md](docs/architecture.md) |
 | know the exact rules | [spec/](spec) |

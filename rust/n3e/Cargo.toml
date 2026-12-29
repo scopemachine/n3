@@ -1,11 +1,12 @@
 [package]
 name = "n3e"
 version.workspace = true
-description = "n³, an engine for local adaptive systems, from Rust: its C runtime's public face, safe and without allocation"
+description = "n³, a flexible and efficient engine for local adaptive systems, from Rust: its C runtime's public face, safe and without allocation"
 links = "n3"
 readme = "README.md"
 keywords = ["adaptive", "learning", "embedded", "sensors", "robotics"]
 categories = ["embedded", "no-std::no-alloc", "science::robotics"]
+homepage = "https://labs.scopemachine.com/projects/n3"
 repository.workspace = true
 edition.workspace = true
 license.workspace = true

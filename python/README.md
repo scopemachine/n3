@@ -1,7 +1,7 @@
 # n³
 
-An engine for local adaptive systems: small devices, machines and robots that learn what their person wants from a few
-presses of a button, where the sensors are. No cloud, no training run, and a report that names a broken sensor.
+A flexible and efficient engine for local adaptive systems: small devices, machines and robots that learn what their person
+wants from a few presses of a button, where the sensors are. No cloud, no training run, and a report that names a broken sensor.
 
 You describe what the device senses, what it decides and what feedback it gets in one file. n³ builds the rest, and the same
 result runs on your computer and on a microcontroller, bit for bit.
@@ -22,4 +22,4 @@ to the firmware, and is enough alone, for a person or for a language model asked
   compiles n³'s C, so it needs `gcc` and `make`, and is not tested. A project with C of its own needs `gcc` everywhere.
 - **Where it stands:** unstable until 1.0. A 0.N release promises nothing to the next one, so pin the version you use.
 
-Apache-2.0. [Source, specification and issues](https://github.com/scopemachine/n3).
+Apache-2.0. [The project's page](https://labs.scopemachine.com/projects/n3); [source, specification and issues](https://github.com/scopemachine/n3).

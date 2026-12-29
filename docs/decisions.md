@@ -1664,11 +1664,11 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     here", a second way to say what the number says already; means that fade as well, which the streams answer; each
     part measuring the gap for itself. **It costs** a project whose class states `keeps` a line that states `fades`,
     and a firmware that calls the parts itself the number, passed to `n3_front_run` and `n3_acting_tick`. Not yet: a
-    critic's marks over a gap. With no tick skipped every bit is as it was, and no vector changes. On a board, not
-    yet. serial-experiments: nothing there tells n³ of skipped ticks, so every recorded result stands; `delay`, which
-    09's `camera_view` uses, is unchanged without a gap. `long-life` (09, on the server, pinned to `38bf7c7`)
-    unaffected, it runs from its own image. `arithmetic.md` 16j; `ops.md` 7.11; `front.md` 6; `deployment.md`,
-    "Intakes".
+    critic's marks over a gap. With no tick skipped every bit is as it was, and no vector changes. On a board: the C
+    tests pass on the ESP32-S3 (29 Dec). serial-experiments: nothing there tells n³ of skipped ticks, so every
+    recorded result stands; `delay`, which 09's `camera_view` uses, is unchanged without a gap. `long-life` (09, on
+    the server, pinned to `38bf7c7`) unaffected, it runs from its own image. `arithmetic.md` 16j; `ops.md` 7.11;
+    `front.md` 6; `deployment.md`, "Intakes".
 108. **A sense may have a pace of its own** (28 Dec 2026, for 0.5, experimental; the second step of 107's). A sensor
     may have something new less often than its device ticks: a camera on a device of 10 ms, a thermometer that takes
     two seconds to measure. A project says how often (`inputs.every_ms`, a whole number of ticks up to 256); the
@@ -1710,7 +1710,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     states `fades`, and a caller of `n3_reward_step` the number; `n3_told_t` gains `skipped`. With no tick skipped
     every bit is as it was: the reports of `reward_v1`'s five cases did not change, its given rows gain a column, and
     two cases with gaps are new. The C is held to a second model in Python on 180 recorded lives and 90 extreme ones.
-    On a board, not yet: the ESP32-S3's and the micro:bit's firmware build. serial-experiments: only series 09 and 10
+    On a board: the C tests pass on the ESP32-S3 (29 Dec). serial-experiments: only series 09 and 10
     run this critic, from n³'s copies they are pinned to, and neither tells of skipped ticks, so every recorded result
     stands. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
     `critics/reward.md` 2, 6, 9 and 11; `arithmetic.md` 16h and 16j; `deployment.md`, "Critics".
@@ -1756,8 +1756,8 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     reward or not, and with one, per feature 20 bytes and 4 a class. With no reward stated every bit is as it was, and
     no other vector changes. Tested: `test_worth.c`, `test_device_reward.c`, `test_outcome.py`; a new set,
     `device_outcome_v1`, in C, Python, WebAssembly and Rust; the C against a second model in Python over 120,000
-    random steps, every weight alike at each. The ESP32-S3's and the micro:bit's firmware build, on a board not yet
-    run. Not tried: a real sensor. Left alone it recovers slowly from having learnt to avoid what became harmless.
+    random steps, every weight alike at each. The C tests pass on the ESP32-S3 (29 Dec).
+    Not tried: a real sensor. Left alone it recovers slowly from having learnt to avoid what became harmless.
     serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
     own image and its reward is of an output that acts; series 09's and 10's other recorded results unaffected, their
     rewards are of outputs that act and the critic did not change; series 03, 07 and 12, whose outputs decide,
@@ -1784,13 +1784,13 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     not used. No format, call or key changes, but a device that kept words by 111's rule goes on from them by this
     one. With no reward stated every bit is as it was; of the vectors `device_outcome_v1` alone changes. Tested:
     `test_worth.c`, each part of the rule taken out and seen to fail; the C against a second model in Python over
-    120,000 random steps, every number alike. On a board, not yet. serial-experiments, job by job: `long-life` (09, on
-    the server, pinned to `38bf7c7`) unaffected, it runs from its own image and its outputs act; series 09's and 10's
-    other results unaffected, their outputs act; series 03, 07 and 12 unaffected, none states a reward; series 10's
-    probe `reward_decides` holds 111's rule and stays as its record: its friend's words, read again by this rule, give
-    the same (a word worth half a hit obeyed in 60 to 62 %, one worth more in all), and its other numbers had no
-    words. The new one is its probe `word_shares`. Outside it, `not-a-threat`'s lesson table is to be measured again.
-    `arithmetic.md` 16n; `deployment.md`, "Keys".
+    120,000 random steps, every number alike. On a board: the C tests pass on the ESP32-S3 (29 Dec).
+    serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
+    own image and its outputs act; series 09's and 10's other results unaffected, their outputs act; series 03, 07 and
+    12 unaffected, none states a reward; series 10's probe `reward_decides` holds 111's rule and stays as its record:
+    its friend's words, read again by this rule, give the same (a word worth half a hit obeyed in 60 to 62 %, one
+    worth more in all), and its other numbers had no words. The new one is its probe `word_shares`. Outside it,
+    `not-a-threat`'s lesson table is to be measured again. `arithmetic.md` 16n; `deployment.md`, "Keys".
 113. **Names that say what a thing is, before the package is published** (28 Dec 2026, for 0.5). A package's names are
     costly to change once others use them, so the ones that misled are changed now, with no old name kept. **A node is a
     view.** "Node" came from the first design, a network of small learners; since decision 42 it neither learns nor wires
@@ -1837,12 +1837,12 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     a weight of 0 to an input to say "this does not matter" is now read as saying nothing of it, which is what it can
     say. 16n's words beside a reward start from no idea of the person's and do not change. Tested: `test_reader.py`;
     of the vectors `device_label_v1` alone changes: its idea leaves out how much each light jitters, so the set holds the
-    rule. On a board, not yet. serial-experiments, job by job: `long-life` (09, on the server, pinned to
-    `38bf7c7`) unaffected, it runs from its own image and its reader acts, as do those of 09, 10, 12 and 13; 03 and 07
-    start empty: unaffected; 05's readers, and 06's `corrections10` and `corrections100`, start from the youth fit in
-    a float copy of 16e: they stand for the rule they ran, and are read again before they are used for this one.
-    Nothing else is to be read again there. Outside it, `raised-by-you`'s measured table is to be measured again.
-    `arithmetic.md` 16e; `deployment.md`, "Examples or steps".
+    rule. On a board: the C tests pass on the ESP32-S3 (29 Dec). serial-experiments, job by job: `long-life` (09, on
+    the server, pinned to `38bf7c7`) unaffected, it runs from its own image and its reader acts, as do those of 09,
+    10, 12 and 13; 03 and 07 start empty: unaffected; 05's readers, and 06's `corrections10` and `corrections100`,
+    start from the youth fit in a float copy of 16e: they stand for the rule they ran, and are read again before they
+    are used for this one. Nothing else is to be read again there. Outside it, `raised-by-you`'s measured table is to
+    be measured again. `arithmetic.md` 16e; `deployment.md`, "Examples or steps".
 115. **n³ holds no demonstration** (28 Dec 2026, for 0.5; the maintainer's choice). `tools/demo.py`, a simulated board
     lived twice with and without health, and the page that replayed it are gone: `n3 new` starts a project,
     `docs/guide.md` makes one step by step, `n3 try` plays one, and the projects outside n³ show it on real sensors.
@@ -1862,7 +1862,8 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     100), since a choice is then judged by what others brought. Room for 64 moments: level with twelve choices, better
     with thirty in one of the two (94 against 85, and 79 against 78), for eight times the memory. **It costs**
     nothing: no memory, key, call or format. Up to 8 choices in a window every bit is as it was, and no vector
-    changes. Tested: `test_outcome.c`, `test_outcome.py`, both seen to fail before. On a board, not yet.
+    changes. Tested: `test_outcome.c`, `test_outcome.py`, both seen to fail before.
+    On a board: the C tests pass on the ESP32-S3 (29 Dec).
     serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
     own image and its reward is of an output that acts; the other results of 09 and 10 unaffected, theirs act too; 03,
     07 and 12 unaffected, none states a reward; 10's probes `reward_decides` and `word_shares` hold their own copy of

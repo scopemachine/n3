@@ -1,14 +1,14 @@
 # n³ from Rust
 
-n³ is an engine for local adaptive systems: small devices, machines and robots that learn what their person wants from a few
-presses of a button, where the sensors are. This crate runs a device in a firmware or on a computer: `no_std`, without
+n³ is a flexible and efficient engine for local adaptive systems: small devices, machines and robots that learn what their
+person wants from a few presses of a button, where the sensors are. This crate runs a device in a firmware or on a computer: `no_std`, without
 allocation, over n³'s C runtime, which it compiles for your target. The same bundle gives the same result everywhere, bit for
 bit.
 
 You describe the device in one file, and n³'s Python package tries it on your computer and builds it:
 
 ```text
-pip install n3e
+pipx install n3e       # the n3 command, on its own; or: uv tool install n3e
 n3 new lamp            # a small project: a lamp that learns when you want it on
 n3 try lamp/n3.toml    # played on this computer
 n3 build lamp/n3.toml  # writes the folder the device's firmware compiles
@@ -50,4 +50,5 @@ It needs a C compiler for your target and libclang on your computer (for `bindge
 micro:bit v2. n³ is unstable until 1.0: a 0.N release promises nothing to the next one, so pin the version you use.
 
 Apache-2.0. [The guide](https://github.com/scopemachine/n3/blob/main/docs/guide.md) builds a whole project step by step;
+[the project's page](https://labs.scopemachine.com/projects/n3) says what it is for;
 [source, specification and issues](https://github.com/scopemachine/n3).

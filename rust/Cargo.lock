@@ -179,7 +179,7 @@ checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
 name = "n3e"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bindgen",
  "cc",
@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "n3e-check"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "defmt",
  "n3e",

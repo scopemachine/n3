@@ -1,5 +1,5 @@
-/* Shared by the n3 sources: little-endian field readers, a bounds-checked cursor over a payload, rounding division
- * and the index into a matrix kept by its upper triangle. */
+/* Shared by the n3 sources: little-endian field readers, a bounds-checked cursor over a payload, rounding division,
+ * the integer square root and the index into a matrix kept by its upper triangle. */
 #ifndef N3_INTERNAL_H
 #define N3_INTERNAL_H
 
@@ -15,19 +15,74 @@ static inline int64_t n3_rdiv(int64_t n, int64_t d)
     return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
 }
 
+/* arithmetic.md, 16j: an echo that keeps `share` a tick (in 1/2^32, below one): the share it keeps over n skipped ticks. */
+static inline uint64_t n3_share_over(uint32_t share, uint32_t n)
+{
+    uint64_t left = (uint64_t)1 << 32, power = share;
+    for (; n > 0; n >>= 1) {
+        if (n & 1u) {
+            left = (left * power) >> 32;
+        }
+        power = (power * power) >> 32;
+    }
+    return left;
+}
+
+/* And how far from its start it still is, after having been `far` from it: (far x share) >> 32, the product whole. */
+static inline uint64_t n3_faded(uint64_t far, uint64_t share)
+{
+    return (far >> 32) * share + (((far & UINT32_MAX) * share) >> 32);
+}
+
+/* The same of a number that starts from 0, on either side of it. */
+static inline int64_t n3_faded_signed(int64_t value, uint64_t share)
+{
+    const int64_t left = (int64_t)n3_faded((uint64_t)(value < 0 ? -value : value), share);
+    return value < 0 ? -left : left;
+}
+
+/* When a sense is looked at (arithmetic.md, 16j): one tick in `every`, from 1; `since`, the ticks after its last look. */
+typedef struct {
+    uint16_t every, since;
+    uint8_t begun; /* it has been looked at */
+} n3_look_t;
+int n3_look_due(const n3_look_t *look, uint32_t skipped); /* 1 when a tick with `skipped` just before it looks */
+/* The device's tick: 1 when it looks, with the now of what hangs on that sense in `own`. */
+int n3_look(n3_look_t *look, const n3_now_t *device, n3_now_t *own);
+
+/* The integer square root (arithmetic.md, 13): the largest whole number whose square is at most `value`. */
+static inline uint64_t n3_isqrt(uint64_t value)
+{
+    uint64_t root = 0, bit = (uint64_t)1 << 62;
+    while (bit > value) {
+        bit >>= 2;
+    }
+    while (bit != 0) {
+        if (value >= root + bit) {
+            value -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return root;
+}
+
 /* What a front runs, a graph of n³'s operations (n3_graph.c) or a core (n3_core.c). `open` reads a 4-byte aligned blob,
  * which outlives the front, into `params` (N3_FRONT_PARAMS_BYTES, aligned to 8) and gives what it declares: N3_ERR_BUNDLE
  * for a malformed one, N3_ERR_UNSUPPORTED for one beyond this runtime. `start` writes a fresh state of the declared bytes.
- * `step` turns the input's bytes into the units of every port, in order, from the state `before` into the state `after`
- * (NULL when it keeps none; no alignment); it writes only `scratch`, `after` and `units`. */
+ * `step` turns the input's bytes into the units of every port, in order, from the state `before`, after `skipped` ticks that
+ * did not run (16j), into the state `after` (NULL when it keeps none; no alignment); it writes only `scratch`, `after` and
+ * `units`. */
 int n3_graph_open(void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
 void n3_graph_start(const void *params, uint8_t *state);
-int n3_graph_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
-                  int32_t *units);
+int n3_graph_step(const void *params, const uint8_t *input, uint32_t skipped, uint8_t *scratch, const uint8_t *before,
+                  uint8_t *after, int32_t *units);
 int n3_core_open(const n3_core_t *core, void *params, const uint8_t *blob, size_t len, n3_front_declared_t *declared);
 void n3_core_start(const n3_core_t *core, const void *params, uint8_t *state);
-int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before,
-                 uint8_t *after, int32_t *units);
+int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint32_t skipped, uint8_t *scratch,
+                 const uint8_t *before, uint8_t *after, int32_t *units);
 
 /* A project's critic, from a 4-byte aligned blob that outlives it (n3_core.c): checked, giving the bytes it keeps, which its
  * caller holds, aligned to 8; those bytes as before the first tick; and a tick's side, +1, -1 or 0. */
@@ -96,16 +151,21 @@ void n3_sha256(const uint8_t *data, size_t len, uint8_t digest[N3_DIGEST_BYTES])
 int n3_reader_usable(const n3_reader_t *reader, const n3_reader_state_t *state);
 /* What a correction is about (arithmetic.md, 16e): an input, and the decision there, N3_NO_DECISION when it is about
  * nothing. `late` 0: the last decision; else what stood out most among that many of the last ticks, at most the reader's
- * moments. */
+ * moments; and how many ticks before the last that was. */
 typedef struct {
     const int16_t *input;
-    uint8_t decision;
+    uint8_t decision, ago;
 } n3_moment_t;
 n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t late);
-/* arithmetic.md, 16h: a node's codes from memory, taken into the round as n3_receiver_hear takes its message. */
-int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_node_codes_t *own);
+/* What the reader would decide at an input now; and at a moment, were its decision there wrong: the best of the others. */
+uint8_t n3_reader_decides(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input);
+uint8_t n3_reader_instead(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_moment_t *moment);
+/* What its readout gives at an input, a value a class: with a reward, what was said alone (16n). */
+void n3_reader_said(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits);
+/* arithmetic.md, 16h: a view's codes from memory, taken into the round as n3_receiver_hear takes its message. */
+int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_view_codes_t *own);
 /* n3_reader_state_bytes and n3_reader_start for a reader handed the messages of only the senders in `heard`, a bit per
- * sender id: the others are nodes it reads from memory (16h), and no message of theirs is kept. NULL: all of them. */
+ * sender id: the others are views it reads from memory (16h), and no message of theirs is kept. NULL: all of them. */
 size_t n3_reader_bytes_hearing(const n3_reader_t *reader, const uint8_t *heard);
 int n3_reader_start_hearing(const n3_reader_t *reader, n3_reader_state_t *state, void *memory, size_t bytes,
                             const uint8_t *heard);
@@ -113,22 +173,22 @@ int n3_reader_start_hearing(const n3_reader_t *reader, n3_reader_state_t *state,
 const uint8_t *n3_reader_present(const n3_reader_t *reader, const n3_reader_state_t *state);
 /* A rebased reader's means taken back (16i): its accumulators from m and d, what lay below 1/256 starting from 0. */
 void n3_reader_take_means(const n3_reader_t *reader, n3_reader_state_t *state);
-/* Natural's refit, shared with the reader that acts (arithmetic.md, 16f and 16l). */
-void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_natural_work_t *work);
-int n3_ldl(uint16_t d, n3_natural_work_t *work, int64_t ridge, int64_t l_limit);
+/* The refit from examples, shared with the reader that acts (arithmetic.md, 16f and 16l). */
+void n3_heard_rows(const n3_reader_t *reader, const n3_reader_state_t *state, n3_refit_work_t *work);
+int n3_ldl(uint16_t d, n3_refit_work_t *work, int64_t ridge, int64_t l_limit);
 
 /* Whether a work area serves a refit at d (started, and at least that large). */
-int n3_work_serves(const n3_natural_work_t *work, uint16_t d);
-/* A natural reader's statistics, emptied in the memory they already have. */
-void n3_natural_clear(const n3_reader_t *reader, n3_natural_t *natural);
+int n3_work_serves(const n3_refit_work_t *work, uint16_t d);
+/* The statistics of a reader of examples, emptied in the memory they already have. */
+void n3_examples_clear(const n3_reader_t *reader, n3_examples_t *examples);
 
 /* arithmetic.md, 16i: a snapshot's statistics, field by field: their length for a reader, written from a device's
  * statistics (returning past them), N3_OK when `in` is of the reader's shape and within its bounds (16f, 16l), else
  * N3_ERR_BUNDLE, and taken into them. */
-size_t n3_natural_snapshot_bytes(const n3_reader_t *reader);
-uint8_t *n3_natural_put(const n3_natural_t *natural, uint8_t *out);
-int n3_natural_valid(const n3_reader_t *reader, const uint8_t *in);
-void n3_natural_take(const n3_reader_t *reader, n3_natural_t *natural, const uint8_t *in);
+size_t n3_examples_snapshot_bytes(const n3_reader_t *reader);
+uint8_t *n3_examples_put(const n3_examples_t *examples, uint8_t *out);
+int n3_examples_valid(const n3_reader_t *reader, const uint8_t *in);
+void n3_examples_take(const n3_reader_t *reader, n3_examples_t *examples, const uint8_t *in);
 size_t n3_rows_snapshot_bytes(const n3_reader_t *reader);
 uint8_t *n3_rows_put(const n3_rows_t *rows, uint8_t *out);
 int n3_rows_valid(const n3_reader_t *reader, const uint8_t *in);
@@ -139,14 +199,14 @@ uint8_t n3_acting_first_group(const n3_acting_t *acting, uint8_t g);
 void n3_rows_clear(const n3_reader_t *reader, n3_rows_t *rows);
 
 /* What n3_health_start checks of its arguments, without any memory: its errors, in its order. */
-int n3_health_check(uint8_t n_nodes, const uint8_t *senders, const uint8_t *inputs, const uint8_t *units,
+int n3_health_check(uint8_t n_views, const uint8_t *senders, const uint8_t *inputs, const uint8_t *units,
                     uint32_t day_ticks, uint32_t commissioning_nights, uint8_t mute);
-/* The largest units and others' units among health's nodes, as a device's layout needs them. */
-int n3_health_sizes(uint8_t n_nodes, const uint8_t *inputs, const uint8_t *units, uint16_t *max_units,
+/* The largest units and others' units among health's views, as a device's layout needs them. */
+int n3_health_sizes(uint8_t n_views, const uint8_t *inputs, const uint8_t *units, uint16_t *max_units,
                     uint16_t *max_others);
-size_t n3_health_work_bytes_at(uint16_t max_units, uint16_t max_others, uint8_t n_nodes);
+size_t n3_health_work_bytes_at(uint16_t max_units, uint16_t max_others, uint8_t n_views);
 
-/* arithmetic.md, 16k: health's record of its nights, N3_DEVICE_DAYS_NODE(commissioning) bytes a node in id order;
+/* arithmetic.md, 16k: health's record of its nights, N3_DEVICE_DAYS_VIEW(commissioning) bytes a view in id order;
  * whether `in` is one 16g can give after `nights`; and taking it back, the day's sums emptied. */
 void n3_health_record(const n3_health_t *health, uint8_t *out);
 int n3_health_record_valid(const n3_health_t *health, const uint8_t *in, uint32_t nights);

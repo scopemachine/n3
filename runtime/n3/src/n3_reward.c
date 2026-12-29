@@ -105,24 +105,6 @@ static int64_t discounted(int64_t x, unsigned horizon)
     return x - rsh(x, horizon);
 }
 
-static int64_t isqrt(int64_t value)
-{
-    uint64_t n = (uint64_t)value, root = 0, bit = 1ull << 62;
-    while (bit > n) {
-        bit >>= 2;
-    }
-    while (bit != 0) {
-        if (n >= root + bit) {
-            n -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    return (int64_t)root;
-}
-
 static unsigned char *at(n3_reward_t *c, size_t offset)
 {
     return (unsigned char *)c + offset;
@@ -191,48 +173,84 @@ static int arguments_ok(const n3_reward_t *c, const int32_t *x, int32_t reward, 
     return 1;
 }
 
-/* Section 6, step 1: the marks; step 2: each input centred and scaled by its statistics up to the last tick. */
-static void features(n3_reward_t *c, const layout_t *l, const int32_t *x, const uint8_t *acts, int64_t *phi)
+/* gamma lambda = gamma^2, in 2^-16: what a trace keeps a tick (section 6, step 8) */
+static int64_t trace_kept(unsigned horizon)
 {
-    const unsigned centring = c->horizon + 3u, n = (unsigned)c->readings + c->acts;
-    int64_t *mean = (int64_t *)(void *)at(c, l->mean), *square = (int64_t *)(void *)at(c, l->square);
+    const int64_t keep = (1ll << horizon) - 1;
+    return n3_rdiv(keep * keep * 65536, 1ll << (2u * horizon));
+}
+
+/* Section 6, step 1: the marks. */
+static void raise_marks(n3_reward_t *c, const layout_t *l, const uint8_t *acts)
+{
     int32_t *marks = (int32_t *)(void *)at(c, l->marks);
-    unsigned i;
-    for (i = 0; i < c->acts; i++) {
-        marks[i] = (int32_t)clamp((((int64_t)marks[i] * KEEP) >> 8) + (int64_t)MARK_STEP * acts[i], 0, U_MAX);
+    unsigned k;
+    for (k = 0; k < c->acts; k++) {
+        marks[k] = (int32_t)clamp((((int64_t)marks[k] * KEEP) >> 8) + (int64_t)MARK_STEP * acts[k], 0, U_MAX);
     }
+}
+
+/* Step 2, for one input: centred and scaled by its statistics up to the last tick, */
+static int64_t feature(n3_reward_t *c, const layout_t *l, unsigned i, int64_t u)
+{
+    const int64_t mean = ((const int64_t *)(void *)at(c, l->mean))[i] >> (c->horizon + 3u);
+    const int64_t spread = (int64_t)n3_isqrt((uint64_t)((const int64_t *)(void *)at(c, l->square))[i]);
+    const int64_t floor = i < c->readings ? F_READ : F_MARK;
+    return clamp((u * 256 - mean) * UNIT / (spread > floor ? spread : floor), -PHI_MAX, PHI_MAX);
+}
+
+/* which then take it. */
+static void take(n3_reward_t *c, const layout_t *l, unsigned i, int64_t u)
+{
+    const unsigned centring = c->horizon + 3u;
+    int64_t *mean = (int64_t *)(void *)at(c, l->mean) + i, *square = (int64_t *)(void *)at(c, l->square) + i;
+    int64_t moved;
+    *mean += u * 256 - (*mean >> centring);
+    moved = u * 256 - (*mean >> centring);
+    *square += (moved * moved - *square) >> centring;
+}
+
+static void features(n3_reward_t *c, const layout_t *l, const int32_t *x, int64_t *phi)
+{
+    const unsigned n = (unsigned)c->readings + c->acts;
+    const int32_t *marks = (const int32_t *)(void *)at(c, l->marks);
+    unsigned i;
     for (i = 0; i < n; i++) {
-        const int reading = i < c->readings;
-        const int64_t u = reading ? x[i] : marks[i - c->readings], floor = reading ? F_READ : F_MARK, big = u * 256;
-        int64_t spread, moved;
+        const int64_t u = i < c->readings ? x[i] : marks[i - c->readings];
         if (c->t == 0) {
-            mean[i] = big * (1ll << centring);
-            square[i] = 0;
+            ((int64_t *)(void *)at(c, l->mean))[i] = u * 256 * (1ll << (c->horizon + 3u));
         }
-        spread = isqrt(square[i]);
-        phi[i] = clamp((big - (mean[i] >> centring)) * UNIT / (spread > floor ? spread : floor), -PHI_MAX, PHI_MAX);
-        mean[i] += big - (mean[i] >> centring);
-        moved = big - (mean[i] >> centring);
-        square[i] += (moved * moved - square[i]) >> centring;
+        phi[i] = feature(c, l, i, u);
+        take(c, l, i, u);
     }
     phi[n] = UNIT;
+}
+
+static int64_t value_of(n3_reward_t *c, const layout_t *l, const int64_t *phi)
+{
+    const unsigned d = (unsigned)c->readings + c->acts + 1u;
+    const int64_t *w = (const int64_t *)(void *)at(c, l->weight);
+    int64_t dot = 0;
+    unsigned j;
+    for (j = 0; j < d; j++) {
+        dot += phi[j] * w[j];
+    }
+    return clamp(rsh(dot, 20), -V_MAX, V_MAX);
 }
 
 /* See: a tick's features kept, with their value and the step they take (section 6, step 3). */
 static void see(n3_reward_t *c, const layout_t *l, const int64_t *phi)
 {
     const unsigned d = (unsigned)c->readings + c->acts + 1u;
-    const int64_t *w = (const int64_t *)(void *)at(c, l->weight);
     int32_t *last = (int32_t *)(void *)at(c, l->last);
-    int64_t sum = 0, dot = 0;
+    int64_t sum = 0;
     unsigned j;
     for (j = 0; j < d; j++) {
         sum += phi[j] * phi[j];
-        dot += phi[j] * w[j];
         last[j] = (int32_t)phi[j];
     }
     c->step = n3_rdiv(1ll << (45u - c->horizon), sum);
-    c->value = clamp(rsh(dot, 20), -V_MAX, V_MAX);
+    c->value = value_of(c, l, phi);
 }
 
 static int64_t own_change(const n3_reward_t *c, const layout_t *l, const uint8_t *acts, unsigned i, int64_t change)
@@ -257,8 +275,10 @@ static int64_t own_change(const n3_reward_t *c, const layout_t *l, const uint8_t
     }
 }
 
-/* Step 5: the verdict, read with the weights as they are, before the value learns from delta. */
-static int64_t verdict_of(n3_reward_t *c, const layout_t *l, const uint8_t *acts, const int64_t *phi, int64_t felt)
+/* Step 5: the verdict, read with the weights as they are, before the value learns from delta; `n_seen`: the readings whose
+ * change tells of the acts, all of them or, after a gap, none. */
+static int64_t verdict_of(n3_reward_t *c, const layout_t *l, const uint8_t *acts, unsigned n_seen, const int64_t *phi,
+                          int64_t felt)
 {
     const int64_t *w = (const int64_t *)(void *)at(c, l->weight);
     const int32_t *last = (const int32_t *)(void *)at(c, l->last);
@@ -268,11 +288,24 @@ static int64_t verdict_of(n3_reward_t *c, const layout_t *l, const uint8_t *acts
         const unsigned j = c->readings + i;
         parts += rsh(w[j] * (phi[j] - last[j]), 20);
     }
-    for (i = 0; i < c->readings; i++) {
+    for (i = 0; i < n_seen; i++) {
         const int64_t change = phi[i] - last[i];
         parts += rsh(w[i] * (change - own_change(c, l, acts, i, change)), 20);
     }
     return felt + discounted(parts, c->horizon) - (c->habit >> (c->horizon + 5u));
+}
+
+/* Step 6: what the verdict teaches, once the warm-up is over. */
+static void lessons_of(const n3_reward_t *c, const uint8_t *acts, const int8_t *s, n3_reward_report_t *report)
+{
+    int64_t sum = 0;
+    unsigned k;
+    for (k = 0; k < c->acts && c->t >= (1u << (c->horizon + 5u)); k++) {
+        const int64_t lesson = acts[k] > 0 ? -sign(report->verdict) * s[k] : 0;
+        report->lessons = (uint8_t)(report->lessons + (lesson != 0));
+        sum += lesson;
+    }
+    report->side = (int8_t)sign(sum);
 }
 
 /* Step 7: a lone act's mean change of each reading, step 1/n. */
@@ -299,9 +332,8 @@ static void learn_own_effect(n3_reward_t *c, const layout_t *l, const uint8_t *a
 /* Step 8: true online TD(lambda), lambda = gamma, on the last tick's features. */
 static void learn_value(n3_reward_t *c, const layout_t *l, int64_t delta, int64_t ahead)
 {
-    const unsigned d = (unsigned)c->readings + c->acts + 1u, s = c->horizon;
-    const int64_t keep = (1ll << s) - 1, decay = n3_rdiv(keep * keep * 65536, 1ll << (2u * s));
-    const int64_t moved = c->value - c->value_before;
+    const unsigned d = (unsigned)c->readings + c->acts + 1u;
+    const int64_t decay = trace_kept(c->horizon), moved = c->value - c->value_before;
     int64_t *w = (int64_t *)(void *)at(c, l->weight);
     int32_t *e = (int32_t *)(void *)at(c, l->trace);
     const int32_t *last = (const int32_t *)(void *)at(c, l->last);
@@ -320,13 +352,55 @@ static void learn_value(n3_reward_t *c, const layout_t *l, int64_t delta, int64_
     c->value_before = ahead;
 }
 
-int n3_reward_step(n3_reward_t *critic, const int32_t *x, int32_t reward, const uint8_t *c, const int8_t *s,
-                   n3_reward_report_t *report)
+static void fade(int32_t *echo, unsigned n, uint32_t share, uint32_t skipped)
 {
-    int64_t phi[N3_REWARD_MAX_INPUTS + 1], dot = 0, ahead, felt, delta, lesson_sum = 0;
-    const int64_t *w;
+    const uint64_t left = n3_share_over(share, skipped);
+    unsigned j;
+    for (j = 0; j < n; j++) {
+        echo[j] = (int32_t)n3_faded_signed(echo[j], left);
+    }
+}
+
+/* What the time of a gap leaves of what comes after it: gamma, over the ticks skipped. */
+static int64_t discounted_over(int64_t x, unsigned horizon, uint32_t skipped)
+{
+    const uint32_t gamma = 0u - (1u << (32u - horizon)); /* 2^32 - 2^(32 - S) */
+    return n3_faded_signed(x, n3_share_over(gamma, skipped));
+}
+
+static int any_done(const n3_reward_t *c, const uint8_t *acts)
+{
+    unsigned k;
+    for (k = 0; k < c->acts; k++) {
+        if (acts[k] > 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Section 6, "After a gap": what was done is judged on the marks alone, which then fade before this tick is seen. */
+static void judge_before_a_gap(n3_reward_t *c, const layout_t *l, const uint8_t *acts, int64_t felt, uint32_t skipped,
+                               int64_t *phi, n3_reward_report_t *report)
+{
+    int32_t *marks = (int32_t *)(void *)at(c, l->marks);
+    if (any_done(c, acts)) {
+        unsigned k;
+        for (k = 0; k < c->acts; k++) {
+            phi[c->readings + k] = feature(c, l, c->readings + k, marks[k]);
+        }
+        report->judged = 1;
+        report->verdict = verdict_of(c, l, acts, 0, phi, felt);
+    }
+    fade(marks, c->acts, (uint32_t)KEEP << 24, skipped);
+}
+
+int n3_reward_step(n3_reward_t *critic, const int32_t *x, int32_t reward, const uint8_t *c, const int8_t *s,
+                   uint32_t skipped, n3_reward_report_t *report)
+{
+    int64_t phi[N3_REWARD_MAX_INPUTS + 1], ahead, felt, delta;
     layout_t l;
-    unsigned j, k, d, acted = 0, horizon;
+    unsigned horizon;
     if (critic == NULL || report == NULL) {
         return N3_ERR_ARGUMENT;
     }
@@ -338,41 +412,40 @@ int n3_reward_step(n3_reward_t *critic, const int32_t *x, int32_t reward, const 
     }
     l = layout_of(critic->readings, critic->acts, critic->own_effect);
     horizon = critic->horizon;
-    d = (unsigned)critic->readings + critic->acts + 1u;
+    felt = (int64_t)reward * (1ll << (20u - horizon));
     memset(report, 0, sizeof *report);
-    features(critic, &l, x, c, phi);
+    raise_marks(critic, &l, c);
     if (critic->t == 0) {
+        features(critic, &l, x, phi);
         see(critic, &l, phi);
         report->value = critic->value;
         critic->t = 1;
         return N3_OK;
     }
-    w = (const int64_t *)(void *)at(critic, l.weight);
-    for (j = 0; j < d; j++) {
-        dot += phi[j] * w[j];
-    }
-    ahead = clamp(rsh(dot, 20), -V_MAX, V_MAX);
-    felt = (int64_t)reward * (1ll << (20u - horizon));
-    delta = felt + discounted(ahead, horizon) - critic->value;
-    for (k = 0; k < critic->acts; k++) {
-        acted |= c[k] > 0;
-    }
-    if (acted) {
-        report->judged = 1;
-        report->verdict = verdict_of(critic, &l, c, phi, felt);
-        for (k = 0; k < critic->acts && critic->t >= (1u << (horizon + 5u)); k++) {
-            const int64_t lesson = c[k] > 0 ? -sign(report->verdict) * s[k] : 0;
-            report->lessons = (uint8_t)(report->lessons + (lesson != 0));
-            lesson_sum += lesson;
-        }
-        report->side = (int8_t)sign(lesson_sum);
-        if (critic->own_effect == N3_REWARD_LEARNED) {
-            learn_own_effect(critic, &l, c, phi);
+    if (skipped > 0) {
+        judge_before_a_gap(critic, &l, c, felt, skipped, phi, report);
+        features(critic, &l, x, phi);
+    } else {
+        features(critic, &l, x, phi);
+        if (any_done(critic, c)) {
+            report->judged = 1;
+            report->verdict = verdict_of(critic, &l, c, critic->readings, phi, felt);
+            if (critic->own_effect == N3_REWARD_LEARNED) {
+                learn_own_effect(critic, &l, c, phi);
+            }
         }
     }
+    lessons_of(critic, c, s, report);
+    ahead = value_of(critic, &l, phi);
+    delta = felt + discounted_over(discounted(ahead, horizon), horizon, skipped) - critic->value;
     learn_value(critic, &l, delta, ahead);
     see(critic, &l, phi);
-    critic->habit += delta - (critic->habit >> (horizon + 5u));
+    if (skipped > 0) {
+        fade((int32_t *)(void *)at(critic, l.trace), (unsigned)critic->readings + critic->acts + 1u,
+             (uint32_t)trace_kept(horizon) << 16, skipped);
+    } else {
+        critic->habit += delta - (critic->habit >> (horizon + 5u));
+    }
     critic->t += critic->t < UINT32_MAX;
     report->surprise = delta;
     report->value = critic->value;

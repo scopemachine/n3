@@ -4,11 +4,11 @@ the features' own mean and deviation, and reach a level they climb to, at any wi
 import numpy as np
 import pytest
 
-from n3.parts import ReaderParts, reader_to_bundle
-from n3.policy import ResolverPolicy
-from n3.reader import Learning
-from n3.receiver import Receiver, SenderTable
-from n3.runtime import Reader
+from n3e.parts import ReaderParts, reader_to_bundle
+from n3e.policy import ResolverPolicy
+from n3e.reader import Learning
+from n3e.receiver import Receiver, SenderTable
+from n3e.runtime import Reader
 from tests.test_acting import PER, SCALE, SENDERS, heard, two_inputs
 
 FEATURES = len(SENDERS) * PER
@@ -16,12 +16,12 @@ DEVIATION = 64 * 256                     # one standard deviation, in 1/256 of a
 
 
 def rebased(shift):
-    """16e's reader of corrections on two_inputs' tables: feature = SCALE x (code - 8)."""
+    """16e's reader of steps on two_inputs' tables: feature = SCALE x (code - 8)."""
     tables = tuple(SenderTable(s, g, np.full(PER, 16 * SCALE, np.uint16), np.full(PER, -128 * SCALE, np.int16))
                    for g, s in enumerate(SENDERS))
     receiver = Receiver(tables, np.zeros((FEATURES, 2), np.int8), np.zeros(2, np.int32))
     return Reader(reader_to_bundle(ReaderParts(receiver, ResolverPolicy(20, 1, 20, 20),
-                                               Learning(rebase_shift=shift, step=128))))
+                                               Learning(rebase_shift=shift))))
 
 
 def run(reader, codes_of, ticks, start=0):

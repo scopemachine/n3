@@ -2,7 +2,7 @@
 
   python3 tools/soak_report.py out/hw/soak_1.log
 
-Reports the run's length, board resets (uptime going back), errors and missed ticks of both node tasks, their worst
+Reports the run's length, board resets (uptime going back), errors and missed ticks of both view tasks, their worst
 ticks, trace-id wraps, the lowest free stack and internal heap, and temperature and light hour by hour, in the host's
 local time (the log itself is in UTC).
 """
@@ -54,7 +54,7 @@ def main(path):
             print(f"  {task:6}: {last[task + '_ticks']} ticks, {last[task + '_errors']} errors, {last[task + '_missed']} missed, "
                   f"worst tick {last[task + '_worst_us'] / 1000:.1f} ms, stack free at least "
                   f"{min(r[task + '_stack_free'] for _, r in boot if r[task + '_stack_free'])} bytes")
-        print(f"  trace-id wraps of the long-lived node: {last['long_wraps']}; internal heap free at least "
+        print(f"  trace-id wraps of the long-lived view: {last['long_wraps']}; internal heap free at least "
               f"{min(r['internal_heap_min'] for _, r in boot)} bytes")
     hours = defaultdict(list)
     for stamp, r in rows:

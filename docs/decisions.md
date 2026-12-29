@@ -378,7 +378,7 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     `graph` is the only front n³ ships and every front a node type makes is a graph of its operations, so the
     `plugins` list only checked that a name sat in the registry; the file drops the key, project-owned keys aside
     (`deployment.md` leaves unknown keys alone). What need be offered in advance is refused at bundle open instead
-    (`front.md`, 4). Decision 45's reset — statistics scaled to weigh one day of presses — is extended to the
+    (`front.md`, 4). Decision 45's reset (statistics scaled to weigh one day of presses) is extended to the
     corrections reader: its readout scales by the same 1/per_day, so a day of fresh presses outweighs the past the
     same way in both kinds, and `feedback.per_day` becomes the reset's weight. `arithmetic.md` 16e and 16f now state
     it; the reset is a runtime call, not a bundle section, so no vector changes. Naming a reset source in the file
@@ -1538,3 +1538,358 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     `test_late_words.py`, `test_device.c`, `test_resolver.c`; on a board, not yet. Vectors: none changes.
     serial-experiments: `long-life` unaffected (99); no series states the key, so no recorded result rests on it.
     `arithmetic.md` 16e, 16f and 16h; `bundle.md`, 15 and 17; `deployment.md`.
+
+102. **A project is started and tried from the command line** (27 Dec 2026, for 0.5, experimental). `n3 new` writes a
+    small project that builds and tries as it is; `n3 try` plays a trial of the project's, a class of `n3.v1.Trial`, to
+    its built device on n³'s own runtime, and says how it does before it is taught, after, in a world it has not met,
+    after a restart and with each sensor stuck. Why: a language model given 0.4.0 and no help built a plant-watering
+    device that worked, and wrote 204 lines to find out whether it did, since every document led to a device's parts
+    and none to playing its bundle. Two things a trial always says come from what misled that test: the figure of the
+    best single answer given always, beside the device's own, and each class by itself. Its device with a corrections
+    step of 1.0 looked taught (right on 99.9 % of the training) and watered always; `n3 try` gives it 67.9 % beside a
+    constant's 64.1 %, and 10 % of what should not be watered, where the step 0.5 gives 96.0 % (more is better), the
+    numbers that test's own scripts found. The project `n3 new` writes was right 89 to 99.5 % of the time on 20
+    devices, after 4 to 19 presses, beside a constant's 54 to 65 %. A world is stated beforehand and does not answer
+    the device, so an output that acts is refused, and so is a project of several devices. Considered and not taken: a
+    key in `n3.toml` for the trial, since the file states what a device is and nothing of a trial reaches one. Tested:
+    `test_trial.py`, and `tools/check_installed.sh` on the installed package. Vectors: none changes, and no rule does.
+    serial-experiments: `long-life` (series 09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own
+    image; no recorded result rests on this. `deployment.md`, "Trials".
+
+103. **A reader of corrections sizes its own step, and a project says how an output learns** (27 Dec 2026, for 0.5,
+    experimental; closes the corrections step of 53). Three changes. The step was a number each project had to state, and
+    it decided the outcome: in 102's test 0.5 was right on 96 % of unseen data and 1.0 on 68 %, and no rule said which to
+    take. It is now one over the mistakes corrected so far, so the last lesson does not undo the others, and never less
+    than what turns the answer at that moment, so a press always shows; `outputs.step` is left to the outputs that act.
+    `outputs.learns` states natural or corrections, which followed from `kept_bytes` in silence, and `n3 derive` says
+    which it is and why. A natural reader with a starting readout is refused, since its first refit would drop it.
+    Evidence, right on what was not taught, against fixed steps of 0.25, 0.5 and 1.0 (more is better). Nine made-up
+    worlds: ahead in eight (98 % against 92 to 94 on the lamp), level in the ninth, a device born right whose person
+    slips, with a worse worst life (83 against 95). Real light, light-habit's six labelled scenes: 97.2 against 94.7 to
+    95.4; its fifteen hours of days-2-03, four lives: 97.5 against 92.1 (1.0) and 95.1 (0.5), after 18 presses against 28
+    (fewer is better). Real motion, held's logs, 240 lives: **behind**, 95.1 against 96.5 and 96.6, with four or five
+    lessons a life; 2/(n + 1) gave back half a point there and lost it on the light, so it was not taken. Natural was
+    ahead on all three recordings (97.8, 98.1 and 100 %) and stays what a device that keeps bytes gets.
+    On a rebased reader the n-th lesson removes 1/√n: its inputs change their meaning, so older lessons weigh less. In
+    the wide rebased code of serial-experiments 05 (128 units, ten lives, 20 corrections a task a day) the tasks that
+    gain no class read 62.3 % with it, 63.0 at a fixed 0.1, 62.1 with 1/n and 53.4 with whole lessons; in a narrow code
+    it is level with the best over 6,000 ticks, and over 600 it is behind whole lessons, 86.7 against 90.3. Tested:
+    `test_reader.py`, `test_snapshot.py`, `test_project.py`, `test_cli.py`, `test_resolver.c`; on a board, not yet. The
+    count of lessons is in every snapshot. Vectors: `reader_v1`, `device_label_v1` and `device_large_v1` change.
+    serial-experiments: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image and
+    its reader acts, as do those of 09, 10, 12 and 13, whose step did not change. Resting on the fixed step, each in its
+    own float copy of 16e, so they stand for the rule they ran and are read again before they are used for this one: 03
+    stage 1, `derive`, `rounding` and `flicker` (a full step; `flicker` first, since it is about a border a press moves);
+    05's and 06's `corrections10` and `corrections100` (`awake`'s bar 4 on the full step in a wide code is what set the
+    rule here); 07 `reports` (a full step). 08 and 11 have no reader of corrections. `arithmetic.md` 16e and 16i; `bundle.md` 15; `deployment.md`; `defaults.md`.
+
+104. **A starting readout counts as one lesson, and its size says how sure it is** (27 Dec 2026, for 0.5, experimental;
+    completes 103). The first correction removed the whole error, so a device born with an idea lost it at the first
+    press: a language model's plant, right on 61 % of an unseen world untaught, was at 57 % after one press and needed
+    five. The count of lessons now starts at 1 where the bundle's readout is not empty, and goes back there at a forget;
+    an empty readout is as in 103. Right in an unseen world (more is better), before and with the rule. That plant after
+    one press: 57 and 99 %, 99 at the end with both, after five presses and one. The guide's fan, 12 lives: 69 and 94 %
+    after one press, 97 and 98 at the end. Where the wish is not far from the idea, another plant ends at 99 and 97.5 %.
+    **Behind** where the idea is all wrong: that fan ends at 58 and 57 %, after 14 presses and 22 (fewer is better).
+    Considered and not taken: a key for how many lessons the idea is worth, since nobody starting a project knows the
+    number, as with `step`; an idea worth more, 3 lessons to any number, which gains little more when it is right and
+    ends at 48 to 52 % when it is wrong; a weight the device works out, since at the first press all it knows of the
+    idea is how sure it was there, which the least step already uses. What its author does know, whether it is about
+    right for most people or a guess, they say by the readout's size. Six lives each, in full and at a quarter: the fan
+    98 and 92 % when the idea is right, 60 and 79 when it is all wrong. The creature of `raised-by-you`, whose reflexes
+    are there to be taught over, takes 5, 4 and 2 words for its three lessons in full and 3, 3 and 1 at a quarter,
+    against 2, 3 and 1 before the rule: it writes them at a quarter when it moves to this. The evidence of 103 read
+    again: in the wide rebased code of serial-experiments 05, whose readers start from the youth fit, it is level (62.0
+    % on the tasks that gain no class, with and without it, ten lives). Its plant born with an idea is level (98.3 %);
+    born right, with a person who slips, level too (95.9 and 96.0 % over 120 lives, 13 and 11 of them below 90), and
+    there a fixed 0.25 stays ahead (98.6, one below 90). Tested: `test_reader.py`; `device_label_v1`'s night light
+    starts with an idea, so the vectors hold the rule in C and Python; on a board, not yet. Vectors: `device_label_v1`
+    changes. serial-experiments: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own
+    image and its reader acts, as do those of 09, 10, 12 and 13. 03 and 07 start from an empty readout: unaffected. 05's
+    and 06's `corrections10` and `corrections100` start from the youth fit, in a float copy of 16e with fixed steps:
+    they stand for the rule they ran, and are read again before they are used for this one, as 103 already says. 08 and
+    11 have no reader of corrections. `arithmetic.md` 16e; `deployment.md`, "Natural or corrections"; `defaults.md`.
+
+105. **The packages are `n3e`, in Python and in Rust, ready to install** (27 Dec 2026, for 0.5). `n3` is another project's
+    on PyPI and on crates.io, so what is installed and what the code names is `n3e` in both languages: `pip install n3e`
+    and `import n3e`, `cargo add n3e` and `use n3e::...`. The command `n3`, `n3.toml`, the C (`n3.h`, `n3_*`) and the
+    `n3/intakes/...` types keep their names. No old name is kept: a project changes its imports when its pin moves.
+    **Python.** A wheel for x86-64 and one for 64-bit ARM, for Linux with glibc 2.17 or newer, so nothing is compiled at
+    install; elsewhere the sources compile, with no warning stopping them. It takes Python 3.11 and numpy 1.26.4 or newer,
+    where it asked for the versions it happened to be checked with (3.13, 2.5.4): the suite passes on 3.11 with numpy
+    1.26.4 and 2.0.2 and on 3.14 with 2.5.5, and CI runs the two ends. `publish.yml` sends a release's own files to PyPI
+    once a reviewer approves. **Rust.** The crates `n3` and `n3-sys` are one, `n3e`, with the C as its headers declare it
+    in `n3e::sys`; it carries n³'s C, which was read from outside its folder, so it builds from its published files alone,
+    and `tools/check.sh` holds it to that. `n3-check` and `n3-microbit`, not published, are `n3e-check` and
+    `n3e-microbit`. Considered and not taken: `n3-engine` over `n3-sys`, which beside crates.io's `n3`, a 2D graphics
+    engine, would read as parts of it; `n3e-sys` apart, a second name and a second version to keep in step, for users
+    who are not there; a package `n3e` used as `n3`, two names for one thing. Tried from outside the repository: the
+    wheel on Python 3.11 and 3.14 with no compiler, and the crate in a project of its own, where `n3 new`'s lamp learns
+    from two presses. Not yet: the ARM wheel and the new workflows, which CI runs first; macOS and Windows. Nothing is
+    published by this decision. serial-experiments: no rule or vector changes, and the C only in its comments, so every recorded result stands.
+    `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image; the series import `n3`
+    until their pin moves, and then `n3e`.
+
+106. **A device can be seen from inside, and a page gets one whole** (28 Dec 2026, for 0.5). The maintainer's aim: that n³ can be
+    explained and watched as it works, as the signals of a body are measured to see how they flow. The first step, and what a
+    web page needs, in one piece. **Seen from inside.** After a tick a device says what each node gave and keeps, what each
+    feature weighed in each output, and what a word was about (three experimental calls). What weighed adds up to the
+    decision itself, so it is no estimate: checked on every tick of every device set of the vectors, whose readers learn
+    either way or act. Watching writes nothing. The bundle knows its inside by place; `n3 build` writes the names beside it.
+    **A page.** `n3 build --web` writes the device compiled for WebAssembly and `n3.js`, which asks everything by the names in
+    `n3.toml`. The build plays a life of 600 ticks here and keeps a digest of each; `web/check.mjs` plays it to the page's device
+    and names the first tick that differs. The device loop's vectors run in WebAssembly too, all but the callbacks' values and
+    health's nightly and window reports, which `n3.js` does not give. Its first user is `not-a-threat`, whose own copy of all
+    this is gone. **It costs** 4 bytes a feedback source in the device's block, and alignment: 16 in the guide's two devices, so a
+    project whose `bytes` fits exactly raises them. Considered and not taken: the names in the bundle, which every board would
+    carry for no use of its own; the record made in C, which would put texts and JSON on the device; the generator of the
+    life written in both languages, two things to keep the same where a file says it once. Not yet: the inside sent by a board
+    as it runs, or replayed on a computer from what it sent, though the same bits make that possible. Not tried: Firefox,
+    Safari. serial-experiments: no rule or vector changes, so every recorded result stands. `long-life` (09, on the server,
+    pinned to `38bf7c7`) unaffected, it runs from its own image. `arithmetic.md` 16m; `deployment.md`, "The names of what is
+    inside" and "What a page serves".
+107. **Skipped ticks are time nobody saw: an echo fades over them, what is usual or learnt stays** (28 Dec 2026, for
+    0.5, experimental). The maintainer's: rhythm taken whole, for a device whose parts work together. A tick is
+    skipped because one overran, a board slept or a page stood still between two tries. n³ counted those ticks for its
+    clock, but what an intake keeps took no notice of them, so a device woke still answering what it had seen before
+    it slept, and a page ran 50 empty ticks between two meetings to calm it. Now one number, how many were skipped,
+    tells every part, and what it does follows from what the thing is: an echo (what an intake keeps, the moments and
+    the trace a late word is about) fades at its own pace; what is usual (means, levels, health's sums) and what was
+    learnt stay; the clock went on. An intake with a core says how fast what it keeps fades, since only its author
+    knows. **What it gives.** An escape reflex taught by words, its clock stopped between meetings, 12 lives, the
+    median of words to learn it (fewer is better): 6 with no jump at a meeting's first tick; 10 with 54 such jumps
+    when only the word's reach was cut. **Why what is usual stays.** On eleven recorded streams a mean that went on
+    after a gap was nearer to one that never slept than a mean started afresh: on all eleven after a gap of one
+    memory, on six after 8, on five after 64. **Considered and not taken:** a call that says "a new meeting starts
+    here", a second way to say what the number says already; means that fade as well, which the streams answer; each
+    part measuring the gap for itself. **It costs** a project whose class states `keeps` a line that states `fades`,
+    and a firmware that calls the parts itself the number, passed to `n3_front_run` and `n3_acting_tick`. Not yet: a
+    critic's marks over a gap. With no tick skipped every bit is as it was, and no vector changes. On a board: the C
+    tests pass on the ESP32-S3 (29 Dec). serial-experiments: nothing there tells n³ of skipped ticks, so every
+    recorded result stands; `delay`, which 09's `camera_view` uses, is unchanged without a gap. `long-life` (09, on
+    the server, pinned to `38bf7c7`) unaffected, it runs from its own image. `arithmetic.md` 16j; `ops.md` 7.11;
+    `front.md` 6; `deployment.md`, "Intakes".
+108. **A sense may have a pace of its own** (28 Dec 2026, for 0.5, experimental; the second step of 107's). A sensor
+    may have something new less often than its device ticks: a camera on a device of 10 ms, a thermometer that takes
+    two seconds to measure. A project says how often (`inputs.every_ms`, a whole number of ticks up to 256); the
+    device looks at it only then, its nodes run only then, and what they count in ticks they count in looks. Between
+    two looks its last reading and its nodes' last codes stand. What is the device's, the heartbeat, the night and a
+    reader's own means, stays in its ticks. **What it gives.** The escape reflex at a tick of 10 ms, its eyes new
+    every 40: the same jumps at the same moments in 31 meetings of 31, for 1.2 ms of computing a second lived; 4.4
+    with the eyes read every tick, 1.1 at a tick of 40 (less is better). And the truth: a picture read again says that
+    nothing moves, and a sensor broken so that it reads at random looks as if it followed on from itself. Read 2, 4
+    and 5 times for each new reading, such a sensor was worth 0.25, 0.56 and 0.64 to health (named under 0.05) and was
+    never named; at its own pace it was worth 0.00 and named on the first night, every time. **Considered and not
+    taken:** a pace for the node instead of the input, which would let two nodes of one sensor see different pictures;
+    looks at a beat of the clock whatever was skipped, which could ask a sensor again sooner than it can answer.
+    **Refused:** a node that listens to peers on such an input, which would miss what they send between its looks;
+    health on an input looked at fewer than 502 times a day, which could never be scored. Not yet: a step longer than
+    a tick (`arithmetic.md` 17). Seen on the way, at any pace: a node whose intake remembers ten looks makes a sensor
+    that reads at random look well, so health names one only by nodes that keep little of their own. **It costs** 40
+    bytes of block in the guide's two devices. `n3_health_observe` takes a now per node; the bundle's reserved byte of
+    an input holds its pace, so an older n³ refuses a bundle that states one and reads any other. Tested:
+    `test_pace.py`; a new set, `device_pace_v1`, in C, Python and WebAssembly; the ESP32-S3's and the micro:bit's
+    firmware build, on a board not yet run. The board's partition of vectors takes 85 % instead of three quarters:
+    ESP-IDF's builder fits these sets with 1 MB to spare, and the board only reads them. With no pace stated every bit
+    is as it was, and no other vector changes. serial-experiments: no project there states a pace, so every recorded
+    result stands. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
+    `arithmetic.md` 16g, 16h and 16j; `bundle.md` 17; `deployment.md`, "Keys".
+109. **A reward's critic counts the time of a gap** (28 Dec 2026, for 0.5, experimental; the third step of 107's). A
+    critic turns a good or a bad, felt late, into which way the output erred. It took the tick after a gap for the very
+    next one, so where a creature woke counted as news of what it ate before it slept. Now it is told how many ticks
+    were skipped. What was done is judged on its marks alone, as they were; the readings' change over the gap is no
+    news of an act and teaches no own effect; what comes after is worth less by the time that passed; then the marks
+    and the trace fade. Means, weights and the usual surprise stay. A project's own critic is told the same number and
+    its class states how fast what it keeps fades, as an intake's does. **What it gives.** Series 10's creature, 12
+    lives of 20,000 ticks with the critic in the device, good meals less bad ones in 1,000 ticks (more is better): with
+    a gap at each meal and a project that states, wrongly, that a meal changes no smell, 3.4 to 12.9, better in every
+    life, and verdicts right from 64.5 to 100 %; with one tick in ten overrunning, 14.4 to 18.1. Stated right, or
+    learned, no difference beyond chance. **Considered and not taken:** to learn nothing over a gap, as if the critic
+    had started again: as right just after it, and 85.8 % against 93.4 on the other verdicts, since a device that
+    overruns often learns from ever fewer of its ticks. **It costs** a project's critic that states `keeps` a line that
+    states `fades`, and a caller of `n3_reward_step` the number; `n3_told_t` gains `skipped`. With no tick skipped
+    every bit is as it was: the reports of `reward_v1`'s five cases did not change, its given rows gain a column, and
+    two cases with gaps are new. The C is held to a second model in Python on 180 recorded lives and 90 extreme ones.
+    On a board: the C tests pass on the ESP32-S3 (29 Dec). serial-experiments: only series 09 and 10
+    run this critic, from n³'s copies they are pinned to, and neither tells of skipped ticks, so every recorded result
+    stands. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
+    `critics/reward.md` 2, 6, 9 and 11; `arithmetic.md` 16h and 16j; `deployment.md`, "Critics".
+110. **Why it decided that, and what a word changed** (28 Dec 2026, for 0.5, experimental; the second step of 106's). A
+    device already showed all that weighed in a decision, but nothing said how to read it, and what a word changed was
+    gone once it was taken. **Two readings, the same in Python and in a page.** *Why*: the class it nearly was, how far
+    ahead of it, how much each name spoke for or against, and what it would have decided had that name read as usual, so
+    which names the decision hung on. *Changed*: the moment a word was about, weighed just before it and just after,
+    name by name. Both are of the sums it decides by, in whole numbers, so neither is an estimate. **A watcher lends the
+    room** for what a word changed (`n3_device_watch_word`): two weighings are more than a device should give unasked,
+    and one nobody watches does nothing more. Watched or not, it decides and learns the same, bit for bit. **What it
+    gives.** In `not-a-threat`'s page the bars live as the ball comes: a new fly jumps by one giant fibre; one taught
+    that a side is a friend feels that fibre as before, and the cells that see the ball grow on that side hold it back.
+    No device computes the readings, it only gives the numbers. **It says nothing of time**: a record is one tick, so
+    what came first, which word taught a weight and what order the reader felt are open. With hundreds of names the sums
+    are as exact and say little. **It costs** 8 bytes of block a feedback source (4 in a page), 16 in the guide's two
+    devices. Tested: `test_seen_why.py`; the room lent and taken back, in C; 400 weighings read alike in Python and
+    JavaScript, and three pages of 600 ticks. The ESP32-S3's and the micro:bit's firmware build, on a board not yet run.
+    No rule changes, and no vector. serial-experiments: every recorded result stands, since nothing there is decided or
+    learnt otherwise. `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
+    `arithmetic.md` 16m; `deployment.md`, "The names of what is inside" and "What a page serves".
+111. **A reward for an output that decides** (28 Dec 2026, for 0.5, experimental). Until now only an output that acts
+    could learn from a good or a bad (100, 109); one that chooses among classes learnt from presses alone, so somebody
+    had to say which class was right. Now a project may state a reward for it: each choice is judged by all that was
+    felt in the time after it, and each class learns what it is worth at a moment like that one. **What is always
+    there takes almost none of a lesson**: a weight moves by how far its feature is from its usual at the moments of
+    choosing, which n³ finds itself. That decided more than the way of learning: 4.0 mistakes in ten without it, 0.1
+    with (fewer is better). **A person still counts**, and as much as the project states (`feedback.worth`, in units
+    of reward): what they said is kept beside what was felt, so *why* tells the two apart, and `taught` says what the
+    last reward changed, name by name. The firmware says when a choice was not what was done (`n3_device_done`), and
+    what another would have brought where it came to know (`n3_device_would`). **What it gives**, in numbers of 28
+    Dec. Outside n³, in a made-up world on a fly's own cells' readings, 12 lives, mistakes in the last ten balls: 0.2,
+    and 0.0 after the side that hits is swapped, against 3.8 and 5.2 never learning; told nothing of what staying
+    would have brought, 2.0 after the swap; four choices, 2.5 against 6.1. On n³ itself, tic tac toe with no teacher,
+    15,000 games, nine lives: 89.8 % of the positions keep their worth (87.9 to 92.1; more is better; 58.7 never
+    learning). **The bar set beforehand was 90, and it was missed by 0.2**, less than the average's own error of 0.4;
+    the same rule outside n³ gives 90.2 on the same nine. Nothing was tuned to pass it. **Changed while it was
+    built:** a word pushed down only the rival nearest it, so with three classes or more it led by half of what was
+    stated; now it brings every other down to it. **Considered and not taken:** calling the choice wrong when a bad
+    follows (it does not relearn after the swap); n³'s critic, which judges which way a value erred, not which class;
+    a trace of worth from one choice to the next, no better on either task. **Refused:** the reward of a reader that
+    is natural, rebased, has a confirm step or one class. **It costs** 8 bytes of block an output on a 64-bit host,
+    reward or not, and with one, per feature 20 bytes and 4 a class. With no reward stated every bit is as it was, and
+    no other vector changes. Tested: `test_worth.c`, `test_device_reward.c`, `test_outcome.py`; a new set,
+    `device_outcome_v1`, in C, Python, WebAssembly and Rust; the C against a second model in Python over 120,000
+    random steps, every weight alike at each. The C tests pass on the ESP32-S3 (29 Dec).
+    Not tried: a real sensor. Left alone it recovers slowly from having learnt to avoid what became harmless.
+    serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
+    own image and its reward is of an output that acts; series 09's and 10's other recorded results unaffected, their
+    rewards are of outputs that act and the critic did not change; series 03, 07 and 12, whose outputs decide,
+    unaffected, none states a reward; series 10's probe `reward_decides` is what this rests on, and its record holds
+    the rule as it is here. Nothing is to be read again. `arithmetic.md` 16h, 16i, 16m and 16n; `bundle.md` 19;
+    `deployment.md`, "Keys".
+112. **A person's words share, where a reward judges the output** (28 Dec 2026, for 0.5, experimental; changes 111's
+    rule for words). By that rule each word brought what was said to its source's whole worth by itself. So of two
+    things that look much alike, named in turns, each word undid the one before, and neither was learnt. Now a word
+    corrects a mistake, and what the output does right needs none; one about something new counts in full; one that
+    goes against what was said there shares with those before it, and always turns the answer unless its source is
+    worth less than what stands against it; none counts for more than its source is worth. **What it gives** on n³
+    itself, a fly's own cells taught by words that slow things are harmless and fast ones are not, where it also feels
+    its meal and the hits, 36 lives, right in % (more is better): slow and fast 80 and 86 after about 11 words,
+    against 46 and 57 after 30; said once what followed was judged, 95 and 81 after 5, against 49 and 57. A friend who
+    hits is let near in all, as before. **The bar set beforehand**, within 5 points of the 97 and 84 found outside n³,
+    is met by the second and missed by slow in the first: a word said before the judgement corrects the same mistake
+    as the judgement will, and both count. **Found while it was built:** with three classes or more, and what is felt
+    changing under the words, all the classes sank together without end; no decision shows it, but the weights reach
+    their bounds. The mean is now taken off at each word, which changes no difference. **Considered and not taken:**
+    16e's rule beside a reward, better by words alone (88 % against 72, outside n³), but a friend who hits is let near
+    in 25 %; sharing with every word heard, since a fly taught much makes no new friend; and no limit at the source's
+    worth, since a word worth half a hit is then obeyed for good. **It costs** no memory: the count was there and was
+    not used. No format, call or key changes, but a device that kept words by 111's rule goes on from them by this
+    one. With no reward stated every bit is as it was; of the vectors `device_outcome_v1` alone changes. Tested:
+    `test_worth.c`, each part of the rule taken out and seen to fail; the C against a second model in Python over
+    120,000 random steps, every number alike. On a board: the C tests pass on the ESP32-S3 (29 Dec).
+    serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
+    own image and its outputs act; series 09's and 10's other results unaffected, their outputs act; series 03, 07 and
+    12 unaffected, none states a reward; series 10's probe `reward_decides` holds 111's rule and stays as its record:
+    its friend's words, read again by this rule, give the same (a word worth half a hit obeyed in 60 to 62 %, one
+    worth more in all), and its other numbers had no words. The new one is its probe `word_shares`. Outside it,
+    `not-a-threat`'s lesson table is to be measured again. `arithmetic.md` 16n; `deployment.md`, "Keys".
+113. **Names that say what a thing is, before the package is published** (28 Dec 2026, for 0.5). A package's names are
+    costly to change once others use them, so the ones that misled are changed now, with no old name kept. **A node is a
+    view.** "Node" came from the first design, a network of small learners; since decision 42 it neither learns nor wires
+    itself: it is one fixed way of seeing an input. "Intake" was weighed for it and stays with what makes a view, so the
+    file reads as its other tables do, the thing and then the key that names what makes it: `[[views]]` has `intake` and
+    `intake_args` (were `type` and `args`), as `[[outputs]]` has `reader` and `[[rewards]]` has `critic`. In C, Python, Rust and the page every `node`
+    becomes `view`; the header's node type, which also said "device" and "reader", is the **sender type**. **How a reader
+    learns** is `examples` or `steps` (were `natural` and `corrections`, though both learn from corrections): it keeps what
+    each press showed, or moves what is there. **Outcome** is the rule of 16n everywhere, and a word's weight is
+    `feedback.weight`; "worth" had meant both, and health's score, which keeps it. `n3e.v1` has `Reader` and `IntakeBuild`
+    (were `ReaderV1` and `Build`): the module already says which version it is. **The tick is a device's.** `tick_ms` and
+    `worst_tick_ms` move from `[board]` to `[[devices]]`, as 16d always had it, and the table `[board]` is gone. Devices of
+    one project may now tick at different lengths, and what is counted for an input or an output is counted in the ticks of
+    its device; a listener already judged a far sender by the period on its card. `build.features` of a view on a device of
+    another tick is refused, since no one row a tick is right. **Decision 74 changes in one point:** a key n³ no longer
+    reads is left alone in silence, with no warning, as any key of the project's. A file that still states `[[nodes]]` or
+    `[board]` is refused all the same, by what it then lacks (a reader that hears no view; `devices.<name>.tick_ms`). One is not: `args` left in a `[[views]]` whose `intake` is
+    right says nothing, and an intake that has defaults builds on them, so it is to be looked for when a project moves.
+    **What it costs:** no byte of a bundle, message or snapshot changes: every vector is the same bit for bit under its new
+    name, and the C compiles to the same machine code. A project changes its `n3.toml` and its imports when it moves its
+    pin. serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
+    own image; every recorded result unaffected, no rule changes; each series keeps its pin, and one that moves it changes
+    names only. Decisions up to 112 and the experiments' records keep the words they were written in.
+    `deployment.md`, "Keys"; `protocol.md`, 2; `arithmetic.md`, 16e, 16f and 16n.
+114. **A starting readout counts as a lesson only for the inputs it uses** (28 Dec 2026, for 0.5, experimental; changes
+    104). By 104 it counted for all of them, so where a person told something new the first word shared with an idea
+    that said nothing of it, and only just turned the answer: the next touch, never quite the same, was answered as
+    before. An input whose weights in the starting readout are all 0 now has one lesson fewer, and a lesson moves each
+    input by one over its own number. The bias is always counted: 0 there puts the border at the usual. **What it
+    gives**, right in % (more is better), on lives used for nothing else. `raised-by-you`'s creature, whose reflexes
+    use two inputs, 12 to 24 lives: right at the next touch after one word, 15 and 100; after its lessons, what it was
+    born with included, 87.1 and 98.6, in 2.2 words and 1.7 (fewer is better); just after a person's one wrong word 56
+    and 69, mended by 1.7 words and 1.2. The guide's fan, whose idea uses every input, 48 lives: 97.4 both. An empty
+    start: the same rule, bit for bit, over a long life, a drifting world, light-habit's light and held's motion.
+    **Considered and not taken**, each measured. A lead for every lesson (the answer turned, and then some): of a
+    quarter of the target, it undoes 103 in a long life (89.4 against 98.4 after 3,000 moments, with 345 corrections
+    against 112); of 1/n of it, the creature is as well served, but the guide's fan loses 1.6 points with an idea and
+    9.6 from nothing, since there every lesson is about one border and a lead carries it past. A step that follows how
+    the corrections agree or contradict each other: it loses 1.7 points on the fan. A count of lessons kept for every
+    input: it loses 1.9 there. A whole matrix of which inputs were taught together: level on the fan, 3.2 points
+    behind in a drifting world with a person who slips, and it grows with the square of the inputs. **What none
+    mends:** the fan taught from nothing, 16 of 48 lives below 80 %, which takes examples or an idea. **It costs** no
+    memory, key or number to choose. No format or call changes; a snapshot goes on by the new rule. An idea that gives
+    a weight of 0 to an input to say "this does not matter" is now read as saying nothing of it, which is what it can
+    say. 16n's words beside a reward start from no idea of the person's and do not change. Tested: `test_reader.py`;
+    of the vectors `device_label_v1` alone changes: its idea leaves out how much each light jitters, so the set holds the
+    rule. On a board: the C tests pass on the ESP32-S3 (29 Dec). serial-experiments, job by job: `long-life` (09, on
+    the server, pinned to `38bf7c7`) unaffected, it runs from its own image and its reader acts, as do those of 09,
+    10, 12 and 13; 03 and 07 start empty: unaffected; 05's readers, and 06's `corrections10` and `corrections100`,
+    start from the youth fit in a float copy of 16e: they stand for the rule they ran, and are read again before they
+    are used for this one. Nothing else is to be read again there. Outside it, `raised-by-you`'s measured table is to
+    be measured again. `arithmetic.md` 16e; `deployment.md`, "Examples or steps".
+115. **n³ holds no demonstration** (28 Dec 2026, for 0.5; the maintainer's choice). `tools/demo.py`, a simulated board
+    lived twice with and without health, and the page that replayed it are gone: `n3 new` starts a project,
+    `docs/guide.md` makes one step by step, `n3 try` plays one, and the projects outside n³ show it on real sensors.
+    The project files beside it were never only the demonstration's: the device's golden vectors are built from them,
+    and the tests build them too. They stay, as `tools/vector_projects/`, named for that. What decisions before this
+    one measured on the demo stands, and is run again from their commits. No rule, bundle, call or key changes: every
+    vector is the same but for the words of its manifest. serial-experiments: unaffected, no job reads either.
+116. **Of more choices than a reward's window can hold, the older are judged** (29 Dec 2026, for 0.5, experimental;
+    changes 111). A reader holds 8 open moments, and a ninth dropped the oldest. So with more than 8 choices inside
+    one window none ever reached its end: nothing was judged, nothing learnt, and nothing said so, while 16n promised
+    it would only be slower. Now a ninth takes the place of the one before the newest. **What it gives**, in a made-up
+    world of two situations told only by a reward, right in % over the last 100 of 600 choices (more is better, 50 is
+    chance), 12 lives. Twelve choices in a window: 100 where the reward comes at the window's end, 99.8 where it comes
+    at any time in it; thirty: 85 and 78. The rule before, on 6 of them: 48 to 55, none judged. **Considered and not
+    taken**, each measured. Judging the oldest early, when the ninth comes: better where a project states a window
+    much longer than its reward takes (100 against 78, twelve choices), worse where the reward comes late (78 against
+    100), since a choice is then judged by what others brought. Room for 64 moments: level with twelve choices, better
+    with thirty in one of the two (94 against 85, and 79 against 78), for eight times the memory. **It costs**
+    nothing: no memory, key, call or format. Up to 8 choices in a window every bit is as it was, and no vector
+    changes. Tested: `test_outcome.c`, `test_outcome.py`, both seen to fail before.
+    On a board: the C tests pass on the ESP32-S3 (29 Dec).
+    serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its
+    own image and its reward is of an output that acts; the other results of 09 and 10 unaffected, theirs act too; 03,
+    07 and 12 unaffected, none states a reward; 10's probes `reward_decides` and `word_shares` hold their own copy of
+    the rule and stay as its record. Outside it, `not-a-threat` unaffected: a jump keeps its fly away 2 of the
+    window's 3 seconds. `arithmetic.md` 16n; `deployment.md`, "Keys".
+117. **What the novelty alarm cannot tell is written, and its rule stays** (29 Dec 2026, for 0.5). Checked on real
+    recordings, a scene taken out of a view's experience and then met. Motion, views of 8 units: 4 of 5 new faces
+    noticed on their own axis, on what rounding leaves, since ten directions hold all of 8 units. Light, views of 8
+    and 1 units: none of 3 scenes, after 33,000 to 66,000 ticks to calibrate; one that stayed 1,221 ticks gave the
+    alarm 2 values. **Tried and not taken:** as many directions as hold 90 % or 70 % of the spread, with levels fitted
+    on the recording, and a value every 20 silent ticks too. On the light at most 2 of the 3 are noticed; on the
+    motion no more than now, and with 90 % false alarms go from 9 to 14 (fewer is better). A level between two known
+    ones is told by none of the scores tried, reading by reading. Few scenes, one light sensor and one accelerometer,
+    no camera. Nothing in n³ acts on this alarm, and it is meant for a sensor gone wrong, not for a world that changed
+    (architecture, 5.3); knowing that a situation is new is a question of its own. No rule, format or vector changes.
+    serial-experiments: unaffected, no rule changes; 07's `notice`, one alarm in 24 sessions, agrees. `arithmetic.md`
+    12; `defaults.md`; architecture, 5.3.
+118. **The Rust crate has all that is stable** (29 Dec 2026, for 0.5; the maintainer's: what is published is published
+    whole). Until now a wrapper came when a firmware of ours needed it. Someone who installs the crate cannot add one,
+    and what was missing was not marginal: a reset; the messages a device sends, so that in Rust it heard others and
+    could not answer; where a bundle or a snapshot was refused; the readings of a tick and what each view and reader
+    did, with the error of one refused. The crate also said the rest was in `n3e::sys`, while nothing gave the device
+    those calls take. **Now** the safe face has every call and every field of a tick marked `@stable` in `n3.h`, and a
+    test reads the header and names what is missing. An experimental call gets a wrapper when a firmware asks for it or
+    when it becomes stable, since it may still change; until then `Device::as_ptr` reaches it through `n3e::sys`.
+    `Device::open`, `needs` and `load` refuse with a `Refusal`, which `?` turns into the `Error` it holds. Mended on the
+    way: `Device::frame` took a closure and trusted its caller to keep it alive; the device now borrows it, so the
+    compiler does. No rule, format, C or vector changes. Tested: the new parts against `device_v1`, whose set records
+    them. serial-experiments: unaffected, no job uses the crate. held and raised-by-you build on it unchanged.

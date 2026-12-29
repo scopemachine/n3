@@ -6,9 +6,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.parts import reader_to_bundle
-from n3.reader import Learning
-from n3.runtime import N3Error, Reader
+from n3e.parts import reader_to_bundle
+from n3e.reader import Learning
+from n3e.runtime import N3Error, Reader
 from tests.test_acting import (SENDERS, acting_parts, heard, linear, means_of, random_codes, rdiv_py, run, teach,
                                two_inputs, wired_loop)
 
@@ -163,7 +163,7 @@ def test_with_nothing_usable_heard_there_is_no_last_input():
 
 
 def test_a_reader_that_does_not_act_has_neither_gains_nor_a_last_input():
-    parts = replace(acting_parts(classes=2), learning=Learning(4, 128), act=None)
+    parts = replace(acting_parts(classes=2), learning=Learning(4), act=None)
     plain = Reader(reader_to_bundle(parts))
 
     with pytest.raises(N3Error):

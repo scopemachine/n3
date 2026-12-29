@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from n3 import limits
-from n3.runtime import DeviceLoop
+from n3e import limits
+from n3e.runtime import DeviceLoop
 
 ROOT = Path(__file__).resolve().parents[2]
 DEVICE = (ROOT / "spec" / "vectors" / "device_v1" / "device.n3b").read_bytes()

@@ -5,24 +5,6 @@
 
 #define VALUE_MAX 65535u
 
-static uint64_t isqrt64(uint64_t value)
-{
-    uint64_t root = 0, bit = (uint64_t)1 << 62;
-    while (bit > value) {
-        bit >>= 2;
-    }
-    while (bit != 0) {
-        if (value >= root + bit) {
-            value -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    return root;
-}
-
 void n3_alarm_rebase(n3_alarm_t *alarm, const n3_alarm_params_t *params, int level)
 {
     memset(alarm, 0, sizeof *alarm);
@@ -38,7 +20,7 @@ static void finish_calibration(n3_alarm_t *alarm, const n3_alarm_params_t *param
 {
     const uint64_t usual = alarm->s1 / alarm->seen;
     alarm->usual = (uint32_t)usual;
-    alarm->threshold = (uint32_t)(usual + params->k_sd * isqrt64(alarm->s2 / alarm->seen - usual * usual));
+    alarm->threshold = (uint32_t)(usual + params->k_sd * n3_isqrt(alarm->s2 / alarm->seen - usual * usual));
     alarm->calibrated = 1;
 }
 

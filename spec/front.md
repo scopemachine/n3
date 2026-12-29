@@ -1,6 +1,6 @@
 # n³ front contract (v0, draft)
 
-Status: draft 5 (27 Dec 2026), after decisions 30, 32, 33, 51 and 99. A node's **front** turns what it senses into
+Status: draft 5 (27 Dec 2026), after decisions 30, 32, 33, 51 and 99. A view's **front** turns what it senses into
 **units**; everything from the units on is n³'s (`arithmetic.md`, 5 onward). A front runs one of two things:
 
 - **n³'s operations**: a graph of them (`ops.md`), which every runtime runs. The fronts n³ ships, conv and the leaky
@@ -55,7 +55,7 @@ and the state after. It is:
 | a bundle is opened | the SHA-256 of the blob equals the header's | refused as damaged |
 | a bundle is opened | the blob is well formed, and what it declares equals the header's (input shape, ports, scratch bytes, cost, state bytes). For a graph each stated value's shape, range, storage, scratch and state offsets are checked against n³'s own derivation (`ops.md`, 5); for a core, every name, number and size against its struct, and its settings by its own `.refusal` | refused as damaged |
 | a bundle is opened | every port fits the runtime's limits (units, ports); the state is held in memory sized by its bytes (`deployment.md`, "A device's block") | refused as unsupported |
-| every step | every unit lies within its port's declared range | an error for that step, never a crash: the step changes nothing else, and the node's card flags the front in use until the node changes front (`protocol.md`, 5) |
+| every step | every unit lies within its port's declared range | an error for that step, never a crash: the step changes nothing else, and the view's card flags the front in use until the view changes front (`protocol.md`, 5) |
 | on the board | the worst tick, measured with the front in place (`arithmetic.md`, 16d) | the deployment is refused (`deployment.md`) |
 
 What n³ cannot check, it does not promise: a careless core can still overrun a tick, or write outside what it is
@@ -75,21 +75,25 @@ every unit, in each runtime.
 
 ## 6. State
 
-A front may keep a state between steps (a leaky bank keeps its integrators). The state is the node's: n³ holds it with
-the node's other state (`arithmetic.md`, 16d), in buffers of the declared size, and never reads it. It is not part of
+A front may keep a state between steps (a leaky bank keeps its integrators). The state is the view's: n³ holds it with
+the view's other state (`arithmetic.md`, 16d), in buffers of the declared size, and never reads it. It is not part of
 the bundle and never travels.
 
-- **A fresh state** is written when a front becomes the node's active front: when the node starts, and when a new bundle
+- **A fresh state** is written when a front becomes the view's active front: when the view starts, and when a new bundle
   brings a new front. A graph's is all 0; a core's, the values its `keeps` states.
+- **Over skipped ticks an echo fades** *(experimental)*: what a core keeps goes toward its fresh value, each array at the pace
+  its intake states, or stays where it states none (`arithmetic.md`, 16j), before the step reads it. Of what a graph keeps, a mean
+  stays, and `delay` counts the ticks (`ops.md`, 7.11).
 - **A step is committed whole.** The front reads the state before and writes the state after into a second buffer;
   n³ keeps the state after only when the step's units pass (section 4). A failed step leaves the state as it was, as
-  it leaves the rest of the node.
+  it leaves the rest of the view; when ticks had been skipped just before it, that gap is lost to the front, and its echoes go on from
+  before it.
 
 A front with no state declares 0 state bytes; nothing above applies to it.
 
 ## 7. Not yet specified
 
-**Samplers**: what turns the sensor's bytes into the view a front sees (a crop, one colour channel, a frame
+**Samplers**: what turns the sensor's bytes into what a front sees (a crop, one colour channel, a frame
 difference) is part of the front today. As a stage of its own, under this contract and before the front, its one
 output is bytes of a declared shape, and the FRONT section carries its identity and blob before the front's. Many
 samplers keep state (a frame difference keeps the last frame), as section 6 allows.
@@ -138,7 +142,7 @@ version to state. n³ does the rest:
   of another type, are refused by name when the project is built.
 - **It gives the core its identity**: the file's name (`-` for `_`), and as version the first two bytes of the SHA-256 of its
   files, so that C that changed is another core and no firmware runs a bundle built for other C than its own. The blob
-  holds the format, what is kept, taken, given and set, in the struct's order (`runtime/n3/src/n3_core.c`). The struct is filled
+  holds the format, what is kept and how fast it fades, what is taken, given and set, in the struct's order (`runtime/n3/src/n3_core.c`). The struct is filled
   from it before every tick; what is kept lies in the front's state, each array on a multiple of 8 bytes. A unit past its
   name's largest is given as the largest; a unit below 0 fails the step (section 4).
 - **On the builder's machine** it compiles the core, from its own file and the headers beside it that it includes, with that

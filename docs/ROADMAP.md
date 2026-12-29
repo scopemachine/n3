@@ -27,7 +27,7 @@ calls marked stable.
   calls. A runtime reads every format version since 1.0, so a new release runs an old bundle without a rebuild and
   takes back its snapshot: a board keeps what it was taught across an upgrade. A version it does not read is refused
   as unsupported, not as damaged; 1.0, and each release that changes a version, freezes its formats in
-  `spec/frozen/`, which every later runtime is tested against (decision 85). The rest of the C API (nodes, readers
+  `spec/frozen/`, which every later runtime is tested against (decision 85). The rest of the C API (views, readers
   and parts used on their own) promises nothing.
 - **Stable means additive**: a call never changes its meaning. A new need gets a new call (as Linux's `openat2` beside
   `openat`), and a call that may grow options takes a sized struct whose missing fields read as zero, the old
@@ -42,7 +42,7 @@ one unit learnt; bodies and messages between devices; and health shaped by what 
 
 ## Open work
 
-- **Derived settings** (decision 53): front time constants and jitter, the encoding sampler, the corrections step, the
+- **Derived settings** (decision 53): front time constants and jitter, the encoding sampler, the
   rebase time and the heard set, from the needs a project states. Until then a project states them.
 - **Standard parts:** random features and the standard samplers, with `propose`; a sampler for frames; the input kinds
   an intake can serve (`front.md`, 7).
@@ -50,23 +50,22 @@ one unit learnt; bodies and messages between devices; and health shaped by what 
   moment (decision 56).
 - **Relations** (`docs/architecture.md`, 8.2): one primitive for peer deviation, the cross-modal distance and the self
   predictor, a refactor that leaves every vector unchanged.
-- **Health and membership:** the score's halves against a daily rhythm, and what a mute buys a natural reader; wear's
+- **Health and membership:** the score's halves against a daily rhythm, and what a mute buys a reader of examples; wear's
   warning (decision 37); the classes redundant and unrelated; the report's place on the wire; growth for coverage, one
   step a night, through the guard.
 - **Several devices:** links drawn at random and kept, and where the reader sits.
-- **How n³ comes into a project:** installed, as the `n3` command, with the version a project was built for stated in its
-  `n3.toml` and checked, in place of a submodule, relative paths and copied scripts; and n³'s own fronts
-  written as a project's intakes are (`docs/architecture.md`, 14.2), with their rule and their vectors beside them.
-- **Engine:** the fitting helpers that stay on the builder's side (decision 49); the package `n3-engine`; per-part size
-  limits; a port for the micro:bit; safe Rust wrappers as firmware needs them.
+- **How n³ comes into a project:** the version a project was built for, stated in its `n3.toml` and checked, and the same
+  between the Python package and the crate (`n3 --version` says which n³ is installed; nothing compares them).
+- **Engine:** the fitting helpers that stay on the builder's side (decision 49); per-part size
+  limits; a port for the micro:bit; safe Rust wrappers for the experimental calls without one, as they become stable.
 
 ## Parked
 
 | Item | Moves when |
 | --- | --- |
-| Fronts that learn on the device (`learn`) | a run shows that changing a published front pays under a device's reader: none did in a closed world (`audit`, `meaning`, `gate`, `memory`) or in rendered pictures (`transfer`); next, `long-life`'s node-learning factor and real streams |
+| Fronts that learn on the device (`learn`) | a run shows that changing a published front pays under a device's reader: none did in a closed world (`audit`, `meaning`, `gate`, `memory`) or in rendered pictures (`transfer`); next, `long-life`'s view-learning factor and real streams |
 | Learned relations: the self predictor fitted on the device, relations learnt by integer LMS (bounded per tick), the delay, the surprise byte | a serial-experiments run, after `diagnosis`, shows that a learned relation adds to the structure rule's two halves (a fault they miss, or one caught within the day instead of nights later) under a reader a device could have; and integer LMS holds in fixed point over months of a recorded stream (a measurement that can run any time) |
-| Nodes that divide across devices | membership works on two boards, and something new to the nodes (not only to the names) shows how a new node is learnt |
+| Views that divide across devices | membership works on two boards, and something new to the views (not only to the names) shows how a new view is learnt |
 | Training a conv front from scratch on the host | an experiment needs a conv front that no existing one gives |
 | Peers in fast-changing scenes (time alignment) | relations with a delay (learned relations, above) may subsume it; re-check then |
 | False-alarm budget (k sd from the calibration values) | false alarms matter on a board |
@@ -95,7 +94,7 @@ they are critical.
 | Item | Why | When |
 | --- | --- | --- |
 | Integrity of the bundle at rest: its signature verified at every start | Damage to a front's blob is caught at open by its digest (decision 32); damage elsewhere in the bundle, and any tampering, only if the structural checks notice it. Messages carry no CRC (E2c); integrity against tampering comes from the security design (signed bundles, authenticated messages) | With the security step; before anything travels over the air |
-| A watchdog and the worst-case time of a tick on each board | Firm real-time: a tick that misses its deadline is dropped, a hung one must reset the node | Hardware milestone |
+| A watchdog and the worst-case time of a tick on each board | Firm real-time: a tick that misses its deadline is dropped, a hung one must reset the view | Hardware milestone |
 | Authenticated messages and signed bundles | A forged message or bundle is well-formed by construction; only keys tell it apart | Security step |
 | What a bundle's signature covers | The whole bundle: the calibration, policy and alarms guard a front too; the front's digest is its identity inside it. Fronts a device proposes itself (`propose`) have no host to sign them, so the design covers them too, for example by the identity of what proposes and the seed, since `propose` is deterministic | Hardening phase, with the security step |
 | Coverage of the C runtime (`gcov`, part of GCC) | To see which error paths the tests never reach | When convenient |

@@ -5,8 +5,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.front import run_front
-from n3.intakes.conv import (PORT_COLUMNAR, PORT_WIDE, ConvLayer, ConvParams, conv_front, float_ports, load_trunk,
+from n3e.front import run_front
+from n3e.intakes.conv import (PORT_COLUMNAR, PORT_WIDE, ConvLayer, ConvParams, conv_front, float_ports, load_trunk,
                      port_segments, quantise, real_ports, save_trunk)
 
 
@@ -92,14 +92,6 @@ def test_weights_are_quantised_per_output_channel_into_127():
     for layer in params.layers:
         peak = np.abs(layer.weights.astype(int)).reshape(len(layer.weights), -1).max(1)
         assert (peak == 127).all() and layer.weights.dtype == np.int8 and layer.bias.dtype == np.int32
-
-
-def test_an_adapted_front_keeps_the_scales_it_is_given():
-    params, scales = quantise(random_trunk(), smooth_images(50))
-    front = conv_front(params, scales)[0]
-    adapted_params, kept = quantise(random_trunk(seed=1), smooth_images(1), act_scales=scales)
-    assert kept == scales
-    assert conv_front(adapted_params, kept)[0].declared == front.declared
 
 
 def test_port_segments_describe_units_and_their_largest_values():

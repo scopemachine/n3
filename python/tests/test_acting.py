@@ -5,11 +5,11 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.bundle import DeviceBundle, DeviceFeedback, DevicePart, read_bundle, read_device_bundle, write_device_bundle
-from n3.parts import ReaderParts, reader_to_bundle
-from n3.policy import ResolverPolicy
-from n3.reader import ACTS, Act, Learning
-from n3.receiver import Receiver, SenderTable
+from n3e.bundle import DeviceBundle, DeviceFeedback, DevicePart, read_bundle, read_device_bundle, write_device_bundle
+from n3e.parts import ReaderParts, reader_to_bundle
+from n3e.policy import ResolverPolicy
+from n3e.reader import ACTS, Act, Learning
+from n3e.receiver import Receiver, SenderTable
 
 UNITS = 8
 
@@ -47,7 +47,7 @@ def test_a_reader_that_acts_round_trips():
 
 @pytest.mark.parametrize("parts", [
     lambda: replace(acting_parts(), act=None),                                     # acts without ACT
-    lambda: replace(acting_parts(), learning=Learning.natural(4)),                 # ACT without acting
+    lambda: replace(acting_parts(), learning=Learning.examples(4)),                 # ACT without acting
     lambda: acting_parts(classes=2),                                               # acts with two classes
     lambda: acting_parts(features=257),                                            # beyond 256 features
 ])
@@ -57,7 +57,7 @@ def test_a_reader_bundle_that_cannot_act_is_refused(parts):
 
 
 def _device(feedback, act=True):
-    reader = acting_parts() if act else replace(acting_parts(classes=2), learning=Learning.natural(4), act=None)
+    reader = acting_parts() if act else replace(acting_parts(classes=2), learning=Learning.examples(4), act=None)
     return DeviceBundle(10, 100_000, 864_000, 0, (DevicePart("reader", 20, 0, reader_to_bundle(reader)),),
                         ("light",), ("wheel",), feedback)
 
@@ -89,8 +89,8 @@ def test_a_side_needs_a_side_step():
 
 # --- the reader that acts on the runtime (arithmetic.md, 16l) ------------------------------------------------------
 
-from n3.message import KIND_PORTS, SENDER_NODE, Header, build_message   # noqa: E402
-from n3.runtime import N3Error, Reader   # noqa: E402
+from n3e.message import KIND_PORTS, SENDER_VIEW, Header, build_message   # noqa: E402
+from n3e.runtime import N3Error, Reader   # noqa: E402
 
 SENDERS, PER = (4, 5), 4                    # two senders, a group each (two inputs), four units each
 SCALE = 16                                  # feature = SCALE x (code - 8): codes 0-15 give -128 to 112
@@ -106,7 +106,7 @@ def two_inputs(act=None, step=256, shift=4):
 
 def heard(codes, t, senders=SENDERS):
     codes = np.asarray(codes).reshape(len(SENDERS), PER)
-    return [build_message(Header(s, SENDER_NODE, t % 65536, KIND_PORTS, 0), [(1, codes[g])])
+    return [build_message(Header(s, SENDER_VIEW, t % 65536, KIND_PORTS, 0), [(1, codes[g])])
             for g, s in enumerate(SENDERS) if s in senders]
 
 
@@ -377,8 +377,8 @@ def test_a_reader_that_acts_refuses_a_press_a_reset_and_a_forget():
         with pytest.raises(N3Error):
             call()
     with pytest.raises(N3Error):
-        from n3.runtime import lib
-        from n3._native import _check
+        from n3e.runtime import lib
+        from n3e._native import _check
         _check(lib.n3_reader_forget(reader._reader, reader._state), "n3_reader_forget")
 
 
@@ -527,9 +527,9 @@ def test_a_looks_end_restarts_the_trace():
 
 from pathlib import Path   # noqa: E402
 
-import n3.graph   # noqa: E402,F401  (the fronts device_v1's nodes run)
-from n3.bundle import read_bundle as _read   # noqa: E402
-from n3.runtime import DeviceLoop   # noqa: E402
+import n3e.graph   # noqa: E402,F401  (the fronts device_v1's views run)
+from n3e.bundle import read_bundle as _read   # noqa: E402
+from n3e.runtime import DeviceLoop   # noqa: E402
 
 DEVICE_V1 = Path(__file__).resolve().parents[2] / "spec" / "vectors" / "device_v1" / "device.n3b"
 WHEEL = Act(-500, 500, 0, 60, 30)
@@ -537,7 +537,7 @@ WHEEL = Act(-500, 500, 0, 60, 30)
 
 def acting_device(feedback=(DeviceFeedback("button-1", 0, None, "press"), DeviceFeedback("hand", 1, None, "target"),
                             DeviceFeedback("line", 1, None, "side"))):
-    """device_v1 with its second output (reading-light) driven by a reader that acts on the same four nodes."""
+    """device_v1 with its second output (reading-light) driven by a reader that acts on the same four views."""
     device = read_device_bundle(DEVICE_V1.read_bytes())
     old = _read(next(p for p in device.parts if p.kind == "reader" and p.index == 1).bundle)
     features = old.receiver.weights.shape[0]
@@ -807,14 +807,11 @@ def test_a_look_with_no_reference_to_scale_to_takes_the_reference_itself():
 
 # --- an output that acts in the deployment file (deployment.md) -----------------------------------------------------
 
-from n3.deployment import NotStated, parse   # noqa: E402
+from n3e.deployment import NotStated, parse   # noqa: E402
 
 ROBOT = """
 project = "robot"
 format = 0
-
-[board]
-tick_ms = 100
 
 [[inputs]]
 name = "camera"
@@ -845,6 +842,7 @@ side_step = 100
 name = "body"
 inputs = ["camera"]
 outputs = ["steer"]
+tick_ms = 100
 kept_bytes = 131072
 """
 
@@ -881,19 +879,19 @@ def test_what_an_output_that_acts_states_wrongly_is_refused(change, message):
 
 def test_a_target_or_a_side_for_an_output_that_decides_is_refused():
     deciding = ROBOT.replace("acts = true\nrange = [-1000, 1000]\nsafe = 0\nslew_per_s = 2000\n",
-                             'classes = ["left", "right"]\n')
+                             'classes = ["left", "right"]\n').replace("step = 0.5\n", "")
     with pytest.raises(ValueError, match="target"):
         parse(deciding)
 
 
 def test_the_build_makes_a_reader_that_acts_from_what_the_project_states():
-    from n3 import build
-    from tests.test_reader import light_node
-    d, node = parse(ROBOT), light_node()
-    parts = build.reader_parts(d, "steer", [node], 7, step=0)
+    from n3e import build
+    from tests.test_reader import light_view
+    d, view = parse(ROBOT), light_view()
+    parts = build.reader_parts(d, "steer", [view], 7)
     assert parts.learning == Learning.acts(9, 128)                    # 50 s of 0.1 s ticks: 2^9; a step of 0.5
     assert parts.act == Act(-1000, 1000, 0, 200, 100)                  # 2000 a second, 200 a 0.1 s tick
-    assert parts.receiver.weights.shape == (node.calibration.mean.size, 1) and not parts.receiver.weights.any()
+    assert parts.receiver.weights.shape == (view.calibration.mean.size, 1) and not parts.receiver.weights.any()
     unstated = parse(ROBOT.replace("step = 0.5\n", ""))
     with pytest.raises(NotStated, match="step"):
-        build.reader_parts(unstated, "steer", [node], 7, step=0)
+        build.reader_parts(unstated, "steer", [view], 7)

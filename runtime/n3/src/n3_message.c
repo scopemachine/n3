@@ -104,7 +104,7 @@ size_t n3_message_size(const n3_ports_t *ports)
 static void write_header(uint8_t *out, const n3_header_t *header)
 {
     out[0] = header->sender_id;
-    out[1] = header->node_type;
+    out[1] = header->sender_type;
     out[2] = (uint8_t)(header->sequence & 0xFF);
     out[3] = (uint8_t)(header->sequence >> 8);
     out[4] = 0;
@@ -159,7 +159,7 @@ int n3_message_check(const uint8_t *message, size_t len, n3_header_t *header)
         return N3_ERR_UNSUPPORTED;
     }
     header->sender_id = message[0];
-    header->node_type = message[1];
+    header->sender_type = message[1];
     header->sequence = n3_rd16(message + 2);
     header->kind = message[5];
     header->trace_id = n3_rd16(message + 6);

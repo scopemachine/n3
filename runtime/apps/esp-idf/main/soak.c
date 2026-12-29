@@ -1,7 +1,7 @@
-/* A long soak (hours to days) on the ESP32-S3: two node tasks, one per core, each the owner of its own state
+/* A long soak (hours to days) on the ESP32-S3: two view tasks, one per core, each the owner of its own state
  * (arithmetic.md, section 16d), sharing one bundle memory-mapped from flash, both paced at 100 ms:
- *  - core 0: the golden node, restarted at every pass of node_v1's 360 ticks, every output checked against the stream;
- *  - core 1: a long-lived node, never restarted, on the same inputs in a loop; every message it sends must carry its
+ *  - core 0: the golden view, restarted at every pass of view_v1's 360 ticks, every output checked against the stream;
+ *  - core 1: a long-lived view, never restarted, on the same inputs in a loop; every message it sends must carry its
  *    tick count mod 65,536 as trace id, across the wraps (one every 1.8 h).
  * Both are paced by n³'s FreeRTOS port (n3_freertos): a tick that ends past its deadline skips the ticks it overran
  * (firm real time) and counts them, each task feeds the watchdog (a hung tick resets the board: the uptime shows it),
@@ -23,14 +23,14 @@
 #define TICK_MS 100
 #define REPORT_SECONDS 60
 #define BUNDLE_SUBTYPE 0x40
-#define NODE_STACK 8192
+#define VIEW_STACK 8192
 #define MAX_ERROR_LINES 20
 
 typedef struct { /* written by its task only; read by the reporter (32-bit values: no torn reads on this chip) */
     volatile uint32_t ticks, passes, errors, missed, wraps, worst_us, minute_worst_us, stack_free;
 } task_stats_t;
 
-static n3_node_t node; /* opened once, never changed: both tasks read it */
+static n3_view_t view; /* opened once, never changed: both tasks read it */
 static golden_t golden;
 static golden_runner_t golden_runner, long_runner; /* each owned by its task */
 static n3_owner_t golden_owner, long_owner;
@@ -56,7 +56,7 @@ static uint32_t end_tick(task_stats_t *st, n3_pacemaker_t *pm)
     return skipped;
 }
 
-/* A node task's start: owns its runner and is paced at TICK_MS, or reports why not and ends. */
+/* A view task's start: owns its runner and is paced at TICK_MS, or reports why not and ends. */
 static int start_task(n3_owner_t *owner, n3_pacemaker_t *pm, const char *name)
 {
     n3_owner_init(owner);
@@ -76,11 +76,11 @@ static void golden_task(void *arg)
         vTaskDelete(NULL);
     }
     for (;;) {
-        golden_restart(&node, &golden_runner);
+        golden_restart(&view, &golden_runner);
         for (int t = 0; t < GOLDEN_TICKS; t++) {
             n3_pacemaker_begin(&pm);
             N3_OWNED(&golden_owner);
-            if (!golden_tick(&node, &golden_runner, &golden, t, &cycles)) {
+            if (!golden_tick(&view, &golden_runner, &golden, t, &cycles)) {
                 golden_stats.errors++;
                 report_error("golden output differs", golden_stats.passes, t);
             }
@@ -101,7 +101,7 @@ static void long_task(void *arg)
     if (!start_task(&long_owner, &pm, "long-lived")) {
         vTaskDelete(NULL);
     }
-    golden_restart(&node, r);
+    golden_restart(&view, r);
     for (uint32_t k = 0;; k++) {
         const int t = (int)(k % GOLDEN_TICKS);
         n3_pacemaker_begin(&pm);
@@ -110,17 +110,17 @@ static void long_task(void *arg)
         n3_now_t at;
         (void)n3_rhythm_tick(&r->rhythm, &at);
         written = 0;
-        if (n3_node_step(&node, &r->state, &at, r->input, r->messages, r->lengths, r->n_heard, r->scratch,
+        if (n3_view_step(&view, &r->state, &at, r->input, r->messages, r->lengths, r->n_heard, r->scratch,
                          sizeof r->scratch, r->out, sizeof r->out, &written, &report) != N3_OK) {
             long_stats.errors++;
-            report_error("long-lived node refused a tick", long_stats.passes, t);
+            report_error("long-lived view refused a tick", long_stats.passes, t);
         } else if (written != 0) {
             const uint16_t trace = (uint16_t)(r->out[6] | (r->out[7] << 8));
             if (trace != (uint16_t)(at.tick & 0xFFFF)) {
                 long_stats.errors++;
-                report_error("long-lived node's trace id is not the device's tick", long_stats.passes, t);
+                report_error("long-lived view's trace id is not the device's tick", long_stats.passes, t);
             }
-            (void)n3_rhythm_transmitted(&r->rhythm, node.sender_id);
+            (void)n3_rhythm_transmitted(&r->rhythm, view.sender_id);
         }
         if ((at.tick & 0xFFFF) == 0xFFFF) {
             long_stats.wraps++;
@@ -189,7 +189,7 @@ void app_main(void)
     if (!golden_load(&golden) || part == NULL ||
         esp_partition_mmap(part, 0, part->size, ESP_PARTITION_MMAP_DATA, &mapped, &handle) != ESP_OK ||
         memcmp(mapped, golden.bundle, golden.bundle_len) != 0 ||
-        n3_node_open(&node, mapped, golden.bundle_len, &n3_cores) != N3_OK) {
+        n3_view_open(&view, mapped, golden.bundle_len, &n3_cores) != N3_OK) {
         printf("n3-soak: cannot load the vectors, map or open the bundle\n");
         return;
     }
@@ -198,9 +198,9 @@ void app_main(void)
         printf("n3-soak: cannot set up the ADC or the temperature sensor\n");
         return;
     }
-    if (xTaskCreatePinnedToCore(golden_task, "golden", NODE_STACK, NULL, 5, NULL, 0) != pdPASS ||
-        xTaskCreatePinnedToCore(long_task, "long", NODE_STACK, NULL, 5, NULL, 1) != pdPASS) {
-        printf("n3-soak: cannot start the node tasks\n");
+    if (xTaskCreatePinnedToCore(golden_task, "golden", VIEW_STACK, NULL, 5, NULL, 0) != pdPASS ||
+        xTaskCreatePinnedToCore(long_task, "long", VIEW_STACK, NULL, 5, NULL, 1) != pdPASS) {
+        printf("n3-soak: cannot start the view tasks\n");
         return;
     }
     reporter(adc, tsens);

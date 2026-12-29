@@ -46,11 +46,11 @@ and zero point: `out = max of the four int8 values`.
 ## 4. Its ports
 
 - **Columnar** (port 1): the last pooled map, `u = q − zero_point`, flattened row by row with the channel index
-  varying fastest: index = (y × width + x) × channels + c. Largest value 255. node_v1's front gives 3 × 3 × 24 = 216
+  varying fastest: index = (y × width + x) × channels + c. Largest value 255. view_v1's front gives 3 × 3 × 24 = 216
   units.
 - **Wide-field** (port 2): for each layer in order, for each channel c, `u = Σ over space of (q − zero_point)` of that
   layer's output **before** pooling. A layer's units are at most its map's height × width × 255, and the port's
-  largest value is the largest of its layers'. node_v1: 12 + 24 = 36 units, at most 196 × 255 = 49,980.
+  largest value is the largest of its layers'. view_v1: 12 + 24 = 36 units, at most 196 × 255 = 49,980.
 
 For codes (`spec/arithmetic.md`, 6) the columnar port is one segment and the wide-field port one segment per layer.
 

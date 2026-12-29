@@ -10,11 +10,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import core, firmware
-from n3.cli import main
-from n3.core import WARNINGS
-from n3.project import build_project
-from n3.runtime import NO_DECISION, DeviceLoop
+from n3e import core, firmware
+from n3e.cli import main
+from n3e.core import WARNINGS
+from n3e.project import build_project
+from n3e.runtime import NO_DECISION, DeviceLoop
 
 OUTSIDE = Path(__file__).resolve().parent / "outside"
 
@@ -79,7 +79,7 @@ def test_a_second_build_touches_only_what_changed(project, tmp_path):
     assert changed == {"board.n3b"}
     (project / "intakes" / "holds.py").write_text("""
 import numpy as np
-from n3.v1 import Frame, Intake, ops
+from n3e.v1 import Frame, Intake, ops
 
 class Holds(Intake):
     takes = Frame("touch", (1, 4, 1))
@@ -111,10 +111,10 @@ def test_the_firmware_gets_the_c_the_build_compiled_though_the_file_has_changed_
 def test_a_file_it_did_not_write_is_never_written_over(project, tmp_path):
     folder = tmp_path / "board"
     (folder / "n3" / "src").mkdir(parents=True)
-    (folder / "n3" / "src" / "n3_node.c").write_text("mine")
-    with pytest.raises(ValueError, match="n3_node.c"):
+    (folder / "n3" / "src" / "n3_view.c").write_text("mine")
+    with pytest.raises(ValueError, match="n3_view.c"):
         firmware.write([(folder, built(project))])
-    assert [p.name for p in folder.rglob("*") if p.is_file()] == ["n3_node.c"]
+    assert [p.name for p in folder.rglob("*") if p.is_file()] == ["n3_view.c"]
 
 
 def test_a_list_that_names_a_file_outside_the_folder_reaches_none(project, tmp_path):

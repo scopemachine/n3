@@ -17,12 +17,13 @@ int test_front_main(int argc, char **argv);
 int test_handoff_main(int argc, char **argv);
 int test_health_main(int argc, char **argv);
 int test_liveness_main(int argc, char **argv);
-int test_node_main(int argc, char **argv);
+int test_view_main(int argc, char **argv);
 int test_ops_main(int argc, char **argv);
 int test_port_main(int argc, char **argv);
 int test_resolver_main(int argc, char **argv);
 int test_robust_main(int argc, char **argv);
 int test_slice_main(int argc, char **argv);
+int test_outcome_main(int argc, char **argv);
 
 typedef struct {
     char name[20];
@@ -30,11 +31,11 @@ typedef struct {
 } conformance_test_t;
 
 static conformance_test_t tests[] = {
-    {"test_front", test_front_main},       {"test_liveness", test_liveness_main}, {"test_node", test_node_main},
+    {"test_front", test_front_main},       {"test_liveness", test_liveness_main}, {"test_view", test_view_main},
     {"test_ops", test_ops_main},           {"test_resolver", test_resolver_main}, {"test_acting", test_acting_main},
     {"test_robust", test_robust_main},     {"test_slice", test_slice_main},       {"test_port", test_port_main},
     {"test_health", test_health_main},     {"test_device", test_device_main},     {"test_handoff", test_handoff_main},
-    {"test_device_reward", test_device_reward_main},
+    {"test_device_reward", test_device_reward_main}, {"test_outcome", test_outcome_main},
 };
 #define N_TESTS (sizeof tests / sizeof tests[0])
 

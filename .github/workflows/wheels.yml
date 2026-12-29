@@ -1,0 +1,35 @@
+name: Wheels
+
+# The package's wheels, one per processor, each built and run on a machine of its own kind: x86-64, and 64-bit ARM (a
+# Raspberry Pi's). Stated once and called by ci.yml and release.yml, so what a release ships is what every push checked.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.18"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - name: Install what the wheel is built and run with
+        run: python -m pip install --requirement tools/requirements.txt "setuptools>=77"
+      - name: Build the wheel, and run it outside the checkout
+        run: |
+          tools/build_wheel.sh dist
+          tools/check_installed.sh dist/*.whl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.runner }}
+          path: dist/*.whl
+          if-no-files-found: error

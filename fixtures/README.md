@@ -1,6 +1,6 @@
 # Fixtures
 
-The trained cores and the data that `tools/` uses to fit nodes, measure accuracy and generate the golden vectors.
+The trained cores and the data that `tools/` uses to fit views, measure accuracy and generate the golden vectors.
 With them the repository needs nothing outside itself. `tools/make_fixtures.py` extracted them (15 Nov 2026);
 `tools/data.py` reads them. Plain arrays, no pickle.
 

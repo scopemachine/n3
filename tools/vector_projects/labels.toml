@@ -1,0 +1,78 @@
+# The board of n3.toml taught by labelled presses (spec/deployment.md, feedback.class; decision 63): the same light
+# sensors and intakes as n3.toml, a three-class output with a button per class on a reader of examples, and a
+# two-class output with a "wrong" button and a button that names "on", on a reader of steps that starts with an
+# idea, on when it is dark. Built by tools/make_vectors.py into device_label_v1.
+
+project = "vectors-labels"
+format = 0
+
+[needs]
+reaction_s = 30
+
+[[inputs]]
+name = "light-window"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[inputs]]
+name = "light-lamp"
+kind = "photoresistor"
+range = [0, 4095]
+rest = [0, 5]
+stuck_after_s = 300
+
+[[outputs]]
+name = "scene"                        # what the room's light is like
+classes = ["dark", "dim", "bright"]
+rebase_s = 0
+
+[[outputs]]
+name = "night-light"
+classes = ["off", "on"]
+rebase_s = 0
+reader = "readers:Corrected"
+
+[[feedback]]
+output = "scene"
+from = "button-dark"
+class = "dark"
+
+[[feedback]]
+output = "scene"
+from = "button-dim"
+class = "dim"
+
+[[feedback]]
+output = "scene"
+from = "button-bright"
+class = "bright"
+
+[[feedback]]
+output = "night-light"
+from = "button-1"                     # "wrong"
+
+[[feedback]]
+output = "night-light"
+from = "button-on"
+class = "on"
+
+[[devices]]
+name = "board"
+inputs = ["light-window", "light-lamp"]
+outputs = ["scene", "night-light"]
+tick_ms = 100
+kept_bytes = 65536                    # readers of examples, unless a reader type says otherwise
+
+[[views]]
+name = "window-quick"
+intake = "n3/intakes/leaky_bank"
+input = "light-window"
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
+
+[[views]]
+name = "lamp-quick"
+intake = "n3/intakes/leaky_bank"
+input = "light-lamp"
+intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }

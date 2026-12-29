@@ -3,17 +3,17 @@
  "kind": "device",
  "settings": {
   "empty": [
-   "nodes",
+   "views",
    "heartbeat"
   ]
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-26",
+  "date": "2026-12-29",
   "data": "procedural (tools/make_vectors.py, frame_pattern)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "device": "tools/demo/frame.toml built on a day of 600 ticks: one frame input 8 x 8 x 3 (a moving 3 x 3 patch with noise), two graph nodes of it, a leaky-bank node of one light sensor, a natural reader of all three; button-1 pressed every 61 ticks"
+  "device": "tools/vector_projects/frame.toml built on a day of 600 ticks: one frame input 8 x 8 x 3 (a moving 3 x 3 patch with noise), two graph views of it, a leaky-bank view of one light sensor, a reader of examples of all three; button-1 pressed every 61 ticks"
  },
  "bundles": {
   "device.n3b": "ee16238ce28222e53ab9cb0295dbc73f9dfdfb2b2ce0676ad5ace986f8fdf5ae"
@@ -76,7 +76,7 @@
    ],
    "sha256": "de17cbbe7d377687b50cbaee47a73f59b818dc2469a7e91b59e29ac603dbd0fd"
   },
-  "nodes": {
+  "views": {
    "dtype": "u1",
    "shape": [
     0,

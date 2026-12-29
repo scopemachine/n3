@@ -1,4 +1,4 @@
-"""bundle.md: a node and a receiver as bytes, and back."""
+"""bundle.md: a view and a receiver as bytes, and back."""
 import hashlib
 import struct
 from dataclasses import replace
@@ -6,13 +6,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from n3.bundle import read_bundle, write_bundle
-from n3.front import Unsupported
-from n3.message import fit_port_code
-from n3.receiver import Receiver, SenderTable
-from n3.intakes.conv import PORT_COLUMNAR, PORT_WIDE
-from n3.parts import node_from_bundle as from_bundle, node_to_bundle as to_bundle
-from tests.helpers import bank_demo
+from n3e.bundle import read_bundle, write_bundle
+from n3e.front import Unsupported
+from n3e.message import fit_port_code
+from n3e.receiver import Receiver, SenderTable
+from n3e.intakes.conv import PORT_COLUMNAR, PORT_WIDE
+from n3e.parts import view_from_bundle as from_bundle, view_to_bundle as to_bundle
+from tests.helpers import bank_view
 from tests.test_conv import tiny_front
 
 
@@ -35,7 +35,7 @@ def test_a_bundle_reads_back_what_was_written():
 
 
 def test_a_policy_reads_back_with_its_stuck_rule():
-    from n3.policy import Policy
+    from n3e.policy import Policy
     for policy in (Policy(4, 1, 20, 20, 1234), Policy(4, 1, 20, 20, 1234, 2, stuck_ticks=3000, rest_low=0,
                                                        rest_high=2)):
         assert read_bundle(write_bundle(policy=policy)).policy == policy
@@ -49,7 +49,7 @@ def test_the_container_is_as_specified():
     tag, reserved, length = struct.unpack_from("<HHI", data, 8)
     assert (tag, reserved) == (1, 0) and struct.unpack_from("<H", data, 16 + length + (-length % 4))[0] == 2
     assert data[16:25] == bytes([2, 0, 5, 0]) + b"graph"        # FRONT: version 2 of the graph, a name of 5 bytes
-    assert write_bundle(front=front, ports=ports) == data          # the same node always gives the same bytes
+    assert write_bundle(front=front, ports=ports) == data          # the same view always gives the same bytes
 
 
 def test_a_bundle_may_hold_only_some_sections():
@@ -177,19 +177,19 @@ def payload(data, tag):
 
 
 def test_a_stateful_front_reads_back():
-    parts, _ = bank_demo()
+    parts, _ = bank_view()
     data = to_bundle(parts)
     back = from_bundle(data)
     assert back.front == parts.front and back.front.declared.state_bytes == 4 * (1 + 3 + 1)
     assert struct.unpack_from("<I", payload(data, 1), 76)[0] == back.front.declared.state_bytes
 
 
-def test_a_nodes_reserved_bytes_stay_zero():
-    """protocol.md, 1 and 5: the header's byte 4, the node card's bytes 2, 3 and 10 and its flags 3 and 4."""
-    from n3.runtime import Node
-    parts, experience = bank_demo()
-    node = Node(to_bundle(parts))
-    reports = [node.step(x) for x in experience[:200]]
+def test_a_views_reserved_bytes_stay_zero():
+    """protocol.md, 1 and 5: the header's byte 4, the view card's bytes 2, 3 and 10 and its flags 3 and 4."""
+    from n3e.runtime import View
+    parts, experience = bank_view()
+    view = View(to_bundle(parts))
+    reports = [view.step(x) for x in experience[:200]]
     sent = [r.out for r in reports if r.out]
     assert sent and all(m[4] == 0 for m in sent)                                     # the header's reserved byte
     assert all(r.card[2:4] == b"\0\0" and r.card[10] == 0 and not r.card[11] & 0b11000 for r in reports)

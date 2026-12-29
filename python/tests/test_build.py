@@ -1,29 +1,27 @@
-"""spec/deployment.md, "Derived settings": a node's bundle and its readers' built from a project's deployment file."""
+"""spec/deployment.md, "Derived settings": a view's bundle and its readers' built from a project's deployment file."""
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from n3.alarm import AlarmParams
-from n3.build import health_settings, node_parts, reader_parts
-from n3.runtime import Device
-from n3.calibration import read_floored, table_of
-from n3.deployment import NotStated, parse
-from n3.derive import alarm_for_reaction
-from n3.node import build_node
-from n3.intakes.leaky_bank import leaky_bank_front
-from n3.policy import DEFAULT_HEARTBEAT_TICKS
-from n3.reader import Learning
-from n3.runtime import NO_DECISION, SENT_NOTHING, SENT_PORTS
-from n3.parts import reader_from_bundle as reader_from_bundle
-from n3.parts import reader_to_bundle as reader_to_bundle
+from n3e.alarm import AlarmParams
+from n3e.build import health_settings, view_parts, reader_parts
+from n3e.runtime import Device
+from n3e.calibration import read_floored, table_of
+from n3e.deployment import NotStated, parse
+from n3e.derive import alarm_for_reaction
+from n3e.view import build_view
+from n3e.intakes.leaky_bank import leaky_bank_front
+from n3e.policy import DEFAULT_HEARTBEAT_TICKS
+from n3e.reader import EXAMPLES, STEPS, Learning
+from n3e.runtime import NO_DECISION, SENT_NOTHING, SENT_PORTS
+from n3e.parts import reader_from_bundle as reader_from_bundle
+from n3e.parts import reader_to_bundle as reader_to_bundle
 from tests.helpers import PROBE_BANK, light, on_runtime
 
 DEPLOYMENT = """
 project = "example"
 format = 0
-[board]
-tick_ms = 100
 [[inputs]]
 name = "light"
 kind = "photoresistor"
@@ -33,6 +31,12 @@ stuck_after_s = 300
 [[outputs]]
 name = "led"
 classes = ["off", "on"]
+[[devices]]
+name = "board"
+inputs = ["light"]
+outputs = ["led"]
+tick_ms = 100
+kept_bytes = 0
 """
 
 
@@ -40,21 +44,21 @@ def to_input(reading):
     return reading * 255 // 4095
 
 
-def light_node():
+def light_view():
     bank, segments = leaky_bank_front(*PROBE_BANK)
     experience = light(1500, seed=11)
-    return build_node(bank, segments, experience), experience
+    return build_view(bank, segments, experience), experience
 
 
-def test_a_node_needs_the_reaction_time_or_an_alarm_chosen_knowingly():
-    node, experience = light_node()
+def test_a_view_needs_the_reaction_time_or_an_alarm_chosen_knowingly():
+    view, experience = light_view()
     with pytest.raises(NotStated, match="reaction_s"):
-        node_parts(parse(DEPLOYMENT), "light", node, experience, to_input, sender_id=4)
+        view_parts(parse(DEPLOYMENT), "light", view, experience, to_input, sender_id=4)
 
 
-def test_the_node_takes_its_stuck_rule_and_rhythm_from_the_file():
-    node, experience = light_node()
-    parts = node_parts(parse(DEPLOYMENT), "light", node, experience, to_input, sender_id=4, alarm=AlarmParams())
+def test_the_view_takes_its_stuck_rule_and_rhythm_from_the_file():
+    view, experience = light_view()
+    parts = view_parts(parse(DEPLOYMENT), "light", view, experience, to_input, sender_id=4, alarm=AlarmParams())
     assert parts.peers is None
     policy = parts.policy
     assert (policy.sender_id, policy.stuck_ticks, policy.rest_low, policy.rest_high) == (4, 3000, 0, 0)  # 300 s of 0.1 s
@@ -64,10 +68,10 @@ def test_the_node_takes_its_stuck_rule_and_rhythm_from_the_file():
 
 
 def test_a_stated_reaction_time_sets_the_alarms_window_and_hold():
-    node, experience = light_node()
+    view, experience = light_view()
     stated = parse(DEPLOYMENT + "[needs]\nreaction_s = 30\n")
-    parts = node_parts(stated, "light", node, experience, to_input, sender_id=4)
-    chosen = node_parts(parse(DEPLOYMENT), "light", node, experience, to_input, sender_id=4, alarm=AlarmParams())
+    parts = view_parts(stated, "light", view, experience, to_input, sender_id=4)
+    chosen = view_parts(parse(DEPLOYMENT), "light", view, experience, to_input, sender_id=4, alarm=AlarmParams())
     runtime = on_runtime(chosen)
     sends = sum(runtime.step(x).sent > 0 for x in experience)
     expected, _ = alarm_for_reaction(AlarmParams(), sends / (len(experience) * 0.1), 30)
@@ -77,14 +81,15 @@ def test_a_stated_reaction_time_sets_the_alarms_window_and_hold():
 
 
 def test_the_input_must_be_stated():
-    node, experience = light_node()
+    view, experience = light_view()
     with pytest.raises(KeyError, match="sound"):
-        node_parts(parse(DEPLOYMENT), "sound", node, experience, to_input, sender_id=4, alarm=AlarmParams())
+        view_parts(parse(DEPLOYMENT), "sound", view, experience, to_input, sender_id=4, alarm=AlarmParams())
 
 
 # --- the readers ----------------------------------------------------------------------------------------------------
 
-READERS = DEPLOYMENT.replace('classes = ["off", "on"]\n', 'classes = ["off", "on"]\nrebase_s = 25.6\n') + """
+READERS = (DEPLOYMENT.replace('classes = ["off", "on"]\n', 'classes = ["off", "on"]\nrebase_s = 25.6\n')
+           .replace('outputs = ["led"]', 'outputs = ["led", "fan"]')) + """
 [[outputs]]
 name = "fan"
 classes = ["off", "on"]
@@ -92,41 +97,36 @@ rebase_s = 0
 [[feedback]]
 output = "led"
 from = "button"
-[[devices]]
-name = "board"
-inputs = ["light"]
-outputs = ["led", "fan"]
-kept_bytes = 0
 """
 
 
-def built_node(sender_id=4):
-    node, experience = light_node()
-    return node_parts(parse(DEPLOYMENT), "light", node, experience, to_input, sender_id, alarm=AlarmParams())
+def built_view(sender_id=4):
+    view, experience = light_view()
+    return view_parts(parse(DEPLOYMENT), "light", view, experience, to_input, sender_id, alarm=AlarmParams())
 
 
-def test_a_reader_reads_its_nodes_codes_from_an_empty_readout_and_learns_by_the_files_rule():
-    node = built_node()
-    parts = reader_parts(parse(READERS), "led", [node], sender_id=21, step=128)
+def test_a_reader_reads_its_views_codes_from_an_empty_readout_and_learns_by_the_files_rule():
+    view = built_view()
+    parts = reader_parts(parse(READERS), "led", [view], sender_id=21)
     table, = parts.receiver.senders
-    gain, offset = table_of(read_floored(node.calibration))                   # decision 94
+    gain, offset = table_of(read_floored(view.calibration))                   # decision 94
     assert (table.sender_id, table.group) == (4, 0) and (table.gain == gain).all() and (table.offset == offset).all()
     assert parts.receiver.weights.shape == (len(gain), 2) and not parts.receiver.weights.any()
     assert not parts.receiver.bias.any()
-    assert parts.learning == Learning(rebase_shift=8, step=128)                    # 25.6 s of 0.1 s ticks: 2^8
+    assert parts.learning == Learning(rebase_shift=8)                    # 25.6 s of 0.1 s ticks: 2^8
     policy = parts.policy
     assert (policy.sender_id, policy.task, policy.heartbeat_ticks) == (21, 1, DEFAULT_HEARTBEAT_TICKS)
     assert policy.period_tenths == round(DEFAULT_HEARTBEAT_TICKS * 0.1 * 10)
     assert reader_from_bundle(reader_to_bundle(parts)).learning == parts.learning
 
 
-def test_each_node_it_hears_is_a_group_of_its_own_and_its_task_is_its_outputs_place():
-    first, second = built_node(4), built_node(5)
+def test_each_view_it_hears_is_a_group_of_its_own_and_its_task_is_its_outputs_place():
+    first, second = built_view(4), built_view(5)
     parts = reader_parts(parse(READERS.replace('output = "led"', 'output = "fan"')), "fan", [first, second],
-                         sender_id=22, step=256)
+                         sender_id=22)
     assert [(t.sender_id, t.group) for t in parts.receiver.senders] == [(4, 0), (5, 1)]
     assert parts.receiver.weights.shape == (2 * len(table_of(first.calibration)[0]), 2)
-    assert parts.policy.task == 2 and parts.learning == Learning(rebase_shift=0, step=256)
+    assert parts.policy.task == 2 and parts.learning == Learning(rebase_shift=0)
 
 
 @pytest.mark.parametrize("change, error, message", [
@@ -135,52 +135,67 @@ def test_each_node_it_hears_is_a_group_of_its_own_and_its_task_is_its_outputs_pl
 ])
 def test_a_reader_is_refused_what_it_cannot_learn_by(change, error, message):
     with pytest.raises(error, match=message):
-        reader_parts(parse(READERS.replace(*change)), "led", [built_node()], sender_id=21, step=128)
+        reader_parts(parse(READERS.replace(*change)), "led", [built_view()], sender_id=21)
 
 
 def test_a_reader_of_more_features_than_a_reader_reads_is_refused_with_both_counts():
-    node = built_node()
-    units = len(table_of(node.calibration)[0])
-    many = [replace(node, policy=replace(node.policy, sender_id=k)) for k in range(4, 5 + 4096 // units)]
+    view = built_view()
+    units = len(table_of(view.calibration)[0])
+    many = [replace(view, policy=replace(view.policy, sender_id=k)) for k in range(4, 5 + 4096 // units)]
     with pytest.raises(ValueError, match=f"{len(many) * units} features.*at most 4096"):
-        reader_parts(parse(READERS), "led", many, sender_id=3, step=128)
+        reader_parts(parse(READERS), "led", many, sender_id=3)
 
 
-def test_a_natural_reader_of_too_many_features_is_told_of_the_reader_of_corrections():
-    node = built_node()
-    units = len(table_of(node.calibration)[0])
-    many = [replace(node, policy=replace(node.policy, sender_id=k)) for k in range(4, 5 + 128 // units)]
-    with pytest.raises(ValueError, match=f"{len(many) * units} features.*at most 128.*keep no bytes"):
-        reader_parts(parse(READERS), "led", many, sender_id=3, step=128, learning=Learning.natural(8))
+def test_a_reader_of_examples_of_too_many_features_is_told_of_the_reader_of_steps():
+    view = built_view()
+    units = len(table_of(view.calibration)[0])
+    many = [replace(view, policy=replace(view.policy, sender_id=k)) for k in range(4, 5 + 128 // units)]
+    with pytest.raises(ValueError, match=f"{len(many) * units} features.*at most 128.*learns = .steps."):
+        reader_parts(parse(READERS), "led", many, sender_id=3, learning=Learning.examples(8))
 
 
-def test_a_natural_reader_is_refused_on_a_device_that_keeps_no_bytes():
+def test_a_reader_of_examples_is_refused_on_a_device_that_keeps_no_bytes():
     with pytest.raises(ValueError, match="kept_bytes is 0"):
-        reader_parts(parse(READERS), "led", [built_node()], sender_id=21, step=128, learning=Learning.natural(8))
+        reader_parts(parse(READERS), "led", [built_view()], sender_id=21, learning=Learning.examples(8))
 
 
-def test_a_device_that_keeps_bytes_gets_a_natural_reader_that_takes_no_step():
-    node = built_node()
+def test_a_device_that_keeps_bytes_gets_a_reader_of_examples_that_takes_no_step():
+    view = built_view()
     deployment = parse(READERS.replace("kept_bytes = 0", "kept_bytes = 65536"))
-    parts = reader_parts(deployment, "led", [node], sender_id=21, step=128)
-    assert parts.learning == Learning.natural(rebase_shift=8)
+    parts = reader_parts(deployment, "led", [view], sender_id=21)
+    assert parts.learning == Learning.examples(rebase_shift=8)
     assert reader_from_bundle(reader_to_bundle(parts)).learning == parts.learning
 
 
-def test_the_step_is_the_projects_and_must_fit_the_bundle():
-    with pytest.raises(ValueError, match="step"):
-        reader_parts(parse(READERS), "led", [built_node()], sender_id=21, step=0)
+def test_an_output_that_states_how_it_learns_does_so_whatever_its_device_keeps():
+    kept = READERS.replace("kept_bytes = 0", "kept_bytes = 65536")
+    stated = lambda text, how: parse(text.replace('name = "led"', f'name = "led"\nlearns = "{how}"'))   # noqa: E731
+    assert reader_parts(stated(kept, "steps"), "led", [built_view()], sender_id=21).learning.kind == STEPS
+    assert reader_parts(stated(kept, "examples"), "led", [built_view()], sender_id=21).learning.kind == EXAMPLES
+    with pytest.raises(ValueError, match="kept_bytes is 0"):
+        reader_parts(stated(READERS, "examples"), "led", [built_view()], sender_id=21)
+
+
+def test_a_reader_of_examples_with_a_starting_readout_is_refused_since_its_first_press_would_drop_it():
+    view = built_view()
+    kept = parse(READERS.replace("kept_bytes = 0", "kept_bytes = 65536"))
+    features = len(table_of(view.calibration)[0])
+    born = np.ones((features, 2), np.int8), np.zeros(2, np.int32)
+    with pytest.raises(ValueError, match="drop it"):
+        reader_parts(kept, "led", [view], sender_id=21, readout=born)
+    empty = np.zeros((features, 2), np.int8), np.zeros(2, np.int32)
+    assert reader_parts(kept, "led", [view], sender_id=21, readout=empty).learning.kind == EXAMPLES
 
 
 def test_a_born_readout_is_what_the_reader_starts_with_or_is_refused():
     """A lesson pushes as far as a bias of 256 does (arithmetic.md, 16e: T), and the runtime keeps no more: past it a
     reader would start with less than its type gave."""
-    node = built_node()
-    weights = np.zeros((len(node.calibration.mean), 2), np.int8)
+    view = built_view()
+    weights = np.zeros((len(view.calibration.mean), 2), np.int8)
     weights[0] = (-128, 127)
 
     def born(*bias):
-        return on_runtime(reader_parts(parse(READERS), "led", [node], sender_id=21, step=128,
+        return on_runtime(reader_parts(parse(READERS), "led", [view], sender_id=21,
                                        readout=(weights, np.array(bias)))).readout
     most, half = born(256, -256), born(128, -128)
     assert (most.bias == 2 * half.bias).all() and (most.weights[0] * 256 == most.bias[0] * weights[0]).all()
@@ -189,19 +204,19 @@ def test_a_born_readout_is_what_the_reader_starts_with_or_is_refused():
             born(*bias)
 
 
-def test_a_reader_built_so_learns_on_when_dim_from_presses_on_its_nodes_device():
+def test_a_reader_built_so_learns_on_when_dim_from_presses_on_its_views_device():
     """Not rebased (the level itself is what the LED answers), a full step: presses when it is wrong, at most one
     tick in ten; it follows within a few."""
-    node = built_node()
+    view = built_view()
     deployment = parse(READERS.replace("rebase_s = 25.6", "rebase_s = 0"))
-    reader = on_runtime(reader_parts(deployment, "led", [node], sender_id=21, step=256))
-    device = Device(40, nodes=[on_runtime(node)], readers=[reader])
+    reader = on_runtime(reader_parts(deployment, "led", [view], sender_id=21))
+    device = Device(40, views=[on_runtime(view)], readers=[reader])
     stream, rng, decisions, presses = light(1600, seed=21), np.random.default_rng(0), [], 0
     wish = (stream[:, 0, 0] < 120).astype(int)
     for t, x in enumerate(stream):
         if t and reader.decision not in (NO_DECISION, wish[t - 1]) and rng.random() < 0.1:
             presses += reader.wrong()
-        device.step({node.policy.sender_id: x})
+        device.step({view.policy.sender_id: x})
         decisions.append(reader.decision)
     late = np.array(decisions[800:]) == wish[800:]
     assert presses <= 20 and late.mean() > 0.95, (presses, late.mean())
@@ -219,7 +234,7 @@ commissioning_s = 172800
 """
 
 
-def test_a_devices_health_names_each_nodes_input_and_takes_its_day_and_commissioning_from_the_file():
+def test_a_devices_health_names_each_views_input_and_takes_its_day_and_commissioning_from_the_file():
     settings = health_settings(parse(HEALTH), [(4, "light"), (5, "light"), (6, "window")])
     assert settings.inputs == {4: "light", 5: "light", 6: "window"}
     assert (settings.day_ticks, settings.commissioning_nights) == (864_000, 2)
@@ -227,7 +242,7 @@ def test_a_devices_health_names_each_nodes_input_and_takes_its_day_and_commissio
     assert (short.day_ticks, short.commissioning_nights) == (2400, 2)
 
 
-def test_a_devices_nodes_read_inputs_of_one_device():
+def test_a_devices_views_read_inputs_of_one_device():
     with pytest.raises(KeyError, match="nothing"):
         health_settings(parse(HEALTH), [(4, "nothing")])
     elsewhere = HEALTH + '[[inputs]]\nname = "door"\nkind = "switch"\nrange = [0, 1]\n[[devices]]\nname = "other"\ninputs = ["door"]\n'

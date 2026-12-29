@@ -2,7 +2,7 @@
 # with a second thread a third time (with the thread sanitiser), and run them against the golden vectors.
 #
 #   make -C runtime test    (inside the n3-env container; BUILD must be writable)
-#   make -C runtime lib     the runtime as a shared library, for n3._native
+#   make -C runtime lib     the runtime as a shared library, for n3e._native
 CC ?= gcc
 BUILD ?= ../out/c-build
 VECTORS ?= ../spec/vectors
@@ -43,7 +43,7 @@ $(BUILD)/%_tsan: tests/%.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
 	$(CC) $(WARNINGS) $(CODEGEN) $(TSAN) $(INCLUDES) -o $@ $< $(SOURCES)
 
-# The runtime as a shared library (no port: the caller keeps time), with what n3._native
+# The runtime as a shared library (no port: the caller keeps time), with what n3e._native
 # reads to declare it: the public headers preprocessed without the C library's, and their constants.
 LIB := $(BUILD)/lib
 API := printf '\#include "n3.h"\n\#include "n3_core.h"\n'

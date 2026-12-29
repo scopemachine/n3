@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from n3.conformance import check_vectors
-from n3.deployment import load
-from n3.runtime import DeviceLoop, N3Error
+from n3e.conformance import check_vectors
+from n3e.deployment import load
+from n3e.runtime import DeviceLoop, N3Error
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "freeze_formats.py"
@@ -81,10 +81,10 @@ def test_a_frozen_project_file_is_read(project):
 
 @pytest.fixture(scope="module")
 def repository(tmp_path_factory):
-    """A copy of what a corpus is made from: today's vectors and demo project files."""
+    """A copy of what a corpus is made from: today's vectors and the projects they are built from."""
     root = tmp_path_factory.mktemp("repository")
     shutil.copytree(TODAY.vectors, root / "spec" / "vectors")
-    shutil.copytree(TODAY.projects, root / "tools" / "demo")
+    shutil.copytree(TODAY.projects, root / "tools" / "vector_projects")
     return root
 
 
@@ -122,12 +122,12 @@ def test_a_corpus_is_written_once_and_named_by_a_release(repository, corpus):
 def test_a_release_without_a_corpus_or_with_a_version_none_holds_is_stopped(tmp_path, corpus):
     bare = tmp_path / "bare"
     shutil.copytree(TODAY.vectors, bare / "spec" / "vectors")
-    shutil.copytree(TODAY.projects, bare / "tools" / "demo")
+    shutil.copytree(TODAY.projects, bare / "tools" / "vector_projects")
     stopped = run(bare, "--check")
     assert stopped.returncode == 1 and "no frozen corpus" in stopped.stderr
     shutil.copytree(corpus, bare / "spec" / "frozen" / "1.0")
     assert run(bare, "--check").returncode == 0
-    newer = bare / "spec" / "vectors" / "node_v1" / "node.n3b"
+    newer = bare / "spec" / "vectors" / "view_v1" / "view.n3b"
     newer.write_bytes(newer.read_bytes()[:4] + (2).to_bytes(2, "little") + newer.read_bytes()[6:])
     stopped = run(bare, "--check")
     assert stopped.returncode == 1 and "bundle version 2 is in no frozen corpus" in stopped.stderr

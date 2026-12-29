@@ -4,3 +4,4 @@ graft runtime
 global-exclude *.o
 global-exclude *.pyc
 prune runtime/tests
+prune runtime/apps

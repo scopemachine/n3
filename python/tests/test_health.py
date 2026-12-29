@@ -2,12 +2,12 @@
 import numpy as np
 import pytest
 
-from n3.runtime import N3_ERR_UNSUPPORTED, Health, N3Error
+from n3e.runtime import N3_ERR_UNSUPPORTED, Health, N3Error
 
 Q16 = 1 << 16
 
 
-PRUNE, GROW, N_MIN = 3277, 6554, 250  # 16g: the bar a worth falls below, a muted node's bar with no baseline, a half
+PRUNE, GROW, N_MIN = 3277, 6554, 250  # 16g: the bar a worth falls below, a muted view's bar with no baseline, a half
 
 
 def float_r2(x, y, fit, alpha=0.01, unit=64.0):
@@ -34,13 +34,13 @@ def codes(n, units, rng, follow=0.9, scale=120):
 
 
 def one_day(own, others=()):
-    """Node 1 publishes `own` for a day of len(own) ticks; nodes 2, 3, of inputs of their own, publish `others`, its
+    """View 1 publishes `own` for a day of len(own) ticks; views 2, 3, of inputs of their own, publish `others`, its
     relations. Its line of the night's report."""
-    nodes = [(1, "own", own.shape[1])] + [(2 + k, f"other{k}", o.shape[1]) for k, o in enumerate(others)]
-    health = Health(nodes, len(own), 0)
+    views = [(1, "own", own.shape[1])] + [(2 + k, f"other{k}", o.shape[1]) for k, o in enumerate(others)]
+    health = Health(views, len(own), 0)
     for t in range(len(own)):
         health.observe({1: own[t], **{2 + k: o[t] for k, o in enumerate(others)}})
-    return health.night().nodes[0]
+    return health.night().views[0]
 
 
 def fit_rows(n):
@@ -61,7 +61,7 @@ def test_the_integer_r2_agrees_with_the_float_one(units, others):
     assert line.between / Q16 == pytest.approx(float_r2(x[1:].astype(float), y[1:].astype(float), fit), abs=2e-3)
 
 
-def test_a_lone_nodes_inward_r2_agrees_with_the_float_one():
+def test_a_lone_views_inward_r2_agrees_with_the_float_one():
     """With no others, the regression on its own codes is the night's widest: the scratch must still hold it."""
     y = codes(2000, 16, np.random.default_rng(16))
     expected = float_r2(y[:-1].astype(float), y[1:].astype(float), fit_rows(2000))
@@ -84,27 +84,27 @@ def test_a_half_too_short_gives_no_score():
     assert line.inward is None and line.worth is None
 
 
-def test_a_node_with_no_others_is_worth_its_inward_score():
+def test_a_view_with_no_others_is_worth_its_inward_score():
     line = one_day(codes(1000, 4, np.random.default_rng(4)))
     assert line.between == 0 and line.worth == line.inward
 
 
 # --- the night ------------------------------------------------------------------------------------------------------
 
-NODES = [(10, "left", 4), (11, "left", 4), (12, "right", 4), (13, "right", 4)]   # (sender, input, units)
+VIEWS = [(10, "left", 4), (11, "left", 4), (12, "right", 4), (13, "right", 4)]   # (sender, input, units)
 
 
-def live(health, days, day_ticks, broken=lambda day: (), seed=0, nodes=NODES):
-    """Feed `health` days of codes: every node follows on from itself and shares a little with its sensor's other
-    node; a broken input's nodes repeat one code (a stuck sensor). Returns each night's report."""
+def live(health, days, day_ticks, broken=lambda day: (), seed=0, views=VIEWS):
+    """Feed `health` days of codes: every view follows on from itself and shares a little with its sensor's other
+    view; a broken input's views repeat one code (a stuck sensor). Returns each night's report."""
     rng = np.random.default_rng(seed)
     reports = []
     for day in range(days):
         world = {name: codes(day_ticks, 4, rng) for name in ("left", "right")}
-        own = {s: codes(day_ticks, units, rng) for s, _, units in nodes}
+        own = {s: codes(day_ticks, units, rng) for s, _, units in views}
         for t in range(day_ticks):
             z = {}
-            for s, name, units in nodes:
+            for s, name, units in views:
                 z[s] = np.full(units, 99) if name in broken(day) else \
                     np.clip((world[name][t] + own[s][t]) // 2, -511, 511)
             health.observe(z)
@@ -112,88 +112,88 @@ def live(health, days, day_ticks, broken=lambda day: (), seed=0, nodes=NODES):
     return reports
 
 
-def test_mates_are_the_same_inputs_nodes_and_relations_the_two_lowest_ids_of_other_inputs():
-    health = Health(NODES[:3] + [(14, "third", 4)], day_ticks=600, commissioning_nights=2)
+def test_mates_are_the_same_inputs_views_and_relations_the_two_lowest_ids_of_other_inputs():
+    health = Health(VIEWS[:3] + [(14, "third", 4)], day_ticks=600, commissioning_nights=2)
     assert health.others(10) == [11, 12, 14]                                  # its mate, then the two lowest others
     assert health.others(14) == [10, 11]
     assert Health([(10, "only", 4)], day_ticks=600, commissioning_nights=2).others(10) == []
 
 
 def test_a_stuck_sensor_is_named_and_muted_the_first_night_and_healthy_ones_are_not():
-    health = Health(NODES, day_ticks=600, commissioning_nights=2, mute=1)
+    health = Health(VIEWS, day_ticks=600, commissioning_nights=2, mute=1)
     reports = live(health, 4, 600, broken=lambda day: ("right",) if day == 3 else ())
     for report in reports[:3]:
-        assert not report.named and not report.muted and not any(n.flagged for n in report.nodes)
+        assert not report.named and not report.muted and not any(n.flagged for n in report.views)
     last = reports[3]
     assert last.named == ["right"] and last.muted == [12, 13] and health.muted == {12, 13}
-    stuck = {n.sender: n for n in last.nodes}
+    stuck = {n.sender: n for n in last.views}
     assert stuck[12].worth == 0 and stuck[12].damaged and stuck[13].flagged
 
 
 def test_a_mute_of_none_names_a_dead_sensor_and_mutes_nothing():
-    health = Health(NODES, day_ticks=600, commissioning_nights=2, mute=0)
+    health = Health(VIEWS, day_ticks=600, commissioning_nights=2, mute=0)
     reports = live(health, 4, 600, broken=lambda day: ("right",) if day == 3 else ())
     assert reports[3].named == ["right"] and reports[3].muted == [] and not health.muted
-    assert reports[3].node(12).damaged and not reports[3].node(12).muted
+    assert reports[3].view(12).damaged and not reports[3].view(12).muted
 
 
 def test_a_muted_sensor_is_heard_again_after_two_good_nights_and_its_baseline_from_commissioning():
-    health = Health(NODES, day_ticks=600, commissioning_nights=2, mute=1)
+    health = Health(VIEWS, day_ticks=600, commissioning_nights=2, mute=1)
     reports = live(health, 7, 600, broken=lambda day: ("right",) if day in (3, 4) else ())
-    assert all(n.baseline is not None for n in reports[2].nodes)
-    assert health.baseline[12] == min(r.node(12).worth for r in reports[:2])   # the lower median of two nights
-    assert reports[4].muted == [] and reports[4].node(12).muted                    # still muted, still broken
+    assert all(n.baseline is not None for n in reports[2].views)
+    assert health.baseline[12] == min(r.view(12).worth for r in reports[:2])   # the lower median of two nights
+    assert reports[4].muted == [] and reports[4].view(12).muted                    # still muted, still broken
     assert reports[5].unmuted == [] and reports[6].unmuted == [12, 13] and not health.muted
 
 
-def test_the_last_nodes_heard_are_never_muted():
-    health = Health(NODES[2:], day_ticks=600, commissioning_nights=1, mute=1)
-    reports = live(health, 3, 600, broken=lambda day: ("right",) if day == 2 else (), nodes=NODES[2:])
+def test_the_last_views_heard_are_never_muted():
+    health = Health(VIEWS[2:], day_ticks=600, commissioning_nights=1, mute=1)
+    reports = live(health, 3, 600, broken=lambda day: ("right",) if day == 2 else (), views=VIEWS[2:])
     assert reports[2].named == ["right"] and reports[2].muted == [] and not health.muted
 
 
 def test_a_night_too_early_scores_nothing_and_changes_nothing():
-    health = Health(NODES, day_ticks=600, commissioning_nights=1, mute=1)
+    health = Health(VIEWS, day_ticks=600, commissioning_nights=1, mute=1)
     live(health, 2, 600)
     report = live(health, 1, 300, broken=lambda day: ("right",))[0]               # half a day: no score half
-    assert all(n.worth is None for n in report.nodes) and not report.muted
+    assert all(n.worth is None for n in report.views) and not report.muted
 
 
-def test_severity_is_how_far_below_its_baseline_a_node_fell():
-    health = Health(NODES, day_ticks=600, commissioning_nights=2, mute=1)
+def test_severity_is_how_far_below_its_baseline_a_view_fell():
+    health = Health(VIEWS, day_ticks=600, commissioning_nights=2, mute=1)
     reports = live(health, 4, 600, broken=lambda day: ("right",) if day == 3 else ())
-    node = {n.sender: n for n in reports[3].nodes}
-    assert node[12].severity == 256 - 1 and node[10].severity < 128
+    view = {n.sender: n for n in reports[3].views}
+    assert view[12].severity == 256 - 1 and view[10].severity < 128
     assert PRUNE < GROW
 
 
-def test_codes_beyond_their_clamp_or_for_too_few_nodes_are_refused_with_nothing_changed():
-    health = Health(NODES, day_ticks=600, commissioning_nights=1)
-    good = {s: np.zeros(units, np.int64) for s, _, units in NODES}
+def test_codes_beyond_their_clamp_or_for_too_few_views_are_refused_with_nothing_changed():
+    health = Health(VIEWS, day_ticks=600, commissioning_nights=1)
+    good = {s: np.zeros(units, np.int64) for s, _, units in VIEWS}
     health.observe(good)
     for bad in ({**good, 12: np.array([0, 0, 512, 0])}, {s: v for s, v in good.items() if s != 13},
                 {**good, 12: np.zeros(3, np.int64)}):
         with pytest.raises(ValueError):
             health.observe(bad)
-    assert health._observed == 1 and health._health.has_prev == 1
+    assert health._observed == 1 and health._health.views[0].has_prev == 1
 
 
-# --- any number of nodes: the bound is on what one node reads ------------------------------------------------------
+# --- any number of views: the bound is on what one view reads ------------------------------------------------------
 
-THIRTY = [(s, f"input-{s % 10}", 4) for s in range(10, 40)]             # ten inputs of three nodes each
+THIRTY = [(s, f"input-{s % 10}", 4) for s in range(10, 40)]             # ten inputs of three views each
 
 
-def two_nights(nodes, feed, day_ticks=600):
-    health = Health(nodes, day_ticks=day_ticks, commissioning_nights=2)
+def two_nights(views, feed, day_ticks=600):
+    health = Health(views, day_ticks=day_ticks, commissioning_nights=2)
     reports = []
     for day in range(2):
         for t in range(day * day_ticks, (day + 1) * day_ticks):
-            health.observe({s: feed[s][t] for s, _, _ in nodes})
+            health.observe({s: feed[s][t] for s, _, _ in views})
         reports.append(health.night())
     return reports
 
 
-def test_on_a_device_of_thirty_nodes_each_scores_as_beside_only_its_mates_and_relations():
+def test_on_a_device_of_thirty_views_each_scores_as_beside_only_its_mates_and_relations():
     rng = np.random.default_rng(5)
     world = {name: codes(1200, 4, rng) for _, name, _ in THIRTY}
     feed = {s: np.clip((world[name] + codes(1200, units, rng)) // 2, -511, 511) for s, name, units in THIRTY}
@@ -203,8 +203,8 @@ def test_on_a_device_of_thirty_nodes_each_scores_as_beside_only_its_mates_and_re
     for sender in (10, 25, 39):
         neighbours = [n for n in THIRTY if n[0] == sender or n[0] in health.others(sender)]
         for among_all, among_its_own in zip(whole, two_nights(neighbours, feed)):
-            assert among_all.node(sender) == among_its_own.node(sender)
-            assert among_all.node(sender).worth is not None
+            assert among_all.view(sender) == among_its_own.view(sender)
+            assert among_all.view(sender).worth is not None
 
 
 def test_a_stuck_sensor_among_ten_is_muted_within_the_day():
@@ -222,8 +222,8 @@ def test_a_stuck_sensor_among_ten_is_muted_within_the_day():
     assert closed[1].muted_inputs() == ["input-3"] and health.muted == {13, 23, 33}
 
 
-def test_a_node_reading_more_than_3060_units_from_its_others_is_refused():
-    mates = [(s, "one", 255) for s in range(10, 24)]                    # fourteen nodes: each would read 13 x 255
+def test_a_view_reading_more_than_3060_units_from_its_others_is_refused():
+    mates = [(s, "one", 255) for s in range(10, 24)]                    # fourteen views: each would read 13 x 255
     with pytest.raises(N3Error) as refused:
         Health(mates, day_ticks=600, commissioning_nights=1)
     assert refused.value.code == N3_ERR_UNSUPPORTED

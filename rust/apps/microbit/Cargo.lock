@@ -280,43 +280,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
-name = "n3"
-version = "0.4.0"
+name = "n3e"
+version = "0.5.0"
 dependencies = [
+ "bindgen",
+ "cc",
  "defmt",
- "n3-sys",
 ]
 
 [[package]]
-name = "n3-check"
-version = "0.4.0"
+name = "n3e-check"
+version = "0.5.0"
 dependencies = [
  "defmt",
- "n3",
+ "n3e",
 ]
 
 [[package]]
-name = "n3-microbit"
-version = "0.4.0"
+name = "n3e-microbit"
+version = "0.5.0"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "cortex-m-semihosting",
  "defmt",
  "defmt-rtt",
- "n3",
- "n3-check",
- "n3-sys",
+ "n3e",
+ "n3e-check",
  "panic-probe",
  "serde_json",
-]
-
-[[package]]
-name = "n3-sys"
-version = "0.4.0"
-dependencies = [
- "bindgen",
- "cc",
 ]
 
 [[package]]

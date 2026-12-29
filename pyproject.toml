@@ -3,28 +3,48 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "n3-engine"
-version = "0.4.0"
-description = "n3: an engine for local adaptive systems (the builder, the bundle parts and the n3 command)"
-readme = "README.md"
+name = "n3e"
+dynamic = ["version"]
+description = "n³, a flexible and efficient engine for local adaptive systems: devices that learn from a little feedback, where the sensors are"
+readme = "python/README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-requires-python = ">=3.13"
+keywords = ["embedded", "microcontroller", "online learning", "sensors", "robotics"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Embedded Systems",
+]
+requires-python = ">=3.11"
+# The oldest versions here are those CI runs the tests on (ci.yml, "versions"): moved together.
 dependencies = [
-    "cffi>=2.0.0",
-    "numpy>=2.5.4",
+    "cffi>=1.16.0",
+    "numpy>=1.26.4",
 ]
 
+[project.urls]
+Homepage = "https://labs.scopemachine.com/projects/n3"
+Guide = "https://github.com/scopemachine/n3/blob/main/docs/guide.md"
+Source = "https://github.com/scopemachine/n3"
+Issues = "https://github.com/scopemachine/n3/issues"
+
 [project.optional-dependencies]
-# Only n3.receiver.fit_readout (host-side fitting, no n3 command reaches it) imports scipy, lazily.
-fit = ["scipy>=1.18.1"]
+# Only n3e.receiver.fit_readout (host-side fitting, no n3 command reaches it) imports scipy, lazily.
+fit = ["scipy>=1.17.1"]
 
 [project.scripts]
-n3 = "n3.cli:main"
+n3 = "n3e.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "n3e.__version__" }
 
 [tool.setuptools]
 package-dir = { "" = "python" }
-packages = ["n3", "n3.critics", "n3.intakes"]
+packages = ["n3e", "n3e.critics", "n3e.intakes", "n3e.starter"]
 
 [tool.setuptools.package-data]
-n3 = ["_lib/*.so", "_lib/*.h", "_lib/include/*.h", "_lib/runtime/**/*"]
+n3e = ["starter/*", "_lib/*.so", "_lib/*.h", "_lib/runtime/**/*"]

@@ -1,17 +1,17 @@
-"""Small complete nodes for tests: a conv node with a random front, two peers and a cross-modal partner; and a
-leaky-bank node, whose front keeps a state."""
+"""Small complete views for tests: a conv view with a random front, two peers and a cross-modal partner; and a
+leaky-bank view, whose front keeps a state."""
 from dataclasses import replace
 from functools import lru_cache
 
 import numpy as np
 
-import n3.graph  # noqa: F401  (the operations every front here runs on)
-from n3.alarm import AlarmParams
-from n3.message import SENDER_NODE
-from n3.node import assemble_node, build_node, node_messages
-from n3.parts import PEER_GROUP
-from n3.intakes.leaky_bank import leaky_bank_front
-from n3.intakes.conv import export_node
+import n3e.graph  # noqa: F401  (the operations every front here runs on)
+from n3e.alarm import AlarmParams
+from n3e.message import SENDER_VIEW
+from n3e.view import assemble_view, build_view, view_messages
+from n3e.parts import PEER_GROUP
+from n3e.intakes.leaky_bank import leaky_bank_front
+from n3e.intakes.conv import export_view
 from tests.test_conv import random_trunk, smooth_images
 
 SENDER, PEERS, PARTNER = 1, (2, 3), 9
@@ -22,29 +22,29 @@ def noisy(x, seed, sd=6.0):
     return np.clip(x + sd * np.random.default_rng(seed).standard_normal(x.shape), 0, 255).astype(np.uint8)
 
 
-def partner_view(x):
+def partner_scene(x):
     """What the partner senses of the same scene: another modality, here simply the scene transposed and inverted."""
     return (255 - x.transpose(0, 2, 1)).astype(np.uint8)
 
 
 @lru_cache(maxsize=None)
-def demo():
-    """(parts, node, partner node, experience)."""
+def image_view():
+    """(parts, view, partner view, experience)."""
     experience = smooth_images(1200)
     trunk = random_trunk()
-    node, partner = export_node(trunk, experience), export_node(random_trunk(seed=7), partner_view(experience))
-    views = np.stack([noisy(experience, 10 + k) for k in range(len(PEERS))], 1)
-    parts = assemble_node(node, experience, SENDER, SENDER_NODE, peers=[(p, node) for p in PEERS], peer_views=views,
-                          partner=(PARTNER, partner, experience, partner_view(experience)), alarm=ALARM,
+    view, partner = export_view(trunk, experience), export_view(random_trunk(seed=7), partner_scene(experience))
+    peer_inputs = np.stack([noisy(experience, 10 + k) for k in range(len(PEERS))], 1)
+    parts = assemble_view(view, experience, SENDER, SENDER_VIEW, peers=[(p, view) for p in PEERS], peer_inputs=peer_inputs,
+                          partner=(PARTNER, partner, experience, partner_scene(experience)), alarm=ALARM,
                           preset_peer_levels=True, front_version=2)
-    return parts, node, partner, experience
+    return parts, view, partner, experience
 
 
 def heard_for(scenes, seed=0, peers=PEERS):
     """Per scene, the messages of the peers and of the partner."""
-    _, node, partner, _ = demo()
-    by_peer = [node_messages(node, noisy(scenes, seed + 100 + k), p, SENDER_NODE) for k, p in enumerate(peers)]
-    by_partner = node_messages(partner, partner_view(scenes), PARTNER, SENDER_NODE)
+    _, view, partner, _ = image_view()
+    by_peer = [view_messages(view, noisy(scenes, seed + 100 + k), p, SENDER_VIEW) for k, p in enumerate(peers)]
+    by_partner = view_messages(partner, partner_scene(scenes), PARTNER, SENDER_VIEW)
     return [list(m) for m in zip(*by_peer, by_partner)]
 
 
@@ -59,29 +59,29 @@ def light(n, seed=0):
 
 
 @lru_cache(maxsize=None)
-def bank_demo():
-    """(parts, experience): a leaky-bank node on a light that switches between dim and bright."""
+def bank_view():
+    """(parts, experience): a leaky-bank view on a light that switches between dim and bright."""
     bank, segments = leaky_bank_front(*BANK_SHIFTS)
     experience = light(800)
-    node = build_node(bank, segments, experience)
-    return assemble_node(node, experience, SENDER, SENDER_NODE, alarm=ALARM, front_version=2), experience
+    view = build_view(bank, segments, experience)
+    return assemble_view(view, experience, SENDER, SENDER_VIEW, alarm=ALARM, front_version=2), experience
 
 
 def same_kind(parts, sender_id):
-    """Another node of the kind, one of `parts`' peers: its own sender id, and it hears the original in its place."""
+    """Another view of the kind, one of `parts`' peers: its own sender id, and it hears the original in its place."""
     original = parts.policy.sender_id
     tables = parts.peers.senders if parts.peers else ()
     if sender_id not in {t.sender_id for t in tables if t.group == PEER_GROUP}:
-        raise ValueError(f"sender {sender_id} is not one of node {original}'s peers")
+        raise ValueError(f"sender {sender_id} is not one of view {original}'s peers")
     tables = tuple(replace(t, sender_id=original) if t.sender_id == sender_id else t for t in tables)
     return replace(parts, policy=replace(parts.policy, sender_id=sender_id), peers=replace(parts.peers, senders=tables))
 
 
 def on_runtime(parts):
-    """A node or a reader on the runtime (n3.runtime), opened from the bundle of its parts."""
-    from n3 import runtime
-    from n3.parts import ReaderParts, reader_to_bundle as reader_bundle
-    from n3.parts import node_to_bundle as node_bundle
+    """A view or a reader on the runtime (n3e.runtime), opened from the bundle of its parts."""
+    from n3e import runtime
+    from n3e.parts import ReaderParts, reader_to_bundle as reader_bundle
+    from n3e.parts import view_to_bundle as view_bundle
     if isinstance(parts, ReaderParts):
         return runtime.Reader(reader_bundle(parts))
-    return runtime.Node(node_bundle(parts))
+    return runtime.View(view_bundle(parts))

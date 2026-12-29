@@ -1,7 +1,7 @@
 """How hard each pad is pressed, and for how long it has been held."""
 import numpy as np
 
-from n3.v1 import Frame, Intake
+from n3e.v1 import Frame, Intake
 
 PADS = 4
 
@@ -10,6 +10,7 @@ class Holds(Intake):
     takes = Frame("touch", (1, PADS, 1))
     gives = {"pressure": PADS, "held": PADS}
     keeps = {"ticks": PADS}
+    fades = {"ticks": 1}                 # a pad held before a moment nobody saw is held still; before a long one, who knows
     core = "holds.c"
 
     def __init__(self, longest_s):

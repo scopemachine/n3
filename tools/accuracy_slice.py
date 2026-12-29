@@ -2,7 +2,7 @@
 
     tools/run.sh accuracy_slice python tools/accuracy_slice.py
 
-One node, one receiver reading its 252 values, per task. The same unsigned-byte inputs go through four pipelines:
+One view, one receiver reading its 252 values, per task. The same unsigned-byte inputs go through four pipelines:
   float            float core -> float port values -> standardise -> float readout
   float + v0       float core -> int4 codes by the real rule -> float readout        (what the experiments ran)
   int8 core        integer core -> integer codes -> integer standardisation -> float readout
@@ -19,10 +19,10 @@ from pathlib import Path
 import numpy as np
 
 import data
-from n3.intakes.conv import export_node, float_ports
-from n3.message import CODE_MAX, fit_calibration
-from n3.node import node_codes
-from n3.receiver import Receiver, decide, fit_readout, quantise_readout, sender_table, standardise
+from n3e.intakes.conv import export_view, float_ports
+from n3e.message import CODE_MAX, fit_calibration
+from n3e.view import view_codes
+from n3e.receiver import Receiver, decide, fit_readout, quantise_readout, sender_table, standardise
 
 OUT = Path(os.environ.get("N3_OUT", "/work/n3/out"))
 EXPERIENCE, TEST_SHARE = 2000, 0.2
@@ -70,15 +70,15 @@ def float_features(trunk, experience):
 
 def evaluate(trunk, experience, tasks):
     plain, coded = float_features(trunk, experience)
-    nodes = {p: export_node(trunk, experience, act_percentile=p) for p in ACT_PERCENTILES}
-    tables = {p: sender_table(1, 0, node.calibrations) for p, node in nodes.items()}
+    views = {p: export_view(trunk, experience, act_percentile=p) for p in ACT_PERCENTILES}
+    tables = {p: sender_table(1, 0, view.calibrations) for p, view in views.items()}
     rows = {}
     for name, (x_tr, y_tr, x_te, y_te) in tasks.items():
         classes = int(y_tr.max()) + 1
         row = {"float": accuracy(plain(x_tr), y_tr, plain(x_te), y_te, classes)[0],
                "float + v0": accuracy(coded(x_tr)[0], y_tr, coded(x_te)[0], y_te, classes)[0]}
-        for p, node in nodes.items():
-            z_tr, codes_te = standardise(tables[p], node_codes(node, x_tr)), node_codes(node, x_te)
+        for p, view in views.items():
+            z_tr, codes_te = standardise(tables[p], view_codes(view, x_tr)), view_codes(view, x_te)
             z_te = standardise(tables[p], codes_te)
             acc, (w, b) = accuracy(z_tr, y_tr, z_te, y_te, classes)
             if p == ACT_PERCENTILES[0]:
@@ -95,7 +95,7 @@ def evaluate(trunk, experience, tasks):
 def main():
     rows = {**evaluate(*image_tasks()), **evaluate(*sound_task())}
     head = ["task", "classes", "test items"] + list(PIPELINES) + ["codes equal to float + v0", "codes within 1"]
-    lines = ["# Slice accuracy: float against integer (accuracy %, one node, one receiver)", "",
+    lines = ["# Slice accuracy: float against integer (accuracy %, one view, one receiver)", "",
              "| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
     for name, r in rows.items():
         lines.append(f"| {name} | {r['classes']} | {r['test']:,} | " + " | ".join(f"{100 * r[k]:.1f}" for k in head[3:]) + " |")

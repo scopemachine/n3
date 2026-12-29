@@ -3,10 +3,10 @@ around the fastest, with a state, n³'s operations."""
 import numpy as np
 import pytest
 
-from n3.front import run_front, start_front, step_front
-from n3.intakes.leaky_bank import (DERIVED_SHIFTS, LEVEL_TOP, PORT_CHANGE, PORT_JITTER, PORT_LEVEL, leaky_bank_front,
+from n3e.front import run_front, start_front, step_front
+from n3e.intakes.leaky_bank import (DERIVED_SHIFTS, LEVEL_TOP, PORT_CHANGE, PORT_JITTER, PORT_LEVEL, leaky_bank_front,
                                    derived_shifts)
-from n3.v1 import Build
+from n3e.v1 import IntakeBuild
 from tests.helpers import PROBE_BANK
 
 PROBE = leaky_bank_front(*PROBE_BANK)[0]
@@ -107,7 +107,7 @@ def test_a_mean_takes_its_time_constant_to_rise_and_to_fall():
 
 
 def test_a_time_constant_becomes_the_nearest_power_of_two_steps():
-    shift_for = Build(0.1, None, None).shift_for
+    shift_for = IntakeBuild(0.1, None, None).shift_for
     assert [shift_for(tau) for tau in (0.2, 1.6, 6.4, 25.6, 102, 410, 1640, 3280, 6550)] == [1, 4, 6, 8, 10, 12, 14, 15, 16]
     assert shift_for(0.05) == 0                                  # faster than a tick: the input itself
 

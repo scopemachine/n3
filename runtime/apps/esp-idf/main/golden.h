@@ -1,4 +1,4 @@
-/* The golden stream of spec/vectors/node_v1 on the board: loaded once (PSRAM), replayed tick by tick by a runner that
+/* The golden stream of spec/vectors/view_v1 on the board: loaded once (PSRAM), replayed tick by tick by a runner that
  * keeps everything a tick touches in internal RAM. Shared by the bench and soak firmwares. */
 #ifndef N3_GOLDEN_H
 #define N3_GOLDEN_H
@@ -18,7 +18,7 @@ typedef struct { /* read-only once loaded: any task may read it (arithmetic.md, 
 } golden_t;
 
 typedef struct { /* one per task: its owner's state and buffers */
-    n3_node_state_t state;
+    n3_view_state_t state;
     uint64_t state_memory[8192]; /* the state memory, sized by the bundle at the restart */
     n3_rhythm_t rhythm;
     uint8_t rhythm_memory[N3_RHYTHM_BYTES(1)];
@@ -28,9 +28,9 @@ typedef struct { /* one per task: its owner's state and buffers */
 } golden_runner_t;
 
 bool golden_load(golden_t *golden);                                  /* mounts the vectors partition; false on failure */
-void golden_restart(const n3_node_t *node, golden_runner_t *runner); /* a fresh node state and device */
+void golden_restart(const n3_view_t *view, golden_runner_t *runner); /* a fresh view state and device */
 void golden_feed(golden_runner_t *runner, const golden_t *golden, int t); /* tick t's input and heard messages */
-/* One golden tick: 1 if the node's output and its device's heartbeat match the stream; *cycles, its step's CPU cycles. */
-int golden_tick(const n3_node_t *node, golden_runner_t *runner, const golden_t *golden, int t, uint32_t *cycles);
+/* One golden tick: 1 if the view's output and its device's heartbeat match the stream; *cycles, its step's CPU cycles. */
+int golden_tick(const n3_view_t *view, golden_runner_t *runner, const golden_t *golden, int t, uint32_t *cycles);
 
 #endif

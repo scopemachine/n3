@@ -5,13 +5,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import n3.graph  # noqa: F401  (the operations every front here runs on)
-from n3 import ops
-from n3.bundle import is_device_bundle, read_bundle, read_device_bundle
-from n3.calibration import Published, table_of
-from n3.front import make_front, run_front
-from n3.graph import GRAPH
-from n3.receiver import Z_LIMIT, SenderTable, standardise
+import n3e.graph  # noqa: F401  (the operations every front here runs on)
+from n3e import ops
+from n3e.bundle import is_device_bundle, read_bundle, read_device_bundle
+from n3e.calibration import Published, table_of
+from n3e.front import make_front, run_front
+from n3e.graph import GRAPH
+from n3e.receiver import Z_LIMIT, SenderTable, standardise
 
 VECTORS = Path(__file__).resolve().parents[2] / "spec" / "vectors"
 MEAN_STEPS, CODE_MAX = 16, 15                # a published mean is in 1/16 of a code
@@ -41,8 +41,8 @@ def test_a_still_unit_between_two_codes_reads_its_own_code_as_usual():
     assert rests_at[np.abs(z) == Z_LIMIT].tolist() == []
 
 
-def golden_nodes():
-    """Every node of every vector set, by its published calibration."""
+def golden_views():
+    """Every view of every vector set, by its published calibration."""
     found = []
     for path in sorted(VECTORS.glob("*/*.n3b")):
         data = path.read_bytes()
@@ -53,8 +53,8 @@ def golden_nodes():
     return found
 
 
-@pytest.mark.parametrize("published", golden_nodes())
-def test_no_golden_node_has_a_unit_that_reads_its_usual_code_as_unusual(published):
+@pytest.mark.parametrize("published", golden_views())
+def test_no_golden_view_has_a_unit_that_reads_its_usual_code_as_unusual(published):
     """A vector set records what the runtime gave, right or wrong; this looks at whether it makes sense."""
     assert reads_its_usual_as_usual(published).all()
 

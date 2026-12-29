@@ -328,7 +328,7 @@ int n3_receiver_hear(const n3_receiver_t *receiver, n3_round_t *round, int32_t *
     return status;
 }
 
-int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_node_codes_t *own)
+int n3_receiver_read(const n3_receiver_t *receiver, n3_round_t *round, int32_t *features, const n3_view_codes_t *own)
 {
     n3_sender_t sender;
     uint16_t start, j;

@@ -1,9 +1,10 @@
-/* A reader and its tick (spec/arithmetic.md, section 16b; python/n3/reader.py). */
+/* A reader and its tick (spec/arithmetic.md, section 16b; python/n3e/reader.py). */
 #include <string.h>
 
 #include "n3_internal.h"
+#include "n3_outcome.h"
 
-#define STATE_MARK 0x6E33D3C1u /* as for a node: a blank or random state is unlikely to hold it */
+#define STATE_MARK 0x6E33D3C1u /* as for a view: a blank or random state is unlikely to hold it */
 #define W_MAX (1L << 22)       /* arithmetic.md, 16e: the weights' bound and the target logit */
 #define TARGET (1L << 22)
 #define X_BIAS 64
@@ -61,11 +62,11 @@ static int open_learning(n3_reader_t *reader, const uint8_t *bundle, size_t len)
     if (f == NULL || f[0] > SHIFT_MAX || f[1] > N3_LEARN_ACTS || (f[1] == N3_LEARN_ACTS && f[6] != 0) || f[7] != 0) {
         return N3_ERR_BUNDLE;
     }
-    if (f[1] == N3_LEARN_CORRECTIONS
-            ? n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) > STEP_FULL ||
-                  reader->receiver.n_features > N3_CORRECTION_FEATURES
-        : f[1] == N3_LEARN_NATURAL
-            ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > N3_NATURAL_FEATURES
+    if (f[1] == N3_LEARN_STEPS
+            ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) > STEP_FULL ||
+                  reader->receiver.n_features > N3_STEPS_FEATURES
+        : f[1] == N3_LEARN_EXAMPLES
+            ? n3_rd16(f + 2) != 0 || n3_rd16(f + 4) != 0 || reader->receiver.n_features > N3_EXAMPLES_FEATURES
             : f[0] == 0 || n3_rd16(f + 2) == 0 || n3_rd16(f + 2) > STEP_FULL || n3_rd16(f + 4) != 0) {
         return N3_ERR_BUNDLE;
     }
@@ -108,20 +109,31 @@ static int32_t saturated(int64_t value)
     return (int32_t)(value > W_MAX ? W_MAX : value < -W_MAX ? -W_MAX : value);
 }
 
+/* The bundle's readout, scaled up and saturated; it counts as one lesson, unless it is empty (16e). With a reward it is what
+ * each class is worth that starts from it, and nothing was said yet (16n). */
 static void starting_readout(const n3_reader_t *reader, n3_reader_state_t *state)
 {
-    const n3_receiver_t *r = &reader->receiver; /* the fitted readout, scaled up and saturated (16e) */
+    const n3_receiver_t *r = &reader->receiver;
     size_t k;
     uint8_t c;
+    state->lessons = 0;
+    if (state->outcome != NULL) {
+        memset(state->weights, 0, (size_t)r->n_features * r->n_classes * sizeof *state->weights);
+        memset(state->bias, 0, r->n_classes * sizeof *state->bias);
+        n3_outcome_forget(reader, state->outcome);
+        return;
+    }
     for (k = 0; k < (size_t)r->n_features * r->n_classes; k++) {
         state->weights[k] = saturated((int64_t)r->weights[k] * START_SCALE);
+        state->lessons |= r->weights[k] != 0;
     }
     for (c = 0; c < r->n_classes; c++) {
         state->bias[c] = saturated((int64_t)r->bias[c] * START_SCALE);
+        state->lessons |= r->bias[c] != 0;
     }
 }
 
-/* In kept_len, a sender whose node is read from memory: it has no frame in `kept`, which the others' fill in order. */
+/* In kept_len, a sender whose view is read from memory: it has no frame in `kept`, which the others' fill in order. */
 #define FROM_MEMORY 255u
 
 static int is_heard(const n3_receiver_t *receiver, uint8_t index, const uint8_t *heard)
@@ -140,7 +152,7 @@ static uint8_t count_heard(const n3_receiver_t *receiver, const uint8_t *heard)
     return n;
 }
 
-/* 16e's input runs on running statistics: a reader that learns by corrections or naturally, with a shift. */
+/* 16e's input runs on running statistics: a reader that learns by steps or from examples, with a shift. */
 static int rebases(const n3_reader_t *reader)
 {
     return reader->learns && reader->kind != N3_LEARN_ACTS && reader->rebase_shift != 0;
@@ -289,7 +301,7 @@ static void reader_input(const n3_reader_t *reader, n3_reader_state_t *state)
     state->rebase_started = 1;
 }
 
-static void reader_logits(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits)
+void n3_reader_said(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits)
 {
     const uint8_t classes = reader->receiver.n_classes;
     uint16_t j;
@@ -304,18 +316,37 @@ static void reader_logits(const n3_reader_t *reader, const n3_reader_state_t *st
     }
 }
 
-/* What the readout gives at an input: the lowest class with the largest logit. */
-static uint8_t decision_at(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input)
+/* What it decides by at an input: its readout and, with a reward, what each class is worth there (16n). */
+static void reader_logits(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, int64_t *logits)
+{
+    n3_reader_said(reader, state, input, logits);
+    if (state->outcome != NULL) {
+        n3_outcome_add(reader, state->outcome, input, logits);
+    }
+}
+
+/* The lowest class with the largest logit at an input, `but` left out (N3_NO_DECISION: none is). */
+static uint8_t best_at(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input, uint8_t but)
 {
     int64_t *logits = state->logits;
-    uint8_t c, best = 0;
+    uint8_t c, best = but == 0 ? 1 : 0;
     reader_logits(reader, state, input, logits);
-    for (c = 1; c < reader->receiver.n_classes; c++) {
-        if (logits[c] > logits[best]) {
+    for (c = (uint8_t)(best + 1u); c < reader->receiver.n_classes; c++) {
+        if (c != but && logits[c] > logits[best]) {
             best = c;
         }
     }
     return best;
+}
+
+uint8_t n3_reader_decides(const n3_reader_t *reader, const n3_reader_state_t *state, const int16_t *input)
+{
+    return best_at(reader, state, input, N3_NO_DECISION);
+}
+
+uint8_t n3_reader_instead(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_moment_t *moment)
+{
+    return moment->decision == N3_NO_DECISION ? N3_NO_DECISION : best_at(reader, state, moment->input, moment->decision);
 }
 
 /* S (16e), how far an input lies from the usual: at least X_BIAS squared, and below 2^30. */
@@ -342,7 +373,7 @@ static void keep_moment(const n3_reader_t *reader, n3_reader_state_t *state)
 
 n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t *state, uint8_t late)
 {
-    n3_moment_t moment = {state->input, state->decision};
+    n3_moment_t moment = {state->input, state->decision, 0};
     uint32_t largest = 0, its_age = 0;
     uint8_t k;
     if (late == 0) {
@@ -354,32 +385,103 @@ n3_moment_t n3_reader_moment(const n3_reader_t *reader, const n3_reader_state_t 
             largest = size;
             its_age = age;
             moment.input = state->moment_input + (size_t)k * reader->receiver.n_features;
+            moment.ago = (uint8_t)age; /* below `late` */
         }
     }
-    moment.decision = largest == 0 ? N3_NO_DECISION : decision_at(reader, state, moment.input);
+    moment.decision = largest == 0 ? N3_NO_DECISION : n3_reader_decides(reader, state, moment.input);
     return moment;
 }
 
-/* 16e's step: the readout at the moment's input moved toward class `right`. */
+/* How far `right` is from being decided: 0 when the readout decides it already. */
+static int64_t gap_to(const int64_t *logits, uint8_t classes, uint8_t right)
+{
+    int64_t gap = 0;
+    uint8_t c;
+    for (c = 0; c < classes; c++) {
+        if (c != right && logits[c] - logits[right] > gap) {
+            gap = logits[c] - logits[right];
+        }
+    }
+    return gap;
+}
+
+/* Whether the starting readout uses input j. */
+static int idea_uses(const n3_receiver_t *r, uint16_t j)
+{
+    uint8_t c;
+    for (c = 0; c < r->n_classes; c++) {
+        if (r->weights[(size_t)j * r->n_classes + c] != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* F (16e), the part of S on the inputs a starting readout leaves out: 0 when it is empty. Its bias is never left out: a border at
+ * the usual has a bias of 0. */
+static int64_t left_out(const n3_reader_t *reader, const int16_t *input)
+{
+    const n3_receiver_t *r = &reader->receiver;
+    int64_t out = 0;
+    int idea = 0;
+    uint16_t j;
+    uint8_t c;
+    for (c = 0; c < r->n_classes; c++) {
+        idea |= r->bias[c] != 0;
+    }
+    for (j = 0; j < r->n_features; j++) {
+        if (idea_uses(r, j)) {
+            idea = 1;
+        } else {
+            out += (int32_t)input[j] * input[j];
+        }
+    }
+    return idea ? out : 0;
+}
+
+/* 16e's step: the lesson's share among those so far, one over their number, or over its root when rebased, and never less than
+ * what turns the answer. `whole`: 256, and more where inputs the starting readout leaves out have one lesson fewer. */
+static int64_t lesson_step(const n3_reader_t *reader, uint32_t lessons, int64_t whole, int64_t gap)
+{
+    const int64_t share = rebases(reader) ? (int64_t)n3_isqrt((uint32_t)(STEP_FULL * whole / lessons))
+                                          : rounded_div(whole, lessons);
+    const int64_t turns = STEP_FULL * gap / (TARGET + gap) + 2;
+    const int64_t step = share > turns ? share : turns;
+    return step < STEP_FULL ? step : STEP_FULL;
+}
+
+/* 16e's correction, or confirmation: the readout at the moment's input moved toward class `right`. */
 static int take_step(const n3_reader_t *reader, n3_reader_state_t *state, n3_moment_t moment, uint8_t right)
 {
-    const uint16_t step = moment.decision == right ? reader->confirm : reader->step;
     const uint8_t classes = reader->receiver.n_classes;
-    int64_t *logits = state->logits, den;
+    const int mistake = moment.decision != right;
+    const int64_t size = size_of(reader, moment.input);
+    int64_t *logits = state->logits, den = STEP_FULL * size, step = reader->confirm, used, out = 0;
     uint8_t c;
     uint16_t j;
-    if (moment.decision == N3_NO_DECISION || step == 0) {
+    if (moment.decision == N3_NO_DECISION || (!mistake && step == 0)) {
         return 0;
     }
     reader_logits(reader, state, moment.input, logits);
-    den = (int64_t)STEP_FULL * size_of(reader, moment.input);
+    if (mistake) {
+        state->lessons += state->lessons < UINT32_MAX;
+        out = state->lessons > 1 ? left_out(reader, moment.input) : 0;
+        step = lesson_step(reader, state->lessons, STEP_FULL + (out > 0 ? rounded_div(STEP_FULL * out, (state->lessons - 1) * size) : 0),
+                           gap_to(logits, classes, right));
+    }
+    used = step;
+    if (out > 0) {
+        used = rounded_div(step * (state->lessons - 1), state->lessons);
+        den = rounded_div(STEP_FULL * (step * out + used * (size - out)), step);
+    }
     for (c = 0; c < classes; c++) {
         const int64_t error = (c == right ? TARGET : 0) - logits[c];
         for (j = 0; j < reader->receiver.n_features; j++) {
             int32_t *w = &state->weights[(size_t)j * classes + c];
-            *w = saturated(*w + rounded_div((int64_t)step * moment.input[j] * error, den));
+            const int64_t its = used == step || idea_uses(&reader->receiver, j) ? used : step;
+            *w = saturated(*w + rounded_div(its * moment.input[j] * error, den));
         }
-        state->bias[c] = saturated(state->bias[c] + rounded_div((int64_t)step * X_BIAS * X_BIAS * error, den));
+        state->bias[c] = saturated(state->bias[c] + rounded_div(used * X_BIAS * X_BIAS * error, den));
     }
     return 1;
 }
@@ -390,8 +492,8 @@ static int corrects(const n3_reader_t *reader, const n3_reader_state_t *state)
     if (status != N3_OK) {
         return status;
     }
-    /* a natural reader is corrected with its statistics: n3_natural_correct */
-    return reader->learns && reader->kind == N3_LEARN_CORRECTIONS ? N3_OK : N3_ERR_MISSING;
+    /* a reader of examples is corrected with its statistics: n3_examples_correct */
+    return reader->learns && reader->kind == N3_LEARN_STEPS ? N3_OK : N3_ERR_MISSING;
 }
 
 int n3_reader_correct(const n3_reader_t *reader, n3_reader_state_t *state, uint8_t right, uint8_t late)
@@ -429,8 +531,8 @@ int n3_reader_reset(const n3_reader_t *reader, n3_reader_state_t *state, uint32_
     if (status != N3_OK) {
         return status;
     }
-    if (!reader->learns || reader->kind != N3_LEARN_CORRECTIONS) {
-        return N3_ERR_MISSING; /* a natural reader is reset with its statistics: n3_natural_reset */
+    if (!reader->learns || reader->kind != N3_LEARN_STEPS) {
+        return N3_ERR_MISSING; /* a reader of examples is reset with its statistics: n3_examples_reset */
     }
     if (day == 0) {
         return N3_ERR_ARGUMENT;
@@ -442,6 +544,7 @@ int n3_reader_reset(const n3_reader_t *reader, n3_reader_state_t *state, uint32_
     for (c = 0; c < reader->receiver.n_classes; c++) {
         state->bias[c] = (int32_t)n3_rdiv(state->bias[c], day);
     }
+    state->lessons = (uint32_t)n3_rdiv(state->lessons, day);
     return 1;
 }
 
@@ -627,9 +730,9 @@ static void hear(const n3_reader_t *reader, n3_reader_state_t *state, const uint
     }
 }
 
-/* The receiver rule over the codes of the device's own nodes, then over the kept messages of senders neither muted nor
- * expired: a node read from memory is not read again from a message. */
-static void decide(const n3_reader_t *reader, n3_reader_state_t *state, const n3_node_codes_t *own, size_t n_own)
+/* The receiver rule over the codes of the device's own views, then over the kept messages of senders neither muted nor
+ * expired: a view read from memory is not read again from a message. */
+static void decide(const n3_reader_t *reader, n3_reader_state_t *state, const n3_view_codes_t *own, size_t n_own)
 {
     const n3_receiver_t *receiver = &reader->receiver;
     const uint8_t *frame = state->kept;
@@ -663,7 +766,7 @@ static void decide(const n3_reader_t *reader, n3_reader_state_t *state, const n3
     } else if (reader->learns) {
         (void)n3_receiver_means(receiver, &round, state->features);
         reader_input(reader, state);
-        state->decision = decision_at(reader, state, state->input);
+        state->decision = n3_reader_decides(reader, state, state->input);
     } else {
         state->decision = (uint8_t)n3_receiver_decide(receiver, &round, state->features, state->logits32);
     }
@@ -694,7 +797,7 @@ int n3_reader_step(const n3_reader_t *reader, n3_reader_state_t *state, const n3
 }
 
 int n3_reader_step_own(const n3_reader_t *reader, n3_reader_state_t *state, const n3_now_t *now,
-                       const n3_node_codes_t *own, size_t n_own, const uint8_t *const *heard, const size_t *heard_len,
+                       const n3_view_codes_t *own, size_t n_own, const uint8_t *const *heard, const size_t *heard_len,
                        size_t n_heard, uint8_t *out, size_t out_len, size_t *written, n3_reader_report_t *report)
 {
     uint16_t trace;

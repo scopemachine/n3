@@ -63,7 +63,7 @@ int n3_calibration_build(const n3_calibration_t *calibration, const n3_header_t 
         return N3_ERR_BUFFER;
     }
     out[0] = header->sender_id;
-    out[1] = header->node_type;
+    out[1] = header->sender_type;
     out[2] = (uint8_t)(header->sequence & 0xFF);
     out[3] = (uint8_t)(header->sequence >> 8);
     out[4] = 0;

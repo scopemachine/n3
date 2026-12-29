@@ -3,9 +3,9 @@ is the life lived from 0, tick by tick. The acting gate's own count is aged in r
 import numpy as np
 import pytest
 
-from n3.parts import node_to_bundle
-from n3.runtime import Node, Now
-from tests.helpers import demo, heard_for
+from n3e.parts import view_to_bundle
+from n3e.runtime import View, Now
+from tests.helpers import image_view, heard_for
 from tests.test_acting import PER, SENDERS, heard, two_inputs
 from tests.test_running_mean import rebased
 
@@ -36,13 +36,13 @@ def test_a_life_across_the_clocks_wrap_is_the_life_from_0(kind, sends):
     assert life(BUILDS[kind](), WRAP - 11, sends=sends) == life(BUILDS[kind](), 0, sends=sends)
 
 
-def test_a_nodes_peers_across_the_clocks_wrap_are_its_peers_from_0():
-    parts, _, _, experience = demo()
+def test_a_views_peers_across_the_clocks_wrap_are_its_peers_from_0():
+    parts, _, _, experience = image_view()
     scenes = experience[:30]
     messages = heard_for(scenes)
 
     def reports(first):
-        node = Node(node_to_bundle(parts))
+        view = View(view_to_bundle(parts))
         return [(r.valid, r.fired, r.peer_deviation, r.cross_distance) for r in
-                (node.step(x, m, Now((first + t) % WRAP)) for t, (x, m) in enumerate(zip(scenes, messages)))]
+                (view.step(x, m, Now((first + t) % WRAP)) for t, (x, m) in enumerate(zip(scenes, messages)))]
     assert reports(WRAP - 11) == reports(0)

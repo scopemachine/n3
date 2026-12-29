@@ -1,7 +1,7 @@
 # Rewards: a critic for an output that acts
 
-Status: draft 2 (27 Dec 2026): how a device is told what it did and felt, and the rule of the critic n³ ships, `reward`
-(decisions 90 and 100).
+Status: draft 3 (28 Dec 2026): how a device is told what it did and felt, the rule of the critic n³ ships, `reward`
+(decisions 90 and 100), and what skipped ticks are to a critic (109).
 **Maturity**: experimental.
 The rule changes in place while n³ is pre-alpha (decision 19), and its vectors are regenerated with it. It rests on
 an output that acts and its sides, themselves experimental (`arithmetic.md`, the Maturity paragraph before 16b).
@@ -47,12 +47,12 @@ step, and on a tick where a verdict moved it the source's side does not count. A
 source beside them.
 
 **What judges is the project's choice**: the critic this document gives, which n³ ships and uses when a reward names none,
-or one of the project's own (section 11). Neither reads anything of n³'s inside, nor any node's units (decision 90, probe
+or one of the project's own (section 11). Neither reads anything of n³'s inside, nor any view's units (decision 90, probe
 `marks_floor`).
 
 The C of n³'s critic is `runtime/n3/src/n3_reward.c`, its tests `runtime/tests/test_reward.c` and
 `python/tests/test_reward.py`, its vectors `spec/vectors/reward_v1`. It can be run by itself, outside a device: in C by its
-own calls (section 9), in Python by `n3.critics.reward`.
+own calls (section 9), in Python by `n3e.critics.reward`.
 
 ## 2. What a critic is told each tick
 
@@ -71,10 +71,13 @@ between two ticks adds up. At the start of the device's tick t its critic is tol
 | the reward r | int32 | \|r\| ≤ 255, limited to it | the good (above 0) or bad (below 0) felt since the last tick, in the firmware's unit; 0 when nothing was felt. With no promise of when it comes, nor which act it is about. ±1 for a good or a bad is enough |
 | the counts c[k], k < K | uint8 | 0 to 255, counted no further | how many times each act was done since the last tick: an act is one of the device's own doings with its object ("ate a kind-a food") |
 | the directions s[k], k < K | int8 | −1, 0 or +1 | for an act done, where its object lay: the sign of the sum of the directions given with it, so one done on both sides at once has none. 0 where c[k] = 0 |
+| the ticks skipped, n | uint32 | | how many ticks did not run just before this one (`arithmetic.md`, 16j): 0 when none was |
 
 What reaches the critic at tick t is what tick t − 1 did: its acts, and the reward felt since. The critic is run on
 every tick, also on ticks with no act and nothing felt, since its value learns on every tick. A tick the device skips is
-skipped by the critic too: its time is the ticks it was run.
+skipped by the critic too, and the next one says how many were: what was done and felt by then is about what came before
+the gap, and only the readings are of after it. What n³'s critic makes of that is in section 6, "After a gap", and one
+of a project's own in section 11.
 
 The direction is the firmware's knowledge of its own body (a food smelt more strongly on the left), and only it can
 give it. The critic gives the sign of a verdict; the direction says which way that sign moves the output.
@@ -83,7 +86,7 @@ give it. The critic gives the sign of a verdict; the direction says which way th
 
 A setting either follows from what the project states, through a rule, or is a constant carried from an experiment.
 The table says which, for each one. A project states the reward's longest delay, in seconds (`rewards.delay_s`). The tick is
-the project's (`board.tick_ms`). An unstated delay is refused, never defaulted (decision 21).
+the project's (`devices.tick_ms`). An unstated delay is refused, never defaulted (decision 21).
 
 | Setting | Value | Derived from | How it stands |
 | --- | --- | --- | --- |
@@ -272,6 +275,42 @@ see(φ)
 The report of the tick gives the side, whether a verdict was taken, how many lessons there were, the verdict, δ and V,
 for a firmware's log.
 
+**After a gap.** On a tick told of n > 0 skipped ticks, other than the first, the critic knows what it did and felt, and
+not what happened between the last readings and these. The clock went on, and nobody was looking:
+
+```
+the marks                as step 1; they are what the verdict reads, with the statistics and weights as they are:
+                         φ[R + k] from mark[k], which takes nothing into its statistics yet
+the verdict (step 5)     κ = 0: the readings moved in time nobody saw, so their change is no news of this act
+the own effect (step 7)  learns nothing
+the marks fade           mark[k] over n ticks of KEEP × 2^24
+the features (step 2)    of this tick's readings and the faded marks, which now take their place in the statistics
+the surprise             δ = (r << (20 − S)) + G(ahead) over n ticks of 2^32 − 2^(32 − S) − V
+the value (step 8)       learns from δ, and then its trace fades: e[j] over n ticks of D2 × 2^16
+the habit (step 9)       takes nothing: this surprise is no usual one
+```
+
+"x over n ticks of q" is `arithmetic.md` 16j's fading toward 0, with q the share kept a tick in 1/2^32. So the value is
+that of the time that passed: what comes after a long gap is worth little to what went before it, and a good or a bad
+told as the gap ends is still learnt whole by what led to it. Means, spreads, weights and the warm-up stay as they were.
+With n = 0 nothing here runs.
+
+**Why.** Series 10's creature, whose meals are felt 20 to 60 ticks late, lived 12 lives of 20,000 ticks with each kind
+of gap, and what its critic was told was judged again by each rule: how many verdicts on a single meal were right, good
+and bad meals counting the same (more is better; a coin gives 50 %). When each meal ends a try, the clock stands for 100
+ticks and the creature goes on elsewhere, a critic that took the next tick for the very next one was right on 94.8 %
+with a learned own effect, and on 64.5 % when the project had stated, wrongly, that a meal changes no smell; with this
+rule, on every one in both. When one tick in ten overruns by 1 to 3, the verdicts just after went from 98.6 to 98.3 %
+learned and from 92.7 to 98.3 % misstated, and the others stayed within 0.1 points, or rose from 91.7 to 93.4 %. With
+the own effect declared nothing moved by 0.1 points. Lived again with the critic in the device, the good meals less the
+bad ones in 1,000 ticks (more is better) went, misstated, from 3.4 to 12.9 where each meal ends a try, better in each of
+the 12 lives, and from 14.4 to 18.1 with the overruns (3.7 more, standard error 1.4); learned from 12.6 to 12.9 and from
+17.9 to 18.5, and declared from 13.5 to 12.9 and from 17.7 to 17.5, none of the four beyond what chance does: declared,
+the two rules differ on at most one side of some 480 in a life where each meal ends a try, that of a good and a bad meal
+eaten at once. Not taken: to learn nothing over the gap, as if the critic had started again, which was as right just
+after a gap and fell to 85.8 % on the others where that was 93.4: a device that overruns often would learn from fewer
+and fewer of its ticks.
+
 ## 7. One side a tick
 
 The reader that acts takes the side at the tick's start, on its trace up to the tick before (16h, 16l), and
@@ -297,7 +336,8 @@ product is int64. A firmware cannot reach past them: the call refuses an input o
 - |e × D2| < 2^42; |P| < 2^46 (clamped into f); |st × f| < 2^53;
 - |w × Δφ| < 2^58, and each part is shifted before the sum, so a verdict's sum < 2^44; |w × (Δφ − o)| < 2^60;
 - |Δφ − m| ≤ 2^17, and a learned mean stays within ±2^16; |Σ c × m| < 2^29 (clamped into o);
-- |b| < 2^(35 + H) ≤ 2^52 (H ≤ 17).
+- |b| < 2^(35 + H) ≤ 2^52 (H ≤ 17);
+- after a gap every number only fades toward 0, so each bound above holds.
 
 The clamps on V, ahead, f, a trace and a weight act only on a value gone far past its use: with |r| ≤ 255, a value
 that predicts its reward stays within ±255 of the reward's units, and a trace within 2^19 in its units.
@@ -314,15 +354,16 @@ What runs the critic, for the device's tick and for a host that studies it by it
 - `n3_reward_start(memory, bytes, settings, &critic)`: a critic starts in the caller's memory. It is refused for a NULL
   argument or memory not aligned to 8 (`N3_ERR_ARGUMENT`), for settings out of range (`N3_ERR_UNSUPPORTED`, as
   above), and for memory shorter than the settings need (`N3_ERR_BUFFER`), in that order, with nothing written.
-- `n3_reward_step(critic, x, r, c, s, &report)`: one tick, section 6. It is refused for a NULL critic or report
-  (`N3_ERR_ARGUMENT`), then for a critic never started or overwritten (`N3_ERR_STATE`: its mark, or its sizes and
-  settings kept beside the mark, are not what a start wrote). It is also refused (`N3_ERR_ARGUMENT`) for a NULL array
-  with its count above 0, a reading or a reward outside its bound, or a direction other than −1, 0 or +1.
+- `n3_reward_step(critic, x, r, c, s, n, &report)`: one tick, section 6; any n is taken. It is refused for a NULL critic
+  or report (`N3_ERR_ARGUMENT`), then for a critic never started or overwritten (`N3_ERR_STATE`: its mark, or its sizes
+  and settings kept beside the mark, are not what a start wrote). It is also refused (`N3_ERR_ARGUMENT`) for a NULL
+  array with its count above 0, a reading or a reward outside its bound, or a direction other than −1, 0 or +1.
 
 **Cost.** A tick takes about 9 d + 2 n multiply-adds, n + 1 divisions and n integer square roots. A tick with an act
 takes n more multiply-adds, and a learned own effect R K more and R divisions. For series 10's creature that is 75
-multiply-adds, 7 divisions and 6 square roots a tick, and 6 more at a meal (14 and 4 divisions learned). No heap, no
-recursion, and every loop is bounded by n, d or K.
+multiply-adds, 7 divisions and 6 square roots a tick, and 6 more at a meal (14 and 4 divisions learned). The tick after
+a gap takes K more divisions and square roots, K + d + 1 products and at most 96 rounds whatever its length. No heap, no
+recursion, and every loop is bounded by n, d, K or those rounds.
 
 **Determinism.** The same settings and the same inputs give the same state and the same reports on every runtime and
 binding, bit for bit. The set `spec/vectors/reward_v1` checks it (the kind `reward`, `spec/vectors/README.md`): in C
@@ -341,7 +382,7 @@ by `runtime/tests/test_reward`, and in Python by `check_vectors`, as every set t
 ## 11. A project's own critic
 
 A critic of a project's own is written as an intake with a core is (`deployment.md`, "Critics"; `front.md`, 8): a Python
-class that inherits `n3.v1.Critic` and says what its C is told once (`settings`) and keeps (`keeps`), and beside it the C,
+class that inherits `n3e.v1.Critic` and says what its C is told once (`settings`) and keeps (`keeps`), and beside it the C,
 one struct with those names, a function, and at the end the line that says it is a critic:
 
 ```c
@@ -350,18 +391,22 @@ one struct with those names, a function, and at the end the line that says it is
 typedef struct {
     int32_t waits;                   /* a setting: the ticks after which what was near is forgotten */
     n3_kept_i8s_t near;              /* kept: which way the last thing near lay */
-    n3_kept_u16s_t since;
+    n3_kept_u32s_t left;             /* kept: the ticks it is still remembered, this one included */
 } bumps_t;
 
 static int bumps_judge(const bumps_t *bumps, const n3_told_t *told)
 {
+    int side;
+    uint32_t *left = bumps->left.at;
     if (told->done[0] > 0) {
         bumps->near.at[0] = told->toward[0];
-        bumps->since.at[0] = 0;
-    } else if (bumps->near.at[0] != 0 && ++bumps->since.at[0] > bumps->waits) {
-        bumps->near.at[0] = 0;
+        *left = (uint32_t)bumps->waits + 1u;
+    } else if (*left > 0) {
+        --*left;
     }
-    return told->felt < 0 ? bumps->near.at[0] : 0;
+    side = told->felt < 0 && *left > 0 ? bumps->near.at[0] : 0;
+    *left -= told->skipped < *left ? told->skipped : *left; /* the clock went on, after what it was told of */
+    return side;
 }
 
 N3_CRITIC(bumps_t) bumps_critic = {
@@ -369,10 +414,16 @@ N3_CRITIC(bumps_t) bumps_critic = {
 };
 ```
 
-`n3_told_t` is section 2's table: `reads`, `done`, `toward`, `felt`, and how many there are, `n_reads` and `n_acts`. What
-the function gives says which way the output erred: above 0 it was too high, below 0 too low, 0 it cannot say; the output
-moves the other way, by the reward's `side_step`. It is run on every tick, starts from what the class states, and keeps
-nothing across a restart. The numbers and arrays a struct may hold, and how they are filled, are a core's (`front.md`, 8).
+`n3_told_t` is section 2's table: `reads`, `done`, `toward`, `felt`, `skipped`, and how many there are, `n_reads` and
+`n_acts`. What the function gives says which way the output erred: above 0 it was too high, below 0 too low, 0 it cannot
+say; the output moves the other way, by the reward's `side_step`. It is run on every tick, starts from what the class
+states, and keeps nothing across a restart.
+
+**Over skipped ticks** what it keeps fades at the pace its class states in `fades`, as an intake's core does
+(`arithmetic.md`, 16j): `{name: seconds}`, 0 for what is gone after a tick, `None` for what stays. It fades after the
+tick that tells of the gap has been judged, since what that tick tells was done and felt before it. A count of ticks, as
+`left` above, is no echo: it stays (`None`), and the C takes `skipped` into it itself. The numbers and arrays a struct
+may hold, and how they are filled, are a core's (`front.md`, 8).
 
 **In plain words, at the end.** The firmware tells the device what it did, where its object lay and what it felt. The
 critic keeps a guess of what is coming and its acts' fading marks. At the first tick it sees an act's mark, it judges the act

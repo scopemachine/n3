@@ -6,17 +6,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3.bundle import read_bundle, write_bundle
-from n3.calibration import publish
-from n3.conformance import (CALL_REFERENCE, CALL_TAUGHT, KINDS, NO_SENDER, NOT_ACTED, OP_MUTE, OP_RECALIBRATE,
+from n3e.bundle import read_bundle, write_bundle
+from n3e.calibration import publish
+from n3e.conformance import (CALL_REFERENCE, CALL_TAUGHT, KINDS, NO_SENDER, NOT_ACTED, OP_MUTE, OP_RECALIBRATE,
                             OP_UNMUTE, RESTART_COPY, RESTART_OWN, check_vectors, liveness_events, run_device,
-                            run_liveness, run_node, run_reader, run_slice, slots, write_vectors)
-from n3.intakes.conv import export_node
-from n3.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
-from n3.node import node_codes
-from n3.parts import reader_to_bundle as reader_bundle
-from n3.parts import node_to_bundle as to_bundle
-from tests.helpers import PEERS, demo, heard_for
+                            run_liveness, run_view, run_reader, run_slice, slots, write_vectors)
+from n3e.intakes.conv import export_view
+from n3e.receiver import Receiver, fit_readout, pool, quantise_readout, sender_table
+from n3e.view import view_codes
+from n3e.parts import reader_to_bundle as reader_bundle
+from n3e.parts import view_to_bundle as to_bundle
+from tests.helpers import PEERS, image_view, heard_for
 from tests.test_resolver import CAMERAS, announcement, reader_parts
 from tests.test_conv import random_trunk, smooth_images
 
@@ -26,16 +26,16 @@ BOARD = COMMITTED.parents[1] / "runtime" / "apps" / "esp-idf"
 
 def small_case(n=12):
     experience = smooth_images(300)
-    node = export_node(random_trunk(), experience)
-    tables = (sender_table(1, 0, node.calibrations), sender_table(2, 0, node.calibrations))
-    codes = node_codes(node, experience)
+    view = export_view(random_trunk(), experience)
+    tables = (sender_table(1, 0, view.calibrations), sender_table(2, 0, view.calibrations))
+    codes = view_codes(view, experience)
     y = np.arange(len(experience)) % 3
     blank = Receiver(tables, np.zeros((252, 3), np.int8), np.zeros(3, np.int32))
     receiver = Receiver(tables, *quantise_readout(*fit_readout(pool(blank, {1: codes, 2: codes}), y, 3)))
     inputs = np.stack([smooth_images(n, seed=5), smooth_images(n, seed=6)], 1)
     present = np.ones((n, 2), bool)
     present[1], present[2], present[3] = (True, False), (False, True), (False, False)
-    return ({"node.n3b": write_bundle(front=node.front, ports=node.ports, calibration=publish(node.calibrations)),
+    return ({"view.n3b": write_bundle(front=view.front, ports=view.ports, calibration=publish(view.calibrations)),
              "receiver.n3b": write_bundle(receiver=receiver)}, {"inputs": inputs, "present": present}, {"senders": [1, 2], "version": 3})
 
 
@@ -69,23 +69,23 @@ def test_written_vectors_check_clean_and_any_changed_byte_is_caught(tmp_path):
     assert check_vectors(tmp_path) == ["logits"]
 
 
-def node_case(n=40):
+def view_case(n=40):
     scenes = np.repeat(smooth_images(n // 4, seed=30), 4, 0)
     ops = np.zeros(n, np.uint8)
     ops[10], ops[15], ops[25] = OP_MUTE, OP_UNMUTE, OP_RECALIBRATE
     heard = np.stack([slots(messages) for messages in heard_for(scenes)])
     heard[5:8, 0, 0] = 0                                                 # a peer drops out for three ticks
-    return {"node.n3b": to_bundle(demo()[0])}, {"inputs": scenes, "ops": ops, "heard": heard}, {"mute": PEERS[0], "device": 50}
+    return {"view.n3b": to_bundle(image_view()[0])}, {"inputs": scenes, "ops": ops, "heard": heard}, {"mute": PEERS[0], "device": 50}
 
 
-def test_the_node_set_records_every_tick(tmp_path):
-    bundles, given, settings = node_case()
-    out = run_node(bundles, given, settings)
+def test_the_view_set_records_every_tick(tmp_path):
+    bundles, given, settings = view_case()
+    out = run_view(bundles, given, settings)
     assert out["out"].shape == (40, 140) and out["report"].shape == (40, 32)
     assert set(out["out"][:, 0]) <= {0, 27, 138} and out["out"][0, 0] == 138       # ports messages, the device's heartbeats
     flags = out["report"][:, 16 + 11]                                    # the card follows 16 bytes of scores
     assert flags[25] & 32                                                # recalibrating
-    write_vectors(tmp_path, "node", given, settings, bundles)
+    write_vectors(tmp_path, "view", given, settings, bundles)
     assert check_vectors(tmp_path) == []
 
 
@@ -165,8 +165,8 @@ SETS = sorted(path.parent.name for path in COMMITTED.glob("*/manifest.json"))
 
 
 def test_the_standard_sets_are_all_there():
-    assert {"slice_v1", "node_v1", "node_state_v1", "resolver_v1", "liveness_v1", "conv_v1", "leaky_bank_v1", "reader_v1",
-            "natural_v1", "health_v1"} <= set(SETS)
+    assert {"slice_v1", "view_v1", "view_state_v1", "resolver_v1", "liveness_v1", "conv_v1", "leaky_bank_v1", "reader_v1",
+            "reader_examples_v1", "health_v1"} <= set(SETS)
 
 
 @pytest.mark.parametrize("name", SETS)
@@ -200,14 +200,16 @@ def test_the_board_flashes_every_set_its_tests_read():
 
 
 def test_the_boards_sets_fit_its_partition():
-    """The conformance firmware flashes its sets into the `vectors` partition (SPIFFS). Its pages carry headers and
-    index pages, and the file system keeps blocks free, so the sets may fill at most three quarters of it."""
+    """The conformance firmware flashes its sets into the `vectors` partition (SPIFFS) and only reads them there. One page in
+    16 is a table, each carries a header, and a file has pages of index: ESP-IDF's builder, which refuses what does not
+    fit, takes these sets up to nine tenths of the partition. 85% leaves it room."""
     row = next(line.split(",") for line in (BOARD / "partitions.csv").read_text().splitlines()
                if line.startswith("vectors"))
     size = int(row[4], 16)
     held = sum(-(-p.stat().st_size // 256) * 256 for name in board_sets() for p in (COMMITTED / name).rglob("*")
                if p.is_file())
-    assert held <= size * 3 // 4, f"the sets hold {held:,} B; the partition {size:,} B takes {size * 3 // 4:,}"
+    takes = size * 85 // 100
+    assert held <= takes, f"the sets hold {held:,} B; the partition {size:,} B takes {takes:,}"
 
 
 def test_a_set_may_leave_outputs_out_and_a_missing_optional_array_means_none(tmp_path):
@@ -219,10 +221,10 @@ def test_a_set_may_leave_outputs_out_and_a_missing_optional_array_means_none(tmp
     assert check_vectors(tmp_path / "bare") == []
     manifest = json.loads((tmp_path / "bare" / "manifest.json").read_text())
     assert "saves" not in manifest["files"] and manifest["files"]["local"]["shape"] == [0, 0]
-    write_vectors(tmp_path / "left", "device", given, {"empty": ["nodes", "heartbeat"]}, bundles)
+    write_vectors(tmp_path / "left", "device", given, {"empty": ["views", "heartbeat"]}, bundles)
     manifest = json.loads((tmp_path / "left" / "manifest.json").read_text())
-    assert manifest["files"]["nodes"]["shape"][0] == 0 and manifest["files"]["heartbeat"]["shape"][0] == 0
-    assert (tmp_path / "left" / "nodes.bin").stat().st_size == 0 and check_vectors(tmp_path / "left") == []
+    assert manifest["files"]["views"]["shape"][0] == 0 and manifest["files"]["heartbeat"]["shape"][0] == 0
+    assert (tmp_path / "left" / "views.bin").stat().st_size == 0 and check_vectors(tmp_path / "left") == []
     damaged = bytearray((tmp_path / "left" / "readers.bin").read_bytes())
     damaged[0] ^= 1
     (tmp_path / "left" / "readers.bin").write_bytes(bytes(damaged))

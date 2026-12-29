@@ -29,24 +29,6 @@ static int64_t clamp64(int64_t v, int64_t lo, int64_t hi)
     return v < lo ? lo : v > hi ? hi : v;
 }
 
-static uint64_t isqrt64(uint64_t value)
-{
-    uint64_t root = 0, bit = (uint64_t)1 << 62;
-    while (bit > value) {
-        bit >>= 2;
-    }
-    while (bit != 0) {
-        if (value >= root + bit) {
-            value -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    return root;
-}
-
 static int acts(const n3_reader_t *reader)
 {
     return reader->learns && reader->kind == N3_LEARN_ACTS;
@@ -287,7 +269,7 @@ static void statistics_of(const n3_acting_t *acting, uint16_t j, int64_t k, int3
     const int64_t mean = n3_rdiv(acting->sum_f[j] * 256, k);
     const int64_t variance = n3_rdiv(acting->sum_ff[j] * 65536, k) - mean * mean;
     mean_of[j] = (int32_t)mean;
-    deviation_of[j] = (int32_t)isqrt64((uint64_t)(variance > 0 ? variance : 0));
+    deviation_of[j] = (int32_t)n3_isqrt((uint64_t)(variance > 0 ? variance : 0));
 }
 
 /* The mean and deviation, in 1/256, of the features summed since the sums were emptied; 0, taking none, with no tick.
@@ -455,7 +437,7 @@ static void input(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting
                 j = (uint16_t)(start_g + u);
                 x = state->features[j];
                 if (acting->gate_open) {
-                    const int64_t sd = (int64_t)isqrt64((uint64_t)acting->square[j]);
+                    const int64_t sd = (int64_t)n3_isqrt((uint64_t)acting->square[j]);
                     const int64_t big = (int64_t)state->features[j] * 256;
                     x = as_taught(acting, j, big - acting->mean[j], sd > S_MIN ? sd : S_MIN);
                 } else if (acting->own_set) {
@@ -479,7 +461,17 @@ static int64_t readout(const n3_reader_t *reader, const n3_reader_state_t *state
     return y;
 }
 
-int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting,
+/* Over ticks that did not run, the trace fades as over ticks that brought nothing (16j). */
+static void fade_trace(const n3_reader_t *reader, n3_acting_t *acting, uint32_t skipped)
+{
+    const uint64_t share = n3_share_over((uint32_t)TRACE << 24, skipped);
+    uint16_t j;
+    for (j = 0; j < reader->receiver.n_features; j++) {
+        acting->trace[j] = (int32_t)n3_faded_signed(acting->trace[j], share);
+    }
+}
+
+int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_now_t *now,
                    n3_acting_report_t *report)
 {
     const n3_act_spec_t *a;
@@ -491,8 +483,11 @@ int n3_acting_tick(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
     if (status != N3_OK) {
         return status;
     }
-    if (report == NULL) {
+    if (now == NULL || report == NULL) {
         return N3_ERR_ARGUMENT;
+    }
+    if (now->skipped != 0) {
+        fade_trace(reader, acting, now->skipped);
     }
     a = &reader->act;
     acting->usable = state->decision != N3_NO_DECISION;
@@ -686,7 +681,7 @@ int n3_acting_side(const n3_reader_t *reader, n3_reader_state_t *state, n3_actin
 
 /* The ridge on the target from the rows, over what is heard, into work->w; 0 when no rows or a bound did not hold. */
 static int solve(const n3_reader_t *reader, const n3_reader_state_t *state, const n3_rows_t *rows,
-                 n3_natural_work_t *work)
+                 n3_refit_work_t *work)
 {
     const uint16_t d = rows->d;
     const int64_t n = rows->count;
@@ -735,7 +730,7 @@ static int solve(const n3_reader_t *reader, const n3_reader_state_t *state, cons
 
 /* The refit taken: W and B as refitted, keeping what was learnt at once since the last refit when `carry`. */
 static int refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
-                 n3_natural_work_t *work, int carry)
+                 n3_refit_work_t *work, int carry)
 {
     const uint16_t features = reader->receiver.n_features;
     int64_t fitted_bias;
@@ -761,7 +756,7 @@ static int refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_
 }
 
 int n3_acting_taught(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
-                     n3_natural_work_t *work)
+                     n3_refit_work_t *work)
 {
     const int status = checked(reader, state, acting);
     if (status != N3_OK) {
@@ -839,7 +834,7 @@ int n3_acting_reference_input(const n3_reader_t *reader, n3_acting_t *acting, ui
 }
 
 int n3_acting_refit(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, const n3_rows_t *rows,
-                    n3_natural_work_t *work)
+                    n3_refit_work_t *work)
 {
     const int status = checked(reader, state, acting);
     if (status != N3_OK) {

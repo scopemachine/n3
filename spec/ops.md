@@ -201,8 +201,11 @@ mean of the four, rounded half up, `y = (a + b + c + d + 2) >> 2`. Shape: half t
 each at least 1; range a's. Intermediate: the sum plus 2. Cost: its input's elements.
 
 **7.11 `delay`**: the input as it was one step before: a frame difference is `sub(x, delay(x))`. State: one int32 per
-element, the last input. On the first step (`started` 0) y is the input itself; then y is the state, and the state
-becomes the input. Shape and range a's. Cost: its elements.
+element, the last input. On the first step (`started` 0) y is the input itself; then y is the state c, and the state
+becomes the input. After n skipped ticks (`arithmetic.md`, 16j) the input is taken to have gone evenly from c to x, so that a
+difference is still what one tick changed: `y = x − rdiv(x − c, n + 1)`, which for n = 0 is c. On the recorded streams of
+16j that is nearer the true change of the last tick than the whole difference at every gap tried, from 1 tick to 4,096 (in
+the median 0.83 to 0.31 of its error; less is better). Shape and range a's. Cost: its elements.
 
 **7.12 `resample`**: each element a fixed weighted sum of the input's elements, then rounded down by a shift: a crop,
 a mix of channels, a mean over a window, a sampling on any grid (a log-polar fovea, bilinear: four taps). For output
@@ -239,7 +242,7 @@ decision 71 (sides, channels, operations and concat to 65,535), which every runt
 
 ## 9. Host side: tracing a front
 
-Not normative for runtimes. An intake's `runs(x, build)` (`deployment.md`, "Intakes") composes `n3.ops` on the input
+Not normative for runtimes. An intake's `runs(x, build)` (`deployment.md`, "Intakes") composes `n3e.ops` on the input
 value `x` and returns its ports by name, in order. Each value carries, on the host, the real value of one of its units
 (the input's is 1; `scale` divides it by 2^bits; `conv2d` is given its own; the others keep their input's, `resample`
 too, as a crop or a mean whose weights add up to 2^shift does; and `sub` and `absdiff` take inputs with the same one).

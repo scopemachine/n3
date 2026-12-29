@@ -7,12 +7,12 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-26",
+  "date": "2026-12-28",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "reader": "acts (arithmetic.md 16l) on two nodes, the gate's shift 6, a target's step 128, range -1000 to 1000, safe 0, slew 120, side step 40; taught (op 8) at 200 after a target (op 6) every tick, then targets where off by 200 and sides (op 7) where off by 80; both lights at half over [330, 430]; the second node muted (op 1) at 460 and unmuted (op 3) at 540; a reference (op 9) at 580, its look 16 ticks, and one at the second node's input alone (op 10, its group) at 610",
-  "node": "two graphs of the leaky-bank light node (node_state_v1's bank; theta 0; senders 4 and 5, each its own light) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
+  "reader": "acts (arithmetic.md 16l) on two views, the gate's shift 6, a target's step 128, range -1000 to 1000, safe 0, slew 120, side step 40; taught (op 8) at 200 after a target (op 6) every tick, then targets where off by 200 and sides (op 7) where off by 80; both lights at half over [330, 430]; the second view muted (op 1) at 460 and unmuted (op 3) at 540; a reference (op 9) at 580, its look 16 ticks, and one at the second view's input alone (op 10, its group) at 610",
+  "view": "two graphs of the leaky-bank light view (view_state_v1's bank; theta 0; senders 4 and 5, each its own light) on the reader's device 40: their ports messages in slots 0 and 1, the device's heartbeat of the tick before in slot 2"
  },
  "bundles": {
   "resolver.n3b": "7ef42d86e325c8e0c68a69ea3d609094f9c83a6f1461db55260771a0f98b013a"

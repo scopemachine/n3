@@ -18,9 +18,9 @@
 #define FRAGMENT_SLOT 250
 #define VERSION 1
 
-static uint32_t node_words[2048], receiver_words[2048], copy_words[2049];
+static uint32_t view_words[2048], receiver_words[2048], copy_words[2049];
 static uint64_t round_memory[1024];
-static size_t NODE_BYTES, RECEIVER_BYTES;
+static size_t VIEW_BYTES, RECEIVER_BYTES;
 static uint8_t calibration[SENDERS][FRAGMENTS][FRAGMENT_SLOT];
 static uint16_t gain[SENDERS][FEATURES];
 static int16_t offset[SENDERS][FEATURES];
@@ -28,12 +28,12 @@ static uint8_t inputs[EVENTS][SENDERS][INPUT], present[EVENTS][SENDERS], columna
 static uint8_t messages[EVENTS][SENDERS][MESSAGE], decisions[EVENTS];
 static int32_t wide[EVENTS][SENDERS][WIDE], logits[EVENTS][CLASSES];
 static int16_t features[EVENTS][FEATURES];
-static const uint8_t *node = (const uint8_t *)node_words, *receiver_bundle = (const uint8_t *)receiver_words;
+static const uint8_t *view = (const uint8_t *)view_words, *receiver_bundle = (const uint8_t *)receiver_words;
 static const uint8_t sender_ids[SENDERS] = {1, 2};
 
 static void load_vectors(const char *root)
 {
-    NODE_BYTES = load_bundle(root, SET, "node.n3b", node_words, sizeof node_words);
+    VIEW_BYTES = load_bundle(root, SET, "view.n3b", view_words, sizeof view_words);
     RECEIVER_BYTES = load_bundle(root, SET, "receiver.n3b", receiver_words, sizeof receiver_words);
     load_file(root, SET, "calibration.bin", calibration, sizeof calibration);
     load_file(root, SET, "gain.bin", gain, sizeof gain);
@@ -75,24 +75,24 @@ static void test_the_slice_reproduces_the_golden_vectors(void)
     size_t written = 0;
     int e, s, j, decision, same;
 
-    CHECK(n3_front_open(&front, node, NODE_BYTES, &n3_cores) == N3_OK);
-    CHECK(n3_ports_open(&ports, node, NODE_BYTES) == N3_OK);
+    CHECK(n3_front_open(&front, view, VIEW_BYTES, &n3_cores) == N3_OK);
+    CHECK(n3_ports_open(&ports, view, VIEW_BYTES) == N3_OK);
     CHECK(n3_receiver_open(&receiver, receiver_bundle, RECEIVER_BYTES) == N3_OK);
     CHECK(front.declared.ports[0].units == COLUMNAR && front.declared.ports[1].units == WIDE && ports.units == FEATURES);
     CHECK(front.declared.scratch_bytes == 2964 && n3_message_size(&ports) == MESSAGE); /* the largest activation map */
     CHECK(receiver.n_features == FEATURES && receiver.n_classes == CLASSES && receiver.n_senders == SENDERS);
-    CHECK(n3_front_run(&front, inputs[0][0], scratch, front.declared.scratch_bytes - 1, NULL, NULL, units) == N3_ERR_BUFFER);
+    CHECK(n3_front_run(&front, inputs[0][0], 0, scratch, front.declared.scratch_bytes - 1, NULL, NULL, units) == N3_ERR_BUFFER);
 
     for (e = 0; e < EVENTS; e++) {
         CHECK(n3_receiver_begin(&receiver, &round, sums, round_memory, sizeof round_memory) == N3_OK);
         for (s = 0; s < SENDERS; s++) {
             n3_header_t header;
             header.sender_id = sender_ids[s];
-            header.node_type = N3_SENDER_NODE;
+            header.sender_type = N3_SENDER_VIEW;
             header.sequence = (uint16_t)(65530 + e);
             header.kind = N3_KIND_PORTS;
             header.trace_id = (uint16_t)(e * 257);
-            CHECK(n3_front_run(&front, inputs[e][s], scratch, sizeof scratch, NULL, NULL, units) == N3_OK);
+            CHECK(n3_front_run(&front, inputs[e][s], 0, scratch, sizeof scratch, NULL, NULL, units) == N3_OK);
             for (j = 0, same = 1; j < COLUMNAR; j++) {
                 same &= units[j] == columnar[e][s][j];
             }
@@ -126,12 +126,12 @@ static void test_the_calibration_update_reproduces_the_golden_vectors(void)
     size_t written = 0;
     int s, k;
 
-    CHECK(n3_calibration_open(&cal, node, NODE_BYTES) == N3_OK && cal.units == FEATURES);
+    CHECK(n3_calibration_open(&cal, view, VIEW_BYTES) == N3_OK && cal.units == FEATURES);
     CHECK(n3_calibration_fragments(&cal) == FRAGMENTS);
     CHECK(n3_receiver_open(&receiver, receiver_bundle, RECEIVER_BYTES) == N3_OK);
     for (s = 0; s < SENDERS; s++) {
         header.sender_id = sender_ids[s];
-        header.node_type = N3_SENDER_NODE;
+        header.sender_type = N3_SENDER_VIEW;
         header.kind = N3_KIND_PORTS; /* build sets the kind */
         header.trace_id = EVENTS;
         for (k = 0; k < FRAGMENTS; k++) {
@@ -167,21 +167,21 @@ static void test_damaged_bundles_are_rejected(void)
     n3_receiver_t receiver;
     uint8_t *copy = (uint8_t *)copy_words;
 
-    memcpy(copy, node, NODE_BYTES);
-    CHECK(n3_front_open(&front, copy, NODE_BYTES, &n3_cores) == N3_OK);
-    CHECK(n3_receiver_open(&receiver, copy, NODE_BYTES) == N3_ERR_MISSING);
-    CHECK(n3_front_open(&front, copy, NODE_BYTES - 400, &n3_cores) == N3_ERR_BUNDLE); /* cut short */
+    memcpy(copy, view, VIEW_BYTES);
+    CHECK(n3_front_open(&front, copy, VIEW_BYTES, &n3_cores) == N3_OK);
+    CHECK(n3_receiver_open(&receiver, copy, VIEW_BYTES) == N3_ERR_MISSING);
+    CHECK(n3_front_open(&front, copy, VIEW_BYTES - 400, &n3_cores) == N3_ERR_BUNDLE); /* cut short */
     CHECK(n3_front_open(&front, copy, 6, &n3_cores) == N3_ERR_BUNDLE);
     copy[0] = 'X';
-    CHECK(n3_front_open(&front, copy, NODE_BYTES, &n3_cores) == N3_ERR_BUNDLE);
+    CHECK(n3_front_open(&front, copy, VIEW_BYTES, &n3_cores) == N3_ERR_BUNDLE);
     copy[0] = 'N';
     copy[4] = 2; /* a format version this runtime does not read: unsupported, not damaged (decision 85) */
-    CHECK(n3_front_open(&front, copy, NODE_BYTES, &n3_cores) == N3_ERR_UNSUPPORTED);
+    CHECK(n3_front_open(&front, copy, VIEW_BYTES, &n3_cores) == N3_ERR_UNSUPPORTED);
     copy[4] = 1;
     copy[16 + 92 + 8 + 3] = 13; /* the first layer claims 13 output channels: the blob no longer has its digest */
-    CHECK(n3_front_open(&front, copy, NODE_BYTES, &n3_cores) == N3_ERR_BUNDLE);
-    memcpy(copy + 1, node, NODE_BYTES);
-    CHECK(n3_front_open(&front, copy + 1, NODE_BYTES, &n3_cores) == N3_ERR_UNSUPPORTED); /* not aligned */
+    CHECK(n3_front_open(&front, copy, VIEW_BYTES, &n3_cores) == N3_ERR_BUNDLE);
+    memcpy(copy + 1, view, VIEW_BYTES);
+    CHECK(n3_front_open(&front, copy + 1, VIEW_BYTES, &n3_cores) == N3_ERR_UNSUPPORTED); /* not aligned */
 }
 
 static void test_malformed_messages_are_rejected(void)

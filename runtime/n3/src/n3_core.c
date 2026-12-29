@@ -1,12 +1,14 @@
-/* A project's core, run (spec/front.md, 8), and its critic (spec/critics/reward.md, 11). The blob, written by n3.core: the
- * format, what the core keeps, what it takes, what it gives, its settings, each in the order of the core's struct, on 4 bytes
- * throughout. The core's struct is filled from it on every tick, so nothing is kept but the state. */
+/* A project's core, run (spec/front.md, 8), and its critic (spec/critics/reward.md, 11). The blob, written by n3e.core: the
+ * format, what the core keeps and how it fades, what it takes, what it gives, its settings, each in the order of the core's
+ * struct, on 4 bytes throughout. The core's struct is filled from it on every tick, so nothing is kept but the state. */
 #include "n3_core.h"
 #include "n3_internal.h"
 
 #include <string.h>
 
-#define FORMAT 1u
+#define FORMAT 2u
+#define STARTS 1u /* what the blob says of an array kept: the values it starts from, else 0 */
+#define FADES 2u  /* and the share it keeps a tick (arithmetic.md, 16j), else it stays */
 #define KEPT_MAX (1u << 30)
 #define ROUNDED8(bytes) (((bytes) + 7u) & ~(uint64_t)7u)
 #define DAMAGED "its settings are cut, damaged or of another version of n3"
@@ -31,6 +33,12 @@ typedef struct {
     size_t left;
     int broken;
 } place_t;
+
+/* An array it keeps. */
+typedef struct {
+    uint32_t count, says, share; /* says: STARTS, FADES */
+    const uint8_t *starts;
+} kept_t;
 
 typedef struct {
     n3_frame_t takes;
@@ -65,11 +73,22 @@ static const uint8_t *values(place_t *at, uint32_t count, uint8_t kind)
     return first;
 }
 
-/* An array it keeps: how many, and the values it starts from, NULL for 0. */
-static const uint8_t *keep(place_t *at, const n3_core_member_t *member, uint32_t *count)
+/* The blob past its format. */
+static place_t place_in(const uint8_t *blob, size_t len)
 {
-    *count = word(at);
-    return word(at) != 0 ? values(at, *count, member->kind) : NULL;
+    place_t at;
+    at.next = blob, at.left = len, at.broken = 0;
+    at.broken |= word(&at) != FORMAT;
+    return at;
+}
+
+static kept_t keep(place_t *at, const n3_core_member_t *member)
+{
+    kept_t kept;
+    kept.count = word(at), kept.says = word(at);
+    kept.share = kept.says & FADES ? word(at) : 0;
+    kept.starts = kept.says & STARTS ? values(at, kept.count, member->kind) : NULL;
+    return kept;
 }
 
 static uint32_t length(const n3_core_member_t *list)
@@ -110,14 +129,14 @@ static void set_number(uint8_t *filled, const n3_core_member_t *member, uint32_t
 /* What the blob says is kept, each array of it in `state` (NULL while there is none), and the bytes of them all. */
 static uint64_t fill_kept(place_t *at, const n3_core_member_t *member, uint8_t *state, uint8_t *filled)
 {
-    uint64_t kept = 0;
-    uint32_t count;
+    uint64_t bytes = 0;
     for (; member != NULL && member->name != NULL && !at->broken; member++) {
-        (void)keep(at, member, &count);
-        point(filled, member, state == NULL ? NULL : state + kept, count);
-        kept += ROUNDED8((uint64_t)count * width[member->kind]);
+        const kept_t kept = keep(at, member);
+        at->broken |= (kept.says & ~(STARTS | FADES)) != 0;
+        point(filled, member, state == NULL ? NULL : state + bytes, kept.count);
+        bytes += ROUNDED8((uint64_t)kept.count * width[member->kind]);
     }
-    return kept;
+    return bytes;
 }
 
 static void fill_settings(place_t *at, const n3_core_member_t *member, uint8_t *filled)
@@ -136,14 +155,49 @@ static void fill_settings(place_t *at, const n3_core_member_t *member, uint8_t *
 static void start_kept(place_t *at, const n3_core_member_t *member, uint8_t *state)
 {
     for (; member != NULL && member->name != NULL; member++) {
-        uint32_t count;
-        const uint8_t *from = keep(at, member, &count);
-        const size_t bytes = (size_t)count * width[member->kind], room = (size_t)ROUNDED8(bytes);
+        const kept_t kept = keep(at, member);
+        const size_t bytes = (size_t)kept.count * width[member->kind], room = (size_t)ROUNDED8(bytes);
         memset(state, 0, room);
-        if (from != NULL) {
-            memcpy(state, from, bytes);
+        if (kept.starts != NULL) {
+            memcpy(state, kept.starts, bytes);
         }
         state += room;
+    }
+}
+
+/* The bit that says a number of this kind is below 0; none for a kind without. */
+static uint64_t sign_bit(uint8_t kind)
+{
+    const int is_signed = kind == N3_CORE_I8 || kind == N3_CORE_I16 || kind == N3_CORE_I32 || kind == N3_CORE_I64;
+    return is_signed ? (uint64_t)1 << (8u * width[kind] - 1u) : 0;
+}
+
+/* A number's rank among all of its kind, the least at 0: ranks are as far apart as the numbers, and have no sign. */
+static uint64_t rank_of(const uint8_t *number, uint8_t kind)
+{
+    uint64_t value = 0;
+    memcpy(&value, number, width[kind]); /* little-endian, as the blob */
+    return value ^ sign_bit(kind);
+}
+
+/* What is kept, over skipped ticks (arithmetic.md, 16j): each number that fades, toward the one it started from. */
+static void fade_kept(place_t *at, const n3_core_member_t *member, uint32_t skipped, uint8_t *state)
+{
+    static const uint8_t zero[8] = {0};
+    for (; member != NULL && member->name != NULL; member++) {
+        const kept_t kept = keep(at, member);
+        const uint8_t bytes = width[member->kind];
+        const uint64_t share = n3_share_over(kept.share, skipped);
+        uint32_t i;
+        for (i = 0; i < kept.count && (kept.says & FADES) != 0; i++) {
+            uint8_t *number = state + (size_t)i * bytes;
+            const uint64_t from = rank_of(kept.starts == NULL ? zero : kept.starts + (size_t)i * bytes, member->kind);
+            const uint64_t now = rank_of(number, member->kind);
+            const uint64_t left = now > from ? from + n3_faded(now - from, share) : from - n3_faded(from - now, share);
+            const uint64_t value = left ^ sign_bit(member->kind);
+            memcpy(number, &value, bytes);
+        }
+        state += (size_t)ROUNDED8((uint64_t)kept.count * bytes);
     }
 }
 
@@ -152,13 +206,11 @@ static void start_kept(place_t *at, const n3_core_member_t *member, uint8_t *sta
 static int fill(const n3_core_t *core, const uint8_t *blob, size_t len, uint8_t *state, int32_t *units, uint8_t *filled,
                 sizes_t *sizes)
 {
-    place_t at;
+    place_t at = place_in(blob, len);
     uint32_t k;
     uint64_t given = 0;
-    at.next = blob, at.left = len, at.broken = 0;
     memset(filled, 0, core->struct_bytes);
     memset(sizes, 0, sizeof *sizes);
-    at.broken = word(&at) != FORMAT;
     sizes->kept = fill_kept(&at, core->keeps, state, filled);
     sizes->takes.height = word(&at), sizes->takes.width = word(&at), sizes->takes.channels = word(&at);
     sizes->takes.count = sizes->takes.height * sizes->takes.width * sizes->takes.channels;
@@ -182,7 +234,7 @@ const char *n3_core_refusal(const n3_core_t *core, const uint8_t *blob, size_t l
     }
     for (k = 0; k < sizes.names; k++) {
         if (sizes.units[k] == 0 || sizes.units[k] > N3_MAX_UNITS || sizes.largest[k] == 0 || sizes.largest[k] > INT32_MAX) {
-            return "it gives a name no units, or more than a node holds";
+            return "it gives a name no units, or more than a view holds";
         }
     }
     if (sizes.takes.height - 1u >= UINT16_MAX || sizes.takes.width - 1u >= UINT16_MAX ||
@@ -224,14 +276,12 @@ int n3_core_open(const n3_core_t *core, void *params, const uint8_t *blob, size_
 void n3_core_start(const n3_core_t *core, const void *params, uint8_t *state)
 {
     const opened_t *opened = (const opened_t *)params;
-    place_t at;
-    at.next = opened->blob, at.left = opened->len, at.broken = 0;
-    (void)word(&at);
+    place_t at = place_in(opened->blob, opened->len);
     start_kept(&at, core->keeps, state);
 }
 
-int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before,
-                 uint8_t *after, int32_t *units)
+int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input, uint32_t skipped, uint8_t *scratch,
+                 const uint8_t *before, uint8_t *after, int32_t *units)
 {
     const opened_t *opened = (const opened_t *)params;
     uint8_t *filled = scratch + ((0u - (uintptr_t)scratch) & 7u); /* neither the scratch nor the states are aligned */
@@ -244,6 +294,10 @@ int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input
     }
     if (sizes.kept != 0) {
         memcpy(state, before, (size_t)sizes.kept);
+    }
+    if (skipped != 0) {
+        place_t at = place_in(opened->blob, opened->len);
+        fade_kept(&at, core->keeps, skipped, state);
     }
     for (k = 0; k < sizes.names; k++) {
         memset(unit, 0, sizes.units[k] * sizeof *unit);
@@ -267,10 +321,8 @@ int n3_core_step(const n3_core_t *core, const void *params, const uint8_t *input
 static int fill_critic(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t *memory, uint8_t *filled,
                        uint64_t *kept)
 {
-    place_t at;
-    at.next = blob, at.left = len, at.broken = 0;
+    place_t at = place_in(blob, len);
     memset(filled, 0, critic->struct_bytes);
-    at.broken = word(&at) != FORMAT;
     *kept = fill_kept(&at, critic->keeps, memory, filled);
     fill_settings(&at, critic->settings, filled);
     return !at.broken && at.left == 0;
@@ -304,9 +356,7 @@ int n3_critic_open(const n3_critic_t *critic, const uint8_t *blob, size_t len, u
 
 void n3_critic_start(const n3_critic_t *critic, const uint8_t *blob, size_t len, uint8_t *memory)
 {
-    place_t at;
-    at.next = blob, at.left = len, at.broken = 0;
-    (void)word(&at);
+    place_t at = place_in(blob, len);
     start_kept(&at, critic->keeps, memory);
 }
 
@@ -318,5 +368,9 @@ int n3_critic_judge(const n3_critic_t *critic, const uint8_t *blob, size_t len, 
         return 0;
     }
     side = critic->judge(filled, told);
+    if (told->skipped != 0) {
+        place_t at = place_in(blob, len);
+        fade_kept(&at, critic->keeps, told->skipped, memory);
+    }
     return (side > 0) - (side < 0);
 }

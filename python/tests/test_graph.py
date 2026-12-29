@@ -8,11 +8,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import ops
-from n3.front import Unsupported, _runtime_front, make_front, open_front, run_front, start_front, step_front
-from n3.graph import GRAPH, read as read_graph
-from n3.intakes.conv import ConvLayer, ConvParams, conv_front, port_segments as conv_segments, quantise
-from n3.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
+from n3e import ops
+from n3e.front import Unsupported, _runtime_front, make_front, open_front, run_front, start_front, step_front
+from n3e.graph import GRAPH, read as read_graph
+from n3e.intakes.conv import ConvLayer, ConvParams, conv_front, port_segments as conv_segments, quantise
+from n3e.intakes.leaky_bank import LEVEL_TOP, leaky_bank_front
 from tests.helpers import PROBE_BANK
 from tests.test_conv import random_trunk, smooth_images, tiny_params
 
@@ -57,9 +57,9 @@ def test_conv_as_a_graph_gives_its_vectors(name, blob, count, inputs, units):
 
 @pytest.mark.parametrize("shifts, units, state", [
     (PROBE_BANK, (1, 14, 2), 44),                                # the probe bank
-    (((1, 4, 6), (3,)), (1, 4, 1), 20),                          # bank_demo's bank
+    (((1, 4, 6), (3,)), (1, 4, 1), 20),                          # bank_view's bank
     (((2, 5, 7), (4,)), (1, 4, 1), 20),                          # a slower one (test_device)
-    (((1, 3, 5, 7), (4,)), (1, 6, 1), 24),                       # node_state_v1's bank
+    (((1, 3, 5, 7), (4,)), (1, 6, 1), 24),                       # view_state_v1's bank
     (((2, 4, 6, 8), (5,)), (1, 6, 1), 24),                       # a slower one (health_v1)
     (((0, 0, 0), (3,)), (1, 4, 1), 20),                          # means that never lag
     (((1, 4), (4,)), (1, 2, 1), 16),                            # the project's probe
@@ -350,7 +350,7 @@ def test_resample_with_an_index_beyond_the_input_is_refused():
 
 
 def test_a_graph_of_OpsV1_names_set_1_and_OpsV2_names_set_2():
-    from n3.graph import read as read_graph
+    from n3e.graph import read as read_graph
     plain = ops.Graph((1, 1, 1))
     plain.ports(a=ops.positive(plain.input))
     assert read_graph(plain.blob()).__class__.__name__ == "Program"

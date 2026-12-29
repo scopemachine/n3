@@ -1,0 +1,178 @@
+{
+ "format": 2,
+ "kind": "device",
+ "settings": {
+  "empty": [
+   "views",
+   "heartbeat",
+   "acting"
+  ]
+ },
+ "provenance": {
+  "generator": "tools/make_vectors.py",
+  "date": "2026-12-29",
+  "data": "procedural (tools/make_vectors.py, readings)",
+  "arithmetic": "spec/arithmetic.md draft 3",
+  "pipeline": "int8",
+  "device": "tools/vector_projects/outcome.toml built on a day of 600 ticks: a leaky-bank graph view of one light sensor and a lamp of three classes on a reader of steps with a reward; 8 felt 2 ticks after a liked class was done, -8 after another; from tick 1000 \"off\" is said where full is liked"
+ },
+ "bundles": {
+  "device.n3b": "730a1979b544ae5e921825edc099348885a55113f5037f0c12d7f0cb66257287"
+ },
+ "files": {
+  "readings": {
+   "dtype": "<i4",
+   "shape": [
+    1201,
+    1
+   ],
+   "sha256": "1de3f787fa562010ea08cc2b0226d29fe3096e666cee596e5c54a009cd61a1d9"
+  },
+  "presses": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    2
+   ],
+   "sha256": "08a286d15bfa302c66a656e0dbc397080f41ea6653f220c46764ef1ffb2ca675"
+  },
+  "saves": {
+   "dtype": "u1",
+   "shape": [
+    1201
+   ],
+   "sha256": "f5dc43e6be5fe752a6d49d0ede365e52ad80e6da4bc5a9388472d07f6089524c"
+  },
+  "restarts": {
+   "dtype": "u1",
+   "shape": [
+    1201
+   ],
+   "sha256": "3cb2df1dde16946f740da836ff0eba128bd45585f94bad8a26cff4027d29f46e"
+  },
+  "skipped": {
+   "dtype": "<u4",
+   "shape": [
+    1201
+   ],
+   "sha256": "2496eee37ce06d0ba6703503d87a823273ba4d092690356602c17d75bdc1b45f"
+  },
+  "felt": {
+   "dtype": "<i4",
+   "shape": [
+    1201,
+    1
+   ],
+   "sha256": "101319b5a8e02c43770517442c26ba13a808b105f0e33dbc7fe5065b0ca78453"
+  },
+  "done": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    1
+   ],
+   "sha256": "8ac1ddeb4d5f3cedf706e5b94ddc30d48f8f80bc0dfcd793a1e082aede182347"
+  },
+  "would": {
+   "dtype": "<i4",
+   "shape": [
+    1201,
+    1,
+    2
+   ],
+   "sha256": "14ff1a5e06cced33e6b216fddecd733b936fae7c1b676d93988ae67adeee4849"
+  },
+  "decisions": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    1
+   ],
+   "sha256": "24ac748eed925ca7b41616ff4b0213d2dae020ebf25348c828b265d456e8ae19"
+  },
+  "acted": {
+   "dtype": "<i4",
+   "shape": [
+    1201,
+    1
+   ],
+   "sha256": "88d92b4e1ca70a2a2c0b99d2098271650c6c6d7b499f3d686fdb14b74d01ee57"
+  },
+  "taken": {
+   "dtype": "<u2",
+   "shape": [
+    1201,
+    8
+   ],
+   "sha256": "6d7ea698e2c65d5a6720c326fe47eba7fb15c919876f28d98a6f435f4d07b914"
+  },
+  "acting": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    1,
+    8
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "views": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    1,
+    32
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "readers": {
+   "dtype": "u1",
+   "shape": [
+    1201,
+    1,
+    20
+   ],
+   "sha256": "1084d26cd990260e45c9d4fce372fd2720fa1c7b35f1557cc0edf89beb7a570d"
+  },
+  "heartbeat": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    140
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "nights": {
+   "dtype": "<i4",
+   "shape": [
+    0,
+    1,
+    6
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "windows": {
+   "dtype": "u1",
+   "shape": [
+    0,
+    5
+   ],
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "local": {
+   "dtype": "u1",
+   "shape": [
+    3,
+    396
+   ],
+   "sha256": "d0246e97c927556d790431e1e70014a3860e48b24183c61878f91bd49cefe1de"
+  },
+  "copy": {
+   "dtype": "u1",
+   "shape": [
+    3,
+    384
+   ],
+   "sha256": "0869860fd45decf30e22f0416ba792c96ecdd3d8296e786ad5a03fc590874ffd"
+  }
+ }
+}

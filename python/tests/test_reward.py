@@ -1,4 +1,4 @@
-"""The reward critic through n3.critics.reward: the horizon derived (spec/critics/reward.md, 3), the calls and refusals
+"""The reward critic through n3e.critics.reward: the horizon derived (spec/critics/reward.md, 3), the calls and refusals
 (9), a tick by hand (6), and its vector sets (the kind `reward`, checked by check_vectors). Its structs are checked
 against the compiler with every other (test_binding), its committed set with every other (test_conformance)."""
 import json
@@ -6,9 +6,9 @@ import json
 import numpy as np
 import pytest
 
-from n3.conformance import _sha, check_vectors, write_reward_vectors
-from n3.critics.reward import Critic, Settings, derive
-from n3.runtime import C, N3Error
+from n3e.conformance import _sha, check_vectors, write_reward_vectors
+from n3e.critics.reward import Critic, Settings, derive
+from n3e.runtime import C, N3Error
 
 SERIES = Settings(4, 2, 7, "declared", ((0, 1, 2, 3), (0, 1, 2, 3)))     # series 10's creature
 
@@ -47,6 +47,19 @@ def test_a_meal_after_a_quiet_tick_by_hand():
     assert critic.step([0], 0, [0], [1]).surprise == -(255 << 14)
 
 
+def test_a_tick_is_told_the_ticks_skipped_before_it():
+    """S = 1: a tick halves what a value is worth, and the value here is 255 x 2^15 (above)."""
+    critic = Critic(Settings(1, 1, 1, "declared", ((0,),)))
+    critic.step([0], 0, [0], [1])
+    critic.step([0], 255, [1], [1])
+    before = critic.state()
+    for beyond in (-1, 2 ** 32):
+        with pytest.raises(N3Error, match="skipped"):
+            critic.step([0], 0, [0], [1], beyond)
+    assert critic.state() == before
+    assert critic.step([0], 0, [0], [1], 2 ** 32 - 1).surprise == -(255 << 15)
+
+
 def test_a_refused_step_changes_nothing():
     critic = Critic(Settings(2, 2, 3, "learned"))
     for t in range(20):
@@ -64,7 +77,8 @@ def small_world(settings, ticks, seed):
     rng = np.random.default_rng(seed)
     r, k = settings.readings, settings.acts
     return np.hstack([rng.integers(-255, 256, (ticks, 1)), rng.integers(0, 4096, (ticks, r)),
-                      (rng.random((ticks, k)) < 0.3).astype(int), rng.integers(-1, 2, (ticks, k))])
+                      (rng.random((ticks, k)) < 0.3).astype(int), rng.integers(-1, 2, (ticks, k)),
+                      rng.integers(0, 3, (ticks, 1))])
 
 
 def test_a_written_set_checks_clean_and_a_changed_report_is_caught_under_a_good_digest(tmp_path):

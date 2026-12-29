@@ -3,9 +3,6 @@
 project = "driver"
 format = 0
 
-[board]
-tick_ms = 100
-
 [needs]
 reaction_s = 1
 
@@ -54,10 +51,11 @@ critic_args = { waits_s = 0.3 }
 name = "car"
 inputs = ["ahead", "whisker-left", "whisker-right"]
 outputs = ["wheel"]
+tick_ms = 100
 bytes = 65536
 kept_bytes = 32768
 
-[[nodes]]
+[[views]]
 name = "road"
-type = "intakes/road"
+intake = "intakes/road"
 input = "ahead"

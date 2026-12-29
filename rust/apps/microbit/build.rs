@@ -30,12 +30,12 @@ fn main() {
             let blob = file("blob");
             let i = cases.len();
             statics += &format!(
-                "static BLOB_{i}: n3::Aligned<[u8; {}]> = n3::Aligned(*include_bytes!({:?}));\n",
+                "static BLOB_{i}: n3e::Aligned<[u8; {}]> = n3e::Aligned(*include_bytes!({:?}));\n",
                 fs::metadata(&blob).unwrap().len(),
                 path(&blob)
             );
             cases.push(format!(
-                "Case {{ set: {set:?}, name: {:?}, runs: c{name:?}, version: {version}, blob: n3::Bundle::from_aligned(&BLOB_{i}), \
+                "Case {{ set: {set:?}, name: {:?}, runs: c{name:?}, version: {version}, blob: n3e::Bundle::from_aligned(&BLOB_{i}), \
                  inputs: include_bytes!({:?}), units: include_bytes!({:?}) }},\n",
                 case["name"].as_str().unwrap(),
                 path(&file("inputs")),
@@ -45,7 +45,7 @@ fn main() {
     }
     let code = format!(
         "pub struct Case {{\n    pub set: &'static str,\n    pub name: &'static str,\n    pub runs: &'static core::ffi::CStr,\n    \
-         pub version: u16,\n    pub blob: n3::Bundle<'static>,\n    pub inputs: &'static [u8],\n    pub units: &'static [u8],\n}}\n\n\
+         pub version: u16,\n    pub blob: n3e::Bundle<'static>,\n    pub inputs: &'static [u8],\n    pub units: &'static [u8],\n}}\n\n\
          {statics}\npub static CASES: [Case; {}] = [\n{}];\n",
         cases.len(),
         cases.concat()

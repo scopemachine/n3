@@ -4,14 +4,14 @@
  "settings": {},
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-26",
+  "date": "2026-12-29",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "device": "tools/demo/labels.toml built on a day of 600 ticks: two leaky-bank graph nodes; scene (dark, dim, bright) on a natural reader, its button for the window's scene (edges [1000, 2500]) pressed every 37 ticks; night-light on a reader of corrections that confirms, \"wrong\" every 97 ticks and \"on\" every 61 while dark"
+  "device": "tools/vector_projects/labels.toml built on a day of 600 ticks: two leaky-bank graph views; scene (dark, dim, bright) on a reader of examples, its button for the window's scene (edges [1000, 2500]) pressed every 37 ticks; night-light on a reader of steps that starts with an idea and confirms, \"wrong\" every 97 ticks and \"on\" every 61 while dark"
  },
  "bundles": {
-  "device.n3b": "ce02e43233ddd2c44983b62e37d00b0bd8d959ed4d40ced76b69e2bdddd028b3"
+  "device.n3b": "dbd4586755088c787d1763a5fc0c5faa8e8805be974d84f3a9bdee8629b358a5"
  },
  "files": {
   "readings": {
@@ -36,7 +36,7 @@
     1201,
     2
    ],
-   "sha256": "13d155b3beb87262dbee8e7824807a56440d5fc51a93d829cd60c54ef08dacef"
+   "sha256": "ba861652ffd91f0a4670e0936c163bb87a168fc355f7c796991835dbcf613cde"
   },
   "acted": {
    "dtype": "<i4",
@@ -44,7 +44,7 @@
     1201,
     2
    ],
-   "sha256": "579165e5fca7119ca6f4cc1875134f2c94e08fbd5611d20952862f534713c4ba"
+   "sha256": "bcc764e9d8a2ddeb7dcec055e066d3c44a4b29f2887e10b0ee1586941bc5498a"
   },
   "taken": {
    "dtype": "<u2",
@@ -63,7 +63,7 @@
    ],
    "sha256": "d520fcdd285a6d6f58602e559dfc1f59025ac89ca276c2e20181edf638d4d72a"
   },
-  "nodes": {
+  "views": {
    "dtype": "u1",
    "shape": [
     1201,
@@ -79,7 +79,7 @@
     2,
     20
    ],
-   "sha256": "a596ac56cfe4aedf8d3dbb414b706bd7676e78955b043bf144bb2b86baaa3da6"
+   "sha256": "105067de7f0b00acddd34e069d8987bb88ced3347a3f6fc9234470df0a56278e"
   },
   "heartbeat": {
    "dtype": "u1",
@@ -87,7 +87,7 @@
     1201,
     140
    ],
-   "sha256": "959c6072140f65fa258cc1f5a7f45867a6d0fce2c4821668b02b24a315c68875"
+   "sha256": "62d0d9697ae33f6ccb3acc49106210b9786264a912edb7fe6b5b99b3d966a8c9"
   },
   "nights": {
    "dtype": "<i4",

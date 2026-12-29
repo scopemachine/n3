@@ -2,15 +2,17 @@
 scopes, carried by the firmware, and taken back whole on the unit it came from or on another of the same bundle."""
 import hashlib
 import struct
+from pathlib import Path
 
 import pytest
 
-from n3.cli import main
-from n3.runtime import DeviceLoop, N3Error, Reader
-from n3.snapshot import HEAD, Snapshot, check
+from n3e.cli import main
+from n3e.runtime import DeviceLoop, N3Error, Reader
+from n3e.snapshot import HEAD, Snapshot, carry, check, copy_of, readers
 from tests.test_acting import DEVICE_V1, WHEEL, acting_device, run, wired_loop
 
 DIGEST = 32
+LABELS = Path(__file__).resolve().parents[2] / "spec" / "vectors" / "device_label_v1" / "device.n3b"  # one reader of examples, one of steps
 
 
 def taught(loop, clock):
@@ -38,7 +40,7 @@ def sections(loop):
         d, acts = f + 1, reader.acts
         readout = 4 + 16 * f + 16 if acts else 4 * (f * c + c + 2 * f) + 4
         statistics = 8 + 8 * (2 * d + d * (d + 1) // 2) if acts else (
-            4 + c * (4 + 8 * (d + d * (d + 1) // 2)) if reader.learns_naturally else 0)
+            4 + c * (4 + 8 * (d + d * (d + 1) // 2)) if reader.keeps_examples else 4)
         out.append((at, at + readout, at + readout + statistics, acts, f))
         at += readout + statistics
     return out, at
@@ -51,7 +53,7 @@ def source():
 
 
 def fresh(ticks):
-    """A unit of the same bundle that heard the same world for as long, untaught: its nodes, health and time alike."""
+    """A unit of the same bundle that heard the same world for as long, untaught: its views, health and time alike."""
     loop, clock, _ = wired_loop()
     run(loop, clock, ticks)
     return loop, clock
@@ -64,7 +66,7 @@ def test_a_snapshot_is_laid_out_as_16i_says(source):
     parts, readers_end = sections(loop)
     for data, scope in ((local, 1), (copy, 0)):
         assert data[:4] == b"n3sn" and data[4] == 2 and data[5] == scope and data[6] == len(parts)
-        assert data[7] == (sum(p.kind == "node" for p in loop.bundle.parts) if loop.bundle.commissioning_nights else 0)
+        assert data[7] == (sum(p.kind == "view" for p in loop.bundle.parts) if loop.bundle.commissioning_nights else 0)
         assert data[8:12] == hashlib.sha256(acting_device()).digest()[:4]
         assert struct.unpack_from("<I", data, 12)[0] == len(data) - DIGEST
         assert data[-DIGEST:] == hashlib.sha256(data[:-DIGEST]).digest()
@@ -79,10 +81,10 @@ def test_a_snapshot_is_laid_out_as_16i_says(source):
 def test_the_statistics_are_each_reader_s_field_by_field(source):
     loop, _ = source
     data = loop.snapshot("copy")
-    (_, natural, natural_end, _, _), (_, acting, acting_end, _, _) = sections(loop)[0][:2]
-    counted, classes, d = struct.unpack_from("<BBH", data, natural)       # night-light, a natural reader
+    (_, examples, examples_end, _, _), (_, acting, acting_end, _, _) = sections(loop)[0][:2]
+    counted, classes, d = struct.unpack_from("<BBH", data, examples)       # night-light, a reader of examples
     assert counted in (0, 1) and classes == 2
-    assert natural + 4 + classes * (4 + 8 * d + 8 * d * (d + 1) // 2) == natural_end
+    assert examples + 4 + classes * (4 + 8 * d + 8 * d * (d + 1) // 2) == examples_end
     acting_d, zero, count = struct.unpack_from("<HHI", data, acting)      # the wheel, a reader that acts
     assert zero == 0 and count == 99         # the first tick's target came before anything was heard
     assert acting + 8 + 8 * (2 * acting_d + acting_d * (acting_d + 1) // 2) == acting_end == len(data) - DIGEST
@@ -154,14 +156,14 @@ def test_behind_a_good_digest_every_field_is_still_checked(source):
         "version": (4, b"\x01"),
         "scope": (5, b"\x02"),
         "readers": (6, b"\x05"),
-        "health's nodes": (7, b"\x00"),
+        "health's views": (7, b"\x00"),
         "the fingerprint": (8, bytes(4)),
         "the stated length": (12, struct.pack("<I", len(local))),
         "a weight beyond W_MAX": (readout, struct.pack("<i", 2 ** 23)),
         "a rebase mean beyond the range of z": (stats - 4 - 8 * f, struct.pack("<i", 2 ** 31 - 1)),
         "rebasing started, neither 0 nor 1": (stats - 4, b"\x02"),
         "a zero after it": (stats - 3, b"\x01"),
-        "a natural count beyond N_MAX": (stats + 4, struct.pack("<I", 2 ** 31)),
+        "a count of examples beyond N_MAX": (stats + 4, struct.pack("<I", 2 ** 31)),
         "a negative diagonal": (stats + 8 + 8 * d, struct.pack("<q", -1)),
         "the reader's classes": (stats + 1, b"\x03"),
         "the rows' d": (act_stats, struct.pack("<H", act_f + 2)),
@@ -224,3 +226,42 @@ def test_the_n3_command_checks_a_snapshot_against_its_bundle(source, tmp_path, c
     bundle.write_bytes(DEVICE_V1.read_bytes())
     assert main(["snapshot", str(bundle), str(snapshot)]) == 1
     assert "another bundle" in capsys.readouterr().out
+
+
+def test_a_reader_of_steps_goes_on_from_the_lessons_it_had():
+    """Its steps shrink as lessons add up (16e), so a restart that dropped the count would make the next press outweigh them all:
+    once it has heard the light again, the same press teaches both alike, byte for byte."""
+    bundle = LABELS.read_bytes()
+
+    def pressed(loop, ticks, now):
+        button = loop.feedback("button-1")
+        for t in ticks:
+            now["light"] = 400 + 37 * (t % 50)
+            if t % 7 == 3:
+                loop.press(button)
+            loop.tick()
+        return loop
+
+    def wired():
+        loop, now = DeviceLoop(bundle), {"light": 0}
+        for name in loop.bundle.inputs:
+            loop.input(name, lambda: now["light"])
+        return loop, now
+    first, now = wired()
+    pressed(first, range(150), now)
+    data = first.snapshot("local")
+    *_, night_light = readers(bundle, first.snapshot("copy"))
+    assert night_light.lessons > 5
+    again, its_now = wired()
+    again.load(data)
+    assert again.snapshot("copy") == first.snapshot("copy")
+    for loop, light in ((first, now), (again, its_now)):
+        light["light"] = 900
+        for _ in range(200):                # what a snapshot leaves out, the messages kept and the views' memory, comes level
+            loop.tick()
+        loop.press(loop.feedback("button-1"))
+        loop.tick()
+    assert readers(bundle, first.snapshot("copy"))[-1].lessons > night_light.lessons
+    copy = first.snapshot("copy")
+    assert again.snapshot("copy") == copy
+    assert copy_of(bundle, readers(bundle, copy)) == copy and carry(copy, bundle, bundle) == copy

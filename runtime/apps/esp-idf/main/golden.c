@@ -41,19 +41,19 @@ bool golden_load(golden_t *g)
         printf("golden: cannot mount the vectors partition\n");
         return false;
     }
-    g->inputs = load("/v/node_v1/inputs.bin", &inputs);
-    g->ops = load("/v/node_v1/ops.bin", &ops);
-    g->heard = load("/v/node_v1/heard.bin", &heard);
-    g->out = load("/v/node_v1/out.bin", &out);
-    g->bundle = load("/v/node_v1/node.n3b", &g->bundle_len); /* in PSRAM: callers map or copy their own */
+    g->inputs = load("/v/view_v1/inputs.bin", &inputs);
+    g->ops = load("/v/view_v1/ops.bin", &ops);
+    g->heard = load("/v/view_v1/heard.bin", &heard);
+    g->out = load("/v/view_v1/out.bin", &out);
+    g->bundle = load("/v/view_v1/view.n3b", &g->bundle_len); /* in PSRAM: callers map or copy their own */
     return g->inputs != NULL && g->ops != NULL && g->heard != NULL && g->out != NULL && g->bundle != NULL;
 }
 
-void golden_restart(const n3_node_t *node, golden_runner_t *r)
+void golden_restart(const n3_view_t *view, golden_runner_t *r)
 {
-    (void)n3_node_start(node, &r->state, r->state_memory, sizeof r->state_memory);
-    (void)n3_rhythm_start(&r->rhythm, DEVICE, node->heartbeat_ticks, node->period_tenths, &node->sender_id,
-                          &node->node_type, 1, 0, r->rhythm_memory, sizeof r->rhythm_memory);
+    (void)n3_view_start(view, &r->state, r->state_memory, sizeof r->state_memory);
+    (void)n3_rhythm_start(&r->rhythm, DEVICE, view->heartbeat_ticks, view->period_tenths, &view->sender_id,
+                          &view->sender_type, 1, 0, r->rhythm_memory, sizeof r->rhythm_memory);
 }
 
 void golden_feed(golden_runner_t *r, const golden_t *g, int t)
@@ -69,32 +69,32 @@ void golden_feed(golden_runner_t *r, const golden_t *g, int t)
     }
 }
 
-static void apply_op(const n3_node_t *node, golden_runner_t *r, uint8_t op)
+static void apply_op(const n3_view_t *view, golden_runner_t *r, uint8_t op)
 {
     if (op == OP_MUTE) {
-        (void)n3_node_mute(node, &r->state, MUTED_SENDER);
+        (void)n3_view_mute(view, &r->state, MUTED_SENDER);
     } else if (op == OP_RECALIBRATE) {
-        n3_node_recalibrate(node, &r->state);
+        n3_view_recalibrate(view, &r->state);
     } else if (op == OP_UNMUTE) {
-        (void)n3_node_unmute(node, &r->state, MUTED_SENDER);
+        (void)n3_view_unmute(view, &r->state, MUTED_SENDER);
     }
 }
 
-int golden_tick(const n3_node_t *node, golden_runner_t *r, const golden_t *g, int t, uint32_t *cycles)
+int golden_tick(const n3_view_t *view, golden_runner_t *r, const golden_t *g, int t, uint32_t *cycles)
 {
     const uint8_t *expected = g->out + (size_t)t * GOLDEN_SLOT;
     size_t written = 0;
     n3_report_t report;
     golden_feed(r, g, t);
-    apply_op(node, r, g->ops[t]);
+    apply_op(view, r, g->ops[t]);
     n3_now_t at;
     (void)n3_rhythm_tick(&r->rhythm, &at);
     const esp_cpu_cycle_count_t started = esp_cpu_get_cycle_count();
-    const int rc = n3_node_step(node, &r->state, &at, r->input, r->messages, r->lengths, r->n_heard, r->scratch,
+    const int rc = n3_view_step(view, &r->state, &at, r->input, r->messages, r->lengths, r->n_heard, r->scratch,
                                 sizeof r->scratch, r->out, sizeof r->out, &written, &report);
     *cycles = (uint32_t)(esp_cpu_get_cycle_count() - started);
     if (written != 0) {
-        (void)n3_rhythm_transmitted(&r->rhythm, node->sender_id);
+        (void)n3_rhythm_transmitted(&r->rhythm, view->sender_id);
     }
     if (n3_rhythm_end_tick(&r->rhythm) == 1) {
         (void)n3_rhythm_heartbeat(&r->rhythm, report.card, 0, r->out, sizeof r->out, &written);

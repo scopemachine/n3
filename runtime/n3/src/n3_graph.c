@@ -723,14 +723,15 @@ static void run_avgpool2(const op_t *op, const op_t *in, const uint8_t *x, uint8
     }
 }
 
-static void run_delay(const op_t *op, const op_t *in, const uint8_t *x, uint8_t *y, int started,
+/* ops.md 7.11: over a gap the input is taken to have gone evenly from the last to this one. */
+static void run_delay(const op_t *op, const op_t *in, const uint8_t *x, uint8_t *y, int64_t since,
                       const uint8_t *before, uint8_t *after)
 {
     uint64_t i;
     for (i = 0; i < op->size; i++) {
         const int32_t v = load(x, in->storage, (uint32_t)i);
-        const int32_t old = started ? (int32_t)n3_rd32(before + op->state_at + 4u * (uint32_t)i) : v;
-        store(y, op->storage, (uint32_t)i, old);
+        const int32_t old = since ? (int32_t)n3_rd32(before + op->state_at + 4u * (uint32_t)i) : v;
+        store(y, op->storage, (uint32_t)i, since > 1 ? (int32_t)(v - n3_rdiv((int64_t)v - old, since)) : old);
         store(after + op->state_at, I32, (uint32_t)i, v);
     }
 }
@@ -769,14 +770,14 @@ static void run_sum_space(const op_t *op, const op_t *in, const uint8_t *x, uint
     }
 }
 
-static void run_leaky(const op_t *op, const op_t *in, const uint8_t *x, uint8_t *y, int started,
+static void run_leaky(const op_t *op, const op_t *in, const uint8_t *x, uint8_t *y, int64_t since,
                       const uint8_t *before, uint8_t *after)
 {
     const uint8_t shift = op->attrs[0], from_zero = op->attrs[1];
     uint64_t i;
     for (i = 0; i < op->size; i++) {
         const int32_t v = load(x, in->storage, (uint32_t)i);
-        int32_t c = started ? (int32_t)n3_rd32(before + op->state_at + 4u * (uint32_t)i)
+        int32_t c = since ? (int32_t)n3_rd32(before + op->state_at + 4u * (uint32_t)i)
                             : (from_zero ? 0 : (int32_t)((int64_t)v * ((int64_t)1 << shift)));
         c += v - (c >> shift);                          /* ops.md 7.6: the bound is checked at open */
         store(y, op->storage, (uint32_t)i, c >> shift);
@@ -804,7 +805,8 @@ static int run_concat(const graph_t *g, const op_t *op, const uint8_t *input, ui
     return N3_OK;
 }
 
-static int run_op(const graph_t *g, const op_t *op, const uint8_t *input, uint8_t *scratch, int started,
+/* `since`: the ticks from the step before to this one, skipped ones included (1: none was); 0 on the first step. */
+static int run_op(const graph_t *g, const op_t *op, const uint8_t *input, uint8_t *scratch, int64_t since,
                   const uint8_t *before, uint8_t *after)
 {
     uint8_t *y = scratch + op->offset;
@@ -848,7 +850,7 @@ static int run_op(const graph_t *g, const op_t *op, const uint8_t *input, uint8_
         }
         break;
     case LEAKY:
-        run_leaky(op, &a, x, y, started, before, after);
+        run_leaky(op, &a, x, y, since, before, after);
         break;
     case CONV2D:
         run_conv2d(op, &a, x, y);
@@ -860,7 +862,7 @@ static int run_op(const graph_t *g, const op_t *op, const uint8_t *input, uint8_
         run_avgpool2(op, &a, x, y);
         break;
     case DELAY:
-        run_delay(op, &a, x, y, started, before, after);
+        run_delay(op, &a, x, y, since, before, after);
         break;
     case RESAMPLE:
         run_resample(op, &a, x, y);
@@ -874,18 +876,18 @@ static int run_op(const graph_t *g, const op_t *op, const uint8_t *input, uint8_
     return N3_OK;
 }
 
-int n3_graph_step(const void *params, const uint8_t *input, uint8_t *scratch, const uint8_t *before, uint8_t *after,
-                  int32_t *units)
+int n3_graph_step(const void *params, const uint8_t *input, uint32_t skipped, uint8_t *scratch, const uint8_t *before,
+                  uint8_t *after, int32_t *units)
 {
     const graph_t *g = (const graph_t *)params;
     const uint8_t *at = g->blob + HEADER, *end = g->blob + g->ports_at;
-    const int started = g->state_bytes && n3_rd32(before) != 0;
+    const int64_t since = g->state_bytes && n3_rd32(before) != 0 ? (int64_t)skipped + 1 : 0;
     uint32_t k, out = 0;
     uint64_t i;
     op_t op;
 
     while (at < end) {
-        if (!read_record(at, end, &op) || run_op(g, &op, input, scratch, started, before, after) != N3_OK) {
+        if (!read_record(at, end, &op) || run_op(g, &op, input, scratch, since, before, after) != N3_OK) {
             return N3_ERR_FRONT;
         }
         at = op.next;

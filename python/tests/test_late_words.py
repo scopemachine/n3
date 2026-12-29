@@ -7,13 +7,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from n3 import derive
-from n3.bundle import DeviceFeedback, _write_learning, read_bundle, read_device_bundle, write_device_bundle
-from n3.deployment import load, parse
-from n3.parts import reader_from_bundle, reader_to_bundle
-from n3.project import build_project
-from n3.reader import ACTS, NATURAL, Learning
-from n3.runtime import NO_DECISION, DeviceLoop, Now, Reader
+from n3e import derive
+from n3e.bundle import DeviceFeedback, _write_learning, read_bundle, read_device_bundle, write_device_bundle
+from n3e.deployment import load, parse
+from n3e.parts import reader_from_bundle, reader_to_bundle
+from n3e.project import build_project
+from n3e.reader import ACTS, EXAMPLES, Learning
+from n3e.runtime import NO_DECISION, DeviceLoop, Now, Reader
 from tests.helpers import on_runtime
 from tests.test_acting import ROBOT, acting_parts
 from tests.test_reader import SENDER, fed_parts, ports
@@ -23,17 +23,17 @@ MIRROR = TOUCH[::-1]                                              # as far as TO
 OFF, ON = 0, 1
 MOMENTS = 20
 WRAP = 1 << 32
-KINDS = {"corrections": Learning(moments=MOMENTS), "natural": Learning(step=0, kind=NATURAL, moments=MOMENTS)}
+KINDS = {"steps": Learning(moments=MOMENTS), "examples": Learning(kind=EXAMPLES, moments=MOMENTS)}
 
 
-def born_off(learning=KINDS["corrections"]):
+def born_off(learning=KINDS["steps"]):
     """A reader that is off until taught, whose input is 20 a code away from 8."""
     scale = np.full(3, 20)
     return on_runtime(fed_parts(16 * scale, -128 * scale, learning, bias=[256, 0]))
 
 
 def senses(reader, *scenes, now=None):
-    """One tick a scene; None: its node is muted, so it decides nothing."""
+    """One tick a scene; None: its view is muted, so it decides nothing."""
     for k, codes in enumerate(scenes):
         (reader.mute if codes is None else reader.unmute)(SENDER)
         reader.step([ports(codes or QUIET)], None if now is None else Now((now + k) % WRAP))
@@ -160,13 +160,13 @@ def test_a_reach_beyond_what_it_keeps_is_refused_and_changes_nothing(kind):
 # --- the bundle and its memory --------------------------------------------------------------------------------------
 
 def test_a_reader_reads_back_with_its_moments_and_without_them_is_the_bytes_it_was():
-    parts = fed_parts([16], [0], Learning(step=64, moments=255))
+    parts = fed_parts([16], [0], Learning(moments=255))
     assert reader_from_bundle(reader_to_bundle(parts)).learning == parts.learning
-    without = reader_to_bundle(replace(parts, learning=Learning(step=64)))
+    without = reader_to_bundle(replace(parts, learning=Learning()))
     assert without[-2:] == b"\0\0" and len(without) == len(reader_to_bundle(parts))
 
 
-@pytest.mark.parametrize("bad", [dict(moments=-1), dict(moments=256), dict(rebase_shift=4, kind=ACTS, moments=1)])
+@pytest.mark.parametrize("bad", [dict(moments=-1), dict(moments=256), dict(rebase_shift=4, step=128, kind=ACTS, moments=1)])
 def test_moments_out_of_range_or_for_a_reader_that_acts_are_refused(bad):
     with pytest.raises(ValueError, match="moments"):
         Learning(**bad)

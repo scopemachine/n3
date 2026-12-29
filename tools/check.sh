@@ -4,7 +4,7 @@
 #   tools/check.sh          all of them
 #   tools/check.sh quick    without the long fuzz and the micro:bit build
 #
-# The C and Python checks run in the podman image (tools/run.sh), the Rust ones on the host, as AGENTS.md says.
+# The C and Python checks run in the podman image (tools/run.sh), the Rust ones and the page's on the host, as AGENTS.md says.
 # N3_NO_PODMAN=1 runs the C and Python checks directly (CI: a runner with the toolchain installed; same logs).
 # Exits 1 when any check fails; every check runs regardless, so one failure does not hide another.
 set -uo pipefail
@@ -51,17 +51,20 @@ on_host() { # name folder command...
 }
 
 in_image c_tests make -C runtime test
-grep -q '^test-limits:' "${ROOT}/runtime/Makefile" && in_image c_limits make -C runtime test-limits
 in_image c_analyze make -C runtime analyze
 in_image python python -m pytest -q -p no:cacheprovider python/tests
 in_image python_san tools/test_sanitised.sh
-in_image vectors python -m n3 check
+in_image vectors python -m n3e check
 on_host rust_test rust cargo test
-in_image built python -m n3 build python/tests/outside/project/n3.toml --firmware out/built
+in_image built python -m n3e build python/tests/outside/project/n3.toml --firmware out/built
 on_host rust_built rust env N3_BUILT="${ROOT}/out/built/board" CARGO_TARGET_DIR="${ROOT}/out/rust-built" \
-    cargo test -p n3 --test built
+    cargo test -p n3e --test built
+in_image web_build tools/web.sh build
+on_host web . tools/web.sh check
 on_host rust_clippy rust cargo clippy --all-targets -- -D warnings
 on_host rust_fmt rust cargo fmt --check
+on_host rust_package rust env CARGO_TARGET_DIR="${ROOT}/out/rust-package" \
+    cargo package --allow-dirty -p n3e
 if [[ "${MODE}" == all ]]; then
     in_image c_fuzz make -C runtime fuzz FUZZ_SEEDS="${FUZZ_SEEDS:-1 7}"
     on_host microbit rust/apps/microbit cargo build --release

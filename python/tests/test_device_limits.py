@@ -2,9 +2,9 @@
 limit"): many parts, more than sixteen names, and a heartbeat in as many frames as it needs."""
 from functools import lru_cache
 
-from n3.project import build_project
-from n3.rhythm import parse_heartbeat
-from n3.runtime import DeviceLoop
+from n3e.project import build_project
+from n3e.rhythm import parse_heartbeat
+from n3e.runtime import DeviceLoop
 from tests.test_project import recording
 
 BANKS = ((0.2, 0.8), (1.6, 3.2), (6.4, 12.8), (25.6, 51.2))
@@ -19,9 +19,9 @@ def sensor(k):
     return f"light-{k}"
 
 
-def project_text(inputs, nodes, outputs, health):
-    """A board of `inputs` light sensors, a node per (sensor, bank) of `nodes`, and an LED for each of `outputs`."""
-    text = 'project = "big"\nformat = 0\n[board]\ntick_ms = 100\n[needs]\nreaction_s = 30\n'
+def project_text(inputs, views, outputs, health):
+    """A board of `inputs` light sensors, a view per (sensor, bank) of `views`, and an LED for each of `outputs`."""
+    text = 'project = "big"\nformat = 0\n[needs]\nreaction_s = 30\n'
     for k in range(inputs):
         text += f'[[inputs]]\nname = "{sensor(k)}"\nkind = "photoresistor"\nrange = [0, 4095]\nstuck_after_s = 300\n'
     for name in outputs:
@@ -30,19 +30,19 @@ def project_text(inputs, nodes, outputs, health):
     if health:
         text += '[health]\nmute = "night"\ncommissioning_s = 172800\n'
     listed = ", ".join(f'"{sensor(k)}"' for k in range(inputs))
-    text += (f'[[devices]]\nname = "board"\ninputs = [{listed}]\n'
+    text += (f'[[devices]]\nname = "board"\ntick_ms = 100\ninputs = [{listed}]\n'
              f'outputs = [{", ".join(f"{chr(34)}{n}{chr(34)}" for n in outputs)}]\nkept_bytes = 16000000\n')
-    for k, (at, bank) in enumerate(nodes):
-        text += (f'[[nodes]]\nname = "node-{k}"\ntype = "n3/intakes/leaky_bank"\ninput = "{sensor(at)}"\n'
-                 f'args = {{ time_constants_s = {list(BANKS[bank])} }}\n')
+    for k, (at, bank) in enumerate(views):
+        text += (f'[[views]]\nname = "view-{k}"\nintake = "n3/intakes/leaky_bank"\ninput = "{sensor(at)}"\n'
+                 f'intake_args = {{ time_constants_s = {list(BANKS[bank])} }}\n')
     return text
 
 
 @lru_cache(maxsize=None)
-def bundle(folder, inputs, nodes, outputs, health=False):
+def bundle(folder, inputs, views, outputs, health=False):
     folder.mkdir(exist_ok=True)
     path = folder / "n3.toml"
-    path.write_text(project_text(inputs, nodes, outputs, health))
+    path.write_text(project_text(inputs, views, outputs, health))
     recordings = {sensor(k): recording(k + 1) for k in range(inputs)}
     (device,) = build_project(path, recordings=recordings, day_ticks=600)
     return device.device_bundle()
@@ -70,23 +70,23 @@ def run(data, inputs, outputs, ticks=TICKS):
     return decided, frames
 
 
-EIGHT_NODES = tuple((k % SENSORS, k // SENSORS) for k in range(8))
+EIGHT_VIEWS = tuple((k % SENSORS, k // SENSORS) for k in range(8))
 MANY_LEDS = tuple(f"led-{k}" for k in range(22))
 
 
 def test_thirty_parts_and_twenty_two_outputs_decide_as_each_would_on_a_device_of_its_own(tmp_path):
-    big = bundle(tmp_path / "big", SENSORS, EIGHT_NODES, MANY_LEDS)
+    big = bundle(tmp_path / "big", SENSORS, EIGHT_VIEWS, MANY_LEDS)
     decided, _ = run(big, SENSORS, MANY_LEDS)
     for k in PRESSED:
         name = MANY_LEDS[k]
-        alone, _ = run(bundle(tmp_path / name, SENSORS, EIGHT_NODES, (name,)), SENSORS, (name,))
+        alone, _ = run(bundle(tmp_path / name, SENSORS, EIGHT_VIEWS, (name,)), SENSORS, (name,))
         series = [tick[name] for tick in decided]
         assert series == [tick[name] for tick in alone]
         assert len(set(series)) > 1, "a constant decision would compare nothing"
 
 
 def test_a_heartbeat_takes_as_many_frames_as_its_senders_need(tmp_path):
-    data = bundle(tmp_path, SENSORS, EIGHT_NODES, MANY_LEDS)
+    data = bundle(tmp_path, SENSORS, EIGHT_VIEWS, MANY_LEDS)
     hosted = [p.sender_id for p in DeviceLoop(data).bundle.parts]
     _, frames = run(data, SENSORS, MANY_LEDS)
     beats = [[f for f in tick if f[5] == KIND_HEARTBEAT] for tick in frames]
@@ -98,7 +98,7 @@ def test_a_heartbeat_takes_as_many_frames_as_its_senders_need(tmp_path):
     assert all(len(f) <= 250 for f in first)
 
 
-def test_a_node_of_the_twentieth_input_reads_as_one_on_the_first(tmp_path):
+def test_a_view_of_the_twentieth_input_reads_as_one_on_the_first(tmp_path):
     far = bundle(tmp_path / "far", 20, ((19, 0), (19, 1)), ("led-0",))
     near = bundle(tmp_path / "near", 20, ((0, 0), (0, 1)), ("led-0",))
     light = recording(20)
@@ -116,18 +116,18 @@ def test_a_node_of_the_twentieth_input_reads_as_one_on_the_first(tmp_path):
     assert decided[19] == decided[0]
 
 
-FOURTEEN_NODES = tuple((k % SENSORS, (k // SENSORS) % len(BANKS)) for k in range(14))
+FOURTEEN_VIEWS = tuple((k % SENSORS, (k // SENSORS) % len(BANKS)) for k in range(14))
 
 
-def test_health_names_and_mutes_a_stuck_sensor_on_a_device_of_fourteen_nodes(tmp_path):
-    loop = DeviceLoop(bundle(tmp_path, SENSORS, FOURTEEN_NODES, ("led-0",), health=True))
+def test_health_names_and_mutes_a_stuck_sensor_on_a_device_of_fourteen_views(tmp_path):
+    loop = DeviceLoop(bundle(tmp_path, SENSORS, FOURTEEN_VIEWS, ("led-0",), health=True))
     moving, now, night = recording(1), [0], None
     loop.input(sensor(0), lambda: int(moving[now[0]]))
     loop.input(sensor(1), lambda: 1234)
     for t in range(700):                                                    # the day is 600 ticks: one night
         now[0] = t
         night = loop.tick().night or night
-    lines = night.health.nodes
-    assert [line.sender for line in lines] == [p.sender_id for p in loop.bundle.parts if p.kind == "node"]
+    lines = night.health.views
+    assert [line.sender for line in lines] == [p.sender_id for p in loop.bundle.parts if p.kind == "view"]
     assert len(lines) == 14 and night.health.named == [sensor(1)]
     assert night.health.muted == [line.sender for line in lines if line.input == sensor(1)]

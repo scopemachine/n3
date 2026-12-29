@@ -1,4 +1,4 @@
-/* A node's sampler for a scalar input (bundle.md, 16; arithmetic.md, 16h): a reading to the front's input byte. */
+/* A view's sampler for a scalar input (bundle.md, 16; arithmetic.md, 16h): a reading to the front's input byte. */
 #include "n3_internal.h"
 
 #define SAMPLER_HEAD_BYTES 8u

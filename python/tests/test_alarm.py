@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from n3.alarm import Alarm, AlarmParams, fit_level, score_shift
+from n3e.alarm import Alarm, AlarmParams, fit_level, score_shift
 
 SMALL = AlarmParams(window=4, hold=3, k_sd=2, calibrate=6)
 

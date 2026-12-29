@@ -2,7 +2,7 @@
 //! device_day_v1's, device_pace_v1's and device_act_v1's ticks replayed.
 use std::path::PathBuf;
 
-use n3e::{Bundle, Device, DeviceRoom, Error, Scope, WindowLine};
+use n3e::{sys, At, Bundle, Device, DeviceRoom, Error, Refusal, Scope, WindowLine};
 
 const INPUTS: [&str; 2] = ["light-window", "light-lamp"];
 const OUTPUTS: [&str; 2] = ["night-light", "reading-light"];
@@ -89,6 +89,200 @@ fn every_tick_decides_and_acts_as_the_vectors() {
             assert_eq!(tick.value(*output), acted, "tick {t}, {}", OUTPUTS[k]);
         }
     }
+}
+
+/// The whole report of a tick (arithmetic.md, 16h), on device_v1: what each view and reader did and sent, what the
+/// device sent in all, the readings it took and what its sources took.
+#[test]
+fn a_tick_tells_what_each_part_did_and_what_the_device_sent_as_the_vectors() {
+    const VIEW_BYTES: usize = 32;
+    const READER_BYTES: usize = 20;
+    const BEAT_BYTES: usize = 140;
+    let bundle = Words::bundle();
+    let (mut room, mut block) = (zeroed::<DeviceRoom>(), block_for(&bundle));
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
+    let inputs = INPUTS.map(|name| device.input(name).unwrap());
+    let sources = FEEDBACK.map(|name| device.feedback(name).unwrap());
+    let (presses, views, readers) = (vector("presses.bin"), vector("views.bin"), vector("readers.bin"));
+    let (beats, taken) = (vector("heartbeat.bin"), vector("taken.bin"));
+    let taken: Vec<u16> = taken.as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b)).collect();
+    let (mut messages, mut heartbeats) = (0, 0);
+    for (t, reading) in readings().iter().enumerate() {
+        for k in 0..2 {
+            device.set(inputs[k], reading[k]);
+            if presses[2 * t + k] != 0 {
+                device.press(sources[k]).unwrap();
+            }
+        }
+        let tick = device.tick().unwrap();
+        assert_eq!(inputs.map(|input| tick.reading(input)), *reading, "tick {t}");
+
+        let mut sent: Vec<&[u8]> = Vec::new();
+        let (mut packed_views, mut packed_readers) = (Vec::new(), Vec::new());
+        for part in tick.views() {
+            let did = part.did.unwrap();
+            packed_views.extend([did.sent, did.valid, did.fired, 0]);
+            packed_views
+                .extend([did.novelty, did.peer_deviation, did.cross_distance].iter().flat_map(|v| v.to_le_bytes()));
+            packed_views.extend(did.card);
+            assert_eq!(part.message.is_some(), did.sent != 0, "tick {t}, view {}", part.sender);
+            sent.extend(part.message.inspect(|message| assert_eq!(sender_of(message), part.sender)));
+        }
+        for part in tick.readers() {
+            let did = part.did.unwrap();
+            packed_readers.extend([did.decision, did.role, did.used, did.sent]);
+            packed_readers.extend(did.card);
+            assert_eq!(part.message.is_some(), did.sent != 0, "tick {t}, reader {}", part.sender);
+            sent.extend(part.message.inspect(|message| assert_eq!(sender_of(message), part.sender)));
+        }
+        assert_eq!(packed_views, views[4 * VIEW_BYTES * t..][..4 * VIEW_BYTES], "tick {t}");
+        assert_eq!(packed_readers, readers[2 * READER_BYTES * t..][..2 * READER_BYTES], "tick {t}");
+        messages += sent.len();
+
+        let beat = &beats[BEAT_BYTES * t..][..BEAT_BYTES];
+        let beat = &beat[1..][..beat[0] as usize];
+        assert_eq!(tick.heartbeat().collect::<Vec<_>>().concat(), beat, "tick {t}");
+        heartbeats += tick.heartbeat().count();
+        sent.extend(tick.heartbeat());
+        assert_eq!(
+            tick.frames().collect::<Vec<_>>(),
+            sent,
+            "tick {t}: the frames are the views', the readers', the heartbeat's"
+        );
+
+        let bits = |k: usize, of: &dyn Fn(usize) -> bool| {
+            assert_eq!((0..2).map(|s| u16::from(of(s)) << s).sum::<u16>(), taken[8 * t + k], "tick {t}, column {k}");
+        };
+        bits(0, &|s| tick.pressed(sources[s]));
+        bits(1, &|s| tick.learnt(sources[s]));
+        bits(2, &|s| tick.reset(sources[s]));
+        bits(3, &|s| tick.forgot(sources[s]));
+    }
+    assert!(messages > 1000 && heartbeats > 10, "{messages} messages, {heartbeats} heartbeats");
+}
+
+/// The part a radio message is of, the message whole by the runtime's own check (protocol.md).
+fn sender_of(message: &[u8]) -> u8 {
+    // SAFETY: plain C data whose all-zero value is valid; the message is read within its length.
+    unsafe {
+        let mut header: sys::n3_header_t = std::mem::zeroed();
+        assert_eq!(sys::n3_message_check(message.as_ptr(), message.len(), &mut header), sys::N3_OK);
+        header.sender_id
+    }
+}
+
+/// arithmetic.md, 16e and 16h: a reset keeps what was taught, at a day's weight. It is taken once, at the next tick, and
+/// what the output says at once is unchanged, while a forget takes the reader back to how it was born.
+#[test]
+fn a_reset_keeps_what_was_taught_and_a_forget_does_not() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Then {
+        Nothing,
+        Reset,
+        Forget,
+    }
+    let taught = |then: Then| {
+        let bundle = Words::bundle();
+        let (mut room, mut block) = (zeroed::<DeviceRoom>(), block_for(&bundle));
+        let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
+        let inputs = INPUTS.map(|name| device.input(name).unwrap());
+        let (output, button) = (device.output(OUTPUTS[0]).unwrap(), device.feedback(FEEDBACK[0]).unwrap());
+        assert_eq!(device.reset(button, 0), Err(Error::Argument));
+        for (t, reading) in readings()[..400].iter().enumerate() {
+            (0..2).for_each(|k| device.set(inputs[k], reading[k]));
+            if t % 7 == 0 {
+                device.press(button).unwrap();
+            }
+            device.tick().unwrap();
+        }
+        match then {
+            Then::Nothing => {}
+            Then::Reset => device.reset(button, 3).unwrap(),
+            Then::Forget => device.forget(button).unwrap(),
+        }
+        let tick = device.tick().unwrap();
+        assert_eq!((tick.reset(button), tick.forgot(button)), (then == Then::Reset, then == Then::Forget));
+        let decided = tick.decision(output);
+        let again = device.tick().unwrap();
+        assert!(!again.reset(button) && !again.forgot(button));
+        let mut kept = vec![0u8; device.snapshot_len(Scope::Copy).unwrap()];
+        device.snapshot(Scope::Copy, &mut kept).unwrap();
+        (decided, kept)
+    };
+    let (as_taught, reset, forgotten) = (taught(Then::Nothing), taught(Then::Reset), taught(Then::Forget));
+    assert_eq!(reset.0, as_taught.0);
+    assert!(reset.1 != as_taught.1 && reset.1 != forgotten.1);
+}
+
+/// arithmetic.md, 16h and 16i, "Where a refusal stopped": what was checked when a bundle or a snapshot was refused.
+#[test]
+fn a_refusal_says_what_was_checked() {
+    let bundle = Words::bundle();
+    let (mut room, mut block) = (zeroed::<DeviceRoom>(), block_for(&bundle));
+
+    let mut headless = vector("device.n3b");
+    headless[0] ^= 1;
+    let headless = Words::from(headless);
+    let refused = Device::needs(headless.get()).unwrap_err();
+    assert_eq!((refused.error, refused.at, refused.part), (Error::Bundle, At::Head, None));
+    let refused = Device::open(&mut block, headless.get(), &mut room).err().unwrap();
+    assert_eq!((refused.error, refused.at), (Error::Bundle, At::Head));
+
+    let short = block.len() - 1;
+    let refused = Device::open(&mut block[..short], bundle.get(), &mut room).err().unwrap();
+    assert_eq!(refused, Refusal { error: Error::Buffer, at: At::Call, part: None, offset: 0 });
+
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
+    let mut snapshot = vec![0u8; device.snapshot_len(Scope::Copy).unwrap()];
+    device.snapshot(Scope::Copy, &mut snapshot).unwrap();
+    let last = snapshot.len() - 1;
+    snapshot[last] ^= 1;
+    let refused = device.load(&snapshot).unwrap_err();
+    assert_eq!((refused.error, refused.at), (Error::Bundle, At::Seal));
+    assert!(refused.to_string().contains("did not arrive whole"), "{refused}");
+
+    let other = Words::of("device_label_v1");
+    let (mut other_room, mut other_block) = (zeroed::<DeviceRoom>(), block_for(&other));
+    let unit = Device::open(&mut other_block, other.get(), &mut other_room).unwrap();
+    let mut foreign = vec![0u8; unit.snapshot_len(Scope::Copy).unwrap()];
+    unit.snapshot(Scope::Copy, &mut foreign).unwrap();
+    assert_eq!(device.load(&foreign).unwrap_err().at, At::Fingerprint);
+}
+
+/// What has no safe wrapper is called through `n3e::sys` on the same device: health's report of each night (16g), as
+/// device_v1 records it.
+#[test]
+fn a_call_without_a_wrapper_reaches_the_device_by_its_pointer() {
+    const FIELDS: usize = 6;
+    let bundle = Words::bundle();
+    let (mut room, mut block) = (zeroed::<DeviceRoom>(), block_for(&bundle));
+    let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
+    let inputs = INPUTS.map(|name| device.input(name).unwrap());
+    let sources = FEEDBACK.map(|name| device.feedback(name).unwrap());
+    let (presses, nights) = (vector("presses.bin"), vector("nights.bin"));
+    let nights: Vec<i32> = nights.as_chunks::<4>().0.iter().map(|&b| i32::from_le_bytes(b)).collect();
+    let known = |worth: i32| if worth == sys::N3_HEALTH_NONE { -1 } else { worth };
+    let mut worths = Vec::new();
+    for (t, reading) in readings().iter().enumerate() {
+        for k in 0..2 {
+            device.set(inputs[k], reading[k]);
+            if presses[2 * t + k] != 0 {
+                device.press(sources[k]).unwrap();
+            }
+        }
+        if device.tick().unwrap().night() {
+            // SAFETY: plain C data whose all-zero value is valid.
+            let mut health: sys::n3_health_report_t = unsafe { std::mem::zeroed() };
+            // SAFETY: an open device and a report to write; its lines stand until the next tick.
+            let lines = unsafe {
+                assert_eq!(sys::n3_device_health(device.as_ptr(), &mut health), sys::N3_OK);
+                std::slice::from_raw_parts(health.views, health.n_views as usize)
+            };
+            worths.extend(lines.iter().map(|line| known(line.worth)));
+        }
+    }
+    assert_eq!(worths, nights.chunks(FIELDS).map(|line| line[0]).collect::<Vec<_>>());
+    assert_eq!(worths.len(), 3 * 4);
 }
 
 /// device_day_v1 (arithmetic.md 16g, "Within the day"): every window that closes, what it named and muted.
@@ -339,8 +533,8 @@ fn a_snapshot_carries_what_one_unit_learnt_to_another() {
     let mut unit = Device::open(&mut other_block, bundle.get(), &mut other_room).unwrap();
     let mut damaged = snapshot.clone();
     damaged[30] ^= 1;
-    assert_eq!(unit.load(&damaged), Err(Error::Bundle));
-    assert_eq!(unit.load(&snapshot[..len - 1]), Err(Error::Bundle));
+    assert_eq!(unit.load(&damaged).map_err(Error::from), Err(Error::Bundle));
+    assert_eq!(unit.load(&snapshot[..len - 1]).map_err(Error::from), Err(Error::Bundle));
     unit.load(&snapshot).unwrap();
     let mut again = vec![0u8; unit.snapshot_len(Scope::Copy).unwrap()];
     assert_eq!(unit.snapshot(Scope::Copy, &mut again), Ok(len));
@@ -446,7 +640,7 @@ fn feedback_of_another_kind_and_taught_on_an_output_that_decides_are_refused() {
     assert_eq!(device.taught("night-light"), Err(Error::Argument));
     assert_eq!(device.taught("tail"), Err(Error::Missing));
     assert_eq!(device.reference("tail"), Err(Error::Missing));
-    assert_eq!(device.load(&[0u8; 8]), Err(Error::Bundle));
+    assert_eq!(device.load(&[0u8; 8]).map_err(Error::from), Err(Error::Bundle));
     let mut short = [0u8; 4];
     for scope in [Scope::Copy, Scope::Local] {
         assert_eq!(device.snapshot(scope, &mut short), Err(Error::Argument));
@@ -530,9 +724,11 @@ fn a_frame_wired_and_a_tick_run_on_the_new_vector_set() {
     let mut room = zeroed::<DeviceRoom>();
     let mut block = block_for(&bundle);
     let mut device = Device::open(&mut block, bundle.get(), &mut room).unwrap();
-    assert_eq!(device.frame(SET_INPUTS[1], &mut |_: &mut [u8]| {}).err(), Some(Error::Argument));
+    let mut nothing = [|_: &mut [u8]| {}; 2];
+    let [one, other] = &mut nothing;
+    assert_eq!(device.frame(SET_INPUTS[1], one).err(), Some(Error::Argument));
     assert_eq!(device.input(SET_INPUTS[0]).err(), Some(Error::Argument));
-    assert_eq!(device.frame("sound", &mut |_: &mut [u8]| {}).err(), Some(Error::Missing));
+    assert_eq!(device.frame("sound", other).err(), Some(Error::Missing));
     let tick = std::cell::Cell::new(0usize);
     let mut fill = |out: &mut [u8]| {
         let t = tick.get();

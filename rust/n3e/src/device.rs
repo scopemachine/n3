@@ -6,12 +6,11 @@ use core::slice::{from_raw_parts, from_raw_parts_mut};
 use crate::sys::*;
 
 use crate::front::cores;
-use crate::{Bundle, Error, Result};
+use crate::tick::{Tick, WindowLine, NOT_ACTED};
+use crate::{Bundle, Error, Refusal, Result};
 
 const NAMES: usize = N3_DEVICE_MAX_NAMES as usize;
 const NAME_BYTES: usize = N3_DEVICE_NAME_BYTES as usize;
-const NO_DECISION: u8 = N3_NO_DECISION as u8;
-const NOT_ACTED: i32 = i32::MIN; /* no action this tick: an output that decides kept its decision */
 
 /// What a device's loop reports into: a tick's report and the readings and actions it is wired to, at the format's
 /// maxima. The device itself lives in the block its bundle needs (`Device::needs`, deployment.md, "A device's
@@ -46,17 +45,17 @@ pub enum Scope {
 
 /// An input of the device, wired to a reading the caller sets before each tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Input(usize);
+pub struct Input(pub(crate) usize);
 
 /// An output of the device: its reader's decisions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Output(usize);
+pub struct Output(pub(crate) usize);
 
 /// A feedback source of the kind its bundle gives it (bundle.md, 17): a press corrects its output's last decision, or,
 /// from a source that comes late, the one that stood out most in that time (arithmetic.md, 16e); a target says what an
 /// acting output's value should be now, a side which way it erred.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Feedback(usize);
+pub struct Feedback(pub(crate) usize);
 
 /// Something the device does that it may come to feel (`@experimental`; critics/reward.md, 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,124 +64,6 @@ pub struct Act(usize);
 /// What the device feels about an output, judged by its critic (`@experimental`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reward(usize);
-
-/// What an output that acts did at a tick (arithmetic.md, 16l, "In the report").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Acting {
-    /// The value it was acted on with.
-    pub value: i32,
-    /// 0 while teaching, 1 acting.
-    pub phase: u8,
-    pub gate_open: bool,
-    /// The tick heard something it could use.
-    pub usable: bool,
-}
-
-/// What one tick did (arithmetic.md, 16h), read where the runtime wrote it: it borrows the device until the next one.
-#[derive(Clone, Copy, Debug)]
-pub struct Tick<'t> {
-    decisions: &'t [u8],
-    acted: &'t [i32],
-    feedback: &'t [u8],
-    acting: &'t [n3_acting_report_t],
-    acting_feedback: &'t [u8],
-    acting_outputs: &'t [u8],
-    night: bool,
-    window_closed: bool,
-    window: &'t [WindowLine],
-}
-
-/// What one input's window did (arithmetic.md, 16g).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct WindowLine {
-    pub named: bool,
-    pub muted: bool,
-}
-
-impl Tick<'_> {
-    /// The output's reader's decision this tick, None when it made none.
-    pub fn decision(&self, output: Output) -> Option<u8> {
-        decided(self.decisions[output.0])
-    }
-
-    /// The new decision the output acted on this tick, None when it kept the one it had (or when it acts: `value`).
-    pub fn acted(&self, output: Output) -> Option<u8> {
-        u8::try_from(self.acted[output.0]).ok().and_then(decided)
-    }
-
-    /// What the output acted on this tick: a new decision, or an acting output's value (arithmetic.md, 16l); None when
-    /// it kept its decision.
-    pub fn value(&self, output: Output) -> Option<i32> {
-        (self.acted[output.0] != NOT_ACTED).then_some(self.acted[output.0])
-    }
-
-    /// A press of the source was taken before the tick.
-    pub fn pressed(&self, source: Feedback) -> bool {
-        marked(self.feedback, source.0, N3_TOOK_PRESS)
-    }
-
-    /// The press changed its output's readout: the decision was a mistake.
-    pub fn learnt(&self, source: Feedback) -> bool {
-        marked(self.feedback, source.0, N3_TOOK_LEARNT)
-    }
-
-    /// The source's target was taken before the tick: a row while teaching, a step at once while acting. `@experimental` (16l).
-    pub fn target_taken(&self, source: Feedback) -> bool {
-        marked(self.acting_feedback, source.0, N3_TOOK_TARGET)
-    }
-
-    /// The source's side was taken before the tick. `@experimental` (16l).
-    pub fn side_taken(&self, source: Feedback) -> bool {
-        marked(self.acting_feedback, source.0, N3_TOOK_SIDE)
-    }
-
-    /// The output's teaching ended before the tick. `@experimental` (16l).
-    pub fn taught(&self, output: Output) -> bool {
-        marked(self.acting_outputs, output.0, N3_OUTPUT_TAUGHT)
-    }
-
-    /// The output's reference began before the tick. `@experimental` (16l).
-    pub fn referenced(&self, output: Output) -> bool {
-        marked(self.acting_outputs, output.0, N3_OUTPUT_REFERENCED)
-    }
-
-    /// A reward moved the output before the tick: a verdict, or a moment judged. `@experimental` (16h, 16n).
-    pub fn judged(&self, output: Output) -> bool {
-        marked(self.acting_outputs, output.0, N3_OUTPUT_JUDGED)
-    }
-
-    /// What the output did at the tick, None for an output that decides. `@experimental` (16l).
-    pub fn acting(&self, output: Output) -> Option<Acting> {
-        marked(self.acting_outputs, output.0, N3_OUTPUT_ACTS).then(|| {
-            let a = &self.acting[output.0];
-            Acting { value: a.value, phase: a.phase, gate_open: a.gate_open != 0, usable: a.usable != 0 }
-        })
-    }
-
-    /// A night ran before the tick.
-    pub fn night(&self) -> bool {
-        self.night
-    }
-
-    /// A window closed after health observed this tick. `@experimental` (16g).
-    pub fn window_closed(&self) -> bool {
-        self.window_closed
-    }
-
-    /// The closed window's per-input lines, if it closed this tick. `@experimental` (16g).
-    pub fn window(&self) -> Option<&[WindowLine]> {
-        self.window_closed.then_some(self.window)
-    }
-}
-
-/// The bit of one source's or output's byte.
-fn marked(bytes: &[u8], at: usize, bit: i32) -> bool {
-    bytes[at] & bit as u8 != 0
-}
-
-fn decided(decision: u8) -> Option<u8> {
-    (decision != NO_DECISION).then_some(decision)
-}
 
 /// A device's loop opened from its device bundle (bundle.md, 17), as Python's DeviceLoop: its inputs read what the
 /// caller sets, its outputs act on its readers' decisions, its feedback sources take presses.
@@ -195,36 +76,43 @@ pub struct Device<'a, 'r> {
 impl<'a, 'r> Device<'a, 'r> {
     /// The bytes of block a device bundle needs, as the C runtime lays it out. `Error::Bundle` for a bundle that
     /// cannot run, `Error::Unsupported` beyond the format's 255 nights, or health's sizes (bundle.md, 17).
-    pub fn needs(bundle: Bundle<'_>) -> Result<usize> {
+    pub fn needs(bundle: Bundle<'_>) -> Result<usize, Refusal> {
         let bytes = bundle.bytes();
         let mut needs = 0usize;
         // SAFETY: the bundle's bytes are read within their length; `needs` is written once.
-        Error::check(unsafe {
-            n3_device_needs(bytes.as_ptr(), bytes.len(), cores(), &mut needs, core::ptr::null_mut())
+        Refusal::check(|refusal| unsafe {
+            n3_device_needs(bytes.as_ptr(), bytes.len(), cores(), &mut needs, refusal)
         })?;
         Ok(needs)
     }
 
     /// Opens the bundle in `block` (at least `needs` bytes; a `[u64]` is aligned to 8). `Error::Buffer` for a block
     /// that is short, `Error::Bundle` for a bundle that cannot run; then nothing was written.
-    pub fn open(block: &'a mut [u64], bundle: Bundle<'a>, room: &'r mut DeviceRoom) -> Result<Self> {
+    pub fn open(block: &'a mut [u64], bundle: Bundle<'a>, room: &'r mut DeviceRoom) -> Result<Self, Refusal> {
         let bytes = bundle.bytes();
         let mut device: *mut n3_device_t = core::ptr::null_mut();
         // SAFETY: the block and the bundle are borrowed for 'a, as long as the device.
-        let code = unsafe {
+        Refusal::check(|refusal| unsafe {
             n3_device_open(
                 block.as_mut_ptr().cast(),
-                core::mem::size_of_val(block),
+                size_of_val(block),
                 bytes.as_ptr(),
                 bytes.len(),
                 cores(),
                 &mut device,
-                core::ptr::null_mut(),
+                refusal,
             )
-        };
-        Error::check(code)?;
-        let device = NonNull::new(device).ok_or(Error::State)?;
+        })?;
+        let device = NonNull::new(device).expect("an opened device has an address");
         Ok(Self { device, room: NonNull::from(room), _borrows: PhantomData })
+    }
+
+    /// The device as C has it, for the calls of [`crate::sys`] this face does not have: the experimental ones without a
+    /// wrapper (health's night, what a reward judged, what is seen from inside). It is this device's, and goes with it. What
+    /// such a call gives stands until the next tick, which nothing but its caller watches over; and the inputs and outputs
+    /// wired here must not be wired through it.
+    pub fn as_ptr(&self) -> *mut n3_device_t {
+        self.device.as_ptr()
     }
 
     fn device(&mut self) -> *mut n3_device_t {
@@ -249,15 +137,22 @@ impl<'a, 'r> Device<'a, 'r> {
     }
 
     /// Wires a frame input (`@experimental`) `name` to `fill`, which fills the frame's bytes (`&mut [u8]` of the input's shape) at each
-    /// tick. The closure must outlive the device. `Error::Missing` for a name the device does not have,
+    /// tick. The device borrows the closure for as long as it is used. `Error::Missing` for a name the device does not have,
     /// `Error::Argument` for a reading input (wire it with `input`).
-    pub fn frame<F: FnMut(&mut [u8])>(&mut self, name: &str, fill: &mut F) -> Result<Input> {
+    ///
+    /// ```compile_fail,E0597
+    /// fn wire(device: &mut n3e::Device<'static, '_>) {
+    ///     let mut fill = |frame: &mut [u8]| frame.fill(0);
+    ///     device.frame("camera", &mut fill).unwrap();
+    /// } // the closure is dropped here while the device still calls it
+    /// ```
+    pub fn frame<F: FnMut(&mut [u8])>(&mut self, name: &str, fill: &'r mut F) -> Result<Input> {
         let name = c_name(name)?;
         let device = self.device();
         // SAFETY: an opened device; the name is NUL-terminated.
         let k = Error::check(unsafe { n3_device_input_index(device, name.as_ptr().cast()) })? as usize;
         let context = fill as *mut F as *mut c_void;
-        // SAFETY: an opened device; the closure the context names must outlive it, as a C caller's context (n3.h).
+        // SAFETY: an opened device, which borrows the closure the context names for 'r, as long as itself.
         Error::check(unsafe { n3_device_frame(device, name.as_ptr().cast(), Some(fill_trampoline::<F>), context) })?;
         Ok(Input(k))
     }
@@ -371,6 +266,14 @@ impl<'a, 'r> Device<'a, 'r> {
         Error::check(unsafe { n3_device_forget(self.device(), source.0 as i32) }).map(drop)
     }
 
+    /// A reset: the source's output's reader keeps what it was taught at the weight of one day of `day` presses, so what comes
+    /// next teaches it sooner (16h). Taken at the next tick, before that source's press. `Error::Argument` for a day of 0, or a
+    /// source of an output that acts.
+    pub fn reset(&mut self, source: Feedback, day: u32) -> Result<()> {
+        // SAFETY: an opened device.
+        Error::check(unsafe { n3_device_reset(self.device(), source.0 as i32, day) }).map(drop)
+    }
+
     /// A target source's target (`@experimental`), "the value should be this now", taken at the next tick (16h, 16l). `Error::Argument`
     /// for a source of another kind or a value outside its output's range.
     pub fn target(&mut self, source: Feedback, value: i32) -> Result<()> {
@@ -419,13 +322,13 @@ impl<'a, 'r> Device<'a, 'r> {
         self.written(scope, Some(out))
     }
 
-    /// Takes a snapshot of either scope back whole (16i): `Error::Bundle` for a damaged one, another bundle's or
-    /// another version's, and then nothing changes. After a copy, the firmware asks a reference of each output
-    /// that acts.
-    pub fn load(&mut self, snapshot: &[u8]) -> Result<()> {
+    /// Takes a snapshot of either scope back whole (16i), or refuses it and nothing changes: `Error::Bundle` for a damaged
+    /// one or another bundle's, `Error::Unsupported` for a version this runtime does not read. After a copy, the firmware
+    /// asks a reference of each output that acts.
+    pub fn load(&mut self, snapshot: &[u8]) -> Result<(), Refusal> {
+        let device = self.device();
         // SAFETY: an opened device; the runtime reads within the snapshot's length.
-        Error::check(unsafe { n3_device_load(self.device(), snapshot.as_ptr(), snapshot.len(), core::ptr::null_mut()) })
-            .map(drop)
+        Refusal::check(|refusal| unsafe { n3_device_load(device, snapshot.as_ptr(), snapshot.len(), refusal) })
     }
 
     /// One tick. `Error::State` while an input is not wired.
@@ -439,10 +342,9 @@ impl<'a, 'r> Device<'a, 'r> {
             Error::check(n3_device_tick(
                 self.device.as_ptr(),
                 addr_of_mut!((*room).report),
-                core::mem::size_of::<n3_device_report_t>(),
+                size_of::<n3_device_report_t>(),
             ))?;
             let report = &*addr_of!((*room).report);
-            let (outputs, sources) = (report.n_outputs as usize, report.n_feedback as usize);
             // The experimental parts of the tick (16g, 16l), read after it until the next one (16h, decision 75).
             let mut acting: n3_device_acting_report_t = core::mem::zeroed();
             Error::check(n3_device_acting(self.device.as_ptr(), &mut acting))?;
@@ -458,17 +360,7 @@ impl<'a, 'r> Device<'a, 'r> {
                     muted: heard.flags & (N3_HEALTH_WINDOW_MUTED as u8) != 0,
                 };
             }
-            Ok(Tick {
-                decisions: from_raw_parts(report.decisions, outputs),
-                acted: &(&(*room).acted)[..outputs],
-                feedback: from_raw_parts(report.feedback, sources),
-                acting: from_raw_parts(acting.acting, outputs),
-                acting_feedback: from_raw_parts(acting.feedback, sources),
-                acting_outputs: from_raw_parts(acting.outputs, outputs),
-                night: report.night != 0,
-                window_closed: closed,
-                window,
-            })
+            Ok(Tick::new(report, acting, &(&(*room).acted)[..], closed.then_some(&*window)))
         }
     }
 

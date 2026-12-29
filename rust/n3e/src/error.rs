@@ -19,7 +19,7 @@ pub enum Error {
     Other(i32),
 }
 
-pub type Result<T> = core::result::Result<T, Error>;
+pub type Result<T, E = Error> = core::result::Result<T, E>;
 
 const NAMED: [(Error, i32, &str, &str); 9] = [
     (Error::Bundle, N3_ERR_BUNDLE, "N3_ERR_BUNDLE", "damaged or inconsistent bundle"),

@@ -57,7 +57,7 @@ one unit learnt; bodies and messages between devices; and health shaped by what 
 - **How n³ comes into a project:** the version a project was built for, stated in its `n3.toml` and checked, and the same
   between the Python package and the crate (`n3 --version` says which n³ is installed; nothing compares them).
 - **Engine:** the fitting helpers that stay on the builder's side (decision 49); per-part size
-  limits; a port for the micro:bit; safe Rust wrappers as firmware needs them.
+  limits; a port for the micro:bit; safe Rust wrappers for the experimental calls without one, as they become stable.
 
 ## Parked
 

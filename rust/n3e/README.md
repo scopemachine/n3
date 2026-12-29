@@ -42,7 +42,9 @@ fn run(
 }
 ```
 
-What has no safe wrapper yet is in `n3e::sys`, the C as its headers declare it.
+Everything stable in n³'s C is here. A tick also gives what each part did and the messages for the project's other devices
+(`Tick::frames`, `Device::hear`), and a bundle or a snapshot that is refused says where (`Refusal`). Some experimental calls have
+no safe wrapper yet: they are in `n3e::sys`, the C as its headers declare it, and `Device::as_ptr` is the device they take.
 
 It needs a C compiler for your target and libclang on your computer (for `bindgen`). It is tested on Linux and on the BBC
 micro:bit v2. n³ is unstable until 1.0: a 0.N release promises nothing to the next one, so pin the version you use.

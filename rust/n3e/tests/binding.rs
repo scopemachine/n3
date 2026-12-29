@@ -85,3 +85,46 @@ fn a_damaged_bundle_is_refused_with_the_runtimes_own_error() {
     data[0] ^= 0xFF;
     assert_eq!(open_view(&data), N3_ERR_BUNDLE);
 }
+
+/// The crate's rule (docs/runtimes.md): the safe face has every call and every field of a tick that n3.h marks `@stable`.
+#[test]
+fn the_safe_face_has_all_that_is_stable() {
+    let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let header = std::fs::read_to_string(crate_root.join("runtime/n3/include/n3.h")).unwrap();
+    let face: String = ["device.rs", "tick.rs", "refusal.rs"]
+        .iter()
+        .flat_map(|file| {
+            let text = std::fs::read_to_string(crate_root.join("src").join(file)).unwrap();
+            text.lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .map(|line| format!("{line}\n"))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
+    let calls: Vec<&str> = header
+        .split(';')
+        .zip(header.split(';').skip(1))
+        .filter(|(_, after)| after.trim_start_matches(' ').starts_with("/* @stable"))
+        .filter_map(|(call, _)| {
+            call.rfind("\nint n3_device_").or(call.rfind("\nuint32_t n3_device_")).map(|at| &call[at..])
+        })
+        .map(|call| &call[call.find("n3_device_").unwrap()..call.find('(').unwrap()])
+        .collect();
+    assert!(calls.contains(&"n3_device_open") && calls.contains(&"n3_device_reset") && calls.len() >= 14, "{calls:?}");
+    let missing: Vec<_> = calls.iter().filter(|call| !face.contains(&format!("{call}("))).collect();
+    assert!(missing.is_empty(), "stable, and not in the safe face: {missing:?}");
+
+    let report = &header[..header.find("} n3_device_report_t;").unwrap()];
+    let report = &report[report.rfind("typedef struct {").unwrap()..];
+    let fields: Vec<&str> = report
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(';').map(|(fields, _)| fields))
+        .flat_map(|fields| fields.split(','))
+        .map(|field| field.rsplit([' ', '*']).next().unwrap())
+        .collect();
+    assert!(fields.contains(&"night") && fields.contains(&"frame_len") && fields.len() >= 20, "{fields:?}");
+    let missing: Vec<_> = fields.iter().filter(|field| !face.contains(&format!("report.{field}"))).collect();
+    assert!(missing.is_empty(), "fields of a tick not in the safe face: {missing:?}");
+}

@@ -130,13 +130,18 @@ and mirrors `n3e.runtime`'s names. Underneath, it calls the same C.
   - `Error`, `Bundle` (aligned bytes; `include_bundle!` puts one in the firmware's image).
   - `Front` with `Room` and `Run`, to run a front on inputs.
   - `Device` with `DeviceRoom` and `Kept`: the device loop. Inputs are set before each tick, outputs and feedback
-    sources are handles, and a tick returns a `Tick`. `hear` takes another device's message (experimental).
+    sources are handles, and a tick returns a `Tick`: what each output, view and reader did, and the messages to send.
+    `hear` takes another device's message (experimental).
+  - `Refusal`, where a bundle or a snapshot was refused: what was checked, and the byte where it starts.
 - What a part was opened from must outlive it, and the borrow checker holds it to that: a compile-fail doctest shows
   it.
 - The memory a part runs in is a type the caller owns (`Room`, `DeviceRoom`), a static on a board, so nothing large
   moves or lands on the stack.
-- Safe wrappers come when a firmware needs them (Rust-for-Linux's rule: no abstraction without a user). View and Reader
-  wrappers have none yet.
+- The safe face has every call and every field of a tick that `n3.h` marks `@stable` (decision 118): a test reads the
+  header and names what is missing. An experimental call has a wrapper once a firmware has asked for one, and at the latest
+  when it becomes stable; until then `Device::as_ptr` gives the device to `n3e::sys`. Without one today: health's night, the
+  gains, a reference at one input, what an acting output read, what a reward judged, what is seen from inside. A view and a
+  reader on their own are in `n3e::sys` alone, as nothing of them is stable.
 - `n3e-check` runs vector cases through `n3e` on the host and on a board.
 
 **JavaScript** (`runtime/web`, experimental):
@@ -186,7 +191,7 @@ checked". The ones that matter when touching a runtime:
 | `make -C runtime test` (also with sanitizers) | Any vector the C gets wrong; out-of-bounds, overflow, misaligned access |
 | `make -C runtime test`, also with `N3_DEVICE_GUARDS` | A write past a region of a device's block |
 | `pytest python/tests` | The vectors through the Python binding; struct layouts and constants against gcc |
-| `cargo test` in `rust/` | The vectors through the Rust binding (the fronts' sets; `device_v1`, `device_label_v1`, `device_outcome_v1` and `device_act_v1` replayed tick by tick); layouts against the C compiler |
+| `cargo test` in `rust/` | The vectors through the Rust binding (the fronts' sets; `device_v1`, `device_label_v1`, `device_outcome_v1` and `device_act_v1` replayed tick by tick); layouts against the C compiler; a stable call or field the safe face lacks |
 | `tools/web.sh` | The device loop's vectors in WebAssembly, and four projects' devices compared with this computer's after every tick, over all that is inside |
 | Board conformance (`N3_APP=conformance`, `rust/apps/microbit`) | The same vectors on the board's compiler and CPU |
 | Fuzzing and misuse tests (`test_robust.c`, `make -C runtime fuzz`) | Damaged bundles, forged fronts, damaged snapshots of both scopes, hostile messages, refused with nothing changed |
@@ -219,8 +224,8 @@ against the vectors only, and would double the cost of every rule.
 - **Per-part limits:** a view's units, a reader's features, sized to the bundle. They decide whether a reader
   of examples fits the micro:bit.
 - **The micro:bit's port:** `n3_pace_*` from Rust, and missed ticks passed to the device.
-- **Rust:** a safe wrapper for the calls that have none yet (a reset, health's reports, what is seen from inside), when a
-  firmware needs them.
+- **Rust:** a safe wrapper for each experimental call that has none (above, "Bindings"), when it becomes stable or a firmware
+  asks for it.
 - **Candidates**, each waiting on a project that needs it:
   - Zephyr (decision 22 says it joins the same CMake file).
   - A C++ face (`n3.h` already carries C++'s `extern "C"` guards).

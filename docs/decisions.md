@@ -1880,3 +1880,15 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     (architecture, 5.3); knowing that a situation is new is a question of its own. No rule, format or vector changes.
     serial-experiments: unaffected, no rule changes; 07's `notice`, one alarm in 24 sessions, agrees. `arithmetic.md`
     12; `defaults.md`; architecture, 5.3.
+118. **The Rust crate has all that is stable** (29 Dec 2026, for 0.5; the maintainer's: what is published is published
+    whole). Until now a wrapper came when a firmware of ours needed it. Someone who installs the crate cannot add one,
+    and what was missing was not marginal: a reset; the messages a device sends, so that in Rust it heard others and
+    could not answer; where a bundle or a snapshot was refused; the readings of a tick and what each view and reader
+    did, with the error of one refused. The crate also said the rest was in `n3e::sys`, while nothing gave the device
+    those calls take. **Now** the safe face has every call and every field of a tick marked `@stable` in `n3.h`, and a
+    test reads the header and names what is missing. An experimental call gets a wrapper when a firmware asks for it or
+    when it becomes stable, since it may still change; until then `Device::as_ptr` reaches it through `n3e::sys`.
+    `Device::open`, `needs` and `load` refuse with a `Refusal`, which `?` turns into the `Error` it holds. Mended on the
+    way: `Device::frame` took a closure and trusted its caller to keep it alive; the device now borrows it, so the
+    compiler does. No rule, format, C or vector changes. Tested: the new parts against `device_v1`, whose set records
+    them. serial-experiments: unaffected, no job uses the crate. held and raised-by-you build on it unchanged.

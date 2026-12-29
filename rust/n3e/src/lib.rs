@@ -16,12 +16,16 @@ mod bundle;
 mod device;
 mod error;
 mod front;
+mod refusal;
 pub mod sys;
+mod tick;
 
 pub use bundle::{Aligned, Bundle};
-pub use device::{Act, Acting, Device, DeviceRoom, Feedback, Input, Output, Reward, Scope, Tick, WindowLine};
+pub use device::{Act, Device, DeviceRoom, Feedback, Input, Output, Reward, Scope};
 pub use error::{Error, Result};
 pub use front::{Front, Port, Room, Run};
+pub use refusal::{At, Refusal};
+pub use tick::{Acting, Part, ReaderReport, Tick, ViewReport, WindowLine};
 
 /// The bytes of the device's block, from the project's `devices.bytes` for the device the build names (`N3_PROJECT`, the
 /// absolute path of its n3.toml, and `N3_DEVICE`); 0 when none is named (deployment.md, "A device's block").

@@ -88,7 +88,9 @@ in the firmware) is `n3 build`'s work, and nothing is registered.
 - **Two tiers for what a firmware calls.** Every device call and port function in `n3.h` ends its line with
   `/* @stable */` or `/* @experimental */` (`spec/arithmetic.md`, the Maturity paragraph before 16b), and the Rust
   and Python faces mark their experimental methods `@experimental`. A new device call starts experimental and
-  becomes stable once a project depends on it; a stable one never changes its meaning (decision 75).
+  becomes stable once a project depends on it; a stable one never changes its meaning (decision 75). What is stable is in
+  the Rust crate's safe face whole, whether or not a firmware of ours uses it, and what is experimental is at least within
+  reach through `n3e::sys` (decision 118).
 - **Spec before implementation.** A rule that a device computes goes into `spec/` before anyone implements it, in
   integers only.
 - **Bit for bit.** Every runtime and binding gives the same result for every input, checked against the golden vectors
@@ -182,7 +184,7 @@ the Rust ones and the page's on the host. `tools/check.sh` runs them all and pri
 | --- | --- | --- |
 | Golden vectors | `make -C runtime test`, `pytest python/tests` (the C runtime, directly and through the binding) | Any difference from the vectors, bit for bit |
 | The binding | `python/tests/test_binding.py` | A struct cffi lays out otherwise than gcc, a constant that is not the header's |
-| The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a front's set that differs through the binding |
+| The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a front's set that differs through the binding, a call or a field of a tick marked `@stable` that the safe face lacks |
 | The Rust crate | `rust_package` in `tools/check.sh` | A crate that does not build from its published files alone: `n3e` carries the runtime's C (`include` in its manifest) |
 | The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
 | A page's device | `tools/web.sh`; `web_build` and `web` in `tools/check.sh` | n³ in WebAssembly that does, sends, learns or holds inside anything other than n³ here, on four projects' lives and the device loop's golden vectors |

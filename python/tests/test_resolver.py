@@ -11,7 +11,7 @@ from n3e.receiver import Receiver, decide, pool, sender_table
 from n3e.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
 from n3e.runtime import NO_DECISION, ROLE_ACTIVE
 from n3e.rhythm import Entry, ViewCard, ReaderCard, build_decision, build_heartbeat, parse_decision
-from tests.helpers import PARTNER, demo, heard_for, on_runtime
+from tests.helpers import PARTNER, image_view, heard_for, on_runtime
 from tests.test_conv import smooth_images
 
 CAMERAS, ME, TASK = (1, 2, 3), 21, 1
@@ -20,7 +20,7 @@ CAMERAS, ME, TASK = (1, 2, 3), 21, 1
 
 def reader_parts(sender_id=ME, task=TASK, heartbeat_ticks=20, classes=4, seed=4):
     """A reader listening to three cameras (group 0) and the microphone (group 1)."""
-    view, partner = demo()[1:3]
+    view, partner = image_view()[1:3]
     tables = tuple(sender_table(s, 0, view.calibrations) for s in CAMERAS) + (sender_table(PARTNER, 1, partner.calibrations),)
     rng = np.random.default_rng(seed)
     readout = rng.integers(-60, 60, (2 * len(tables[0].gain), classes)).astype(np.int8)

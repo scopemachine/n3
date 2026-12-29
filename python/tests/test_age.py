@@ -5,7 +5,7 @@ import pytest
 
 from n3e.parts import view_to_bundle
 from n3e.runtime import View, Now
-from tests.helpers import demo, heard_for
+from tests.helpers import image_view, heard_for
 from tests.test_acting import PER, SENDERS, heard, two_inputs
 from tests.test_running_mean import rebased
 
@@ -37,7 +37,7 @@ def test_a_life_across_the_clocks_wrap_is_the_life_from_0(kind, sends):
 
 
 def test_a_views_peers_across_the_clocks_wrap_are_its_peers_from_0():
-    parts, _, _, experience = demo()
+    parts, _, _, experience = image_view()
     scenes = experience[:30]
     messages = heard_for(scenes)
 

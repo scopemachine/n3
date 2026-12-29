@@ -1,7 +1,7 @@
-# The demo's board (tools/demo.py): what a project states, for n³ to build the inside from (spec/deployment.md).
+# A board with two lights: what a project states, for n³ to build the inside from (spec/deployment.md).
 # One device, two light sensors in one room, two LEDs, each with a button that says "this decision was wrong".
 
-project = "n3-demo"
+project = "vectors-lights"
 format = 0
 
 [needs]
@@ -40,7 +40,7 @@ output = "reading-light"
 from = "button-2"
 
 [health]
-mute = "night"                        # a dead sensor is muted at night
+mute = "day"                          # a dead sensor is muted within the day
 commissioning_s = 172800              # the first two days after installation
 
 [[devices]]

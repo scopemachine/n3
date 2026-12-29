@@ -1,4 +1,4 @@
-"""The demo's reader types: for the labels board, one that learns by steps, beside the reader of examples its
+"""The vectors' reader types: for the labels board, one that learns by steps, beside the reader of examples its
 device keeps for its other output; for the acting board, one that hears the quicker views alone."""
 import numpy as np
 

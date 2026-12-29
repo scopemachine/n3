@@ -1,4 +1,4 @@
-"""The demo's camera intakes: views of one frame (spec/deployment.md, "Intakes"; decision 71)."""
+"""The camera board's intakes: views of one frame (spec/deployment.md, "Intakes"; decision 71)."""
 from n3e.v1 import Frame, Intake, ops
 
 

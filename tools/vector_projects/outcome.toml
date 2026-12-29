@@ -1,8 +1,8 @@
-# The demo's board with a lamp nobody has to teach (spec/deployment.md, "[[rewards]]"; arithmetic.md, 16n): three classes learnt
+# The board of n3.toml with a lamp nobody has to teach (spec/deployment.md, "[[rewards]]"; arithmetic.md, 16n): three classes learnt
 # from how comfortable the light proved to be a little later, and two buttons whose word weighs more than that, whatever
 # was felt. Built by tools/make_vectors.py into device_outcome_v1.
 
-project = "n3-demo-outcome"
+project = "vectors-outcome"
 format = 0
 
 [needs]

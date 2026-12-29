@@ -54,11 +54,8 @@ pip install numpy cffi
 export PYTHONPATH=python
 
 python -m n3e check                        # the golden vectors, on your machine
-python -m n3e derive tools/demo/n3.toml    # what n³ derives from a project's file
-python tools/demo.py                      # a simulated board with a failing sensor
+python -m n3e derive python/n3e/starter/n3.toml    # what n³ derives from a project's file
 ```
-
-The demo takes a few minutes and writes `out/demo/trace.js`; open `tools/viewer/demo.html` to replay it.
 
 ## A project
 
@@ -82,7 +79,7 @@ readings, and `n3/intakes/conv`, for frames through layers trained elsewhere.
 An output may also name a reader type, inheriting `n3e.v1.Reader`. `n3 build` fits each view on its experience
 (`inputs.recording`, or what the intake gives) and writes one folder per device with the device's bundle and all the C its
 firmware compiles, n³'s and the project's; ESP-IDF, CMake and Rust each take that folder as it is.
-[`tools/demo/`](tools/demo) is a worked example, which hands the builder its recordings in code;
+[`docs/guide.md`](docs/guide.md) makes one step by step;
 [`python/tests/outside/project/`](python/tests/outside/project) is the smallest with a core;
 [`spec/deployment.md`](spec/deployment.md) specifies the file, the types and the folder.
 
@@ -131,7 +128,7 @@ messages between devices and the calls for outputs that act are experimental, as
 | `runtime/` | the C runtime (`n3/`, with `n3.h`), its ports, tests and ESP firmware |
 | `python/` | the builder, the `n3` command and the Python binding (`n3e.runtime`) |
 | `rust/` | the Rust binding, safe and `no_std`, and the micro:bit firmware |
-| `tools/` | the demo and its viewer, vector generation, the checks |
+| `tools/` | vector generation, the checks |
 
 ## Documentation
 

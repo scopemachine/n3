@@ -17,21 +17,21 @@ from tests.helpers import light, on_runtime
 from tests.test_project import RECORDINGS
 
 ROOT = Path(__file__).resolve().parents[2]
-DEMO = ROOT / "tools" / "demo" / "n3.toml"
-LABELS = ROOT / "tools" / "demo" / "labels.toml"
+PROJECT = ROOT / "tools" / "vector_projects" / "n3.toml"
+LABELS = ROOT / "tools" / "vector_projects" / "labels.toml"
 SCENE_BUTTONS = ("button-dark", "button-dim", "button-bright")
 DAY = 600
 
 
-def demo(day_ticks=DAY):
-    (device,) = build_project(DEMO, recordings=RECORDINGS, day_ticks=day_ticks)
+def two_lights(day_ticks=DAY):
+    (device,) = build_project(PROJECT, recordings=RECORDINGS, day_ticks=day_ticks)
     return device
 
 
 # --- SAMPLER ----------------------------------------------------------------------------------------------------------
 
 def test_a_view_built_from_its_intake_carries_its_sampler():
-    view = demo().views[0].parts
+    view = two_lights().views[0].parts
     assert view.sampler.low == 0 and len(view.sampler.table) == 4096
     assert read_bundle(write_bundle(sampler=view.sampler, front=view.front)).sampler == view.sampler
     assert view.sampler.sample(-5) == view.sampler.table[0] and view.sampler.sample(9999) == view.sampler.table[-1]
@@ -48,7 +48,7 @@ def test_a_sampler_is_refused_beside_a_front_that_does_not_read_one_byte():
 # --- the device bundle ------------------------------------------------------------------------------------------------
 
 def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
-    device = demo()
+    device = two_lights()
     bundle = read_device_bundle(device.device_bundle())
     assert (bundle.device_id, bundle.tick_us, bundle.day_ticks, bundle.commissioning_nights, bundle.mute) == (
         1, 100_000, DAY, 2, 1)
@@ -69,13 +69,13 @@ def test_a_device_bundle_holds_every_part_and_the_names_a_firmware_wires():
     (lambda b: replace(b, feedback=(DeviceFeedback("button-1", 0, 2, "press"),)), "class 2"),
 ])
 def test_a_device_bundle_that_cannot_run_is_refused(change, refused):
-    bundle = read_device_bundle(demo().device_bundle())
+    bundle = read_device_bundle(two_lights().device_bundle())
     with pytest.raises(ValueError, match=refused):
         read_device_bundle(write_device_bundle(change(bundle)))
 
 
 def test_a_mute_is_refused_above_two_and_without_health():
-    bundle = read_device_bundle(demo().device_bundle())
+    bundle = read_device_bundle(two_lights().device_bundle())
     with pytest.raises(ValueError, match="mute"):
         read_device_bundle(write_device_bundle(replace(bundle, mute=3)))
     with pytest.raises(ValueError, match="mute"):
@@ -84,17 +84,17 @@ def test_a_mute_is_refused_above_two_and_without_health():
     assert read_device_bundle(write_device_bundle(replace(bundle, mute=0))).mute == 0
 
 
-def test_the_demo_without_a_mute_names_a_dead_sensor_and_mutes_nothing():
-    """The demo project with health.mute removed (through n3e.runtime's Device, test_device's light device): its
+def test_the_board_without_a_mute_names_a_dead_sensor_and_mutes_nothing():
+    """The two-lights project with health.mute removed (through n3e.runtime's Device, test_device's light device): its
     night names a dead sensor and mutes nothing, so its readers still hear it."""
     from n3e.bundle import read_device_bundle
-    bundle = read_device_bundle(demo().device_bundle())
+    bundle = read_device_bundle(two_lights().device_bundle())
     assert bundle.mute == 1
     assert read_device_bundle(write_device_bundle(replace(bundle, mute=0))).mute == 0
 
 
 def test_a_view_without_its_sampler_cannot_be_part_of_a_device():
-    bundle = read_device_bundle(demo().device_bundle())
+    bundle = read_device_bundle(two_lights().device_bundle())
     view = read_bundle(bundle.parts[0].bundle)
     bare = replace(bundle.parts[0], bundle=write_bundle(**{**view.__dict__, "sampler": None}))
     with pytest.raises(ValueError, match="SAMPLER"):
@@ -103,7 +103,7 @@ def test_a_view_without_its_sampler_cannot_be_part_of_a_device():
 
 def test_health_is_refused_a_view_of_more_than_255_units():
     """arithmetic.md 16g: its bounds rest on 255 units a view, one below what a view's message holds."""
-    bundle = read_device_bundle(demo().device_bundle())
+    bundle = read_device_bundle(two_lights().device_bundle())
     front, segments = leaky_bank_front((1,) * 128, (1,))
     experience = light(800)
     wide = assemble_view(build_view(front, segments, experience), experience, bundle.parts[0].sender_id, 1)
@@ -116,7 +116,7 @@ def test_health_is_refused_a_view_of_more_than_255_units():
 
 def test_a_device_bundles_input_table_reads_back_readings_and_frames():
     from n3e.bundle import read_device_bundle, write_device_bundle
-    bundle = read_device_bundle(demo().device_bundle())
+    bundle = read_device_bundle(two_lights().device_bundle())
     assert bundle.inputs_shapes == ((1, 1, 1), (1, 1, 1))
     assert bundle.inputs_kinds == (0, 0)
     assert read_device_bundle(write_device_bundle(bundle)).inputs_shapes == bundle.inputs_shapes
@@ -147,7 +147,7 @@ def wired(device_bundle, room):
 
 
 def test_the_loop_runs_only_once_every_input_is_wired():
-    loop = DeviceLoop(demo().device_bundle())
+    loop = DeviceLoop(two_lights().device_bundle())
     loop.input("light-window", lambda: 0)
     with pytest.raises(RuntimeError, match="light-lamp"):
         loop.tick()
@@ -155,9 +155,9 @@ def test_the_loop_runs_only_once_every_input_is_wired():
         loop.input("sound", lambda: 0)
 
 
-def test_the_loop_is_the_device_the_demo_steps_by_hand():
-    """Sampling, the parts, presses before the tick and the night at the day's end, as tools/demo.py did it."""
-    device, n = demo(), 2 * DAY + 50
+def test_the_loop_is_the_device_stepped_by_hand():
+    """Sampling, the parts, presses before the tick and the night at the day's end, each done by hand."""
+    device, n = two_lights(), 2 * DAY + 50
     readings = np.stack([RECORDINGS["light-window"][:n], RECORDINGS["light-lamp"][:n]], 1)
     room = Room(readings)
     loop = wired(device.device_bundle(), room)
@@ -183,7 +183,7 @@ def test_the_loop_is_the_device_the_demo_steps_by_hand():
 
 
 def test_presses_between_two_ticks_count_once_and_wait_for_the_tick():
-    device, room = demo(), Room(np.full((10, 2), 2000))
+    device, room = two_lights(), Room(np.full((10, 2), 2000))
     loop = wired(device.device_bundle(), room)
     press = loop.feedback("button-2")
     loop.tick()
@@ -197,7 +197,7 @@ def test_presses_between_two_ticks_count_once_and_wait_for_the_tick():
 
 
 def test_a_reset_taken_at_the_next_tick_and_reported():
-    device, room = demo(), Room(np.full((10, 2), 2000))
+    device, room = two_lights(), Room(np.full((10, 2), 2000))
     loop = wired(device.device_bundle(), room)
     press = loop.feedback("button-1")
     loop.tick()
@@ -216,7 +216,7 @@ def _taught(loop, press, ticks=40):
 
 
 def test_a_forget_goes_back_to_what_the_bundle_decided():
-    device, room = demo(), Room(np.full((200, 2), 2000))
+    device, room = two_lights(), Room(np.full((200, 2), 2000))
     fresh, loop = wired(device.device_bundle(), room), wired(device.device_bundle(), room)
     press = loop.feedback("button-1")
     for _ in range(40):
@@ -233,7 +233,7 @@ def test_a_forget_goes_back_to_what_the_bundle_decided():
 
 def test_what_the_readers_learnt_comes_back_after_a_restart():
     """arithmetic.md, 16i (decision 69): a fresh device takes a local snapshot back, readouts and statistics."""
-    device, room = demo(), Room(np.full((200, 2), 2000))
+    device, room = two_lights(), Room(np.full((200, 2), 2000))
     loop = wired(device.device_bundle(), room)
     _taught(loop, loop.feedback("button-1"))
     _taught(loop, loop.feedback("button-2"))
@@ -251,7 +251,7 @@ def test_what_the_readers_learnt_comes_back_after_a_restart():
 
 def test_the_days_come_back_after_a_restart():
     """arithmetic.md, 16k: the place in the day and the nights run come back, so the night stays where it was."""
-    device, room = demo(), Room(np.full((3 * DAY, 2), 2000))
+    device, room = two_lights(), Room(np.full((3 * DAY, 2), 2000))
     loop = wired(device.device_bundle(), room)
     for _ in range(DAY + 100):
         loop.tick()
@@ -268,7 +268,7 @@ def test_the_days_come_back_after_a_restart():
 
 
 def test_a_skipped_night_runs_at_the_next_tick():
-    device, room = demo(), Room(np.full((DAY + 10, 2), 2000))
+    device, room = two_lights(), Room(np.full((DAY + 10, 2), 2000))
     loop = wired(device.device_bundle(), room)
     for _ in range(DAY - 5):
         loop.tick()

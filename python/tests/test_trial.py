@@ -12,7 +12,7 @@ from n3e.trial import ANY, Score, try_project
 
 ROOT = Path(__file__).resolve().parents[2]
 PADS = ROOT / "python" / "tests" / "outside" / "project"
-ACTS = ROOT / "tools" / "demo" / "act.toml"
+ACTS = ROOT / "tools" / "vector_projects" / "act.toml"
 
 
 @pytest.fixture

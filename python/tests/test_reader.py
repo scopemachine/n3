@@ -13,7 +13,7 @@ from n3e.reader import EXAMPLES, Learning
 from n3e.receiver import Receiver, SenderTable
 from n3e.parts import ReaderParts, reader_from_bundle as from_bundle, reader_to_bundle as to_bundle
 from n3e.runtime import NO_DECISION
-from tests.helpers import bank_demo, light, on_runtime
+from tests.helpers import bank_view, light, on_runtime
 
 READER, SENDER = 21, 4
 W_MAX = T = 1 << 22                 # a weight's bound and the target logit (arithmetic.md, 16e)
@@ -21,8 +21,8 @@ X_BIAS = 64                         # the bias's input
 
 
 def light_view():
-    """bank_demo's leaky-bank view: its readers decide."""
-    return bank_demo()[0]
+    """bank_view's leaky-bank view: its readers decide."""
+    return bank_view()[0]
 
 
 def reader_parts(view_parts, learning=Learning(), classes=2):

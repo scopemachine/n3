@@ -16,7 +16,7 @@ from n3e.receiver import Receiver, fit_readout, pool, quantise_readout, sender_t
 from n3e.view import view_codes
 from n3e.parts import reader_to_bundle as reader_bundle
 from n3e.parts import view_to_bundle as to_bundle
-from tests.helpers import PEERS, demo, heard_for
+from tests.helpers import PEERS, image_view, heard_for
 from tests.test_resolver import CAMERAS, announcement, reader_parts
 from tests.test_conv import random_trunk, smooth_images
 
@@ -75,7 +75,7 @@ def view_case(n=40):
     ops[10], ops[15], ops[25] = OP_MUTE, OP_UNMUTE, OP_RECALIBRATE
     heard = np.stack([slots(messages) for messages in heard_for(scenes)])
     heard[5:8, 0, 0] = 0                                                 # a peer drops out for three ticks
-    return {"view.n3b": to_bundle(demo()[0])}, {"inputs": scenes, "ops": ops, "heard": heard}, {"mute": PEERS[0], "device": 50}
+    return {"view.n3b": to_bundle(image_view()[0])}, {"inputs": scenes, "ops": ops, "heard": heard}, {"mute": PEERS[0], "device": 50}
 
 
 def test_the_view_set_records_every_tick(tmp_path):

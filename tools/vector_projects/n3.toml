@@ -1,7 +1,7 @@
-# The demo's board (n3.toml, day.toml) with a slower sensor by the lamp: it has something new every 200 ms, two ticks (spec/arithmetic.md,
-# 16j). Built by tools/make_vectors.py into device_pace_v1.
+# A board with two lights: what a project states, for n³ to build the inside from (spec/deployment.md).
+# One device, two light sensors in one room, two LEDs, each with a button that says "this decision was wrong".
 
-project = "n3-demo"
+project = "vectors-lights"
 format = 0
 
 [needs]
@@ -18,7 +18,6 @@ stuck_after_s = 300
 name = "light-lamp"                   # by the lamp: daylight, less of it, and the lamp
 kind = "photoresistor"
 range = [0, 4095]
-every_ms = 200                        # it takes that long to measure again
 rest = [0, 5]
 stuck_after_s = 300
 
@@ -41,7 +40,7 @@ output = "reading-light"
 from = "button-2"
 
 [health]
-mute = "day"                          # a dead sensor is muted within the day
+mute = "night"                        # a dead sensor is muted at night
 commissioning_s = 172800              # the first two days after installation
 
 [[devices]]
@@ -75,4 +74,4 @@ intake_args = { time_constants_s = [0.2, 0.8, 1.6, 3.2], jitter_s = [1.6] }
 name = "lamp-slow"
 intake = "n3/intakes/leaky_bank"
 input = "light-lamp"
-intake_args = { time_constants_s = [1.6, 3.2, 6.4, 12.8], jitter_s = [3.2] }
+intake_args = { time_constants_s = [6.4, 12.8, 25.6, 51.2], jitter_s = [12.8] }

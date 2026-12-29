@@ -12,7 +12,7 @@ from n3e.message import fit_port_code
 from n3e.receiver import Receiver, SenderTable
 from n3e.intakes.conv import PORT_COLUMNAR, PORT_WIDE
 from n3e.parts import view_from_bundle as from_bundle, view_to_bundle as to_bundle
-from tests.helpers import bank_demo
+from tests.helpers import bank_view
 from tests.test_conv import tiny_front
 
 
@@ -177,7 +177,7 @@ def payload(data, tag):
 
 
 def test_a_stateful_front_reads_back():
-    parts, _ = bank_demo()
+    parts, _ = bank_view()
     data = to_bundle(parts)
     back = from_bundle(data)
     assert back.front == parts.front and back.front.declared.state_bytes == 4 * (1 + 3 + 1)
@@ -187,7 +187,7 @@ def test_a_stateful_front_reads_back():
 def test_a_views_reserved_bytes_stay_zero():
     """protocol.md, 1 and 5: the header's byte 4, the view card's bytes 2, 3 and 10 and its flags 3 and 4."""
     from n3e.runtime import View
-    parts, experience = bank_demo()
+    parts, experience = bank_view()
     view = View(to_bundle(parts))
     reports = [view.step(x) for x in experience[:200]]
     sent = [r.out for r in reports if r.out]

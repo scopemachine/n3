@@ -10,11 +10,11 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-28",
+  "date": "2026-12-29",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "device": "tools/demo/day.toml built on a day of 600 ticks: four leaky-bank graph views, two readers of examples, health after two nights with mute day; the lamp's sensor reads 0 from tick 600; button-1 pressed every 97 ticks, button-2 every 131"
+  "device": "tools/vector_projects/day.toml built on a day of 600 ticks: four leaky-bank graph views, two readers of examples, health after two nights with mute day; the lamp's sensor reads 0 from tick 600; button-1 pressed every 97 ticks, button-2 every 131"
  },
  "bundles": {
   "device.n3b": "2ac662ba8d9bb48d76c51265391053634fef849551df845e3b2bd83af081210a"

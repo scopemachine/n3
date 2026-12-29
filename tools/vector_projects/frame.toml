@@ -1,8 +1,8 @@
-# The demo's board with a camera (spec/deployment.md, inputs.shape; decision 71): one frame input of 8 x 8 x 3 bytes
+# The board of n3.toml with a camera (spec/deployment.md, inputs.shape; decision 71): one frame input of 8 x 8 x 3 bytes
 # read by two graph views, one reading input read by a leaky bank, one reader of examples of all three. Built by
 # tools/make_vectors.py into device_frame_v1.
 
-project = "n3-demo-frame"
+project = "vectors-frame"
 format = 0
 
 [needs]

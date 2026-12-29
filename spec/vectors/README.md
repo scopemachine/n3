@@ -180,7 +180,7 @@ Given: `ops.bin`, `heard.bin`. Settings: `mute` = 4 (no tick mutes), `device` = 
 
 ## reader_examples_v1
 
-The demo's shape (`arithmetic.md`, 16f): two light sensors, each read by a leaky-bank view on device 40
+The two-lights board's shape (`arithmetic.md`, 16f): two light sensors, each read by a leaky-bank view on device 40
 (senders 4 and 5, view_state_v1's bank, θ = 0; the second light is the first with its own noise), and a reader that learns from **examples**, of
 both (sender 25, task 1; one group per view), starting empty and rebasing at shift 8. The user wants the LED on while
 the first light is below 100 and presses as in reader_v1: a press folds the input of the last decision into the right
@@ -230,7 +230,7 @@ Given: `ops.bin`, `values.bin`, `heard.bin`. Settings: `mute` = 5 (the second vi
 
 ## health_v1
 
-Health on the device (`arithmetic.md`, 16g): the demo's device, two light sensors (inputs 0 and 1), each read by a
+Health on the device (`arithmetic.md`, 16g): the two-lights board, two light sensors (inputs 0 and 1), each read by a
 quicker and a slower leaky-bank view (senders 4 and 6: view_state_v1's bank; 5 and 7: shifts 2, 4, 6 and 8, a
 jitter at 5).
 Days of 600 ticks, two nights of commissioning. The second sensor sticks (reads 128) on day 2 and is named and muted
@@ -269,7 +269,7 @@ Given: `ops.bin`, `codes.bin`. Settings: `views` as `health_v1`, `day_ticks` = 1
 
 ## device_v1
 
-The device loop (`arithmetic.md`, 16h) on a device bundle (`bundle.md`, 17): the demo project (`tools/demo`) built on
+The device loop (`arithmetic.md`, 16h) on a device bundle (`bundle.md`, 17): the two-lights project (`tools/vector_projects/n3.toml`) built on
 a day of 600 ticks, four leaky-bank views with their samplers (senders 2 to 5, two to a light sensor), two readers
 of examples (6: `night-light`, 7: `reading-light`), health after two nights of commissioning. 1,801 ticks: three days and
 the tick that runs the third night. The lamp's sensor (`light-lamp`) reads 0 from tick 900 to 1499; the third night
@@ -302,7 +302,7 @@ which keeps the sets within a board's flash partition.
 
 ## device_day_v1
 
-The device loop with `health.mute = "day"`: the demo project as `device_v1` (`tools/demo/day.toml`, which differs
+The device loop with `health.mute = "day"`: the two-lights project as `device_v1` (`tools/vector_projects/day.toml`, which differs
 only in the mute) for three days and a tick, the lamp's sensor reading 0 from tick 600. Day 1's windows do not name it
 (its slower means still move); day 2's name it at ticks 1450 and 1700 and mute it at 1700, rather than at the third
 night, and both readers take it up on that tick. Its views', heartbeat and acting reports are left out
@@ -324,8 +324,8 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
 
 ## device_pace_v1
 
-A sensor slower than its device (`arithmetic.md`, 16j, "A sense's own pace"): the demo project with `health.mute =
-"day"` and the lamp's sensor looked at on one tick in two (`tools/demo/pace.toml`: `every_ms = 200` on a tick of 100),
+A sensor slower than its device (`arithmetic.md`, 16j, "A sense's own pace"): the two-lights project with `health.mute =
+"day"` and the lamp's sensor looked at on one tick in two (`tools/vector_projects/pace.toml`: `every_ms = 200` on a tick of 100),
 for a day of 2,400 ticks and a tick more. 7 ticks are skipped before tick 300 and 2 before tick 811, and the lamp's
 sensor reads 0 from tick 400. A window is 250 looks: the window's sensor closes one about every 250 ticks and the lamp's
 about every 500; the lamp's name it at ticks 1003 and 1503 and mute it at 1503. `readings.bin` holds a reading of the
@@ -382,7 +382,7 @@ Left out (`settings.empty`): `views`, `heartbeat`, `acting`.
 ## device_label_v1
 
 Labelled presses and confirmations (`arithmetic.md`, 16e and 16h; `bundle.md`, 15 and 17; decisions 63 and 64):
-`tools/demo/labels.toml` built on a day of 600 ticks, two leaky-bank views (senders 2 and 3, one to a light sensor), a
+`tools/vector_projects/labels.toml` built on a day of 600 ticks, two leaky-bank views (senders 2 and 3, one to a light sensor), a
 reader of examples for `scene` (4: dark, dim, bright) and a reader of steps for `night-light` (5: off, on; not
 rebased, so its steps shrink; confirm step 64; its starting readout says on when it is dark, and counts
 as one lesson but for the jitter of each light, which it leaves out).
@@ -412,7 +412,7 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`. Kind: `device`.
 ## device_act_v1
 
 An output that acts on the device loop (`arithmetic.md`, 16h, 16i and 16l; `bundle.md`, 17 and 18; decisions 65,
-67 and 76): `tools/demo/act.toml` built on a day of 600 ticks, act_v1's track on the demo's board. Two light sensors
+67 and 76): `tools/vector_projects/act.toml` built on a day of 600 ticks, act_v1's track on the two-lights board. Two light sensors
 (`light-left`, `light-right`), each read by a quicker and a slower leaky-bank view (senders 2 to 5); `steer` acts
 (reader 6: range -1000 to 1000, safe 0, slew 120 a tick, side step 40, the gate's window 2^6 ticks, a target's step
 128; its reader type hears the two quicker views alone); `night-light` decides on a reader of examples (7); health after
@@ -457,7 +457,7 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `values.bin`, `calls.bin`, `
 
 ## device_frame_v1
 
-A frame input and a reading input on one device (`arithmetic.md`, 16h; decision 71): `tools/demo/frame.toml` built
+A frame input and a reading input on one device (`arithmetic.md`, 16h; decision 71): `tools/vector_projects/frame.toml` built
 on a day of 600 ticks: one frame input `camera` (8 × 8 × 3, a moving pattern with noise), two graph views of it
 (`camera-mean`: `avgpool2` then `sum_space`; `camera-peak`: `maxpool2`, `avgpool2` then `sum_space`), one
 leaky-bank view of the light sensor (`light`), and a reader of examples (`scene`) over all three. `button-1` is
@@ -484,7 +484,7 @@ input's bytes per tick, concatenated in the DEVICE section's order (one frame of
 
 ## device_large_v1
 
-A view larger than one radio frame, on its device (`arithmetic.md`, 11 and 16h; decision 93): `tools/demo/large.toml`
+A view larger than one radio frame, on its device (`arithmetic.md`, 11 and 16h; decision 93): `tools/vector_projects/large.toml`
 built on a day of 600 ticks: a frame input `camera` (8 × 16 × 1: a bright 3 × 3 patch that jumps about one half of the
 frame for 15 ticks, then about the other), one graph view of it (`camera-change`: what each pixel gained and lost against
 two leaky pasts, 512 units in one port, whose ports message would be 266 bytes, so it sends none), one leaky-bank view of
@@ -512,7 +512,7 @@ Given: `device.n3b`, `readings.bin`, `presses.bin`, `frames.bin`. Kind: `device`
 
 ## device_outcome_v1
 
-A reward for an output that decides (`arithmetic.md`, 16n; `bundle.md`, 19): `tools/demo/outcome.toml` built on a day of 600
+A reward for an output that decides (`arithmetic.md`, 16n; `bundle.md`, 19): `tools/vector_projects/outcome.toml` built on a day of 600
 ticks, a leaky-bank view (sender 2) of one light sensor and a lamp of three classes (off, dim, full) on a reader of steps, with
 the reward `comfort` (a window of 3 ticks) and two buttons, `button-off` and `button-full`, that name their class and weigh 20.
 What is liked is full below 1000, off from 2500 and dim between. Before a tick, 8 is felt when what was done two ticks before was the

@@ -22,7 +22,7 @@ from n3e.runtime import Device, DeviceLoop, NO_DECISION
 from n3e import ops
 from tests.helpers import on_runtime
 
-LARGE = Path(__file__).resolve().parents[2] / "tools" / "demo" / "large.toml"
+LARGE = Path(__file__).resolve().parents[2] / "tools" / "vector_projects" / "large.toml"
 SIDE, SPLIT, PIXELS, UNITS = 16, 4, 256, 512
 VIEW, READER, DEVICE = 4, 20, 40
 TICKS = 400
@@ -268,7 +268,7 @@ def test_a_project_builds_it_with_its_alarm_from_the_rate_its_message_changes_at
 
 
 def test_a_reader_of_another_device_is_refused_it_by_name_and_size(tmp_path):
-    folder = tmp_path / "demo"
+    folder = tmp_path / "project"
     shutil.copytree(LARGE.parent / "intakes", folder / "intakes")
     (folder / "readers.py").write_text("from n3e.v1 import Reader\n\n\nclass Everything(Reader):\n"
                                        "    def hears(self, build):\n        return build.views + build.other_views\n")

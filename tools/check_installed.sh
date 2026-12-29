@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The installed package's acceptance: build the release's wheel here (tools/build_wheel.sh), install it into a plain
 # folder, and run the n3 command from that folder alone, outside any checkout, in a container with only the installed
-# folder on the Python path. `n3 build` on a copy of tools/demo must write bundles byte identical
+# folder on the Python path. `n3 build` on a copy of tools/vector_projects must write bundles byte identical
 # to the checkout's; derive, inspect, snapshot, new, try and check (every vector set) must work; and a project whose intake has a core
 # must build against the installed headers, and the folder written for its firmware compile and run alone.
 #
@@ -16,14 +16,14 @@ readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}" || true' EXIT
 mkdir -p "${TMP}/dist" "${TMP}/site" "${TMP}/work"
-cp -r "${ROOT}/tools/demo" "${TMP}/work/demo"
-# The demo project states no recording (tools/demo.py hands one to build_project), so the copy states one per
+cp -r "${ROOT}/tools/vector_projects" "${TMP}/work/project"
+# The project states no recording (tools/make_vectors.py hands one to build_project), so the copy states one per
 # input: deterministic readings, patched into the copy's n3.toml only.
-python3 - "${TMP}/work/demo" <<'PYEOF'
+python3 - "${TMP}/work/project" <<'PYEOF'
 import sys
 from pathlib import Path
 
-demo = Path(sys.argv[1])
+project = Path(sys.argv[1])
 for name, base, lamp in (("light-window", 200, 900), ("light-lamp", 500, 1400)):
     readings = []
     for tick in range(3000):
@@ -31,14 +31,14 @@ for name, base, lamp in (("light-window", 200, 900), ("light-lamp", 500, 1400)):
         on = 1050 <= tick % 1500 < 1350
         readings.append(str(round(max(0, min(4095, base + 2500 * daylight + (lamp if on else 0)
                                               + ((tick * 37) % 11))))))
-    (demo / f"{name}.txt").write_text("\n".join(readings) + "\n")
-lines, patched = (demo / "n3.toml").read_text().splitlines(), []
+    (project / f"{name}.txt").write_text("\n".join(readings) + "\n")
+lines, patched = (project / "n3.toml").read_text().splitlines(), []
 for line in lines:
     patched.append(line)
     for name in ("light-window", "light-lamp"):
         if line.strip().startswith(f'name = "{name}"'):
             patched.append(f'recording = "{name}.txt"')
-(demo / "n3.toml").write_text("\n".join(patched) + "\n")
+(project / "n3.toml").write_text("\n".join(patched) + "\n")
 PYEOF
 cp -r "${ROOT}/spec/vectors" "${TMP}/work/vectors"
 cp "${ROOT}/spec/vectors/device_v1/device.n3b" "${TMP}/work/"
@@ -53,10 +53,10 @@ checkout() { (cd "${WORK}" && PYTHONPATH="${REPO}/python" python3 -m n3e "$@"); 
 
 version="$(cd "${WORK}" && PYTHONPATH="${SITE}" python3 -c 'from importlib.metadata import version; print(version("n3e"))')"
 test "$(installed --version)" = "n3 ${version}"
-echo "installed derive:"; installed derive demo/n3.toml
+echo "installed derive:"; installed derive project/n3.toml
 echo "installed build (the checkout's, for the byte comparison):"
-installed build demo/n3.toml --out installed-out
-checkout build demo/n3.toml --out ref-out
+installed build project/n3.toml --out installed-out
+checkout build project/n3.toml --out ref-out
 for bundle in "${WORK}"/installed-out/*.n3b; do
     cmp "${bundle}" "${WORK}/ref-out/$(basename "${bundle}")"
     echo "byte identical: $(basename "${bundle}")"

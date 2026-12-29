@@ -214,16 +214,13 @@ tools/run.sh sanitised tools/test_sanitised.sh                 # the same tests,
 tools/run.sh web_build tools/web.sh build && tools/web.sh check # n³ in WebAssembly; the check needs clang, wasm-ld and node
 tools/run.sh c_tests make -C runtime test                      # also: make -C runtime analyze, make -C runtime fuzz
 tools/run.sh check python -m n3e check                          # the vectors on the C runtime, through the binding
-tools/run.sh derive python -m n3e derive tools/demo/n3.toml    # what n³ derives from a project's file
+tools/run.sh derive python -m n3e derive python/n3e/starter/n3.toml   # what n³ derives from a project's file
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
 tools/run.sh make_vectors python tools/make_vectors.py         # then copy out/vectors/* to spec/vectors/
-tools/run.sh demo python tools/demo.py                         # the demo board, seeds 1-4, both faults (about 6 min)
 ```
 
 The Rust crates build on the host, as ESP-IDF does, with the toolchain `rust/rust-toolchain.toml` pins (rustup fetches
 it), into `out/rust`: `cd rust && cargo test`.
-
-The demo writes `out/demo/trace.js`. Open `tools/viewer/demo.html` in a browser to replay it, with no server needed.
 
 ### On the board
 
@@ -278,9 +275,8 @@ rust/        the Rust binding over the C runtime: n3e (the public face, as n3e.r
              apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
 tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, web.sh (with web_vectors.py and .mjs), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
-             make_fixtures.py, demo.py, demo/ (the demo as a project: n3.toml, views/; labels.toml and readers.py, the
-             same board taught by labelled presses),
-             serial_log.py, soak_report.py, viewer/; set_version.py (a release number in every place that states it,
+             make_fixtures.py, vector_projects/ (the projects the device's vectors are built from, which the tests build too),
+             serial_log.py, soak_report.py; set_version.py (a release number in every place that states it,
              each in its tool's notation); freeze_formats.py (a release's formats kept for every later runtime,
              spec/frozen/); build_wheel.sh (a release's wheel, for the machine's processor) and
              check_installed.sh (the package, installed), and release_tarball.sh

@@ -28,7 +28,7 @@ def partner_scene(x):
 
 
 @lru_cache(maxsize=None)
-def demo():
+def image_view():
     """(parts, view, partner view, experience)."""
     experience = smooth_images(1200)
     trunk = random_trunk()
@@ -42,7 +42,7 @@ def demo():
 
 def heard_for(scenes, seed=0, peers=PEERS):
     """Per scene, the messages of the peers and of the partner."""
-    _, view, partner, _ = demo()
+    _, view, partner, _ = image_view()
     by_peer = [view_messages(view, noisy(scenes, seed + 100 + k), p, SENDER_VIEW) for k, p in enumerate(peers)]
     by_partner = view_messages(partner, partner_scene(scenes), PARTNER, SENDER_VIEW)
     return [list(m) for m in zip(*by_peer, by_partner)]
@@ -59,7 +59,7 @@ def light(n, seed=0):
 
 
 @lru_cache(maxsize=None)
-def bank_demo():
+def bank_view():
     """(parts, experience): a leaky-bank view on a light that switches between dim and bright."""
     bank, segments = leaky_bank_front(*BANK_SHIFTS)
     experience = light(800)

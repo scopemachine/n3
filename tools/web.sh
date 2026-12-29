@@ -14,8 +14,8 @@ declare -rA PROJECTS=([starter]=python/n3e/starter [pads]=python/tests/outside/p
 
 case "${1:-}" in
 build)
-    mkdir -p out/web/outcome-project                                       # tools/demo's, on the starter's recording
-    sed 's/^kind = "photoresistor"/&\nrecording = "recording.txt"/' tools/demo/outcome.toml > out/web/outcome-project/n3.toml
+    mkdir -p out/web/outcome-project                                       # the vectors' project, on the starter's recording
+    sed 's/^kind = "photoresistor"/&\nrecording = "recording.txt"/' tools/vector_projects/outcome.toml > out/web/outcome-project/n3.toml
     cp python/n3e/starter/recording.txt out/web/outcome-project/
     for name in "${!PROJECTS[@]}"; do
         python -m n3e build "${PROJECTS[${name}]}/n3.toml" --firmware "out/web/${name}" --web

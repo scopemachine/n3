@@ -57,7 +57,7 @@ typedef struct {
     size_t len;
     const char *inputs[2], *outputs[2];
 } fuzzed_device_t;
-static fuzzed_device_t demo_device = {(const uint8_t *)device_words, 0, {"light-window", "light-lamp"},
+static fuzzed_device_t lights_device = {(const uint8_t *)device_words, 0, {"light-window", "light-lamp"},
                                       {"night-light", "reading-light"}};
 static fuzzed_device_t acting_device = {(const uint8_t *)acting_device_words, 0, {"light-left", "light-right"},
                                         {"steer", "night-light"}};
@@ -775,7 +775,7 @@ int main(int argc, char **argv)
     load_file(root, SET, "heard.bin", heard, TICKS * sizeof *heard);
     state_bundle_len = load_bundle(root, STATE_SET, "view.n3b", state_bundle_words, sizeof state_bundle_words);
     device_len = load_bundle(root, "device_v1", "device.n3b", device_words, sizeof device_words);
-    demo_device.len = device_len;
+    lights_device.len = device_len;
     acting_device.len =
         load_bundle(root, "device_act_v1", "device.n3b", acting_device_words, sizeof acting_device_words);
     test_null_arguments_are_refused_not_followed();
@@ -791,9 +791,9 @@ int main(int argc, char **argv)
     test_damaged_reader_bundles_are_refused_or_run_safely(examples_bundle, examples_len);
     test_damaged_reader_bundles_are_refused_or_run_safely(acting_bundle, acting_len);
     test_any_message_is_heard_safely();
-    test_damaged_device_bundles_are_refused_or_run_safely(&demo_device);
+    test_damaged_device_bundles_are_refused_or_run_safely(&lights_device);
     test_damaged_device_bundles_are_refused_or_run_safely(&acting_device);
-    test_damaged_snapshots_are_refused_or_taken_safely(&demo_device);
+    test_damaged_snapshots_are_refused_or_taken_safely(&lights_device);
     test_damaged_snapshots_are_refused_or_taken_safely(&acting_device);
     test_statistics_within_their_bounds_refit_safely();
     return report("test_robust");

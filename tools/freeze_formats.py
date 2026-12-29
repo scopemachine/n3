@@ -4,7 +4,7 @@
   python tools/freeze_formats.py --check  before a stable release: every version today's files carry is frozen
 
 A corpus is spec/frozen/<release>/: the golden vector sets as that release wrote them (their bundles, snapshots and
-messages, with what it computed from them) and the demo project files. python/tests/test_frozen_formats.py runs every
+messages, with what it computed from them) and the projects they are built from. python/tests/test_frozen_formats.py runs every
 corpus on today's runtime, takes its snapshots back and reads its project files; an output that a later decision
 changed on purpose is named in the corpus's changed.json, with that decision.
 """
@@ -25,11 +25,11 @@ MESSAGE_FILE = "messages"  # whole messages, one a row (slice_v1)
 
 
 class Tree:
-    """Where a repository keeps the vectors, the demo projects and the frozen corpora."""
+    """Where a repository keeps the vectors, the projects they are built from and the frozen corpora."""
 
     def __init__(self, root=ROOT):
         self.vectors = root / "spec" / "vectors"
-        self.projects = root / "tools" / "demo"
+        self.projects = root / "tools" / "vector_projects"
         self.frozen = root / "spec" / "frozen"
 
     def corpora(self):
@@ -37,7 +37,7 @@ class Tree:
 
 
 def freeze(release, tree):
-    """spec/frozen/<release>, written once: every vector set as it is, the demo project files, no change named yet."""
+    """spec/frozen/<release>, written once: every vector set as it is, the projects they are built from, no change named yet."""
     if RELEASE.fullmatch(release) is None:
         raise SystemExit(f"{release!r} is not a release's number, as 1.0")
     corpus = tree.frozen / release

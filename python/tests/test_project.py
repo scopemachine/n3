@@ -23,7 +23,7 @@ from n3e.parts import reader_to_bundle as reader_bundle
 from n3e.parts import view_to_bundle as view_bundle
 from n3e.v1 import Intake, IntakeBuild, Reading
 
-DEMO = Path(__file__).resolve().parents[2] / "tools" / "demo"
+PROJECTS = Path(__file__).resolve().parents[2] / "tools" / "vector_projects"
 SENSORS = ("light-window", "light-lamp")
 BANKS = {"quick": ((0.2, 0.8, 1.6, 3.2), (1.6,)), "slow": ((6.4, 12.8, 25.6, 51.2), (12.8,))}
 
@@ -223,10 +223,10 @@ def test_an_intake_that_does_not_fit_its_view_is_refused(tmp_path, change, refus
         build_project(project(tmp_path, change), recordings={"light": recording(3, 600)})
 
 
-def test_the_demo_built_from_its_files_equals_the_demo_built_by_hand():
-    """The demo's file and intake against the construction tools/demo.py did by hand, with the same ids."""
-    (device,) = build_project(DEMO / "n3.toml", recordings=RECORDINGS)
-    deployment, shift_for = load(DEMO / "n3.toml"), IntakeBuild(0.1, None, None).shift_for
+def test_a_project_built_from_its_files_equals_the_same_built_by_hand():
+    """The two-lights project's file against the same parts put together by hand, with the same ids."""
+    (device,) = build_project(PROJECTS / "n3.toml", recordings=RECORDINGS)
+    deployment, shift_for = load(PROJECTS / "n3.toml"), IntakeBuild(0.1, None, None).shift_for
     ids = assign_ids(deployment)
     by_hand, parts = {}, []
     for sensor in SENSORS:
@@ -394,12 +394,12 @@ def test_a_partial_frame_recording_is_refused_at_build(tmp_path):
 
 
 def test_a_project_with_an_output_that_acts_builds_its_reader_from_what_it_states():
-    """tools/demo/act.toml: steer acts (decision 65) on the quicker views its reader type hears, night-light decides;
+    """tools/vector_projects/act.toml: steer acts (decision 65) on the quicker views its reader type hears, night-light decides;
     the device bundle carries each source's kind."""
     from n3e.bundle import read_device_bundle
     recordings = {"light-left": recording(1), "light-right": recording(2)}
-    (device,) = build_project(DEMO / "act.toml", recordings=recordings, day_ticks=600)
-    deployment = load(DEMO / "act.toml")
+    (device,) = build_project(PROJECTS / "act.toml", recordings=recordings, day_ticks=600)
+    deployment = load(PROJECTS / "act.toml")
     ids = assign_ids(deployment)
     steer = next(p.parts for p in device.readers if p.name == "steer")
     quick = [p.parts for p in device.views if p.name.endswith("-quick")]

@@ -1,8 +1,8 @@
-# The demo's board with a view larger than one radio frame (spec/arithmetic.md, 11 and 16h; decision 93): a camera of
+# The board of n3.toml with a view larger than one radio frame (spec/arithmetic.md, 11 and 16h; decision 93): a camera of
 # 8 x 16 read by a view of 512 units, whose ports message would be 266 bytes, beside a small light view; one reader of
 # steps reads both from the device's memory. Built by tools/make_vectors.py into device_large_v1.
 
-project = "n3-demo-large"
+project = "vectors-large"
 format = 0
 
 [needs]

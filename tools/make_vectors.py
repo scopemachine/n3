@@ -24,26 +24,26 @@ digits follow the number of threads.
                stranger
   reader_v1    600 ticks of a reader (a reader that learns, sender 25) of a light view: rebased, each
                lesson of 1/sqrt(n), presses when it is wrong about "on while dim"
-  device_v1    the demo project (tools/demo) built on a day of 600 ticks and run through its device loop for three
+  device_v1    the two-lights project (tools/vector_projects/n3.toml) built on a day of 600 ticks and run through its device loop for three
                days and a tick: two light sensors, the lamp's dead (reading 0) from day 1.5 to day 2.5, presses on
                both buttons
   device_time_v1  device_v1's device and first 1,801 ticks, lived on to 3,600 with saves after the nights, skipped
                ticks within a day and across a night, and a restart from a save 50 ticks old
-  device_label_v1  tools/demo/labels.toml for two days and a tick: a button per class of a three-class output on a
+  device_label_v1  tools/vector_projects/labels.toml for two days and a tick: a button per class of a three-class output on a
                reader of examples, pressed for the class the light is in, and a "wrong" button and an "on" button on a
                reader of steps (decision 63)
-  device_pace_v1  tools/demo/pace.toml for 2,401 ticks: the lamp's sensor looked at on one tick in two, ticks skipped
+  device_pace_v1  tools/vector_projects/pace.toml for 2,401 ticks: the lamp's sensor looked at on one tick in two, ticks skipped
                around its looks, and dead from tick 400: muted within the day by two windows of its own looks
-  device_act_v1  tools/demo/act.toml for 2,820 ticks: an output that acts taught, corrected and gated through the
+  device_act_v1  tools/vector_projects/act.toml for 2,820 ticks: an output that acts taught, corrected and gated through the
                device loop beside a reader of examples, a restart, a dead sensor muted and taken up, and a copy on
                another unit with its reference (decisions 65, 67 and 76)
-  device_frame_v1  tools/demo/frame.toml for 601 ticks: one frame input (8 x 8 x 3, a moving pattern with noise)
+  device_frame_v1  tools/vector_projects/frame.toml for 601 ticks: one frame input (8 x 8 x 3, a moving pattern with noise)
                read by two graph views, one reading input read by a leaky bank, a reader of examples that decides
                (decision 71)
-  device_large_v1  tools/demo/large.toml for 121 ticks: a view of 512 units, which no radio frame carries (its message
+  device_large_v1  tools/vector_projects/large.toml for 121 ticks: a view of 512 units, which no radio frame carries (its message
                would be 266 bytes), beside a small light view, and a reader of steps that reads both from the
                device's memory (decision 93); short, for the board's flash
-  device_outcome_v1  tools/demo/outcome.toml for 1,201 ticks: a lamp of three classes that learns from what is felt two ticks
+  device_outcome_v1  tools/vector_projects/outcome.toml for 1,201 ticks: a lamp of three classes that learns from what is felt two ticks
                after what it did, often busy, sometimes doing something else, told now and then what another class would have
                brought, and contradicted by two buttons; a restart, a copy and skipped ticks
   reward_v1    the reward critic's cases (spec/critics/reward.md), each from a fresh critic: declared (3 readings,
@@ -538,7 +538,7 @@ EXAMPLES_NIGHTS, EXAMPLES_MUTE, EXAMPLES_UNMUTE, SECOND_VIEW = (150, 300, 450), 
 
 
 def examples_set():
-    """The demo's shape: two light sensors, each read by a leaky-bank view on device 40 (senders 4 and 5), and a
+    """The two-lights board's shape: two light sensors, each read by a leaky-bank view on device 40 (senders 4 and 5), and a
     reader of examples of both (two groups). The user wants the LED on while the first sensor's light is dim and presses
     as in reader_v1; the second sensor's view is muted from EXAMPLES_MUTE to EXAMPLES_UNMUTE (decision 38: the reader
     refits without it, then with it), and a night comes at EXAMPLES_NIGHTS."""
@@ -699,7 +699,7 @@ HEALTH_DAYS, HEALTH_SHORT = 8, 7                                                
 
 
 def health_set():
-    """The demo's device: two light sensors, each read by a quicker and a slower leaky-bank view. Two nights of
+    """The two-lights board: two light sensors, each read by a quicker and a slower leaky-bank view. Two nights of
     commissioning; the second sensor sticks on day 2 (named and muted) and the first on days 3 and 4 too (its slower
     means still settle on its first day; named the second night, not muted: nobody would be heard); then two good days
     hear the second again, and a half day scores nothing."""
@@ -818,8 +818,8 @@ def health_day_set():
 
 DEVICE_DAY, DEVICE_DAYS, DEVICE_DEAD = 600, 3, (900, 1500)        # the lamp's sensor reads 0 from tick 900 to 1499
 DEVICE_PRESSES = (97, 131)                                          # each button pressed every that many ticks
-DEMO = Path(__file__).resolve().parent / "demo" / "n3.toml"
-LABELS = DEMO.with_name("labels.toml")
+PROJECT = Path(__file__).resolve().parent / "vector_projects" / "n3.toml"
+LABELS = PROJECT.with_name("labels.toml")
 SCENE_EDGES = (1000, 2500)                                          # the window's light: dark below, bright from
 LABEL_PRESSES = (37, 97, 61)                                        # the scene's buttons, "wrong", "on" while dark
 
@@ -834,7 +834,7 @@ def device_set():
     from n3e.project import build_project
     rng = np.random.default_rng(21)
     recording = readings(2 * DEVICE_DAY, rng)
-    (built,) = build_project(DEMO, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
+    (built,) = build_project(PROJECT, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
                              day_ticks=DEVICE_DAY)
     ticks = DEVICE_DAYS * DEVICE_DAY + 1
     lived = readings(ticks, rng)
@@ -844,7 +844,7 @@ def device_set():
     given = {"readings": lived.astype(np.int32), "presses": presses}
     write_vectors(OUT / "device_v1", "device", given, {}, bundles, provenance(
         data="procedural (tools/make_vectors.py, readings)",
-        device=f"tools/demo built on a day of {DEVICE_DAY} ticks: four leaky-bank graph views, two readers of examples, health "
+        device=f"tools/vector_projects/n3.toml built on a day of {DEVICE_DAY} ticks: four leaky-bank graph views, two readers of examples, health "
                f"after two nights; the lamp's sensor reads 0 from tick {DEVICE_DEAD[0]} to {DEVICE_DEAD[1] - 1}; "
                f"button-1 pressed every {DEVICE_PRESSES[0]} ticks, button-2 every {DEVICE_PRESSES[1]}"))
     out = run_device(bundles, given, {}, RUNTIME)
@@ -918,7 +918,7 @@ def device_label_set():
     given = {"readings": lived.astype(np.int32), "presses": presses}
     write_vectors(OUT / "device_label_v1", "device", given, {}, bundles, provenance(
         data="procedural (tools/make_vectors.py, readings)",
-        device=f"tools/demo/labels.toml built on a day of {DEVICE_DAY} ticks: two leaky-bank graph views; scene (dark, "
+        device=f"tools/vector_projects/labels.toml built on a day of {DEVICE_DAY} ticks: two leaky-bank graph views; scene (dark, "
                f"dim, bright) on a reader of examples, its button for the window's scene (edges {list(SCENE_EDGES)}) "
                f"pressed every {LABEL_PRESSES[0]} ticks; night-light on a reader of steps that starts with an idea and confirms, "
                f"\"wrong\" every {LABEL_PRESSES[1]} ticks and \"on\" every {LABEL_PRESSES[2]} while dark"))
@@ -937,19 +937,19 @@ def device_label_set():
     assert night[its_scene == 0].mean() > 0.9 and night[its_scene == 2].mean() < 0.1            # its idea, before anyone taught it
 
 
-DAY_DEMO = DEMO.with_name("day.toml")
+DAY_PROJECT = PROJECT.with_name("day.toml")
 DEVICE_DAY_TICKS = 1801
 DEVICE_DAY_DEAD = 600
 
 
 def device_day_set():
-    """The demo project with `health.mute = "day"` (tools/demo/day.toml), replayed as device_v1 for three days and a
+    """The two-lights project with `health.mute = "day"` (tools/vector_projects/day.toml), replayed as device_v1 for three days and a
     tick: the lamp's sensor dead from tick 600, so it is muted within day 2 rather than at the third night, and both
     readers take it up at once (arithmetic.md, 16g)."""
     from n3e.project import build_project
     rng = np.random.default_rng(21)
     recording = readings(2 * DEVICE_DAY, rng)
-    (built,) = build_project(DAY_DEMO, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
+    (built,) = build_project(DAY_PROJECT, recordings={"light-window": recording[:, 0], "light-lamp": recording[:, 1]},
                              day_ticks=DEVICE_DAY)
     ticks = DEVICE_DAY_TICKS
     lived = readings(ticks, rng)
@@ -959,7 +959,7 @@ def device_day_set():
     given = {"readings": lived.astype(np.int32), "presses": presses}
     write_vectors(OUT / "device_day_v1", "device", given, LEFT_OUT_TIME, bundles, provenance(
         data="procedural (tools/make_vectors.py, readings)",
-        device=f"tools/demo/day.toml built on a day of {DEVICE_DAY} ticks: four leaky-bank graph views, two readers "
+        device=f"tools/vector_projects/day.toml built on a day of {DEVICE_DAY} ticks: four leaky-bank graph views, two readers "
                f"of examples, health after two nights with mute day; the lamp's sensor reads 0 from tick "
                f"{DEVICE_DAY_DEAD}; button-1 pressed every {DEVICE_PRESSES[0]} ticks, button-2 every {DEVICE_PRESSES[1]}"))
     out = run_device(bundles, given, LEFT_OUT_TIME, RUNTIME)
@@ -975,18 +975,18 @@ def device_day_set():
     assert all(out["readers"][t][:, 2] < out["readers"][t - 1][:, 2])      # both readers take the mute up at once
 
 
-PACE_DEMO = DEMO.with_name("pace.toml")
+PACE_PROJECT = PROJECT.with_name("pace.toml")
 PACE_DAY, PACE_TICKS, PACE_DEAD, PACE_SKIPPED = 2400, 2401, 400, {300: 7, 811: 2}        # its lamp's sensor reads 0 from tick 400
 
 
 def device_pace_set():
-    """The demo with a slower sensor by the lamp (tools/demo/pace.toml; arithmetic.md, 16j), looked at on one tick in two, ticks skipped
+    """The two-lights board with a slower sensor by the lamp (tools/vector_projects/pace.toml; arithmetic.md, 16j), looked at on one tick in two, ticks skipped
     around its looks: its windows of 250 looks last twice as long as the window's sensor's, and two of them after it dies mute it
     within the day."""
     from n3e.project import build_project
     rng = np.random.default_rng(27)
     recording = readings(2 * DEVICE_DAY, rng)
-    (built,) = build_project(PACE_DEMO, recordings={"light-window": recording[:, 0], "light-lamp": recording[::2, 1]},
+    (built,) = build_project(PACE_PROJECT, recordings={"light-window": recording[:, 0], "light-lamp": recording[::2, 1]},
                              day_ticks=PACE_DAY)
     lived = readings(PACE_TICKS, rng)
     lived[PACE_DEAD:, 1] = 0
@@ -997,7 +997,7 @@ def device_pace_set():
     given = {"readings": lived.astype(np.int32), "presses": presses, "skipped": skipped}
     write_vectors(OUT / "device_pace_v1", "device", given, LEFT_OUT_TIME, bundles, provenance(
         data="procedural (tools/make_vectors.py, readings)",
-        device=f"tools/demo/pace.toml built on a day of {PACE_DAY} ticks: device_day_v1's project with the lamp's sensor looked at every "
+        device=f"tools/vector_projects/pace.toml built on a day of {PACE_DAY} ticks: device_day_v1's project with the lamp's sensor looked at every "
                f"2 ticks; it reads 0 from tick {PACE_DEAD}; skipped ticks {PACE_SKIPPED}; button-1 pressed every {DEVICE_PRESSES[0]} "
                f"ticks, button-2 every {DEVICE_PRESSES[1]}"))
     out = run_device(bundles, given, LEFT_OUT_TIME, RUNTIME)
@@ -1008,7 +1008,7 @@ def device_pace_set():
     assert len(muted) == 1 and PACE_DEAD < muted[0] < PACE_DAY and not (flags[:, 0] & 2).any()
 
 
-ACT_DEVICE = DEMO.with_name("act.toml")
+ACT_DEVICE = PROJECT.with_name("act.toml")
 ACT_DEVICE_TICKS, ACT_DEVICE_TEACH, ACT_DEVICE_DIM = 2820, 200, (700, 800)       # a person drives until 200
 ACT_DEVICE_DIMMED = 0.4                                                           # the lights' share while dim
 ACT_DEVICE_SAVES, ACT_DEVICE_RESTART = (601, 1001, 1201), 1050                    # the restart from the save at 1001
@@ -1069,8 +1069,8 @@ def drive_device_act(bundles, given, steer, wish, hand, line, rng):
 
 
 def device_act_set():
-    """An output that acts on the device loop (arithmetic.md, 16h, 16i and 16l): act_v1's track on the demo's board,
-    as tools/demo/act.toml states it, its corrections as act_v1's, its lights dimmed to ACT_DEVICE_DIMMED rather than
+    """An output that acts on the device loop (arithmetic.md, 16h, 16i and 16l): act_v1's track on the two-lights board,
+    as tools/vector_projects/act.toml states it, its corrections as act_v1's, its lights dimmed to ACT_DEVICE_DIMMED rather than
     half (at half the gate stays shut on this board: decision 89); a restart on its last local snapshot; a dead sensor
     named and muted at the third night and taken up at once by the reader that acts; then a copy on another unit,
     from the copy saved after day 1, with its reference."""
@@ -1105,7 +1105,7 @@ def device_act_set():
     acted = drive_device_act(bundles, given, steer, wish, hand, line, rng)
     write_vectors(OUT / "device_act_v1", "device", given, LEFT_OUT, bundles, provenance(
         data="procedural (tools/make_vectors.py, light)",
-        device=f"tools/demo/act.toml built on a day of {DEVICE_DAY} ticks: four leaky-bank graph views, steer "
+        device=f"tools/vector_projects/act.toml built on a day of {DEVICE_DAY} ticks: four leaky-bank graph views, steer "
                f"acting on the quicker two (range {ACT.low} to {ACT.high}), night-light on a reader of examples, health after two nights; each light a "
                f"lap of {lap} ticks with fresh noise, steer's wish four times the left less the right; a target every "
                f"tick until {ACT_DEVICE_TEACH}, taught then, targets where off by 200 and sides where off by 80; both "
@@ -1144,10 +1144,10 @@ def device_act_set():
     assert out["taken"][ACT_DEVICE_COPY, 7] == 1 << steer
 
 
-FRAME_DEMO = DEMO.with_name("frame.toml")
+FRAME_PROJECT = PROJECT.with_name("frame.toml")
 FRAME_TICKS = 601
 FRAME_SIZE = 8 * 8 * 3
-LARGE_DEMO, LARGE_SHAPE, LARGE_TICKS, LARGE_HALF = DEMO.with_name("large.toml"), (8, 16), 121, 15
+LARGE_PROJECT, LARGE_SHAPE, LARGE_TICKS, LARGE_HALF = PROJECT.with_name("large.toml"), (8, 16), 121, 15
 
 
 def frame_pattern(n, rng):
@@ -1164,14 +1164,14 @@ def frame_pattern(n, rng):
 
 def device_frame_set():
     """A frame input and a reading input through the device loop (arithmetic.md, 16h; decision 71):
-    tools/demo/frame.toml built on a day of 600 ticks: two graph views of the frame (avgpool then sum, and maxpool,
+    tools/vector_projects/frame.toml built on a day of 600 ticks: two graph views of the frame (avgpool then sum, and maxpool,
     avgpool then sum), a leaky-bank view of the light, and a reader of examples over all three; the frame's pattern
     moves, and button-1 is pressed every 61 ticks."""
     from n3e.project import build_project
     rng = np.random.default_rng(25)
     recording = frame_pattern(2 * DEVICE_DAY, rng)
     light_recording = readings(2 * DEVICE_DAY, rng)[:, 0]
-    (built,) = build_project(FRAME_DEMO, recordings={"camera": recording, "light": light_recording},
+    (built,) = build_project(FRAME_PROJECT, recordings={"camera": recording, "light": light_recording},
                              day_ticks=DEVICE_DAY)
     ticks = FRAME_TICKS
     frames = frame_pattern(ticks, rng)
@@ -1183,7 +1183,7 @@ def device_frame_set():
     given = {"readings": readings_arr, "presses": presses, "frames": frames.reshape(ticks, FRAME_SIZE)}
     write_vectors(OUT / "device_frame_v1", "device", given, {"empty": ["views", "heartbeat"]}, bundles, provenance(
         data="procedural (tools/make_vectors.py, frame_pattern)",
-        device=f"tools/demo/frame.toml built on a day of {DEVICE_DAY} ticks: one frame input 8 x 8 x 3 (a "
+        device=f"tools/vector_projects/frame.toml built on a day of {DEVICE_DAY} ticks: one frame input 8 x 8 x 3 (a "
                f"moving 3 x 3 patch with noise), two graph views of it, a leaky-bank view of one light sensor, "
                f"a reader of examples of all three; button-1 pressed every 61 ticks"))
     out = run_device(bundles, given, {"empty": ["views", "heartbeat"]})
@@ -1220,11 +1220,11 @@ def presses_on_mistakes(bundle, inputs, wish, source):
 
 def device_large_set():
     """A view larger than one radio frame through the device loop (arithmetic.md, 11 and 16h; decision 93):
-    tools/demo/large.toml, its reader pressed "wrong" on the tick after each mistake about the half the patch is in."""
+    tools/vector_projects/large.toml, its reader pressed "wrong" on the tick after each mistake about the half the patch is in."""
     from n3e.project import build_project
     rng = np.random.default_rng(26)
     recording, light_recording = sides(2 * DEVICE_DAY, rng)[0], readings(2 * DEVICE_DAY, rng)[:, 0]
-    (built,) = build_project(LARGE_DEMO, recordings={"camera": recording[..., None], "light": light_recording},
+    (built,) = build_project(LARGE_PROJECT, recordings={"camera": recording[..., None], "light": light_recording},
                              day_ticks=DEVICE_DAY)
     bundles, left_out = {"device.n3b": built.device_bundle()}, {"empty": ["views", "heartbeat", "acting"]}
     frames, right = sides(LARGE_TICKS, rng)
@@ -1240,7 +1240,7 @@ def device_large_set():
              "frames": frames.reshape(LARGE_TICKS, -1)}
     write_vectors(OUT / "device_large_v1", "device", given, left_out, bundles, provenance(
         data="procedural (tools/make_vectors.py, sides)",
-        device=f"tools/demo/large.toml built on a day of {DEVICE_DAY} ticks: a camera of 8 x 16 (a 3 x 3 patch that jumps "
+        device=f"tools/vector_projects/large.toml built on a day of {DEVICE_DAY} ticks: a camera of 8 x 16 (a 3 x 3 patch that jumps "
                f"about one half for {LARGE_HALF} ticks, then the other) read by a view of 512 units in one port, a "
                "leaky-bank view of one light sensor, a reader of steps over both; button-1 pressed on the tick after "
                "each mistake"))
@@ -1254,7 +1254,7 @@ def device_large_set():
     assert not sent[:, 0].any() and sent[:, 1].any()
 
 
-OUTCOME_DEMO = DEMO.with_name("outcome.toml")
+OUTCOME_PROJECT = PROJECT.with_name("outcome.toml")
 OUTCOME_TICKS, OUTCOME_LATE, OUTCOME_FELT = 1201, 2, 8
 OUTCOME_SAVES, OUTCOME_RESTARTS = (500, 800, 1090), {840: RESTART_OWN, 1100: RESTART_COPY}
 OUTCOME_SKIPPED, OUTCOME_CONTRADICTED = {700: 2, 900: 40}, 1000            # from here on "off" is said where full is liked
@@ -1319,13 +1319,13 @@ def device_outcome_set():
     is wrong, weighs more than what is felt."""
     from n3e.project import build_project
     rng = np.random.default_rng(27)
-    (built,) = build_project(OUTCOME_DEMO, recordings={"light-window": readings(2 * DEVICE_DAY, rng)[:, 0]}, day_ticks=DEVICE_DAY)
+    (built,) = build_project(OUTCOME_PROJECT, recordings={"light-window": readings(2 * DEVICE_DAY, rng)[:, 0]}, day_ticks=DEVICE_DAY)
     bundles, light = {"device.n3b": built.device_bundle()}, readings(OUTCOME_TICKS, rng)[:, 0]
     liked = 2 - np.searchsorted(SCENE_EDGES, light, side="right")
     given, decided = outcome_life(bundles["device.n3b"], light, liked, rng)
     write_vectors(OUT / "device_outcome_v1", "device", given, LEFT_OUT_TIME, bundles, provenance(
         data="procedural (tools/make_vectors.py, readings)",
-        device=f"tools/demo/outcome.toml built on a day of {DEVICE_DAY} ticks: a leaky-bank graph view of one light sensor and a lamp "
+        device=f"tools/vector_projects/outcome.toml built on a day of {DEVICE_DAY} ticks: a leaky-bank graph view of one light sensor and a lamp "
                f"of three classes on a reader of steps with a reward; {OUTCOME_FELT} felt {OUTCOME_LATE} ticks after a liked class "
                f"was done, -{OUTCOME_FELT} after another; from tick {OUTCOME_CONTRADICTED} \"off\" is said where full is liked"))
     out = run_device(bundles, given, LEFT_OUT_TIME)

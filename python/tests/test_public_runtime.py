@@ -7,7 +7,7 @@ import pytest
 
 from n3e.parts import (ReaderParts, view_from_bundle, view_to_bundle, reader_from_bundle,
                       reader_to_bundle)
-from tests.helpers import bank_demo as light_parts
+from tests.helpers import bank_view as light_parts
 
 
 def test_a_view_opens_from_bundle_bytes_and_from_parts_the_same():

@@ -851,7 +851,7 @@ class SlowViews(Reader):
 view for given readings (`features(view, readings)`), from which a starting readout is worked out. In `n3.toml` an output names
 its type and arguments (`reader = "readers/slow_views"`, `reader_args = {...}`). A reader type configures a reader
 whose rule the runtime has (`spec/arithmetic.md`, 16e and 16f). A new way of reading is tried first where only Python
-runs it (the demo); once an experiment shows it pays, its rule enters the spec in integers and the
+runs it; once an experiment shows it pays, its rule enters the spec in integers and the
 runtimes, and reader types can name it.
 
 ### 14.3c A reward, and what judges it: `Critic`
@@ -1045,11 +1045,7 @@ decision 75). Python offers the
 same through the binding (`n3e.runtime.DeviceLoop`), and so will any
 other language's binding.
 
-### 14.8 The demo board, as a project
-
-The demo (`tools/demo.py`) is the worked example: `tools/demo/n3.toml`, the boundary and four instances, each light sensor
-read by a quick and a slow leaky bank of n³'s own (`n3/intakes/leaky_bank`), with no Python of the board's. Its bundles equal
-those it once built by hand, byte for byte with the same ids. `frame.toml` beside it adds a camera, with intakes of its own.
+### 14.8 What stays the project's
 
 A firmware on the device loop holds no n³ logic: it wires its inputs, outputs and feedback by name and calls n³ for
 every learning step. How a person reaches the device (light-habit's presses and holds, its LEDs' blinks), where what

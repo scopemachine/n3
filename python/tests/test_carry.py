@@ -11,7 +11,7 @@ from n3e.cli import main
 from n3e.project import build_project
 from n3e.runtime import DeviceLoop
 from n3e.snapshot import Acting, Deciding, carry, copy_of, readers
-from tests.test_project import DEMO, recording
+from tests.test_project import PROJECTS, recording
 
 RECORDINGS = {"light-left": recording(1), "light-right": recording(2), "light-middle": recording(3)}
 TAUGHT_ON = 200                     # the ticks the hand drove, whose world the reference took
@@ -45,7 +45,7 @@ from = "button-1"
 
 
 def with_middle(text):
-    """The demo's acting board with a third light between the two, read by a quicker view written between theirs: the
+    """The acting board (act.toml) with a third light between the two, read by a quicker view written between theirs: the
     ids after it shift, and both readers hear it (steer hears the quicker views, night-light every view)."""
     text = text.replace("[[outputs]]", MIDDLE_INPUT, 1)
     text = text.replace('inputs = ["light-left", "light-right"]', 'inputs = ["light-left", "light-middle", "light-right"]')
@@ -54,7 +54,7 @@ def with_middle(text):
 
 @dataclass(frozen=True)
 class Board:
-    old: bytes                      # the demo's acting board
+    old: bytes                      # the acting board (act.toml)
     new: bytes                      # the same, with the middle light
     copy: bytes                     # what a device of `old` learnt
     local: bytes                    # the same device's local snapshot
@@ -93,18 +93,18 @@ def taught(bundle):
 
 
 @pytest.fixture(scope="module")
-def demo(tmp_path_factory):
+def files(tmp_path_factory):
     folder = tmp_path_factory.mktemp("act")
-    shutil.copytree(DEMO, folder, dirs_exist_ok=True)
+    shutil.copytree(PROJECTS, folder, dirs_exist_ok=True)
     return folder
 
 
 @pytest.fixture(scope="module")
-def board(demo):
-    act = (demo / "act.toml").read_text()
-    old = built(demo, "old.toml", act)
+def board(files):
+    act = (files / "act.toml").read_text()
+    old = built(files, "old.toml", act)
     loop = taught(old)
-    return Board(old, built(demo, "new.toml", with_middle(act)), loop.snapshot("copy"), loop.snapshot("local"))
+    return Board(old, built(files, "new.toml", with_middle(act)), loop.snapshot("copy"), loop.snapshot("local"))
 
 
 def lived(bundle, copy, ticks=700):
@@ -225,28 +225,28 @@ def test_a_new_feature_starts_at_nothing_and_at_the_spread_its_calibration_reads
 
 # --- refused -------------------------------------------------------------------------------------------------------
 
-def changed(demo, name, change, recordings=RECORDINGS):
-    return built(demo, name, change(with_middle((demo / "act.toml").read_text())), recordings)
+def changed(files, name, change, recordings=RECORDINGS):
+    return built(files, name, change(with_middle((files / "act.toml").read_text())), recordings)
 
 
-def recalibrated(demo):
-    return changed(demo, "recalibrated.toml", lambda text: text, {**RECORDINGS, "light-left": recording(4)})
+def recalibrated(files):
+    return changed(files, "recalibrated.toml", lambda text: text, {**RECORDINGS, "light-left": recording(4)})
 
 
-def missing(demo):
+def missing(files):
     slow = '[[views]]\nname = "right-slow"'
-    return changed(demo, "missing.toml", lambda text: text[:text.index(slow)])
+    return changed(files, "missing.toml", lambda text: text[:text.index(slow)])
 
 
-def stepped(demo):
-    return changed(demo, "stepped.toml", lambda text: text.replace("step = 0.5", "step = 0.25", 1))
+def stepped(files):
+    return changed(files, "stepped.toml", lambda text: text.replace("step = 0.5", "step = 0.25", 1))
 
 
-def without_night_light(demo):
+def without_night_light(files):
     def change(text):
         text = text.replace(NIGHT_LIGHT, "").replace(BUTTON, "")
         return text.replace('outputs = ["steer", "night-light"]', 'outputs = ["steer"]')
-    return changed(demo, "without.toml", change)
+    return changed(files, "without.toml", change)
 
 
 @pytest.mark.parametrize("new, refused", [
@@ -255,9 +255,9 @@ def without_night_light(demo):
     (stepped, "changed"),
     (without_night_light, "outputs"),
 ])
-def test_a_new_bundle_that_does_not_keep_what_the_copy_read_is_refused(demo, board, new, refused):
+def test_a_new_bundle_that_does_not_keep_what_the_copy_read_is_refused(files, board, new, refused):
     with pytest.raises(ValueError, match=refused):
-        carry(board.copy, board.old, new(demo))
+        carry(board.copy, board.old, new(files))
 
 
 def test_a_local_snapshot_another_bundles_copy_and_a_damaged_one_are_refused(board):

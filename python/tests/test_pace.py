@@ -13,7 +13,7 @@ from n3e.parts import view_to_bundle
 from n3e.project import build_project
 from n3e.rhythm import FLAG_STUCK, ViewCard
 from n3e.runtime import C, DeviceLoop, N3Error
-from tests.helpers import demo
+from tests.helpers import image_view
 from tests.test_seen import LET_GO, PRESSED, Pads, build
 
 TICK_MS, EVERY = 100, 4
@@ -299,7 +299,7 @@ def test_health_is_refused_for_an_input_it_would_see_too_seldom_to_score(tmp_pat
 
 def test_a_view_that_listens_to_peers_is_refused_a_pace_of_its_own(tmp_path):
     """It would miss what they send between its looks (16j, "Not yet")."""
-    parts, *_ = demo()
+    parts, *_ = image_view()
     device = DeviceBundle(200, 100_000, 1000, 0, (DevicePart("view", parts.policy.sender_id, 0, view_to_bundle(parts)),), ("eye",),
                           (), (), inputs_kinds=(1,), inputs_shapes=(parts.front.declared.input_shape,))
     DeviceLoop(write_device_bundle(device))

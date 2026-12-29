@@ -81,10 +81,10 @@ def test_a_frozen_project_file_is_read(project):
 
 @pytest.fixture(scope="module")
 def repository(tmp_path_factory):
-    """A copy of what a corpus is made from: today's vectors and demo project files."""
+    """A copy of what a corpus is made from: today's vectors and the projects they are built from."""
     root = tmp_path_factory.mktemp("repository")
     shutil.copytree(TODAY.vectors, root / "spec" / "vectors")
-    shutil.copytree(TODAY.projects, root / "tools" / "demo")
+    shutil.copytree(TODAY.projects, root / "tools" / "vector_projects")
     return root
 
 
@@ -122,7 +122,7 @@ def test_a_corpus_is_written_once_and_named_by_a_release(repository, corpus):
 def test_a_release_without_a_corpus_or_with_a_version_none_holds_is_stopped(tmp_path, corpus):
     bare = tmp_path / "bare"
     shutil.copytree(TODAY.vectors, bare / "spec" / "vectors")
-    shutil.copytree(TODAY.projects, bare / "tools" / "demo")
+    shutil.copytree(TODAY.projects, bare / "tools" / "vector_projects")
     stopped = run(bare, "--check")
     assert stopped.returncode == 1 and "no frozen corpus" in stopped.stderr
     shutil.copytree(corpus, bare / "spec" / "frozen" / "1.0")

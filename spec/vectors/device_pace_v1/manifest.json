@@ -10,11 +10,11 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-28",
+  "date": "2026-12-29",
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "device": "tools/demo/pace.toml built on a day of 2400 ticks: device_day_v1's project with the lamp's sensor looked at every 2 ticks; it reads 0 from tick 400; skipped ticks {300: 7, 811: 2}; button-1 pressed every 97 ticks, button-2 every 131"
+  "device": "tools/vector_projects/pace.toml built on a day of 2400 ticks: device_day_v1's project with the lamp's sensor looked at every 2 ticks; it reads 0 from tick 400; skipped ticks {300: 7, 811: 2}; button-1 pressed every 97 ticks, button-2 every 131"
  },
  "bundles": {
   "device.n3b": "fa9aa2fafcbacfe42f181c4107176343f1b8ecf558098b607218167d6fbbd170"

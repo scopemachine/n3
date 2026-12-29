@@ -1,10 +1,10 @@
-# The demo's board with an output that acts (spec/deployment.md; decision 65), as a robot steers by two cameras: the
+# The board of n3.toml with an output that acts (spec/deployment.md; decision 65), as a robot steers by two cameras: the
 # same light sensors and intakes as n3.toml, two lights each read by a quicker and a slower view, an output that
 # acts (steer: a value every tick, taught by a hand that drives it, corrected by a line that says which side it erred,
 # hearing the quicker views alone) beside an output that decides on a reader of examples, and health. Built by
 # tools/make_vectors.py into device_act_v1.
 
-project = "n3-demo-act"
+project = "vectors-act"
 format = 0
 
 [needs]

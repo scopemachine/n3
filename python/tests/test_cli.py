@@ -16,7 +16,7 @@ from tests.test_project import BOUNDARY, LEVEL, VIEW
 
 ROOT = Path(__file__).resolve().parents[2]
 VECTORS = ROOT / "spec" / "vectors"
-DEMO = ROOT / "tools" / "demo" / "n3.toml"
+PROJECT = ROOT / "tools" / "vector_projects" / "n3.toml"
 
 
 def test_it_says_which_n3_it_is(capsys):
@@ -63,14 +63,14 @@ def test_a_key_stated_wrongly_is_said_in_a_line(command, tmp_path, capsys):
 
 
 def test_derive_shows_what_n3_derives_from_the_file(capsys):
-    assert main(["derive", str(DEMO)]) == 0
+    assert main(["derive", str(PROJECT)]) == 0
     out = capsys.readouterr().out
     assert "input light-window: stuck after 3000 ticks" in out
     assert "output night-light: learns from examples, not rebased" in out
     assert "device board: tick 100 ms, day 864000 ticks, commissioning 2 nights" in out
 
 
-@pytest.mark.parametrize("project", sorted(DEMO.parent.glob("*.toml")), ids=lambda path: path.stem)
+@pytest.mark.parametrize("project", sorted(PROJECT.parent.glob("*.toml")), ids=lambda path: path.stem)
 def test_derive_takes_every_project_here_that_builds(project, capsys):
     """The vectors are built from these files, so derive has nothing to refuse in them."""
     assert main(["derive", str(project)]) == 0, capsys.readouterr().out
@@ -78,7 +78,7 @@ def test_derive_takes_every_project_here_that_builds(project, capsys):
 
 def test_derive_and_inspect_say_how_often_a_slower_sensor_is_looked_at(capsys):
     """300 s at a look every 200 ms."""
-    assert main(["derive", str(DEMO.parent / "pace.toml")]) == 0
+    assert main(["derive", str(PROJECT.parent / "pace.toml")]) == 0
     out = capsys.readouterr().out
     assert "input light-window: stuck after 3000 ticks" in out
     assert "input light-lamp: looked at every 2 ticks, stuck after 1500 looks" in out
@@ -93,7 +93,7 @@ def test_derive_says_each_reader_learns_as_its_bundle_does(project, built, capsy
     bytes, `act` one that acts."""
     assert main(["inspect", str(VECTORS / built / "device.n3b")]) == 0
     in_bundle = dict(re.findall(r"decides (\S+): .* senders, (.*)", capsys.readouterr().out))
-    assert main(["derive", str(DEMO.parent / f"{project}.toml")]) == 0
+    assert main(["derive", str(PROJECT.parent / f"{project}.toml")]) == 0
     derived = dict(re.findall(r"output (\S+): (.*), (?:not rebased|rebase shift \d+)", capsys.readouterr().out))
     assert derived == in_bundle and len(derived) == 2
 
@@ -154,14 +154,14 @@ def test_derive_refuses_a_reader_type_that_learns_other_than_the_output_states(t
 
 def test_derive_names_what_is_not_stated_and_fails(tmp_path, capsys):
     unstated = tmp_path / "deployment.toml"
-    unstated.write_text(DEMO.read_text().replace("stuck_after_s = 300", "", 1))
+    unstated.write_text(PROJECT.read_text().replace("stuck_after_s = 300", "", 1))
     assert main(["derive", str(unstated)]) == 1
     assert "inputs.light-window.stuck_after_s is not stated" in capsys.readouterr().out
 
 
 def test_derive_takes_a_project_without_health_as_the_build_does(tmp_path, capsys):
     without = tmp_path / "deployment.toml"
-    without.write_text(DEMO.read_text().replace("commissioning_s = 172800", "").replace('mute = "night"', ""))
+    without.write_text(PROJECT.read_text().replace("commissioning_s = 172800", "").replace('mute = "night"', ""))
     assert main(["derive", str(without)]) == 0
     out = capsys.readouterr().out
     assert "device board: tick 100 ms, day 864000 ticks, no health" in out and "not derived" not in out
@@ -262,5 +262,5 @@ def test_build_refuses_a_device_whose_local_snapshot_exceeds_the_bytes_it_keeps(
 
 
 def test_build_names_what_is_not_stated_and_writes_nothing(tmp_path, capsys):
-    assert main(["build", str(DEMO), "--out", str(tmp_path / "out")]) == 1
+    assert main(["build", str(PROJECT), "--out", str(tmp_path / "out")]) == 1
     assert "recording" in capsys.readouterr().out and not (tmp_path / "out").exists()

@@ -291,7 +291,7 @@ def test_a_mute_that_comes_and_goes_over_two_nights_gives_the_readout_back_bit_f
     assert np.array_equal(reader.readout.weights, weights) and np.array_equal(reader.readout.bias, bias)
 
 def two_view_reader():
-    """A reader of examples of two light views (senders 4 and 5), each a group of its own: the demo's shape."""
+    """A reader of examples of two light views (senders 4 and 5), each a group of its own: the two-lights board's shape."""
     first = light_view()
     second = replace(first, policy=replace(first.policy, sender_id=5))
     tables = tuple(SenderTable(n.policy.sender_id, g, *table_of(n.calibration)) for g, n in enumerate((first, second)))

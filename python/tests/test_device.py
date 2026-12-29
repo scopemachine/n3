@@ -18,7 +18,7 @@ from n3e.rhythm import ViewCard, parse_heartbeat
 from n3e.parts import VALID_PEER
 from n3e.intakes.leaky_bank import leaky_bank_front
 from n3e.runtime import SENT_NOTHING, SENT_PORTS
-from tests.helpers import PEERS, SENDER, bank_demo, demo, light, on_runtime, same_kind
+from tests.helpers import PEERS, SENDER, bank_view, image_view, light, on_runtime, same_kind
 from tests.test_conv import smooth_images
 from tests.test_resolver import codes_of, reader_parts
 
@@ -30,7 +30,7 @@ def kinds(frames):
 
 
 def test_a_device_with_one_view_sends_its_ports_and_a_heartbeat_after_twenty_silent_ticks():
-    device, scene = Device(DEVICE, views=[on_runtime(demo()[0])]), smooth_images(1, seed=80)[0]
+    device, scene = Device(DEVICE, views=[on_runtime(image_view()[0])]), smooth_images(1, seed=80)[0]
     ticks = [device.step({SENDER: scene}) for _ in range(22)]
     assert [kinds(t.frames) for t in ticks] == [[KIND_PORTS]] + [[]] * 19 + [[KIND_HEARTBEAT], []]
     header, entries = parse_heartbeat(ticks[20].frames[0])
@@ -43,7 +43,7 @@ def test_a_device_with_one_view_sends_its_ports_and_a_heartbeat_after_twenty_sil
 
 
 def test_two_views_on_one_device_tick_together_and_share_one_heartbeat():
-    still, moving = demo()[0], same_kind(demo()[0], PEERS[1])
+    still, moving = image_view()[0], same_kind(image_view()[0], PEERS[1])
     device = Device(DEVICE, views=[on_runtime(moving), on_runtime(still)])
     scenes, scene = smooth_images(22, seed=81), smooth_images(1, seed=82)[0]
     ticks = [device.step({SENDER: scene, PEERS[1]: s}) for s in scenes]
@@ -54,7 +54,7 @@ def test_two_views_on_one_device_tick_together_and_share_one_heartbeat():
 
 
 def test_a_view_hears_its_siblings_one_tick_later():
-    device = Device(DEVICE, views=[on_runtime(demo()[0]), on_runtime(same_kind(demo()[0], PEERS[1]))])
+    device = Device(DEVICE, views=[on_runtime(image_view()[0]), on_runtime(same_kind(image_view()[0], PEERS[1]))])
     scenes = smooth_images(2, seed=83)
     first = device.step({SENDER: scenes[0], PEERS[1]: scenes[0]})
     second = device.step({SENDER: scenes[1], PEERS[1]: scenes[1]})
@@ -64,7 +64,7 @@ def test_a_view_hears_its_siblings_one_tick_later():
 
 def test_a_reader_hears_its_own_devices_view_in_the_same_tick():
     parts = reader_parts()
-    device = Device(DEVICE, views=[on_runtime(demo()[0])], readers=[on_runtime(parts)])
+    device = Device(DEVICE, views=[on_runtime(image_view()[0])], readers=[on_runtime(parts)])
     tick = device.step({SENDER: smooth_images(1, seed=84)[0]})
     expected = int(decide(parts.receiver, pool(parts.receiver, codes_of(tick.frames[:1])))[0][0])
     assert kinds(tick.frames) == [KIND_PORTS, KIND_DECISION]
@@ -73,7 +73,7 @@ def test_a_reader_hears_its_own_devices_view_in_the_same_tick():
 
 def test_the_device_beats_at_the_quickest_rhythm_it_hosts():
     quick = replace(reader_parts(), policy=ResolverPolicy(21, 1, 10, 7))
-    device = Device(DEVICE, views=[on_runtime(demo()[0])], readers=[on_runtime(quick)])
+    device = Device(DEVICE, views=[on_runtime(image_view()[0])], readers=[on_runtime(quick)])
     scene = smooth_images(1, seed=85)[0]
     ticks = [device.step({SENDER: scene}) for _ in range(12)]
     beats = [k for k, t in enumerate(ticks) if KIND_HEARTBEAT in kinds(t.frames)]
@@ -83,7 +83,7 @@ def test_the_device_beats_at_the_quickest_rhythm_it_hosts():
 
 
 def test_skipped_ticks_reach_every_part_as_the_devices_time():
-    device, scene = Device(DEVICE, views=[on_runtime(demo()[0])]), smooth_images(1, seed=87)[0]
+    device, scene = Device(DEVICE, views=[on_runtime(image_view()[0])]), smooth_images(1, seed=87)[0]
     device.step({SENDER: scene})
     device.missed(30)
     tick = device.step({SENDER: scene})
@@ -91,7 +91,7 @@ def test_skipped_ticks_reach_every_part_as_the_devices_time():
 
 
 def test_a_calibration_update_counts_as_its_view_speaking():
-    device, scene = Device(DEVICE, views=[on_runtime(demo()[0])]), smooth_images(1, seed=86)[0]
+    device, scene = Device(DEVICE, views=[on_runtime(image_view()[0])]), smooth_images(1, seed=86)[0]
     beats = []
     for k in range(32):
         if k == 10:
@@ -102,12 +102,12 @@ def test_a_calibration_update_counts_as_its_view_speaking():
 
 def test_a_device_refuses_two_senders_with_one_id_and_inputs_for_nobody():
     with pytest.raises(ValueError):
-        Device(DEVICE, views=[on_runtime(demo()[0]), on_runtime(demo()[0])])
+        Device(DEVICE, views=[on_runtime(image_view()[0]), on_runtime(image_view()[0])])
     with pytest.raises(ValueError):
-        Device(SENDER, views=[on_runtime(demo()[0])])                         # the device's id is taken
+        Device(SENDER, views=[on_runtime(image_view()[0])])                         # the device's id is taken
     with pytest.raises(ValueError):
         Device(DEVICE)
-    device = Device(DEVICE, views=[on_runtime(demo()[0])])
+    device = Device(DEVICE, views=[on_runtime(image_view()[0])])
     with pytest.raises(ValueError):
         device.step({})                                                      # view 1 has no input
     assert device.ticks == 0
@@ -119,14 +119,14 @@ LEFT, RIGHT, READER = (4, 5), (6, 7), 21
 
 
 def light_pair(senders):
-    """Two leaky-bank light views on one sensor: bank_demo's bank and a slower one."""
-    quick = bank_demo()[0]
+    """Two leaky-bank light views on one sensor: bank_view's bank and a slower one."""
+    quick = bank_view()[0]
     slow = replace(quick, front=leaky_bank_front((2, 5, 7), (4,))[0])
     return [replace(p, policy=replace(p.policy, sender_id=s)) for p, s in zip((quick, slow), senders)]
 
 
 def light_device(day_ticks, commissioning_nights=1, mute=1):
-    """The demo's device: two light sensors, each read by two views, and a reader of examples hearing all four."""
+    """The two-lights board: two light sensors, each read by two views, and a reader of examples hearing all four."""
     parts = light_pair(LEFT) + light_pair(RIGHT)
     views = [on_runtime(p) for p in parts]
     tables = tuple(SenderTable(p.policy.sender_id, g, *table_of(p.calibration)) for g, p in enumerate(parts))

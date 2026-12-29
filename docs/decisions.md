@@ -1843,3 +1843,10 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     a float copy of 16e: they stand for the rule they ran, and are read again before they are used for this one.
     Nothing else is to be read again there. Outside it, `raised-by-you`'s measured table is to be measured again.
     `arithmetic.md` 16e; `deployment.md`, "Examples or steps".
+115. **n³ holds no demonstration** (28 Dec 2026, for 0.5; the maintainer's choice). `tools/demo.py`, a simulated board
+    lived twice with and without health, and the page that replayed it are gone: `n3 new` starts a project,
+    `docs/guide.md` makes one step by step, `n3 try` plays one, and the projects outside n³ show it on real sensors.
+    The project files beside it were never only the demonstration's: the device's golden vectors are built from them,
+    and the tests build them too. They stay, as `tools/vector_projects/`, named for that. What decisions before this
+    one measured on the demo stands, and is run again from their commits. No rule, bundle, call or key changes: every
+    vector is the same but for the words of its manifest. serial-experiments: unaffected, no job reads either.

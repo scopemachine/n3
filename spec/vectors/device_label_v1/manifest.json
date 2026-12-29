@@ -8,7 +8,7 @@
   "data": "procedural (tools/make_vectors.py, readings)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
-  "device": "tools/demo/labels.toml built on a day of 600 ticks: two leaky-bank graph views; scene (dark, dim, bright) on a reader of examples, its button for the window's scene (edges [1000, 2500]) pressed every 37 ticks; night-light on a reader of steps that starts with an idea and confirms, \"wrong\" every 97 ticks and \"on\" every 61 while dark"
+  "device": "tools/vector_projects/labels.toml built on a day of 600 ticks: two leaky-bank graph views; scene (dark, dim, bright) on a reader of examples, its button for the window's scene (edges [1000, 2500]) pressed every 37 ticks; night-light on a reader of steps that starts with an idea and confirms, \"wrong\" every 97 ticks and \"on\" every 61 while dark"
  },
  "bundles": {
   "device.n3b": "dbd4586755088c787d1763a5fc0c5faa8e8805be974d84f3a9bdee8629b358a5"

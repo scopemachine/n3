@@ -12,6 +12,21 @@ def round_half_away(x):
     return (np.sign(x) * np.floor(np.abs(x) + 0.5)).astype(np.int64)
 
 
+def whole_numbers(values, kind, low, high, where):
+    """`values`, one or an array of them a tick, as whole numbers of `kind`, each unchanged, or refused with the first tick
+    (from 1) that holds one that is not whole or lies outside `low` to `high`."""
+    values = np.asarray(values)
+    if values.size and values.dtype.kind not in "biuf":
+        raise ValueError(f"{where}: whole numbers of {low} to {high}, not {values.dtype}")
+    if values.dtype.kind in "biu" and (not values.size or low <= values.min() and values.max() <= high):
+        return values.astype(kind, copy=False)                                       # the usual: hours of a camera, looked at once
+    fits = (values >= low) & (values <= high) & (values == np.rint(values))         # a NaN is none of the three
+    if not fits.all():
+        at = tuple(np.argwhere(~fits)[0])
+        raise ValueError(f"{where}: whole numbers of {low} to {high}, and number {at[0] + 1} holds {values[at]}")
+    return values.astype(kind)
+
+
 def quantize_multiplier(real):
     """A positive real factor as (multiplier in [2^30, 2^31), shift): real ≈ multiplier × 2^(shift − 31)."""
     if not (math.isfinite(real) and real > 0):

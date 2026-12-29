@@ -125,10 +125,12 @@ class Intake:
         seconds. For a project's tests."""
         import numpy as np
         from n3e.front import run_front
+        from n3e.quant import whole_numbers
         front = self.front(IntakeBuild(tick_s, None, None))
         made, _ = front.make()
         x = inputs if isinstance(self.takes, Frame) else [[[self.sample(reading)]] for reading in inputs]
-        units = np.hstack(run_front(made, np.asarray(x, np.uint8)))
+        x = whole_numbers(x, np.uint8, 0, 255, f"what {type(self).__name__} is tried on")
+        units = np.hstack(run_front(made, x))
         names, counts = zip(*front.told())
         return dict(zip(names, np.split(units, np.cumsum(counts)[:-1], axis=1)))
 

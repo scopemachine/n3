@@ -155,6 +155,18 @@ def test_the_loop_runs_only_once_every_input_is_wired():
         loop.input("sound", lambda: 0)
 
 
+@pytest.mark.xfail(strict=True, reason="open: what a live read() gives is cut to a whole number, and one that fails is read as 0")
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("gives", [500.9, float("nan"), None])
+def test_a_reading_that_is_no_whole_number_is_not_lived_as_another(gives):
+    """As a recording's: a sensor that gave nothing would be a sensor in the dark, and the device would learn from it."""
+    loop = DeviceLoop(two_lights().device_bundle())
+    loop.input("light-window", lambda: gives)
+    loop.input("light-lamp", lambda: 0)
+    with pytest.raises(ValueError, match="light-window.*whole number"):
+        loop.tick()
+
+
 def test_the_loop_is_the_device_stepped_by_hand():
     """Sampling, the parts, presses before the tick and the night at the day's end, each done by hand."""
     device, n = two_lights(), 2 * DAY + 50

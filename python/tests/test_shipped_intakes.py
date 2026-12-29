@@ -85,6 +85,18 @@ def test_it_is_tried_on_readings_once_told_of_what_kind():
     assert bank.try_on([4095] * 50, tick_s=0.1)["level"][-1, 0] == 255 * 256
 
 
+def test_what_it_is_tried_on_is_not_changed_to_fit():
+    """The bytes a front is given, from frames or from a sample of its own: 300 is refused, not read as 44."""
+    class Bright(LeakyBank):
+        takes = Reading("light", (0, 4095))
+
+        def sample(self, reading):
+            return reading
+
+    with pytest.raises(ValueError, match="whole numbers of 0 to 255.*2 .*300"):
+        Bright([0.2, 1.6]).try_on([255, 300], tick_s=0.1)
+
+
 def test_the_bank_of_frames_is_refused(tmp_path):
     with pytest.raises(ValueError, match="light-slow.*any reading.*frames"):
         view(tmp_path, EYE[:EYE.index("[[views]]")] + BANK[BANK.index("[[views]]"):], smooth_images(20)[..., None])

@@ -393,6 +393,40 @@ def test_a_partial_frame_recording_is_refused_at_build(tmp_path):
         build_project(frame_project(tmp_path), recordings=bad)
 
 
+def _with(values, at, wrong):
+    values = values.astype(float)
+    values[at] = wrong
+    return values
+
+
+@pytest.mark.parametrize("wrong", [3.7, -1, 4096, float("nan"), float("inf")])
+def test_a_reading_that_is_no_whole_number_in_range_is_refused_and_told_where(tmp_path, wrong):
+    """Cut to a whole number or wrapped, it would be a view fitted on what no sensor gave, and nobody told."""
+    with pytest.raises(ValueError, match=rf"light.*whole numbers of 0 to 4095.*7 .*{wrong}"):
+        build_project(project(tmp_path, LEVEL), recordings={"light": _with(recording(1), 6, wrong)})
+
+
+@pytest.mark.parametrize("wrong", [0.5, 300, -1, float("nan")])
+def test_a_frame_that_is_not_of_bytes_is_refused_and_told_where(tmp_path, wrong):
+    """A picture from 0 to 1 would be black, and 300 would be 44."""
+    frames = frame_recordings()
+    with pytest.raises(ValueError, match=rf"camera.*whole numbers of 0 to 255.*7 .*{wrong}"):
+        build_project(frame_project(tmp_path), recordings={**frames, "camera": _with(frames["camera"], (6, 1, 2, 0), wrong)})
+
+
+def test_whole_numbers_are_taken_in_any_type_that_holds_them(tmp_path):
+    """What numpy worked out in fractions and rounded, or a list, is the same recording."""
+    given = [recording(1), recording(1).astype(float), recording(1).tolist()]
+    one, *others = [build_project(project(tmp_path, LEVEL), recordings={"light": g})[0].device_bundle() for g in given]
+    assert others == [one, one]
+
+
+def test_a_line_of_a_recording_that_is_no_whole_number_is_named(tmp_path):
+    path = project(tmp_path, LEVEL, recording_text="# a dark room\n12\n\nnan\n14\n")
+    with pytest.raises(ValueError, match="light.txt, line 4: .*whole number.*nan"):
+        build_project(path)
+
+
 def test_a_project_with_an_output_that_acts_builds_its_reader_from_what_it_states():
     """tools/vector_projects/act.toml: steer acts (decision 65) on the quicker views its reader type hears, night-light decides;
     the device bundle carries each source's kind."""

@@ -91,6 +91,7 @@ jobs:
         run: |
           pre_release=()
           if [[ "${GITHUB_REF_NAME}" == *-* || "${GITHUB_REF_NAME}" == v0.* ]]; then pre_release=(--prerelease); fi
+          python tools/release_notes.py "${GITHUB_REF_NAME#v}" > notes.md
           gh release create "${GITHUB_REF_NAME}" --draft "${pre_release[@]}" --title "${GITHUB_REF_NAME}" \
-            --notes "Draft created by .github/workflows/release.yml. Review before publishing." \
+            --notes-file notes.md --generate-notes \
             dist/n3e-*.whl dist/n3e-*.tar.gz dist/n3-runtime-*.tar.gz dist/SHA256SUMS

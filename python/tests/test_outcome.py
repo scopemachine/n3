@@ -139,6 +139,13 @@ def test_what_would_have_come_is_told_by_the_outputs_name(felt):
         pads.loop.done("bulb", 0)
 
 
+@pytest.mark.parametrize("told", [lambda loop: loop.reward(0, 0.5), lambda loop: loop.would("lamp", 0, 3.5)])
+def test_a_fraction_of_a_unit_felt_is_refused_and_not_felt_as_nothing(felt, told):
+    """A project that rewards from 0 to 1 would teach nothing, and never know."""
+    with pytest.raises(ValueError, match="0.5|3.5"):
+        told(Pads(felt).loop)
+
+
 def test_what_it_learnt_goes_with_its_snapshot(felt):
     pads = lives(Pads(felt), 25)
     pads.loop.done("lamp", None)

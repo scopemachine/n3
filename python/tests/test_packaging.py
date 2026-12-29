@@ -63,6 +63,13 @@ def test_a_release_installs_what_its_checks_need_as_ci_does():
     assert installed("release.yml") == {package for package in installed("ci.yml") if "arm-none-eabi" not in package}
 
 
+def test_ci_runs_every_part_of_the_checks():
+    """CI names the parts one by one: one it forgot would be checked by nobody."""
+    (parts,) = re.findall(r"^readonly PARTS=\((.+)\)$", (ROOT / "tools" / "check.sh").read_text(), re.MULTILINE)
+    (run,) = re.findall(r"^ +part: \[(.+)\]$", (ROOT / ".github" / "workflows" / "ci.yml").read_text(), re.MULTILINE)
+    assert run.split(", ") == parts.split()
+
+
 def assert_places_agree(root):
     """One release in each tool's notation: the tag's is Cargo's, Python's is PEP 440's, CMake takes numbers only."""
     manifests = {path: tomllib.loads(path.read_text()) for path in sorted((root / "rust").glob("**/Cargo.toml"))}
@@ -82,6 +89,24 @@ def assert_places_agree(root):
 
 def test_every_place_stating_the_version_agrees():
     assert_places_agree(ROOT)
+
+
+def _notes(version):
+    return subprocess.run([sys.executable, ROOT / "tools" / "release_notes.py", version], capture_output=True, text=True)
+
+
+def test_the_version_has_its_notes_in_the_changelog():
+    """A release's draft is written from them (release.yml), and stops without them."""
+    notes = _notes(n3e.__version__)
+    assert notes.returncode == 0, notes.stderr
+    assert re.search(r"^## (New|Fixed)$", notes.stdout, re.MULTILINE)          # its headings are the page's own
+    assert not re.search(r"^## \d", notes.stdout, re.MULTILINE)                # and no other release's notes are in it
+
+
+def test_a_release_candidate_has_the_notes_of_its_release_and_an_unknown_release_none():
+    assert _notes("0.4.0-rc.1").stdout == _notes("0.4.0").stdout != ""
+    unknown = _notes("0.4")
+    assert unknown.returncode != 0 and unknown.stdout == "" and "0.4" in unknown.stderr
 
 
 def test_what_is_installed_and_what_is_imported_state_one_version():

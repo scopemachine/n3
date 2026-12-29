@@ -22,6 +22,7 @@ from n3e.critics import outcome
 from n3e.critics import reward as n3s_critic
 from n3e.deployment import NotStated, load
 from n3e.view import build_view, view_codes
+from n3e.quant import whole_numbers
 from n3e.parts import reader_to_bundle as reader_bundle
 from n3e.parts import view_to_bundle as view_bundle
 from n3e.reader import Learning
@@ -214,15 +215,14 @@ def instance(folder, reference, args, base, where):
 
 
 def _readings(values, found, where):
-    readings = np.asarray(list(values), np.int64)
-    low, high = found.range
-    if readings.ndim != 1 or not len(readings) or readings.min() < low or readings.max() > high:
-        raise ValueError(f"{where}: readings are whole numbers within {list(found.range)}, at least one")
+    readings = whole_numbers(list(values), np.int64, *found.range, where)
+    if readings.ndim != 1 or not len(readings):
+        raise ValueError(f"{where}: readings are one whole number each, at least one, not {readings.shape}")
     return readings
 
 
 def _frames(values, found, where):
-    frames = np.asarray(values, np.uint8)
+    frames = whole_numbers(values, np.uint8, 0, 255, where)
     if frames.ndim != 4 or tuple(frames.shape[1:]) != tuple(found.shape) or not len(frames):
         raise ValueError(f"{where}: frames are whole frames of shape {list(found.shape)}, at least one frame, "
                          f"not {frames.shape}")
@@ -249,8 +249,20 @@ def _recording(folder, found, recordings):
         if len(data) % size:
             raise ValueError(f"{path}: a whole number of frames of {size} bytes, not {len(data)} bytes")
         return np.frombuffer(data, np.uint8).reshape(-1, *found.shape)
-    lines = (line.strip() for line in path.read_text().splitlines())
-    return _readings((int(line) for line in lines if line and not line.startswith("#")), found, str(path))
+    return _readings(_written(path), found, str(path))
+
+
+def _written(path):
+    """The whole numbers of a recording in text, one a line, without its empty lines and its remarks."""
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            reading = int(line)
+        except ValueError:
+            raise ValueError(f"{path}, line {number}: a recording holds one whole number a line, not {line!r}") from None
+        yield reading
 
 
 def _calibrate(deployment, folder, view, sender_id, recordings):

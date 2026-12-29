@@ -90,11 +90,28 @@ async function differing(name) {
   return [...wrong];
 }
 
+// What is no whole number is refused by n3.js, as by n3e, and nothing is lived: JavaScript would hand n³ a 0 for it, a sensor in the dark.
+async function livedAsAnother(name) {
+  const folder = new URL(`spec/vectors/${name}/`, root), names = JSON.parse(readFileSync(new URL(`out/web/vectors/${name}.json`, root)));
+  const device = await Device.open({ wasm, bundle: readFileSync(new URL("device.n3b", folder)), names }), before = device.snapshot();
+  const size = (shape) => shape.reduce((a, b) => a * b);
+  const good = Object.fromEntries(names.inputs.map(({ name: input, shape }) => [input, shape === null ? 0 : new Uint8Array(size(shape))]));
+  const tries = names.inputs.flatMap(({ name: input, shape }) => [0.5, NaN, null, "7", 2 ** 31].map((wrong) =>
+    [`${input} of ${wrong}`, () => device.tick({ ...good, [input]: shape === null ? wrong : Array(size(shape)).fill(wrong) })]));
+  for (const { name: reward } of names.rewards) tries.push([`${reward} of 0.5`, () => device.reward(reward, 0.5)]);
+  for (const { name: source, kind } of names.feedback) {
+    if (kind !== "press") tries.push([`${source} of 0.5`, () => device[kind](source, 0.5)]);
+  }
+  tries.push(["half a tick missed", () => device.missed(0.5)]);
+  const taken = tries.filter(([, tried]) => { try { tried(); return true; } catch { return false; } }).map(([what]) => what);
+  return bytesOf(device.snapshot()).equals(bytesOf(before)) ? taken : [...taken, "what it learnt"];
+}
+
 const bytesOf = (values) => Buffer.from(values.buffer, values.byteOffset, values.byteLength);
 let failed = false;
 const sets = readdirSync(new URL("spec/vectors/", root)).filter((name) => name.startsWith("device_")).sort();
 for (const name of sets) {
-  const wrong = await differing(name);
+  const wrong = [...await differing(name), ...await livedAsAnother(name)];
   failed ||= wrong.length > 0;
   console.log(`${name}: ${wrong.length ? wrong.join(", ") : "ok"}`);
 }

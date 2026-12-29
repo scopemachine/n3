@@ -607,6 +607,9 @@ def test_sources_refuse_the_calls_of_another_kind_and_outputs_that_decide_refuse
                  lambda: loop.side(loop.feedback("line"), 0), lambda: loop.taught("night-light")):
         with pytest.raises(N3Error):
             call()
+    for call in (lambda: loop.target(hand, 1.5), lambda: loop.side(loop.feedback("line"), 0.9)):
+        with pytest.raises(ValueError, match="whole number"):
+            call()
     with pytest.raises(KeyError):
         loop.taught("tail")
 

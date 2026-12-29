@@ -177,7 +177,8 @@ bundles it did not build.
 
 Every change runs these checks, the C and Python ones in the project's podman image without network (`tools/run.sh`),
 the Rust ones and the page's on the host. `tools/check.sh` runs them all and prints a line for each, its log in `out/logs`
-(`tools/check.sh quick` leaves out the long fuzz and the micro:bit build). The fixtures are committed; only
+(`tools/check.sh quick` leaves out the long fuzz and the micro:bit build). It has three parts, `c`, `python` and `rust`:
+CI runs each on a machine of its own, and `tools/check.sh c` runs one here. The fixtures are committed; only
 `tools/make_fixtures.py` regenerates them, from a folder of trained cores named by `N3_EVIDENCE`.
 
 | Check | Command | What it catches |
@@ -187,7 +188,7 @@ the Rust ones and the page's on the host. `tools/check.sh` runs them all and pri
 | The Rust binding | `cargo test` in `rust/` | A struct bindgen lays out otherwise than the C compiler, a constant that is not the header's, a front's set that differs through the binding, a call or a field of a tick marked `@stable` that the safe face lacks |
 | The Rust crate | `rust_package` in `tools/check.sh` | A crate that does not build from its published files alone: `n3e` carries the runtime's C (`include` in its manifest) |
 | The firmware's folder | `python/tests/test_firmware.py`; `built` and `rust_built` in `tools/check.sh` | A folder `n3 build` writes that does not compile with nothing else at hand, in C and through the Rust binding, or whose device decides otherwise than the builder's runtime |
-| A page's device | `tools/web.sh`; `web_build` and `web` in `tools/check.sh` | n³ in WebAssembly that does, sends, learns or holds inside anything other than n³ here, on four projects' lives and the device loop's golden vectors |
+| A page's device | `tools/web.sh`; `web_build` and `web` in `tools/check.sh` | n³ in WebAssembly that does, sends, learns or holds inside anything other than n³ here, on four projects' lives and the device loop's golden vectors; a reading or a word that is no whole number, taken as another |
 | The guide | `python/tests/test_guide.py`; `tools/guide.py --write` puts in what its commands print now, to be read before it is kept | A step of `docs/guide.md` that no longer builds, prints something else or no longer shows what it claims |
 | Device guards | `make -C runtime test` builds every test also with `-DN3_DEVICE_GUARDS` (the sanitised build): 64 guard bytes between a device's regions and after the last, looked at by every `n3_device_*` call, which aborts on damage | A write past a region of the device's block (decision 68) |
 | Sanitisers | `make -C runtime test` builds every C test twice, the second time with AddressSanitizer and UndefinedBehaviorSanitizer; `tools/test_sanitised.sh` runs the Python tests against a library built with both | Out-of-bounds access, use after free (also of memory the binding owns), signed integer overflow, misaligned or NULL access |
@@ -211,10 +212,11 @@ builds the shared library it loads (`make -C runtime lib`, into
 ```
 podman build -t localhost/n3-env -f tools/Containerfile tools  # once; the only step that downloads
 tools/check.sh                                                 # every check below and the Rust ones, a line each
-tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests
+tools/run.sh tests tools/test_python.sh                        # the Python tests, N3_JOBS files at a time (4)
+tools/run.sh tests python -m pytest -q -p no:cacheprovider python/tests/test_reader.py   # one file of them
 tools/run.sh sanitised tools/test_sanitised.sh                 # the same tests, the C library under the sanitisers
 tools/run.sh web_build tools/web.sh build && tools/web.sh check # n³ in WebAssembly; the check needs clang, wasm-ld and node
-tools/run.sh c_tests make -C runtime test                      # also: make -C runtime analyze, make -C runtime fuzz
+tools/run.sh c_tests make -C runtime -j4 -O test               # also: make -C runtime analyze, make -C runtime fuzz
 tools/run.sh check python -m n3e check                          # the vectors on the C runtime, through the binding
 tools/run.sh derive python -m n3e derive python/n3e/starter/n3.toml   # what n³ derives from a project's file
 tools/run.sh accuracy_slice python tools/accuracy_slice.py     # float against integer, on the fixtures
@@ -276,10 +278,10 @@ rust/        the Rust binding over the C runtime: n3e (the public face, as n3e.r
              N3_DEVICE, its bindings generated from n3.h), n3e-check (vector cases through n3e, no allocation, host and boards; not published),
              apps/microbit (the BBC micro:bit v2's conformance firmware)
 fixtures/    trained cores and data the tools use (2.7 MB; sources and licences in fixtures/README.md)
-tools/       run.sh (podman, no network), check.sh, test_sanitised.sh, web.sh (with web_vectors.py and .mjs), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
+tools/       run.sh (podman, no network), check.sh, test_python.sh, test_sanitised.sh, web.sh (with web_vectors.py and .mjs), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, vector_projects/ (the projects the device's vectors are built from, which the tests build too),
              serial_log.py, soak_report.py; set_version.py (a release number in every place that states it,
-             each in its tool's notation); freeze_formats.py (a release's formats kept for every later runtime,
+             each in its tool's notation); release_notes.py (a release's notes, from CHANGELOG.md); freeze_formats.py (a release's formats kept for every later runtime,
              spec/frozen/); build_wheel.sh (a release's wheel, for the machine's processor) and
              check_installed.sh (the package, installed), and release_tarball.sh
              with check_tarball.sh (the release's source tarball)
@@ -302,7 +304,7 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
 - A release is cut when `next` merges into `main` and `main` is tagged; the next `next` starts from that tag. Release
   numbers follow `docs/ROADMAP.md`, "Releases and the stable boundary": 0.N until 1.0 (decision 87). A release is
   named by what it holds, so the branch is named `next`, not by a number.
-- A tag drafts the release (`release.yml`): wheels, sources, checksums. Publishing the draft starts `publish.yml`, which sends
+- A tag drafts the release (`release.yml`): its notes from `CHANGELOG.md`, wheels, sources, checksums. Publishing the draft starts `publish.yml`, which sends
   the same files to PyPI once a reviewer of the environment `pypi` approves. A version sent there is never replaced: a mistake
   is yanked, and the next number released. The Rust crate goes to crates.io from the tag, by hand:
   `cd rust && cargo publish -p n3e`.
@@ -312,6 +314,24 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
   every pull request. Nothing of the experimental tier moves to the stable boundary except by a release.
 - An experimental part (a call or a key marked `@experimental`) lands on `next` like any other; whether it becomes
   stable is decided at the release that holds it.
+
+### The changelog
+
+`CHANGELOG.md` is for someone who uses n³ and never read its code. **It is changed only when a release is being prepared, when the
+maintainer asks for it**, never along with a change: a commit says what it did in its own message, and `docs/decisions.md` why. The
+release's section is then written at the top, whole, from the commits and decisions since the last tag (`git log <tag>..next`),
+keeping what a user would notice; a fix that comes in before the tag is added to it. The sections of releases already out
+stay as they are. A section has, in this order:
+
+- **What the release is**, in a sentence or two: what it lets someone do that they could not, and how far it can be relied on.
+- **New**: the name, *(experimental)* when it is, then what a person can now do with it, not how it is built.
+- **Fixed**: what went wrong as they would have met it, a wrong value above all, and what happens now. Not the cause.
+- **Moving from** the release before: what to change, where, old name and new, an item each, with what is silently ignored if
+  it is left; and whether the bundles are to be built again. What a fix now refuses is here too.
+- **The boards** it was checked on.
+
+No decision numbers, no experiments, no commit lists, and no word that only n³'s documents explain. Whole links, since the same
+text is the release's page.
 
 ## Commits and writing
 

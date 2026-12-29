@@ -28,8 +28,8 @@ done
 
 if command -v podman >/dev/null && podman image exists localhost/n3-env:latest; then
     podman run --rm --network=none --userns=keep-id -v "${UNPACKED}/${NAME}:/unpacked" -w /unpacked \
-        localhost/n3-env make -s -C runtime test lib
+        localhost/n3-env make -s -j"${N3_JOBS:-4}" -O -C runtime test lib
 else
-    make -s -C "${UNPACKED}/${NAME}/runtime" test lib
+    make -s -j"${N3_JOBS:-4}" -O -C "${UNPACKED}/${NAME}/runtime" test lib
 fi
 echo "check_tarball: passed"

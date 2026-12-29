@@ -12,6 +12,7 @@ import numpy as np
 from n3e import derive
 from n3e.deployment import load
 from n3e.project import build_project, instance
+from n3e.quant import whole_numbers
 from n3e.rhythm import FLAG_STUCK, ViewCard
 from n3e.runtime import DeviceLoop
 from n3e.v1 import Trial
@@ -140,15 +141,12 @@ def _same_names(what, given, expected):
 
 
 def _sensed(name, values, found):
-    values = np.asarray(values)
-    if not len(values):
-        return values
-    low, high = (0, 255) if found.is_frame else found.range
-    shape = tuple(found.shape) if found.is_frame else ()
-    if values.shape[1:] != shape or not np.array_equal(values, np.rint(values)) or values.min() < low or values.max() > high:
-        raise ValueError(f"the trial's {name} gives whole numbers of {low} to {high}"
-                         + (f", {shape} of them a tick" if shape else ", one a tick"))
-    return values.astype(np.uint8 if found.is_frame else np.int64)
+    kind, low, high, shape = (np.uint8, 0, 255, tuple(found.shape)) if found.is_frame else (np.int64, *found.range, ())
+    values = whole_numbers(values, kind, low, high, f"the trial's {name}")
+    if len(values) and values.shape[1:] != shape:
+        raise ValueError(f"the trial's {name} gives " + (f"{shape} numbers a tick" if shape else "one number a tick")
+                         + f", not {values.shape[1:]}")
+    return values
 
 
 def _classes(name, wanted, classes):

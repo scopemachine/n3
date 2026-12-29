@@ -3,13 +3,36 @@ import math
 
 import numpy as np
 
-INT32_MIN, INT32_MAX = -2 ** 31, 2 ** 31 - 1
+INT32_MIN, INT32_MAX, UINT32_MAX = -2 ** 31, 2 ** 31 - 1, 2 ** 32 - 1
 
 
 def round_half_away(x):
     """Round to nearest, halves away from zero (numpy's rint rounds halves to even)."""
     x = np.asarray(x, np.float64)
     return (np.sign(x) * np.floor(np.abs(x) + 0.5)).astype(np.int64)
+
+
+def whole_numbers(values, kind, low, high, where):
+    """`values`, one or an array of them a tick, as whole numbers of `kind`, each unchanged, or refused with the first tick
+    (from 1) that holds one that is not whole or lies outside `low` to `high`."""
+    values = np.asarray(values)
+    if values.size and values.dtype.kind not in "biuf":
+        raise ValueError(f"{where}: whole numbers of {low} to {high}, not {values.dtype}")
+    if values.dtype.kind in "biu" and (not values.size or low <= values.min() and values.max() <= high):
+        return values.astype(kind, copy=False)                                       # the usual: hours of a camera, looked at once
+    fits = (values >= low) & (values <= high) & (values == np.rint(values))         # a NaN is none of the three
+    if not fits.all():
+        at = tuple(np.argwhere(~fits)[0])
+        raise ValueError(f"{where}: whole numbers of {low} to {high}, and number {at[0] + 1} holds {values[at]}")
+    return values.astype(kind)
+
+
+def whole_number(value, where, low=INT32_MIN, high=INT32_MAX):
+    """`value` as an int, unchanged and within `low` to `high`, or refused: a half is not cut, nor a nothing read as 0."""
+    whole = int(value) if isinstance(value, (int, np.integer, np.bool_)) or getattr(value, "is_integer", lambda: False)() else None
+    if whole is None or not low <= whole <= high:
+        raise ValueError(f"{where} is {value!r:.40}; a device takes a whole number, {low} to {high}")
+    return whole
 
 
 def quantize_multiplier(real):

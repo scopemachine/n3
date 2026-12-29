@@ -20,6 +20,7 @@ from n3e._native import (C, DEFINES, N3Error, _Bundle, _Messages, _bit_ids, _byt
 from n3e.bundle import read_bundle, read_device_bundle
 from n3e.critics import outcome
 from n3e.critics.reward import Report as RewardReport
+from n3e.quant import UINT32_MAX, whole_number
 
 globals().update(DEFINES)
 _VIEW_REPORT, _READER_REPORT = struct.Struct("<BBBxIII16s"), struct.Struct("<BBBB16s")
@@ -333,7 +334,7 @@ class Reader:
     def target(self, value):
         """A target for the last tick's input, a row while teaching and a step while acting: 1 when taken, 0 when not."""
         return _check(lib.n3_acting_target(self._reader, self._state, self._acting or ffi.NULL,
-                                           self._rows or ffi.NULL, int(value)), "n3_acting_target")
+                                           self._rows or ffi.NULL, whole_number(value, "a target")), "n3_acting_target")
 
     def gains(self, values):
         """(@experimental) The gain of each feature, 0 to 256, in the step a target takes (arithmetic.md, 16l, "The step's gains"): 256
@@ -353,7 +354,7 @@ class Reader:
 
     def side(self, side):
         """+1: the output erred high; -1: low."""
-        return _check(lib.n3_acting_side(self._reader, self._state, self._acting or ffi.NULL, int(side)),
+        return _check(lib.n3_acting_side(self._reader, self._state, self._acting or ffi.NULL, whole_number(side, "a side")),
                       "n3_acting_side")
 
     def taught(self):
@@ -402,9 +403,10 @@ class Reader:
     def reset(self, day):
         """A reset (arithmetic.md, 16e; decisions 45 and 52): the past weighs one day of `day` presses."""
         if self.keeps_examples:
-            return _check(lib.n3_examples_reset(self._reader, self._state, self._examples, self._work, int(day)),
+            return _check(lib.n3_examples_reset(self._reader, self._state, self._examples, self._work,
+                                                   whole_number(day, "a day of presses", 0, UINT32_MAX)),
                           "n3_examples_reset")
-        return _check(lib.n3_reader_reset(self._reader, self._state, int(day)), "n3_reader_reset")
+        return _check(lib.n3_reader_reset(self._reader, self._state, whole_number(day, "a day of presses", 0, UINT32_MAX)), "n3_reader_reset")
 
     def night(self):
         return _check(lib.n3_examples_night(self._reader, self._state, self._examples or ffi.NULL,
@@ -793,7 +795,7 @@ class DeviceLoop:
         _check_refused(lib.n3_device_open(self._block, ffi.sizeof(self._block), self._bundle.data, self._bundle.length,
                                           cores(), self._device, refusal), "n3_device_open", refusal)
         self._device = self._device[0]
-        self._report, self._callbacks, self._inputs = ffi.new("n3_device_report_t *"), [], set()
+        self._report, self._callbacks, self._inputs, self._readings = ffi.new("n3_device_report_t *"), [], set(), {}
         self._frames, self._frame_data, self._watched, self._watched_rewards = {}, {}, {}, {}
 
     @property
@@ -823,9 +825,13 @@ class DeviceLoop:
         return _check(status, f"n3_device_{what}")
 
     def input(self, name, read):
-        callback = ffi.callback("int32_t(void *)", lambda context: int(read()))
+        """Wires an input to `read()`: the whole number its sensor gives, asked before each tick that looks at it. One that is no
+        whole number, or an error of read()'s own, stops the tick before the device lives it."""
+        taken = [None]
+        callback = ffi.callback("int32_t(void *)", lambda context: taken[0])
         self._callbacks.append(callback)
         self._wired(lib.n3_device_input(self._device, name.encode(), callback, ffi.NULL), "input", name)
+        self._readings[name] = read, taken
         self._inputs.add(name)
 
     def frame(self, name, fill):
@@ -875,7 +881,7 @@ class DeviceLoop:
 
     def reset(self, feedback, day):
         """A reset (arithmetic.md, 16h): its reader forgets to one `day` of presses at the next tick."""
-        _check(lib.n3_device_reset(self._device, feedback, int(day)), "n3_device_reset")
+        _check(lib.n3_device_reset(self._device, feedback, whole_number(day, "a day of presses", 0, UINT32_MAX)), "n3_device_reset")
 
     def forget(self, feedback):
         """A forget (arithmetic.md, 16h): its reader goes back to its bundle's readout at the next tick."""
@@ -883,7 +889,7 @@ class DeviceLoop:
 
     def target(self, feedback, value):
         """A target source's target (@experimental; arithmetic.md, 16h and 16l): "the value should be this now", at the next tick."""
-        _check(lib.n3_device_target(self._device, feedback, int(value)), "n3_device_target")
+        _check(lib.n3_device_target(self._device, feedback, whole_number(value, "a target")), "n3_device_target")
 
     def gains(self, output, values):
         """(@experimental) An acting output's gains, 0 to 256 a feature, in the step its targets take (16l, "The step's gains"): at once,
@@ -903,7 +909,7 @@ class DeviceLoop:
 
     def side(self, feedback, side):
         """A side source's side (@experimental): +1 its output erred high, -1 low, at the next tick."""
-        _check(lib.n3_device_side(self._device, feedback, int(side)), "n3_device_side")
+        _check(lib.n3_device_side(self._device, feedback, whole_number(side, "a side")), "n3_device_side")
 
     def act_index(self, name):
         """An act's handle for `did` (@experimental; critics/reward.md, 2)."""
@@ -916,22 +922,24 @@ class DeviceLoop:
     def did(self, act, toward=0):
         """The device did the act once (@experimental), its object where a higher value of the output would have done more of it
         (+1), a lower one (-1), or not known (0): every call before a tick counts."""
-        _check(lib.n3_device_did(self._device, act, int(toward)), "n3_device_did")
+        _check(lib.n3_device_did(self._device, act, whole_number(toward, "where an act went")), "n3_device_did")
 
     def reward(self, reward, felt):
         """The device felt something good (above 0) or bad (below 0), -255 to 255 (@experimental): what comes before a tick
         adds up."""
-        _check(lib.n3_device_reward(self._device, reward, int(felt)), "n3_device_reward")
+        _check(lib.n3_device_reward(self._device, reward, whole_number(felt, "what was felt")), "n3_device_reward")
 
     def done(self, output, done=None):
         """What became of the last decision of an output that has a reward and decides (@experimental; arithmetic.md, 16n): the class
         that was done in its place, or None for nothing, as it was busy with what it chose before. The last before a tick counts."""
-        _check(lib.n3_device_done(self._device, self._output_index(output), NO_DECISION if done is None else int(done)), "n3_device_done")
+        _check(lib.n3_device_done(self._device, self._output_index(output), NO_DECISION if done is None
+                                    else whole_number(done, "the class that was done")), "n3_device_done")
 
     def would(self, output, instead, amount):
         """What another class would have brought in all, -1023 to 1023, where it last chose something it carried out (@experimental;
         16n): taught nothing once that choice's window ended. The last before a tick counts."""
-        _check(lib.n3_device_would(self._device, self._output_index(output), int(instead), int(amount)), "n3_device_would")
+        _check(lib.n3_device_would(self._device, self._output_index(output), whole_number(instead, "another class"),
+                                     whole_number(amount, "what another class would have brought")), "n3_device_would")
 
     def _output_index(self, name):
         return self._wired(lib.n3_device_output_index(self._device, name.encode()), "output", name)
@@ -1063,6 +1071,9 @@ class DeviceLoop:
         return _before_and_after(self._watched_rewards.get(reward))
 
     def tick(self):
+        for name, (read, taken) in self._readings.items():
+            if self.will_read(name):
+                taken[0] = whole_number(read(), f"what {name} read")
         for name, fill in self._frames.items():
             if not self.will_read(name):
                 continue

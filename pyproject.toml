@@ -29,6 +29,7 @@ dependencies = [
 [project.urls]
 Homepage = "https://labs.scopemachine.com/projects/n3"
 Guide = "https://github.com/scopemachine/n3/blob/main/docs/guide.md"
+Changelog = "https://github.com/scopemachine/n3/blob/main/CHANGELOG.md"
 Source = "https://github.com/scopemachine/n3"
 Issues = "https://github.com/scopemachine/n3/issues"
 

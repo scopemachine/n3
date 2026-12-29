@@ -27,6 +27,7 @@ built. Small fixes to typos, broken links and wrong commands in the docs can go 
   release is put together (`AGENTS.md`, "Branches and releases").
 - A rule changes in `spec/` first, with the decision behind it in `docs/decisions.md`, and then in code.
 - Tests come before the change they protect.
+- Leave `CHANGELOG.md` as it is: it is written when a release is prepared (`AGENTS.md`, "The changelog").
 - `tools/check.sh` must pass: the C tests and analysis, Python, the golden vectors, and Rust. The C and Python checks
   run in a Podman container (`tools/run.sh`; `AGENTS.md`, "Running", says how to run them without it);
   the Rust ones run on your machine, with the toolchain that `rust/rust-toolchain.toml` names.

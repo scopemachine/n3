@@ -91,6 +91,24 @@ def test_every_place_stating_the_version_agrees():
     assert_places_agree(ROOT)
 
 
+def _notes(version):
+    return subprocess.run([sys.executable, ROOT / "tools" / "release_notes.py", version], capture_output=True, text=True)
+
+
+def test_the_version_has_its_notes_in_the_changelog():
+    """A release's draft is written from them (release.yml), and stops without them."""
+    notes = _notes(n3e.__version__)
+    assert notes.returncode == 0, notes.stderr
+    assert re.search(r"^## (New|Fixed)$", notes.stdout, re.MULTILINE)          # its headings are the page's own
+    assert not re.search(r"^## \d", notes.stdout, re.MULTILINE)                # and no other release's notes are in it
+
+
+def test_a_release_candidate_has_the_notes_of_its_release_and_an_unknown_release_none():
+    assert _notes("0.4.0-rc.1").stdout == _notes("0.4.0").stdout != ""
+    unknown = _notes("0.4")
+    assert unknown.returncode != 0 and unknown.stdout == "" and "0.4" in unknown.stderr
+
+
 def test_what_is_installed_and_what_is_imported_state_one_version():
     """`n3e.__version__` is where it is written; the package's metadata is taken from it."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())

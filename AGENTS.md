@@ -281,7 +281,7 @@ fixtures/    trained cores and data the tools use (2.7 MB; sources and licences 
 tools/       run.sh (podman, no network), check.sh, test_python.sh, test_sanitised.sh, web.sh (with web_vectors.py and .mjs), Containerfile, data.py, accuracy_slice.py, make_vectors.py,
              make_fixtures.py, vector_projects/ (the projects the device's vectors are built from, which the tests build too),
              serial_log.py, soak_report.py; set_version.py (a release number in every place that states it,
-             each in its tool's notation); freeze_formats.py (a release's formats kept for every later runtime,
+             each in its tool's notation); release_notes.py (a release's notes, from CHANGELOG.md); freeze_formats.py (a release's formats kept for every later runtime,
              spec/frozen/); build_wheel.sh (a release's wheel, for the machine's processor) and
              check_installed.sh (the package, installed), and release_tarball.sh
              with check_tarball.sh (the release's source tarball)
@@ -304,7 +304,7 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
 - A release is cut when `next` merges into `main` and `main` is tagged; the next `next` starts from that tag. Release
   numbers follow `docs/ROADMAP.md`, "Releases and the stable boundary": 0.N until 1.0 (decision 87). A release is
   named by what it holds, so the branch is named `next`, not by a number.
-- A tag drafts the release (`release.yml`): wheels, sources, checksums. Publishing the draft starts `publish.yml`, which sends
+- A tag drafts the release (`release.yml`): its notes from `CHANGELOG.md`, wheels, sources, checksums. Publishing the draft starts `publish.yml`, which sends
   the same files to PyPI once a reviewer of the environment `pypi` approves. A version sent there is never replaced: a mistake
   is yanked, and the next number released. The Rust crate goes to crates.io from the tag, by hand:
   `cd rust && cargo publish -p n3e`.
@@ -314,6 +314,24 @@ Two long-lived branches, as Linux has its mainline and `linux-next`:
   every pull request. Nothing of the experimental tier moves to the stable boundary except by a release.
 - An experimental part (a call or a key marked `@experimental`) lands on `next` like any other; whether it becomes
   stable is decided at the release that holds it.
+
+### The changelog
+
+`CHANGELOG.md` is for someone who uses n³ and never read its code. **It is changed only when a release is being prepared, when the
+maintainer asks for it**, never along with a change: a commit says what it did in its own message, and `docs/decisions.md` why. The
+release's section is then written at the top, whole, from the commits and decisions since the last tag (`git log <tag>..next`),
+keeping what a user would notice; a fix that comes in before the tag is added to it. The sections of releases already out
+stay as they are. A section has, in this order:
+
+- **What the release is**, in a sentence or two: what it lets someone do that they could not, and how far it can be relied on.
+- **New**: the name, *(experimental)* when it is, then what a person can now do with it, not how it is built.
+- **Fixed**: what went wrong as they would have met it, a wrong value above all, and what happens now. Not the cause.
+- **Moving from** the release before: what to change, where, old name and new, an item each, with what is silently ignored if
+  it is left; and whether the bundles are to be built again. What a fix now refuses is here too.
+- **The boards** it was checked on.
+
+No decision numbers, no experiments, no commit lists, and no word that only n³'s documents explain. Whole links, since the same
+text is the release's page.
 
 ## Commits and writing
 

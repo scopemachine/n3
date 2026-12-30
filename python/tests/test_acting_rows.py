@@ -18,7 +18,8 @@ def taught_rows(codes):
 @pytest.mark.parametrize("rows, unit, off", [(8000, 1, 0), (20000, 4, RIDGE / 100)])
 def test_the_pairs_are_the_sums_of_the_products_and_past_8000_rows_as_good_as_them(rows, unit, off):
     codes = np.random.default_rng(3).integers(0, 16, (rows, 8))
-    kept = np.frombuffer(ffi.buffer(taught_rows(codes)._rows.gram, 4 * 45), np.int32).astype(np.int64)
+    reader = taught_rows(codes)              # named: the pairs are read from its memory, which goes when it does
+    kept = np.frombuffer(ffi.buffer(reader._rows.gram, 4 * 45), np.int32).astype(np.int64)
     u = np.hstack([np.full((rows, 1), X_BIAS), features(codes)]).astype(np.int64)
     assert np.abs(kept * unit - (u.T @ u)[np.triu_indices(9)]).max() / rows <= off
 

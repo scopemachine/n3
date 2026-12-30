@@ -20,7 +20,8 @@
 #define S_MIN (4 * 256)
 #define TRACE 230
 #define STEP_FULL 256
-#define ONE_Q (1LL << 20)
+#define Q 20                        /* the fraction of L */
+#define ONE_Q (1LL << Q)
 #define L_LIMIT (1LL << 28)
 #define SOLVE_LIMIT (1LL << 34)
 #define VALUE_ROW (511LL * 32768)   /* a row's entry times a target is below it */
@@ -752,9 +753,13 @@ static int solve(const n3_reader_t *reader, const n3_reader_state_t *state, cons
         work->w[i] = n3_rdiv(z * 256, work->pivot[i]);
     }
     for (i = d; i-- > 0;) {
+        int64_t whole = 0, rest = 0; /* the sum's parts above and below 2^20: it can pass 2^63 itself */
         for (l = (uint16_t)(i + 1u); l < d; l++) {
-            work->w[i] -= n3_rdiv((int64_t)work->a[n3_pair(i, l, d)] * work->w[l], ONE_Q);
+            const int64_t product = (int64_t)work->a[n3_pair(i, l, d)] * work->w[l];
+            whole += product >> Q;
+            rest += product & (ONE_Q - 1);
         }
+        work->w[i] -= whole + ((rest + ONE_Q / 2) >> Q);
         if (work->w[i] >= SOLVE_LIMIT || work->w[i] <= -SOLVE_LIMIT) {
             return 0;
         }

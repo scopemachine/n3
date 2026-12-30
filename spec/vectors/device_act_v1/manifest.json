@@ -9,7 +9,7 @@
  },
  "provenance": {
   "generator": "tools/make_vectors.py",
-  "date": "2026-12-29",
+  "date": "2026-12-30",
   "data": "procedural (tools/make_vectors.py, light)",
   "arithmetic": "spec/arithmetic.md draft 3",
   "pipeline": "int8",
@@ -145,17 +145,17 @@
    "dtype": "u1",
    "shape": [
     3,
-    12108
+    11496
    ],
-   "sha256": "bc2b04824c387901b9ffb0769d6dd9da3e55aff93cfa9539fb820360dbf1a265"
+   "sha256": "21e00e8642af553846f07139ec46a70046dcc3688ee668ad090a86d0f9043125"
   },
   "copy": {
    "dtype": "u1",
    "shape": [
     3,
-    11868
+    11256
    ],
-   "sha256": "1cca14f364761c37268510dac2d0ed135422d4655ca1be3ca24fb4f069589982"
+   "sha256": "2034b543e103aaca3467f4b167e3bc29098f096db1154aad845ee8d8f48f3e6c"
   }
  }
 }

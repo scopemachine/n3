@@ -956,7 +956,7 @@ The bytes, little-endian:
 | 1 | the views health scores (0 without health) |
 | 4 | the bundle's fingerprint: the first 4 bytes of the SHA-256 of the device bundle's bytes |
 | 4 | the length of every byte before the digest |
-| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs, the input it looks at (0 every input, else one more than the first of the reader's groups that hear it) (1 byte each), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a reader of examples, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int64); a reader of steps, the count n of its lessons (uint32; 16e), and, where its output has a reward (16n), then U (features × classes int32), A (classes int64), the usual q (features int32) and whether it has started (1 byte, then 3 bytes 0); its open moments are not kept, so what follows a restart judges nothing chosen before it |
+| per reader, in the device's order | **its readout**: W (features × classes int32), B (classes int32), the rebase means m and deviations d (features int32 each), whether rebasing started (1 byte, then 3 bytes 0); a reader that acts in its place: the phase (0 teaching, 1 acting), whether the reference is set, whether a look runs, the input it looks at (0 every input, else one more than the first of the reader's groups that hear it) (1 byte each), W and W° (features int32 each), B and B° (int64 each), the reference's M and S (features int32 each) (16l). Then **its statistics**: a reader of examples, whether it is counted and its classes (1 byte each), d (uint16), then per class its count n (uint32), s (d int64) and G by its upper triangle row by row (d(d + 1) / 2 int64); a reader that acts, d (uint16), 2 bytes 0, its rows' count (uint32), s and the cross (d int64 each) and G (d(d + 1) / 2 int32, in the rows' unit, 16l); a reader of steps, the count n of its lessons (uint32; 16e), and, where its output has a reward (16n), then U (features × classes int32), A (classes int64), the usual q (features int32) and whether it has started (1 byte, then 3 bytes 0); its open moments are not kept, so what follows a restart judges nothing chosen before it |
 | local only | the device's days (16k) |
 | local only | per reader that acts, in the device's order, its unit's **own reference** (16l): whether it is set (1 byte, then 3 bytes 0), its mean M′ and deviation S′ (features int32 each) |
 | 32 | the SHA-256 of every byte before it |
@@ -1197,6 +1197,7 @@ V = 2^8          the readout's fraction: a value in 1/256 of the output's unit
 W_MAX = 2^24;  B_MAX = 2^40;  X_BIAS = 64 (16e's)
 P_A = 1049       the ridge: 0.001 × 64^2 × 2^8 (α = 0.001 of one standard deviation squared, in A's units; decision 77)
 N_A = 2^24       the rows it keeps at most, and the ticks a reference sums at most
+R = 8000         the rows whose G is kept exactly, at a unit of 1; a unit of 2^E serves R × 2^E
 BAR = 154        the gate: 0.6 of the reference's deviation, in 1/256
 S_MIN = 4 × 256  the least deviation divided by (16e's D_MIN)
 TRACE = 230      the side's trace keeps 230/256 of itself a tick
@@ -1205,8 +1206,8 @@ TRACE = 230      the side's trace keeps 230/256 of itself a tick
 **State**, besides 16b's: the **phase**, teaching or acting, and whether a look runs and at which input; the readout W[j]
 (int32) and B (int64), and W°[j], B°, the readout as last refitted (what was learnt at once since is W − W°); the
 teaching's **rows** (kept by a local snapshot, as the examples' statistics, 16f and 16i): over u = [X_BIAS, x[0], …, x[F − 1]] (d = F + 1)
-and a target t, the count n (uint32), s[i] = Σ u[i], G[i][l] = Σ u[i] × u[l] for i ≤ l, and c[i] = Σ u[i] × t
-(int64); the **gate**: per feature a running mean m[j] (int32, kept with r more bits as a[j], int64, as 16e's) and
+and a target t, the count n (uint32), s[i] = Σ u[i] and c[i] = Σ u[i] × t (int64), and G[i][l] = Σ u[i] × u[l] for
+i ≤ l (int32, in the rows' unit, below); the **gate**: per feature a running mean m[j] (int32, kept with r more bits as a[j], int64, as 16e's) and
 square v[j] (int64), the ticks since they started,
 and whether it is open; the **reference**, per feature a mean M[j] and deviation S[j] (int32), and whether it is set;
 the unit's **own reference**, a mean M′[j] and deviation S′[j] (int32), and whether it is set; a reference's sums, per feature Σ f and Σ f² (int64), and their ticks; the **trace** τ[j] (int32); the last tick's
@@ -1281,7 +1282,7 @@ keeps the row (at N_A rows it keeps no more), and one that acts takes a step at 
 output):
 
 ```
-teaching:  n += 1;  s[i] += u[i];  G[i][l] += u[i] × u[l];  c[i] += u[i] × t
+teaching:  n += 1;  s[i] += u[i];  c[i] += u[i] × t;  G[i][l] as "The rows' unit" says
 acting:
 S = Σ over j of δ[j]² + X_BIAS²                                            (the last tick's δ; int64, < 2^29)
 e = t × V − (B + Σ over j of W[j] × x[j])                                 (the last tick's x, |e| < 2^42)
@@ -1298,6 +1299,24 @@ input of X_BIAS beside it: what the step adds to the weights it takes from the b
 changes by about Σ ΔW[j] × δ[j] plus the bias's own share, X_BIAS² / S of the step, and a moment at the means changes by
 that share alone. With a step of 256 the moment reads t at once, as before. Every product is below 2^62. A target taken
 while acting is not a row: the refit below keeps what was learnt at once, so its row would count it twice (decision 98).
+
+**The rows' unit.** G is most of what a reader that acts keeps, a number for every pair of features, so it is kept in 32
+bits, in a unit that grows with the rows. What it stands for is G × 2^E, with E the least whole number from 0 for which
+n ≤ R × 2^E, so E follows from n and is not kept. With n the count a row makes:
+
+```
+when E(n) = E(n − 1) + 1:   G[i][l] = rdiv(G[i][l], 2)                       every pair, before the row
+o = (n × 2654435761 mod 2^32) >> (32 − E)                                    o = 0 at E = 0
+G[i][l] += (u[i] × u[l] + o) >> E
+```
+
+Up to 8,000 rows (13 minutes of them at 10 a second) G is the exact sum. Past them each product is rounded, down or up by
+the offset o, which walks evenly over 0 … 2^E − 1 (the golden ratio's sequence, so no regular movement keeps step with
+it): a product that never changes is still summed right, where rounding to the nearest would err the same way on every
+row, by up to half a unit, and read a product below that as nothing. On 81,000 rows of a walker's senses no pair's mean
+is off by more than 0.04 in x's units squared, where the ridge P_A is 4.1. After N_A rows, E = 12.
+
+With |u| ≤ 511, |G| × 2^E ≤ (511² + 2^E − 1) × n, halving included, so |G| < 2^31 at every n up to N_A.
 
 **The step's gains** *(experimental)*. How much of the step each input takes is the firmware's to say (decision 82):
 n³ states no rule for it, and the rules that choose it (a step that follows the squared error, one per feature learnt
@@ -1359,7 +1378,7 @@ hears it.
 16k, taken up at once). It is 16f's factorisation and solve with one target, from the teaching's rows:
 
 ```
-A[i][l] = rdiv(G[i][l] × 2^8, n)       i ≤ l; A[l][i] = A[i][l];  A[i][i] += P_A for i ≥ 1 (not the bias)
+A[i][l] = rdiv(G[i][l] × 2^(8 + E), n)   i ≤ l; A[l][i] = A[i][l];  A[i][i] += P_A for i ≥ 1 (not the bias)
 b[i]    = rdiv(c[i] × 2^8, n)
 A = L D L^T as 16f's step 3, with P_A in place of P
 z[i] = b[i] − Σ over k < i of rdiv(L[i][k] × z[k], 2^20)
@@ -1378,7 +1397,7 @@ A[i][i] = P_A, and b[i] = 0, so its weight comes out 0. While acting, what was l
 `W[j] = sat(W°[j] + W[j] − W°_before[j])` for every feature heard and `W°[j]` (0) for the others, `B = sat(B° + B −
 B°_before)`; at taught, W = W° and B = B°. So, short of saturation, a mute that comes and goes leaves the bias and the
 weights of what was heard all along bit for bit as they were; what the muted input had learnt at once is gone. Bounds:
-|u| ≤ 511 and |t| ≤ 2^15, so A's means are below 2^26 and b's
+|u| ≤ 511 and |t| ≤ 2^15, so A's means are at most (511² + 2^E − 1) × 2^8, below 1.02 × 2^26, and b's
 below 2^32; b^T A^-1 b ≤ 2^8 E[t²] bounds |z[i]| below 2^19 √D[i] < 2^33, and the pivots, at least P_A, bound |L|
 below 256 (in Q20, 2^28). The refit is **refused**, and the readout kept, if D[0] ≤ 0, any later D[j] < P_A / 2, any
 |L| ≥ 2^28, any |z| or |w| ≥ 2^34, or |B°| > B_MAX: within these bounds every product stays below 2^63. Its price is
@@ -1389,7 +1408,7 @@ reaches it only through health's mutes. A **forget** or a **reset** is for outpu
 refuses them.
 
 **Across restarts** (16i): the rows travel in a snapshot, as the examples' statistics, taken back under 16i's rule with
-these bounds: n ≤ N_A, |s[i]| ≤ 511 n, |G[i][l]| ≤ 511² n, G[i][i] ≥ 0, |c[i]| ≤ 511 × 2^15 n. The phase, the readouts W, B,
+these bounds: n ≤ N_A, |s[i]| ≤ 511 n, |G[i][l]| × 2^E ≤ (511² + 2^E − 1) n, G[i][i] ≥ 0, |c[i]| ≤ 511 × 2^15 n. The phase, the readouts W, B,
 W°, B° and the reference travel in the bytes 16i gives, and in a local snapshot the own reference, |M′| ≤ 511 × 256 and
 0 ≤ S′ ≤ 511 × 256, as M and S. What a restart drops: the running statistics (the gate is closed
 until they have run 2^r ticks again), the trace, the last tick's input, deviation and target, and the sums of a teaching

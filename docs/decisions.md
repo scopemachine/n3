@@ -1893,3 +1893,34 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     way: `Device::frame` took a closure and trusted its caller to keep it alive; the device now borrows it, so the
     compiler does. No rule, format, C or vector changes. Tested: the new parts against `device_v1`, whose set records
     them. serial-experiments: unaffected, no job uses the crate. held and raised-by-you build on it unchanged.
+
+**Draft, to be numbered when merged: the pairs of a reader that acts are kept in 32 bits** (30 Dec 2026, on the branch
+`smaller-table`; the maintainer's go, from asking whether a part can hear more than 256 features). A reader that acts
+keeps a sum for every pair of its features, so its table grows with their square, and at 256 it is nearly all it keeps.
+**The rule**: G in int32, in a unit of 2^E that its count gives (E = 0 to 8,000 rows, then one more each time the rows
+double), each product rounded into it by an offset that walks evenly over the unit. Up to 8,000 rows it is the exact sum,
+bit for bit what it was. **And the refit works in place**: L is written over A, both int32, for this reader and for the one
+that learns from examples; every output is the same bit for bit. **What it gives**, in KB for an output (less is better),
+before and after: at 144 features 87 and 45 kept, 132 and 48 of scratch for a refit; at 256, 269 and 137 kept, 407 and 142 of
+scratch; the guide's first device, whose reader learns from examples, needs 80 bytes less. A snapshot shrinks as the rows do. **Its price**: past 8,000 rows a pair's mean is
+no longer exact. On three walkers' lives, 344 features, 18,600 to 20,300 rows, and the same told four times over, the worst
+pair's mean is off by 0.04 in x's units squared at most, where the ridge is 4.1, and the reader leaves the same share of the
+commands on a new walk to four decimals (0.048, 0.017, 0.172; less is better; both solved in floats; `one_from_many`, serial-experiments 10). On this runtime, three of those walkers' whole lives are the
+same to the last digit until a teaching passes 8,000 rows, on day 5, and then walk alike: 0.96 of the course healthy before
+and after, 0.69 and 0.70 with a knee stuck (more is better).
+**Considered and not taken.** Rounding each product to the nearest: it errs the same way on every row of a movement that
+repeats, by up to 2.6 in x's units squared on made-up rows, where the ridge is 4.1, and worse as the unit grows. Fewer bits:
+gathered row by row in 24, the same readers leave 1.22, 0.03 and 0.46, and in 16 more than twice the commands' own
+variance. One table for outputs that hear the same: it would halve a two-motor device's again, and needs a project to say
+that they are taught together; it stays open. More than 256 features: worked
+out on paper, 16l's bounds hold at 512 and not at 1,024; it stays open, for a project that needs it. The reader of examples keeps its own
+statistics in int64 (at most 128 features). Nothing in a bundle, key or call changes; a snapshot of a device with an output
+that acts changes its bytes in place (decision 19), so one from before is refused and the device starts as its bundle gives it.
+Tested: `test_acting.c` (the largest products at every unit to the last row, one far below the unit, the bounds on a
+snapshot's), `test_acting_rows.py`. Vectors: those whose snapshots hold rows change in their snapshots alone.
+serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
+Every other result with a reader that acts whose teaching has up to 8,000 rows is unaffected, bit for bit: the robots of 06,
+09 and 13 (three days of 2,487), `once` and `added` of 12 (one such day), the creatures of 10 (3,000). The walkers of 10
+that teach a fresh device every night with all they kept pass 8,000 after some five days (`legs`' nights, `latest_walker`,
+`many_readers`, `as_good_as_one`): they stand as read, on the n³ they name, but the refits would differ in the last bits, so
+a life run again on this rule does not repeat to the tick. `arithmetic.md` 16l and 16i.

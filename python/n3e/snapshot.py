@@ -75,7 +75,7 @@ class Acting:
     rows: int
     sums: np.ndarray                # int64 (d,)
     cross: np.ndarray               # int64 (d,)
-    gram: np.ndarray                # int64 (d, d), whole: the snapshot keeps its upper triangle
+    gram: np.ndarray                # int32 (d, d), whole, in the unit `rows` gives: the snapshot keeps its upper triangle
 
 
 @dataclass(frozen=True, eq=False)
@@ -133,14 +133,14 @@ class _Cursor:
 
 def _whole(triangle, d):
     """G from its upper triangle, row by row (16f)."""
-    gram, upper = np.zeros((d, d), np.int64), np.triu_indices(d)
+    gram, upper = np.zeros((d, d), triangle.dtype), np.triu_indices(d)
     gram[upper] = triangle
     gram.T[upper] = triangle
     return gram
 
 
-def _triangle(gram):
-    return np.ascontiguousarray(gram[np.triu_indices(len(gram))], "<i8")
+def _triangle(gram, dtype):
+    return np.ascontiguousarray(gram[np.triu_indices(len(gram))], dtype).tobytes()
 
 
 def _read_acting(r, layout):
@@ -154,7 +154,7 @@ def _read_acting(r, layout):
     rows = int(r.take("<u4")[0])
     sums, cross = r.take("<i8", d), r.take("<i8", d)
     return Acting(phase, reference_set, looking, w, w_refit, b, b_refit, mean, spread, rows, sums, cross,
-                  _whole(r.take("<i8", d * (d + 1) // 2), d))
+                  _whole(r.take("<i4", d * (d + 1) // 2), d))
 
 
 def _read_deciding(r, layout):
@@ -198,7 +198,7 @@ def _acting_bytes(s):
     return b"".join([bytes([s.phase, s.reference_set, s.looking, 0]), _i4(s.w), _i4(s.w_refit),
                      struct.pack("<qq", s.b, s.b_refit), _i4(s.mean), _i4(s.spread), struct.pack("<HxxI", d, s.rows),
                      np.asarray(s.sums, "<i8").tobytes(), np.asarray(s.cross, "<i8").tobytes(),
-                     _triangle(s.gram).tobytes()])
+                     _triangle(s.gram, "<i4")])
 
 
 def _deciding_bytes(s):
@@ -207,7 +207,7 @@ def _deciding_bytes(s):
         out.append(struct.pack("<I", s.lessons))
     if s.n is not None:
         out.append(struct.pack("<BBH", s.counted, s.classes, s.sums.shape[1]))
-        out += [struct.pack("<I", int(s.n[k])) + np.asarray(s.sums[k], "<i8").tobytes() + _triangle(s.gram[k]).tobytes()
+        out += [struct.pack("<I", int(s.n[k])) + np.asarray(s.sums[k], "<i8").tobytes() + _triangle(s.gram[k], "<i8")
                 for k in range(s.classes)]
     return b"".join(out)
 

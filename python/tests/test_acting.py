@@ -746,7 +746,7 @@ def test_what_an_acting_output_learnt_comes_back_after_a_restart_with_its_rows()
     features = next(r._reader.receiver.n_features for r in map(Reader, (p.bundle for p in loop.bundle.parts
                                                                        if p.kind == "reader")) if r.acts)
     d = features + 1
-    end = len(copy) - 32 - (8 + 8 * (2 * d + d * (d + 1) // 2))           # the rows follow the readout (16i)
+    end = len(copy) - 32 - (8 + 16 * d + 4 * (d * (d + 1) // 2))           # the rows follow the readout (16i)
     damaged = bytearray(copy[:-32])
     damaged[end - 4:end] = (2 ** 31 - 1).to_bytes(4, "little")             # a reference deviation beyond what 16l gives
     damaged = bytes(damaged) + hashlib.sha256(bytes(damaged)).digest()

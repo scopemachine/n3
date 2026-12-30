@@ -14,6 +14,8 @@
 #define X_LIMIT 511
 #define RIDGE 1049                  /* P_A: 0.001 x 64^2 x 2^8 */
 #define N_ROWS (1u << 24)           /* N_A */
+#define UNIT_ROWS 8000u             /* R: the rows a unit of 1 holds */
+#define GOLDEN 2654435761u          /* 2^32 over the golden ratio */
 #define BAR 154                     /* 0.6 of the reference's deviation, in 1/256 */
 #define S_MIN (4 * 256)
 #define TRACE 230
@@ -130,10 +132,22 @@ static size_t triangle(uint16_t d)
     return (size_t)d * (d + 1u) / 2u;
 }
 
+/* E: G of `count` rows is kept in units of 2^E (16l, "The rows' unit"). */
+static uint8_t rows_unit(uint32_t count)
+{
+    uint8_t e = 0;
+    while (count > UNIT_ROWS << e) { /* count is at most N_ROWS, so e is at most 12 */
+        e++;
+    }
+    return e;
+}
+
 size_t n3_rows_bytes(const n3_reader_t *reader)
 {
     const size_t d = reader != NULL ? reader->receiver.n_features + 1u : 0;
-    return reader == NULL || !acts(reader) || d > N3_ACT_FEATURES + 1u ? 0 : 8u * (2u * d + triangle((uint16_t)d));
+    return reader == NULL || !acts(reader) || d > N3_ACT_FEATURES + 1u
+               ? 0
+               : (16u * d + 4u * triangle((uint16_t)d) + 7u) & ~(size_t)7u;
 }
 
 void n3_rows_clear(const n3_reader_t *reader, n3_rows_t *rows)
@@ -164,7 +178,7 @@ int n3_rows_start(const n3_reader_t *reader, n3_rows_t *rows, void *memory, size
     rows->d = (uint16_t)(reader->receiver.n_features + 1u);
     rows->sum = memory;
     rows->cross = rows->sum + rows->d;
-    rows->gram = rows->cross + rows->d;
+    rows->gram = (int32_t *)(void *)(rows->cross + rows->d);
     return N3_OK;
 }
 
@@ -179,18 +193,22 @@ static int64_t entry(const uint8_t *at, size_t k)
 static int rows_within(uint32_t count, const uint8_t *sum, const uint8_t *cross, const uint8_t *gram, uint16_t d)
 {
     const int64_t n = count;
+    int64_t unit, most;
     uint16_t i, l;
     if (count > N_ROWS || d > N3_ACT_FEATURES + 1u) {
         return 0;
     }
+    unit = (int64_t)1 << rows_unit(count);
+    most = (S_ROW * S_ROW + unit - 1) * n;
     for (i = 0; i < d; i++) {
         const int64_t s = entry(sum, i), x = entry(cross, i);
         if (s > S_ROW * n || s < -S_ROW * n || x > VALUE_ROW * n || x < -VALUE_ROW * n) {
             return 0;
         }
         for (l = i; l < d; l++) {
-            const int64_t g = entry(gram, n3_pair(i, l, d));
-            if (g > S_ROW * S_ROW * n || g < (i == l ? 0 : -S_ROW * S_ROW * n)) {
+            int32_t g;
+            memcpy(&g, gram + 4u * n3_pair(i, l, d), 4u);
+            if (g * unit > most || g * unit < (i == l ? 0 : -most)) {
                 return 0;
             }
         }
@@ -218,7 +236,7 @@ int n3_rows_check(const n3_reader_t *reader, const n3_rows_t *rows)
 size_t n3_rows_snapshot_bytes(const n3_reader_t *reader)
 {
     const uint16_t d = (uint16_t)(reader->receiver.n_features + 1u);
-    return 8u + 8u * (2u * d + triangle(d));
+    return 8u + 16u * d + 4u * triangle(d);
 }
 
 uint8_t *n3_rows_put(const n3_rows_t *rows, uint8_t *out)
@@ -229,8 +247,8 @@ uint8_t *n3_rows_put(const n3_rows_t *rows, uint8_t *out)
     memcpy(out + 4, &rows->count, 4u);
     memcpy(out + 8, rows->sum, 8u * rows->d);
     memcpy(out + 8 + 8u * rows->d, rows->cross, 8u * rows->d);
-    memcpy(out + 8 + 16u * rows->d, rows->gram, 8u * triangle(rows->d));
-    return out + 8 + 8u * (2u * rows->d + triangle(rows->d));
+    memcpy(out + 8 + 16u * rows->d, rows->gram, 4u * triangle(rows->d));
+    return out + 8 + 16u * rows->d + 4u * triangle(rows->d);
 }
 
 int n3_rows_valid(const n3_reader_t *reader, const uint8_t *in)
@@ -251,7 +269,7 @@ void n3_rows_take(const n3_reader_t *reader, n3_rows_t *rows, const uint8_t *in)
     memcpy(&rows->count, in + 4, 4u);
     memcpy(rows->sum, in + 8, 8u * rows->d);
     memcpy(rows->cross, in + 8 + 8u * rows->d, 8u * rows->d);
-    memcpy(rows->gram, in + 8 + 16u * rows->d, 8u * triangle(rows->d));
+    memcpy(rows->gram, in + 8 + 16u * rows->d, 4u * triangle(rows->d));
 }
 
 /* --- the tick ---------------------------------------------------------------------------------------------------- */
@@ -546,13 +564,37 @@ static int64_t step_of(const n3_reader_t *reader, const n3_acting_t *acting, uin
     return n3_rdiv((int64_t)reader->step * acting->gain[input], STEP_FULL);
 }
 
+/* A row more, its products rounded into the unit its count gives (16l, "The rows' unit"). */
+static void keep_row(const n3_reader_state_t *state, n3_rows_t *rows, int32_t target)
+{
+    const uint8_t e = rows_unit(rows->count + 1u);
+    const uint32_t offset = e == 0 ? 0 : ((rows->count + 1u) * GOLDEN) >> (32u - e);
+    int32_t *pair = rows->gram;
+    uint16_t i, l;
+    size_t k;
+    if (e != rows_unit(rows->count)) {
+        for (k = 0; k < triangle(rows->d); k++) {
+            rows->gram[k] = (int32_t)n3_rdiv(rows->gram[k], 2);
+        }
+    }
+    rows->count++;
+    for (i = 0; i < rows->d; i++) {
+        const int32_t ui = (int32_t)row_entry(state, i);
+        rows->sum[i] += ui;
+        rows->cross[i] += (int64_t)ui * target;
+        for (l = i; l < rows->d; l++) {
+            *pair++ += (ui * (int32_t)row_entry(state, l) + (int32_t)offset) >> e;
+        }
+    }
+}
+
 int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_acting_t *acting, n3_rows_t *rows,
                      int32_t target)
 {
     const int status = checked(reader, state, acting);
     const uint16_t features = reader != NULL ? reader->receiver.n_features : 0;
     int64_t sum = (int64_t)X_BIAS * X_BIAS, den, error;
-    uint16_t i, l;
+    uint16_t i;
 
     if (status != N3_OK) {
         return status;
@@ -569,15 +611,7 @@ int n3_acting_target(const n3_reader_t *reader, n3_reader_state_t *state, n3_act
         return 0;
     }
     if (acting->phase == N3_PHASE_TEACHING && rows->count < N_ROWS) {
-        rows->count++;
-        for (i = 0; i < rows->d; i++) {
-            const int64_t ui = row_entry(state, i);
-            rows->sum[i] += ui;
-            rows->cross[i] += ui * target;
-            for (l = i; l < rows->d; l++) {
-                rows->gram[n3_pair(i, l, rows->d)] += ui * row_entry(state, l);
-            }
-        }
+        keep_row(state, rows, target);
     }
     if (acting->phase == N3_PHASE_ACTING) {
         int64_t give_back = 0;
@@ -684,15 +718,15 @@ static int solve(const n3_reader_t *reader, const n3_reader_state_t *state, cons
                  n3_refit_work_t *work)
 {
     const uint16_t d = rows->d;
-    const int64_t n = rows->count;
+    const int64_t n = rows->count, unit = (int64_t)1 << rows_unit(rows->count);
     size_t k;
     uint16_t i, l;
     if (n == 0) {
         return 0;
     }
     n3_heard_rows(reader, state, work);
-    for (k = 0; k < (size_t)d * (d + 1u) / 2u; k++) {
-        work->a[k] = n3_rdiv(rows->gram[k] * 256, n);
+    for (k = 0; k < triangle(d); k++) {
+        work->a[k] = (int32_t)n3_rdiv(rows->gram[k] * unit * 256, n);
     }
     for (i = 1; i < d; i++) {
         work->a[n3_pair(i, i, d)] += RIDGE;
@@ -709,7 +743,7 @@ static int solve(const n3_reader_t *reader, const n3_reader_state_t *state, cons
     for (i = 0; i < d; i++) {
         int64_t z = work->heard[i] ? n3_rdiv(rows->cross[i] * 256, n) : 0;
         for (k = 0; k < i; k++) {
-            z -= n3_rdiv((int64_t)work->l[n3_pair((uint16_t)k, i, d)] * work->z[k], ONE_Q);
+            z -= n3_rdiv((int64_t)work->a[n3_pair((uint16_t)k, i, d)] * work->z[k], ONE_Q);
         }
         if (z >= SOLVE_LIMIT || z <= -SOLVE_LIMIT) {
             return 0;
@@ -719,7 +753,7 @@ static int solve(const n3_reader_t *reader, const n3_reader_state_t *state, cons
     }
     for (i = d; i-- > 0;) {
         for (l = (uint16_t)(i + 1u); l < d; l++) {
-            work->w[i] -= n3_rdiv((int64_t)work->l[n3_pair(i, l, d)] * work->w[l], ONE_Q);
+            work->w[i] -= n3_rdiv((int64_t)work->a[n3_pair(i, l, d)] * work->w[l], ONE_Q);
         }
         if (work->w[i] >= SOLVE_LIMIT || work->w[i] <= -SOLVE_LIMIT) {
             return 0;

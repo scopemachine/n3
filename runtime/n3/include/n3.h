@@ -667,8 +667,8 @@ typedef struct {
     uint32_t mark;
     uint16_t d; /* the largest d it serves */
     uint8_t classes;
-    int64_t *a, *pivot, *v, *z, *w, *share;
-    int32_t *l; /* L below the diagonal, in Q20 */
+    int64_t *pivot, *v, *z, *w, *share;
+    int32_t *a; /* A by its upper triangle, then L, in Q20, in its place */
     int32_t *weights, *bias;
     uint8_t *heard; /* per row entry: 0 for a feature of a group whose every sender is muted */
 } n3_refit_work_t;
@@ -711,13 +711,14 @@ void n3_reader_card(const n3_reader_t *reader, const n3_reader_state_t *state, u
 #define N3_PHASE_ACTING 1
 
 /* Its rows, kept across nights and restarts (in a device, and in its snapshot, 16i): over [X_BIAS, input] and a target, the count,
- * the sum, the gram (by its upper triangle) and the products with the target; a shape over memory the caller gives
- * (n3_rows_bytes of it, 8-aligned): the sum, the cross, then the gram. */
+ * the sum, the gram (by its upper triangle, in the unit the count gives) and the products with the target; a shape over
+ * memory the caller gives (n3_rows_bytes of it, 8-aligned): the sum, the cross, then the gram. */
 typedef struct {
     uint32_t mark;
     uint16_t d, reserved;
     uint32_t count;
-    int64_t *sum, *cross, *gram;
+    int64_t *sum, *cross;
+    int32_t *gram;
 } n3_rows_t;
 
 /* What 16l keeps between ticks beside the reader's state: the phase, the readout's bias and its last refit, the gate's

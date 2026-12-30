@@ -33,7 +33,8 @@ static uint64_t state_memory[8192], acting_memory[2048], blank_acting_memory[204
 static n3_acting_t acting;
 static n3_rows_t rows;
 static n3_refit_work_t work;
-/* The memory of the rows, of a copy to damage, and of the refit's work area, at the largest d a reader has. */
+/* The memory of the rows, of a copy to damage, and of the refit's work area, for a reader of 256 features: more than any
+ * here has. One of the most a reader takes would not fit a board's test beside the vectors (test_acting_widest.py). */
 #define ROWS_WORDS (2 * 257 + (257 * 258 / 2 + 1) / 2)
 #define ROWS_BYTES (ROWS_WORDS * sizeof(uint64_t))
 static uint64_t *rows_memory, *damaged_memory; /* ROWS_WORDS each, taken by main */

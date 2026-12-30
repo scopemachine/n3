@@ -548,7 +548,7 @@ int n3_view_publish(const n3_view_t *view, n3_view_state_t *state, uint8_t k, ui
 #define N3_LEARN_ACTS 2     /* an output that acts (16l) */
 #define N3_STEPS_FEATURES 4096   /* arithmetic.md, 16e: the most features a reader of steps reads */
 #define N3_EXAMPLES_FEATURES 128 /* 16f: the most a reader of examples reads */
-#define N3_ACT_FEATURES 256      /* 16l: the most features a reader that acts reads */
+#define N3_ACT_FEATURES 512      /* 16l: the most features a reader that acts reads */
 
 /* What a reader that acts gives (ACT, bundle.md 18): a value within [low, high], the safe value, the most it moves a
  * tick (0: no limit) and how far a side moves it (0: no side source), in the output's unit. */
@@ -676,7 +676,7 @@ typedef struct {
 /* The bytes the statistics of a reader of examples need, a refit at a largest d over `classes` needs, and a reader that acts's
  * rows need (arithmetic.md, 16f and 16l): 0 for a reader of another kind, or for d of 0 or beyond
  * N3_ACT_FEATURES + 1, or for no classes. A refit from examples takes d of at most N3_EXAMPLES_FEATURES + 1 (16f),
- * a refit that acts takes more, to 256 features (16l). */
+ * a refit that acts takes more, to 512 features (16l). */
 size_t n3_examples_bytes(const n3_reader_t *reader);
 size_t n3_refit_work_bytes(uint16_t d, uint8_t classes);
 size_t n3_rows_bytes(const n3_reader_t *reader);

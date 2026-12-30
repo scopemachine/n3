@@ -49,7 +49,7 @@ def test_a_reader_that_acts_round_trips():
     lambda: replace(acting_parts(), act=None),                                     # acts without ACT
     lambda: replace(acting_parts(), learning=Learning.examples(4)),                 # ACT without acting
     lambda: acting_parts(classes=2),                                               # acts with two classes
-    lambda: acting_parts(features=257),                                            # beyond 256 features
+    lambda: acting_parts(features=513),                                            # beyond 512 features
 ])
 def test_a_reader_bundle_that_cannot_act_is_refused(parts):
     with pytest.raises(ValueError):

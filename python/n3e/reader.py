@@ -6,7 +6,7 @@ from dataclasses import dataclass
 STEP_FULL, SHIFT_MAX, MOMENTS_MAX = 256, 16, 255
 STEPS, EXAMPLES, ACTS = 0, 1, 2  # the kinds of learning
 VALUE_MAX = 32767                   # an acting output's values stay within ±VALUE_MAX (bundle.md, 18)
-ACT_FEATURES = 256                  # the most a reader that acts reads (16l)
+ACT_FEATURES = 512                  # the most a reader that acts reads (16l)
 TRACE_KEPT = 230                    # what a tick leaves of its trace, in 1/256 (16l)
 
 

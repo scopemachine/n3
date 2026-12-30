@@ -1189,8 +1189,8 @@ A reader whose LEARNING section names the kind **acts** (`bundle.md`, 15) drives
 its action changes what its own views sense next, as a robot's steering does. It gives a whole value every tick
 within its ACT section's range (`bundle.md`, 18), starts by being taught (a person drives), and then acts its
 readout, learning at once from targets and sides, rebased only behind the gate (decision 40). Its RECEIVER has one
-class and an empty readout; who it hears, its mutes, the known readers and who acts are 16b's. It reads at most 256
-features (an arithmetic bound: the refit's products below, decision 71).
+class and an empty readout; who it hears, its mutes, the known readers and who acts are 16b's. It reads at most 512
+features (an arithmetic bound: a step's product for the bias, below, stays under 2^63 at 512 and not at 1,024; decision 71).
 
 ```
 V = 2^8          the readout's fraction: a value in 1/256 of the output's unit
@@ -1263,7 +1263,7 @@ them all; a broken sensor moves one; the output's own errors move none much).
 **The value**, each tick, after its input:
 
 ```
-y      = B + Σ over j of W[j] × x[j]                                       (int64, |y| < 2^40 + 2^41)
+y      = B + Σ over j of W[j] × x[j]                                       (int64, |y| < 2^40 + 2^42)
 asked  = teaching:       the last target given (the safe value before any)
          acting, usable: clamp(rdiv(y, V), low, high)
          acting, not usable: the safe value
@@ -1285,7 +1285,7 @@ output):
 teaching:  n += 1;  s[i] += u[i];  c[i] += u[i] × t;  G[i][l] as "The rows' unit" says
 acting:
 S = Σ over j of δ[j]² + X_BIAS²                                            (the last tick's δ; int64, < 2^29)
-e = t × V − (B + Σ over j of W[j] × x[j])                                 (the last tick's x, |e| < 2^42)
+e = t × V − (B + Σ over j of W[j] × x[j])                                 (the last tick's x, |e| < 2^43)
 s[i] = rdiv(step × γ[i], 256)                                              (the step input i takes, in 1/256; input 0 the bias)
 W[j] = sat(W[j] + rdiv(s[j + 1] × δ[j] × e, 256 × S))                      (sat: to ±W_MAX)
 B    = sat(B − Σ over j of ΔW[j] × μ[j] + rdiv(s[0] × X_BIAS² × e, 256 × S))   (sat: to ±B_MAX)
@@ -1297,7 +1297,8 @@ bit for bit.
 ΔW[j] is what the line above changed W[j] by, after saturation. The step is 16e's on the moment's deviation, the bias an
 input of X_BIAS beside it: what the step adds to the weights it takes from the bias at the teaching means, so the value
 changes by about Σ ΔW[j] × δ[j] plus the bias's own share, X_BIAS² / S of the step, and a moment at the means changes by
-that share alone. With a step of 256 the moment reads t at once, as before. Every product is below 2^62. A target taken
+that share alone. With a step of 256 the moment reads t at once, as before. The largest product is the bias's, s[0] ×
+X_BIAS² × e < 2^20 × (2^40 + 2^42 + 2^23), below 1.26 × 2^62. A target taken
 while acting is not a row: the refit below keeps what was learnt at once, so its row would count it twice (decision 98).
 
 **The rows' unit.** G is most of what a reader that acts keeps, a number for every pair of features, so it is kept in 32
@@ -1387,10 +1388,10 @@ w[i] = y[i] − ((Σ over k > i of L[k][i] × w[k] + 2^19) >> 20)               
 W°[j] = sat(w[j + 1]);  B° = w[0] × X_BIAS
 ```
 
-**Each weight is rounded once** (decision 119). A weight is a small whole number, so rounding every term of its sum would err
-by some √d / 4 of its units: with 256 features, a teacher that is exactly linear was read 1.8 % off, and 0.25 % with the sum
-rounded once. The sum can pass 2^63 where each product is below 2^62, so it is kept in two: Σ (p >> 20), below 2^50, and
-Σ (p mod 2^20), below 2^28, which lose nothing; then `Σ (p >> 20) + ((Σ (p mod 2^20) + 2^19) >> 20)`.
+**Each weight is rounded once** (decision 119). A weight is a small whole number, so rounding every term of its sum would err by some
+√d / 4 of its units: with 512 features, a teacher that is exactly linear was read 3.3 % off, and 0.34 % with the sum
+rounded once. The sum can pass 2^63 where each product is below 2^62, so it is kept in two: Σ (p >> 20), below 2^51, and
+Σ (p mod 2^20), below 2^29, which lose nothing; then `Σ (p >> 20) + ((Σ (p mod 2^20) + 2^19) >> 20)`.
 
 The bias takes no ridge, so the refit is the ridge regression of t on the features about their means, whatever the
 means. P_A only keeps the solve defined where a feature never varied or two move together: it is far below the spread
@@ -1406,7 +1407,7 @@ weights of what was heard all along bit for bit as they were; what the muted inp
 below 2^32; b^T A^-1 b ≤ 2^8 E[t²] bounds |z[i]| below 2^19 √D[i] < 2^33, and the pivots, at least P_A, bound |L|
 below 256 (in Q20, 2^28). The refit is **refused**, and the readout kept, if D[0] ≤ 0, any later D[j] < P_A / 2, any
 |L| ≥ 2^28, any |z| or |w| ≥ 2^34, or |B°| > B_MAX: within these bounds every product stays below 2^63. Its price is
-16f's: d^3 / 6 multiply-adds (about 500,000 for 144 features).
+16f's: d^3 / 6 multiply-adds (about 500,000 for 144 features, 22 million for 512).
 
 **No night** (decision 65): a reader that acts takes no refit at night and carries nothing at night; the night
 reaches it only through health's mutes. A **forget** or a **reset** is for outputs that decide: a reader that acts

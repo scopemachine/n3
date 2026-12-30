@@ -35,6 +35,6 @@ def test_a_lesson_told_twenty_times_over_teaches_what_it_teaches_once():
 
 
 def test_a_pair_takes_four_bytes_to_keep_and_four_to_refit():
-    d, pairs = 257, 257 * 258 // 2
+    d, pairs = 513, 513 * 514 // 2
     assert lib.n3_refit_work_bytes(d, 1) <= 4 * pairs + 64 * d
     assert lib.n3_rows_bytes(two_inputs()._reader) == 8 * 2 * 9 + 4 * 45 + 4          # nine entries, whole 8-byte words

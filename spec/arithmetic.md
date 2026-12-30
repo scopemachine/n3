@@ -1364,9 +1364,14 @@ b[i]    = rdiv(c[i] × 2^8, n)
 A = L D L^T as 16f's step 3, with P_A in place of P
 z[i] = b[i] − Σ over k < i of rdiv(L[i][k] × z[k], 2^20)
 y[i] = rdiv(z[i] × 2^8, D[i])
-w[i] = y[i] − Σ over k > i of rdiv(L[k][i] × w[k], 2^20)                   i from d − 1 down to 0
+w[i] = y[i] − ((Σ over k > i of L[k][i] × w[k] + 2^19) >> 20)               i from d − 1 down to 0, the sum whole
 W°[j] = sat(w[j + 1]);  B° = w[0] × X_BIAS
 ```
+
+**Each weight is rounded once** (decision 119). A weight is a small whole number, so rounding every term of its sum would err
+by some √d / 4 of its units: with 256 features, a teacher that is exactly linear was read 1.8 % off, and 0.25 % with the sum
+rounded once. The sum can pass 2^63 where each product is below 2^62, so it is kept in two: Σ (p >> 20), below 2^50, and
+Σ (p mod 2^20), below 2^28, which lose nothing; then `Σ (p >> 20) + ((Σ (p mod 2^20) + 2^19) >> 20)`.
 
 The bias takes no ridge, so the refit is the ridge regression of t on the features about their means, whatever the
 means. P_A only keeps the solve defined where a feature never varied or two move together: it is far below the spread

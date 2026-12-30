@@ -1893,3 +1893,18 @@ Short records: what was decided, when, and why, each complete in itself. The rul
     way: `Device::frame` took a closure and trusted its caller to keep it alive; the device now borrows it, so the
     compiler does. No rule, format, C or vector changes. Tested: the new parts against `device_v1`, whose set records
     them. serial-experiments: unaffected, no job uses the crate. held and raised-by-you build on it unchanged.
+119. **A refit that acts rounds each weight once** (30 Dec 2026, a fix; the maintainer's go). The refit of a reader that acts (16l)
+    rounded every term of a weight's sum as it was solved back, in units of the weight itself, so its error grew with the
+    reader's width. A teacher that is a straight line over what the reader hears, how far off it is read (less is better), before
+    and after: 0.19 % and 0.07 % at 32 features, 1.3 % and 0.22 % at 144, 1.8 % and 0.25 % at 256. **Now** the sum is kept whole, in
+    two parts, and rounded once; it costs nothing more. Nothing in a bundle, a key, a call or a snapshot's format changes: a snapshot
+    from before is taken as it was, and its readout is solved anew at its next refit.
+    **Considered and not taken.** The same in the factorisation and the forward pass: no gain. More bits for the weights: the
+    readout's unit is not what errs. The reader of examples, whose solve has the same loop: its weights are in a much finer unit,
+    and it moves its logits by 3,332 on a target of 4,194,304 at 128 features, so it stays bit for bit as it is.
+    Tested: `test_acting_widest.py`, which failed on the old solve. Vectors: `act_v1` and `device_act_v1` change (in `act_v1`, 140 of 640
+    values, by 3 at most where they span some 700); no other set does.
+    serial-experiments, job by job: `long-life` (09, on the server, pinned to `38bf7c7`) unaffected, it runs from its own image.
+    Every other result with a reader that acts (06, 09, 12, 13, the creatures and the walkers of 10) stands as read, on the n³ it
+    names: a refit differs by what is said above for its width, which could only help the widest of them, `wide` of 10 (344
+    features, on a scratch copy), read against readers of 206. None repeats to the tick on this rule. `arithmetic.md` 16l.

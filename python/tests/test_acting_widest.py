@@ -1,5 +1,6 @@
-"""arithmetic.md 16l at the most features a reader that acts reads: what a teacher shows it, it reads."""
+"""arithmetic.md 16l at the most features a reader that acts reads: its largest products still say what they mean."""
 import numpy as np
+import pytest
 
 from n3e.message import KIND_PORTS, SENDER_VIEW, Header, build_message
 from n3e.parts import ReaderParts, reader_to_bundle
@@ -9,7 +10,13 @@ from n3e.receiver import Receiver, SenderTable
 from n3e.runtime import Reader
 
 VIEWS, UNITS = 8, ACT_FEATURES // 8
-X_LIMIT, REACH = 511, 32767
+W_MAX, B_MAX, V, X_LIMIT = 1 << 24, 1 << 40, 256, 511
+REST, HIGHEST = 8, 15                                   # a code read as 0, and one read past the clamp, as 511
+REACH = 32767
+
+
+def test_it_reads_512_features():
+    assert ACT_FEATURES == 512
 
 
 def widest():
@@ -38,6 +45,21 @@ def taught(lesson, targets):
     return reader
 
 
+@pytest.mark.parametrize("side", [1, -1])
+def test_a_whole_step_reads_its_target_from_as_far_off_as_a_readout_can_be(side):
+    reader = taught(np.full((4, ACT_FEATURES), REST), [0] * 4)
+    for j in range(ACT_FEATURES):
+        reader._state.weights[j] = side * W_MAX
+    reader._acting.bias = side * B_MAX
+    codes = np.full(ACT_FEATURES, HIGHEST)
+    assert reader.step(heard(codes, 4)).acting.value == side * REACH
+    assert abs(reader.last_input()[0]) == B_MAX + W_MAX * X_LIMIT * ACT_FEATURES
+    reader.target(-side * REACH)
+    reader.step(heard(codes, 5))
+    rounding = (ACT_FEATURES * X_LIMIT + 1) // 2 + 1    # half a unit of every weight, at the most each can be read by
+    assert abs(reader.last_input()[0] + side * REACH * V) <= rounding
+
+
 def test_it_learns_a_teacher_that_uses_every_feature_and_says_some_twice():
     rng = np.random.default_rng(5)
     lesson = rng.integers(0, 16, (3 * ACT_FEATURES, ACT_FEATURES))
@@ -52,3 +74,11 @@ def test_it_learns_a_teacher_that_uses_every_feature_and_says_some_twice():
     reader = taught(lesson, teacher(lesson))
     said = [reader.step(heard(codes, t)).acting.value for t, codes in enumerate(new)]
     assert np.std(np.array(said) - teacher(new)) <= np.std(teacher(new)) / 200
+
+
+def test_one_feature_more_does_not_open():
+    receiver = Receiver((SenderTable(4, 0, np.full(ACT_FEATURES + 1, 16, np.uint16), np.zeros(ACT_FEATURES + 1, np.int16)),),
+                        np.zeros((ACT_FEATURES + 1, 1), np.int8), np.zeros(1, np.int32))
+    parts = ReaderParts(receiver, ResolverPolicy(20, 1, 20, 20), Learning.acts(9, 128), Act(-1000, 1000, 0, 0, 0))
+    with pytest.raises(ValueError):
+        Reader(reader_to_bundle(parts))

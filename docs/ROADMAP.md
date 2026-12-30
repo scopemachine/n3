@@ -48,6 +48,14 @@ one unit learnt; bodies and messages between devices; and health shaped by what 
   an intake can serve (`front.md`, 7).
 - **Readers:** newcomers taken up on their first night (decision 35); a deployment setting for when a press folds its
   moment (decision 56).
+- **One table for outputs taught together** (proposed 30 Dec 2026; the maintainer is open to it, the setting's name is
+  theirs to choose). Two motors of one device that hear the same views keep the same sum for every pair of features, twice.
+  Only a project can say that they are always taught on the same ticks, which is what makes the two sums equal: a key such as
+  `outputs.taught_with = "hip"` on the knee. Then the device keeps one count, one s and one G for them, and a c each: 97 KB
+  become 50 for two motors at 150 features, and a refit factors A once for both, half its time. The rule it needs: a row is
+  kept on a tick when every output of the group was told, and a target for one alone keeps none and is reported as not taken;
+  the teaching ends for all at once. Refused at build: outputs that hear different views, or do not act. The bundle carries the
+  group, and the snapshot one table for it, so both change format in place.
 - **Relations** (`docs/architecture.md`, 8.2): one primitive for peer deviation, the cross-modal distance and the self
   predictor, a refactor that leaves every vector unchanged.
 - **Health and membership:** the score's halves against a daily rhythm, and what a mute buys a reader of examples; wear's

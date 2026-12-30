@@ -39,7 +39,7 @@ def sections(loop):
         f, c = reader._reader.receiver.n_features, reader._reader.receiver.n_classes
         d, acts = f + 1, reader.acts
         readout = 4 + 16 * f + 16 if acts else 4 * (f * c + c + 2 * f) + 4
-        statistics = 8 + 8 * (2 * d + d * (d + 1) // 2) if acts else (
+        statistics = 8 + 16 * d + 4 * (d * (d + 1) // 2) if acts else (
             4 + c * (4 + 8 * (d + d * (d + 1) // 2)) if reader.keeps_examples else 4)
         out.append((at, at + readout, at + readout + statistics, acts, f))
         at += readout + statistics
@@ -87,7 +87,7 @@ def test_the_statistics_are_each_reader_s_field_by_field(source):
     assert examples + 4 + classes * (4 + 8 * d + 8 * d * (d + 1) // 2) == examples_end
     acting_d, zero, count = struct.unpack_from("<HHI", data, acting)      # the wheel, a reader that acts
     assert zero == 0 and count == 99         # the first tick's target came before anything was heard
-    assert acting + 8 + 8 * (2 * acting_d + acting_d * (acting_d + 1) // 2) == acting_end == len(data) - DIGEST
+    assert acting + 8 + 16 * acting_d + 4 * (acting_d * (acting_d + 1) // 2) == acting_end == len(data) - DIGEST
 
 
 def test_a_copy_acts_as_its_source_does_once_both_take_the_snapshot_back(source):

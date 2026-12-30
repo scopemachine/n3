@@ -92,8 +92,7 @@ size_t n3_refit_work_bytes(uint16_t d, uint8_t classes)
     if (d == 0 || d > N3_ACT_FEATURES + 1u || classes == 0) {
         return 0;
     }
-    return round8(8u * (pairs(d) + 4u * d) + 4u * pairs(d) + d + 8u * classes + 4u * (size_t)d * classes +
-                  4u * classes + 24u); /* room for the alignments inside */
+    return round8(8u * (4u * (size_t)d + classes) + 4u * (pairs(d) + (size_t)d * classes + classes) + d);
 }
 
 int n3_refit_work_start(n3_refit_work_t *work, uint16_t d, uint8_t classes, void *memory, size_t bytes)
@@ -110,16 +109,15 @@ int n3_refit_work_start(n3_refit_work_t *work, uint16_t d, uint8_t classes, void
     work->mark = WORK_MARK;
     work->d = d;
     work->classes = classes;
-    work->a = memory;
-    work->pivot = work->a + pairs(d);
+    work->pivot = memory;
     work->v = work->pivot + d;
     work->z = work->v + d;
     work->w = work->z + d;
-    work->l = (int32_t *)(void *)(work->w + d);
-    work->heard = (uint8_t *)(work->l + pairs(d));
-    work->share = (int64_t *)(void *)(((uintptr_t)(work->heard + d) + 7u) & ~(uintptr_t)7u);
-    work->weights = (int32_t *)(void *)(work->share + classes);
+    work->share = work->w + d;
+    work->a = (int32_t *)(void *)(work->share + classes);
+    work->weights = work->a + pairs(d);
     work->bias = work->weights + (size_t)d * classes;
+    work->heard = (uint8_t *)(work->bias + classes);
     return N3_OK;
 }
 
@@ -317,7 +315,7 @@ static int system(const n3_examples_t *examples, n3_refit_work_t *work)
                 acc += work->share[c] * n3_rdiv(gram_of(examples, c)[k] * 256, examples->count[c]);
             }
         }
-        work->a[k] = n3_rdiv(acc, 65536);
+        work->a[k] = (int32_t)n3_rdiv(acc, 65536);
     }
     for (i = 1; i < d; i++) {
         uint16_t l;
@@ -332,7 +330,7 @@ static int system(const n3_examples_t *examples, n3_refit_work_t *work)
     return 1;
 }
 
-/* Step 3: A = L D L^T, the bias first; 0 when a pivot falls below ridge / 2 (the bias's below 1) or a factor reaches
+/* Step 3: A = L D L^T, the bias first, L written over A, whose entries are read once each; 0 when a pivot falls below ridge / 2 (the bias's below 1) or a factor reaches
  * l_limit. Shared with the reader that acts (16l), at its own ridge and bound. */
 int n3_ldl(uint16_t d, n3_refit_work_t *work, int64_t ridge, int64_t l_limit)
 {
@@ -340,8 +338,8 @@ int n3_ldl(uint16_t d, n3_refit_work_t *work, int64_t ridge, int64_t l_limit)
     for (j = 0; j < d; j++) {
         int64_t acc = work->a[n3_pair(j, j, d)];
         for (k = 0; k < j; k++) {
-            work->v[k] = n3_rdiv((int64_t)work->l[n3_pair(k, j, d)] * work->pivot[k], ONE_Q);
-            acc -= n3_rdiv((int64_t)work->l[n3_pair(k, j, d)] * work->v[k], ONE_Q);
+            work->v[k] = n3_rdiv((int64_t)work->a[n3_pair(k, j, d)] * work->pivot[k], ONE_Q);
+            acc -= n3_rdiv((int64_t)work->a[n3_pair(k, j, d)] * work->v[k], ONE_Q);
         }
         work->pivot[j] = acc;
         if (acc < (j == 0 ? 1 : ridge / 2)) {
@@ -350,13 +348,13 @@ int n3_ldl(uint16_t d, n3_refit_work_t *work, int64_t ridge, int64_t l_limit)
         for (i = (uint16_t)(j + 1u); i < d; i++) {
             int64_t entry = work->a[n3_pair(j, i, d)];
             for (k = 0; k < j; k++) {
-                entry -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->v[k], ONE_Q);
+                entry -= n3_rdiv((int64_t)work->a[n3_pair(k, i, d)] * work->v[k], ONE_Q);
             }
             entry = n3_rdiv(entry * ONE_Q, work->pivot[j]);
             if (entry >= l_limit || entry <= -l_limit) {
                 return 0;
             }
-            work->l[n3_pair(j, i, d)] = (int32_t)entry;
+            work->a[n3_pair(j, i, d)] = (int32_t)entry;
         }
     }
     return 1;
@@ -372,7 +370,7 @@ static int solve(const n3_examples_t *examples, n3_refit_work_t *work, uint8_t c
         int64_t z = n == 0 || !work->heard[i] ? 0
                                                : n3_rdiv(work->share[c] * n3_rdiv(sum_of(examples, c)[i] * 256, n), 65536) * 4096;
         for (k = 0; k < i; k++) {
-            z -= n3_rdiv((int64_t)work->l[n3_pair(k, i, d)] * work->z[k], ONE_Q);
+            z -= n3_rdiv((int64_t)work->a[n3_pair(k, i, d)] * work->z[k], ONE_Q);
         }
         if (z >= SOLVE_LIMIT || z <= -SOLVE_LIMIT) {
             return 0;
@@ -382,7 +380,7 @@ static int solve(const n3_examples_t *examples, n3_refit_work_t *work, uint8_t c
     }
     for (i = d; i-- > 0;) {
         for (k = (uint16_t)(i + 1u); k < d; k++) {
-            work->w[i] -= n3_rdiv((int64_t)work->l[n3_pair(i, k, d)] * work->w[k], ONE_Q);
+            work->w[i] -= n3_rdiv((int64_t)work->a[n3_pair(i, k, d)] * work->w[k], ONE_Q);
         }
         if (work->w[i] >= SOLVE_LIMIT || work->w[i] <= -SOLVE_LIMIT) {
             return 0;

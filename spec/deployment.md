@@ -165,7 +165,7 @@ or an arithmetic bound, each with its reason: the formats' (ids 1 to 254, so 253
 that other devices or views hear, within one radio frame; names of 31 bytes; 255 inputs, outputs and feedback sources;
 255 nights of commissioning; a shape's sides and channels to 65,535), novelty's arithmetic (1,024 units a view),
 health's (on a device that has it, a view of at most 255 units whose mates and relations send at most 3,060 together)
-and the readers' (4,096 features for a reader of steps, 128 for a reader of examples, 256 for one that acts). A device
+and the readers' (4,096 features for a reader of steps, 128 for a reader of examples, 512 for one that acts). A device
 beyond them does not open: `N3_ERR_BUNDLE`, or `N3_ERR_UNSUPPORTED` for a view of more units than it takes.
 
 ## What a build writes

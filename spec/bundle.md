@@ -244,7 +244,7 @@ the RECEIVER section's.
 A bundle with a shift above 16, a kind above 2, a step or confirm step outside its kind's range, moments for a reader that
 acts, a reserved byte not 0,
 a reader of steps of more than 4,096 features, or a reader of examples of more than 128 is refused; so is a reader
-that acts with a shift of 0, without an ACT section, with other than one class or with more than 256 features, and an
+that acts with a shift of 0, without an ACT section, with other than one class or with more than 512 features, and an
 ACT section in any other bundle.
 
 ## 16. SAMPLER (tag 15)

@@ -49,7 +49,7 @@ def test_a_reader_that_acts_round_trips():
     lambda: replace(acting_parts(), act=None),                                     # acts without ACT
     lambda: replace(acting_parts(), learning=Learning.examples(4)),                 # ACT without acting
     lambda: acting_parts(classes=2),                                               # acts with two classes
-    lambda: acting_parts(features=257),                                            # beyond 256 features
+    lambda: acting_parts(features=513),                                            # beyond 512 features
 ])
 def test_a_reader_bundle_that_cannot_act_is_refused(parts):
     with pytest.raises(ValueError):
@@ -746,7 +746,7 @@ def test_what_an_acting_output_learnt_comes_back_after_a_restart_with_its_rows()
     features = next(r._reader.receiver.n_features for r in map(Reader, (p.bundle for p in loop.bundle.parts
                                                                        if p.kind == "reader")) if r.acts)
     d = features + 1
-    end = len(copy) - 32 - (8 + 8 * (2 * d + d * (d + 1) // 2))           # the rows follow the readout (16i)
+    end = len(copy) - 32 - (8 + 16 * d + 4 * (d * (d + 1) // 2))           # the rows follow the readout (16i)
     damaged = bytearray(copy[:-32])
     damaged[end - 4:end] = (2 ** 31 - 1).to_bytes(4, "little")             # a reference deviation beyond what 16l gives
     damaged = bytes(damaged) + hashlib.sha256(bytes(damaged)).digest()

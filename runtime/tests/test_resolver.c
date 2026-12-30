@@ -441,9 +441,11 @@ static void test_the_refit_factors_stay_within_their_bounds_on_hard_statistics(c
     for (i = 1; i < d; i++) {
         lowest = work.pivot[i] < lowest ? work.pivot[i] : lowest;
     }
-    for (k = 0; k < (size_t)d * (d + 1u) / 2u; k++) {
-        const int64_t entry = work.l[k] < 0 ? -(int64_t)work.l[k] : work.l[k];
-        widest = entry > widest ? entry : widest;
+    for (k = 0, i = 0; i < d; i++) { /* L in A's place, below the diagonal */
+        for (l = i, k++; l + 1u < d; l++, k++) {
+            const int64_t entry = work.a[k] < 0 ? -(int64_t)work.a[k] : work.a[k];
+            widest = entry > widest ? entry : widest;
+        }
     }
     CHECK(lowest >= 104858 / 2 && widest < 1LL << 25); /* P: 0.1 x 64^2 x 2^8 */
 }

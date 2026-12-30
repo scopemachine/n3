@@ -33,8 +33,9 @@ static uint64_t state_memory[8192], acting_memory[2048], blank_acting_memory[204
 static n3_acting_t acting;
 static n3_rows_t rows;
 static n3_refit_work_t work;
-/* The memory of the rows, of a copy to damage, and of the refit's work area, at the largest d a reader has. */
-#define ROWS_WORDS (2 * 257 + 257 * 258 / 2)
+/* The memory of the rows, of a copy to damage, and of the refit's work area, for a reader of 256 features: more than any
+ * here has. One of the most a reader takes would not fit a board's test beside the vectors (test_acting_widest.py). */
+#define ROWS_WORDS (2 * 257 + (257 * 258 / 2 + 1) / 2)
 #define ROWS_BYTES (ROWS_WORDS * sizeof(uint64_t))
 static uint64_t *rows_memory, *damaged_memory; /* ROWS_WORDS each, taken by main */
 static uint64_t work_memory[4096];
@@ -46,7 +47,7 @@ static void copy_rows(n3_rows_t *to, const n3_rows_t *from)
     *to = *from;
     to->sum = (int64_t *)damaged_memory;
     to->cross = to->sum + to->d;
-    to->gram = to->cross + to->d;
+    to->gram = (int32_t *)(void *)(to->cross + to->d);
 }
 
 static void pack_report(const n3_reader_report_t *r, uint8_t *packed)
@@ -121,7 +122,7 @@ static void test_the_reader_reproduces_act_v1(const char *root, int aged)
           ticks * (features + 1) * sizeof(int64_t));
     CHECK(n3_reader_start(&reader, &state, state_memory, sizeof state_memory) == N3_OK);
     CHECK(n3_acting_start(&reader, &acting, acting_memory, sizeof acting_memory, NULL) == N3_OK);
-    CHECK(n3_rows_bytes(&reader) == 8 * (2 * (features + 1) + (features + 1) * (features + 2) / 2));
+    CHECK(n3_rows_bytes(&reader) == (16 * (features + 1) + 4 * (features + 1) * (features + 2) / 2 + 7) / 8 * 8);
     CHECK(n3_rows_start(&reader, &rows, rows_memory, ROWS_BYTES) == N3_OK);
     CHECK(n3_refit_work_start(&work, (uint16_t)(features + 1), reader.receiver.n_classes, work_memory,
                               sizeof work_memory) == N3_OK);
@@ -292,6 +293,92 @@ static void test_the_steps_gains_start_whole_and_are_refused_when_wrong(void)
     }
 }
 
+/* `n` targets on an input whose features all read `x`, while teaching. */
+static void teach_still(n3_acting_t *teaching, n3_rows_t *kept, int16_t x, uint32_t n)
+{
+    uint16_t j;
+    for (j = 0; j < reader.receiver.n_features; j++) {
+        state.input[j] = x;
+    }
+    while (n-- > 0) {
+        CHECK(n3_acting_target(&reader, &state, teaching, kept, reader.act.high) == 1);
+    }
+}
+
+/* Rows of `n` equal ticks as their count's unit 2^e keeps them: every pair's mean is `product`. */
+static void as_if_taught(n3_rows_t *kept, uint32_t n, uint8_t e, int64_t product)
+{
+    const size_t pairs = (size_t)kept->d * (kept->d + 1u) / 2u;
+    size_t k;
+    memset(kept->sum, 0, n3_rows_bytes(&reader));
+    kept->count = n;
+    for (k = 0; k < pairs; k++) {
+        kept->gram[k] = (int32_t)(product * n / ((int64_t)1 << e));
+    }
+}
+
+/* The mean of the last feature's own pair, in 1/1000. */
+static int64_t own_pair(const n3_rows_t *kept, uint8_t e)
+{
+    const size_t last = (size_t)kept->d * (kept->d + 1u) / 2u - 1u;
+    return (int64_t)kept->gram[last] * ((int64_t)1 << e) * 1000 / kept->count;
+}
+
+/* 16l, "The rows' unit": the unit doubles at 8,000 x 2^e rows; the worst products stay in their type to the last row, and
+ * one far below the unit is still counted. */
+static void test_the_rows_unit_holds_the_largest_and_the_smallest_products_for_life(void)
+{
+    n3_acting_t teaching;
+    n3_rows_t kept;
+    const size_t d = reader.receiver.n_features + 1u, last = d * (d + 1u) / 2u - 1u;
+    int32_t before;
+    uint8_t e;
+    CHECK(n3_acting_start(&reader, &teaching, blank_acting_memory, sizeof blank_acting_memory, NULL) == N3_OK);
+    CHECK(n3_rows_start(&reader, &kept, damaged_memory, ROWS_BYTES) == N3_OK);
+    teaching.usable = 1;
+    for (e = 0; e < 12; e++) {
+        const uint32_t full = (uint32_t)8000 << e;
+        as_if_taught(&kept, full - 1u, e, 511 * 511);
+        teach_still(&teaching, &kept, 511, 1);
+        CHECK(kept.count == full && own_pair(&kept, e) >= 511 * 511 * 1000 - 1000 &&
+              own_pair(&kept, e) <= 511 * 511 * 1000 + 1000);
+        teach_still(&teaching, &kept, -511, 1); /* the row that doubles the unit */
+        CHECK(kept.count == full + 1u && own_pair(&kept, (uint8_t)(e + 1u)) >= 511 * 511 * 1000 - 1000 &&
+              own_pair(&kept, (uint8_t)(e + 1u)) <= 511 * 511 * 1000 + 1000);
+        as_if_taught(&kept, full, e, 1);
+        teach_still(&teaching, &kept, 1, 1);
+        before = kept.gram[last];
+        teach_still(&teaching, &kept, 1, (uint32_t)64 << (e + 1)); /* a product of 1 a row: 64 units of up to 4,096 */
+        CHECK(kept.gram[last] - before >= 62 && kept.gram[last] - before <= 66);
+    }
+    as_if_taught(&kept, ((uint32_t)1 << 24) - 1u, 12, 511 * 511);
+    teach_still(&teaching, &kept, 511, 3);
+    CHECK(kept.count == (uint32_t)1 << 24); /* the last row it keeps */
+    CHECK(own_pair(&kept, 12) >= 511 * 511 * 1000 - 1000 && own_pair(&kept, 12) <= 511 * 511 * 1000 + 1000);
+}
+
+/* 16l, "Across restarts": rows are taken at the bound their count gives, and refused one past it. */
+static void test_rows_are_bounded_in_their_unit(void)
+{
+    static const uint8_t units[] = {0, 1, 5, 12};
+    n3_rows_t kept;
+    size_t k;
+    CHECK(n3_rows_start(&reader, &kept, damaged_memory, ROWS_BYTES) == N3_OK);
+    for (k = 0; k < sizeof units; k++) {
+        const int64_t unit = (int64_t)1 << units[k];
+        kept.count = units[k] == 12 ? (uint32_t)1 << 24 : (uint32_t)8000 << units[k]; /* the last count of each unit */
+        kept.gram[1] = (int32_t)((511 * 511 + unit - 1) * kept.count / unit);
+        CHECK(n3_rows_check(&reader, &kept) == N3_OK);
+        kept.gram[1]++;
+        CHECK(n3_rows_check(&reader, &kept) == N3_ERR_STATE);
+        kept.gram[1] = -(kept.gram[1] - 1);
+        CHECK(n3_rows_check(&reader, &kept) == N3_OK);
+        kept.gram[1]--;
+        CHECK(n3_rows_check(&reader, &kept) == N3_ERR_STATE);
+        kept.gram[1] = 0;
+    }
+}
+
 /* bundle.md, 15 and 18: what a bundle of a reader that acts must hold. */
 static void test_a_damaged_act_section_is_refused(void)
 {
@@ -346,6 +433,8 @@ int main(int argc, char **argv)
     test_the_reader_reproduces_act_v1(argv[1], 0);
     test_a_reader_that_acts_refuses_misuse();
     test_the_steps_gains_start_whole_and_are_refused_when_wrong();
+    test_the_rows_unit_holds_the_largest_and_the_smallest_products_for_life();
+    test_rows_are_bounded_in_their_unit();
     test_a_damaged_act_section_is_refused();
     return report("test_acting");
 }
